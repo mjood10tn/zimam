@@ -117,6 +117,12 @@ func Recover(ctx context.Context, d Deps) (bool, error) {
 	if err := putBack(ctx, d, st.Pending.From, true); err != nil {
 		return false, fmt.Errorf("putting %s back after an interrupted upgrade: %w", st.Pending.From.Version, err)
 	}
+	// A rollback records the older release as installed before it swaps:
+	// putting the newer one back keeps the older one for the rollback.
+	if st.Installed.Version == st.Pending.To {
+		older := st.Installed
+		st.Previous = &older
+	}
 	st.Installed, st.Pending = st.Pending.From, nil
 	return true, st.Save(p)
 }
