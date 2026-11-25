@@ -114,12 +114,24 @@ func (r *run) releaseApply(ctx context.Context) error {
 		return err
 	}
 
-	rel := "panel/releases/" + r.o.Version
+	if err := StagePanel(ctx, r.deps(), h, a, r.o.Version, tarball); err != nil {
+		return err
+	}
+	return h.SymlinkSwap(ctx, a, "panel/current", "releases/"+r.o.Version)
+}
+
+// StagePanel unpacks a verified panel tarball into panel/releases/<version>
+// as zimam, links it to shared/ and migrates the database as zimam (§4 step
+// 6, R07-D7 step 3). It never touches current: the caller swaps it once
+// this succeeded, so a failed or timed-out migration leaves the live panel
+// as it was. d.Config names the panel's PHP.
+func StagePanel(ctx context.Context, d sysexec.Deps, h Helper, a helper.Account, version, tarball string) error {
+	rel := "panel/releases/" + version
 	// extract-tar never replaces a file, so a release a failed run left
 	// half unpacked goes first. current doesn't point at it: the step
 	// would be done.
 	if _, err := h.Stat(ctx, a, rel); err == nil {
-		r.Deps.Logf("Removing the partly unpacked %s", rel)
+		d.Logf("Removing the partly unpacked %s", rel)
 		if err := h.RemoveTree(ctx, a, rel); err != nil {
 			return err
 		}
@@ -131,7 +143,7 @@ func (r *run) releaseApply(ctx context.Context) error {
 		return err
 	}
 	defer f.Close()
-	r.Deps.Logf("Unpacking %s as zimam", name)
+	d.Logf("Unpacking %s as zimam", filepath.Base(tarball))
 	if err := h.ExtractTar(ctx, a, rel, f, extractLimits); err != nil {
 		return err
 	}
@@ -140,11 +152,9 @@ func (r *run) releaseApply(ctx context.Context) error {
 			return err
 		}
 	}
-	r.Deps.Logf("Migrating the panel's database")
-	if _, err := Artisan(ctx, r.deps(), r.Deps.Paths.PanelReleasesDir()+"/"+r.o.Version+"/artisan", "migrate", "--force"); err != nil {
-		return err
-	}
-	return h.SymlinkSwap(ctx, a, "panel/current", "releases/"+r.o.Version)
+	d.Logf("Migrating the panel's database")
+	_, err = Artisan(ctx, d, d.Paths.PanelReleasesDir()+"/"+version+"/artisan", "migrate", "--force")
+	return err
 }
 
 // writeOnce writes name (0600) through the helper unless it exists: a

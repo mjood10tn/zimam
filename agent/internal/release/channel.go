@@ -96,6 +96,9 @@ func (c *Channel) find(version string) *ChannelRelease {
 	return nil
 }
 
+// Lists says whether the channel lists version.
+func (c *Channel) Lists(version string) bool { return c.find(version) != nil }
+
 // Check says whether m is the release the channel lists under its version.
 func (c *Channel) Check(m *Manifest) error {
 	r := c.find(m.Version)

@@ -4,8 +4,9 @@ package release
 
 import (
 	"cmp"
-	"regexp"
 	"strings"
+
+	"zimam/agent/contract"
 )
 
 // Set at build time by .github/scripts/build-release.sh with
@@ -22,11 +23,9 @@ var (
 	BaseURL = ""
 )
 
-// semver is SemVer 2.0.0's own pattern (semver.org): major, minor, patch,
-// then an optional pre-release and build metadata.
-var semver = regexp.MustCompile(`^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)` +
-	`(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?` +
-	`(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$`)
+// semver is SemVer 2.0.0's own pattern, shared with the contract's
+// ReleaseVersion.
+var semver = contract.SemVerRe
 
 // ValidVersion reports whether v is a SemVer 2.0.0 version, with no "v".
 func ValidVersion(v string) bool {

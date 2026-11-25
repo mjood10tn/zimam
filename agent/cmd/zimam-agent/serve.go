@@ -63,6 +63,9 @@ func serve(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	} else if n > 0 {
 		log.Printf("reconciled %d jobs", n)
 	}
+	// An upgrade a crash cut short mid-swap: put the installed release
+	// back (R07-D7). Its restart of this service comes after we serve.
+	recoverUpgrade(ctx, p, os.Stderr)
 	// The read commands' view of the system. system.status reads agent.json
 	// itself on each call, since jobs change it while serve runs.
 	d := sysexec.Deps{Paths: p, Run: sysexec.ExecRunner{}, Logf: log.Printf, Now: time.Now}

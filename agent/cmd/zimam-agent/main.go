@@ -31,6 +31,7 @@ var subcommands = map[string]subcommand{
 	"job run":            jobRun,
 	"as-user":            runAsUser,
 	"version":            version,
+	"upgrade":            runUpgrade,
 }
 
 func main() {

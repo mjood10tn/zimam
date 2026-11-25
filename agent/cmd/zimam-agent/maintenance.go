@@ -47,6 +47,7 @@ func runMaintenance(args []string, stdin io.Reader, stdout, stderr io.Writer) in
 		Logf:   func(format string, args ...any) { fmt.Fprintf(stderr, format+"\n", args...) },
 		Now:    time.Now,
 	}
+	recoverUpgrade(ctx, p, stderr)
 	if err := maintenance.Run(ctx, d, jobManager(p, cfg, -1), maintenance.Homes{Helper: &helper.Client{AgentBinary: p.AgentBinary()}, Lookup: helper.LookupAccount}, audit.Writer{Paths: p}); err != nil {
 		return fail(err)
 	}

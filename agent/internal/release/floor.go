@@ -17,6 +17,16 @@ type State struct {
 	Installed Installed  `json:"installed"`
 	Previous  *Installed `json:"previous,omitempty"`
 	Floor     string     `json:"floor"`
+	// Pending is set while an upgrade swaps the agent and the panel, and
+	// cleared once it is recorded or swapped back (R07-D7). Found set
+	// with no upgrade running, the swap was interrupted.
+	Pending *Pending `json:"pending,omitempty"`
+}
+
+// Pending is a swap in progress: from the installed release to To.
+type Pending struct {
+	From Installed `json:"from"`
+	To   string    `json:"to"`
 }
 
 // Installed is one release on the server: its version, the SHA-256 of the
@@ -51,6 +61,9 @@ func LoadState(p paths.Paths, installed string) (State, error) {
 	ok := ValidVersion(s.Installed.Version) && ValidVersion(s.Floor) && CompareVersions(s.Installed.Version, s.Floor) <= 0
 	if s.Previous != nil {
 		ok = ok && ValidVersion(s.Previous.Version)
+	}
+	if s.Pending != nil {
+		ok = ok && ValidVersion(s.Pending.From.Version) && ValidVersion(s.Pending.To)
 	}
 	if !ok {
 		return State{}, fmt.Errorf("%s doesn't hold valid versions with the installed one at or below the floor", p.ReleaseState())
