@@ -15,10 +15,12 @@
 #      site up-new provisions and answers 200, the panel's /admin/login
 #      answers 200, maintenance exits 0, cron runs and /etc/cron.allow and
 #      /etc/at.allow name only root, and the audit log has
-#      the installer's cli:root entries from both runs. The two sites keep
-#      their template_version and no deploy fields in their state files, and
-#      their vhosts, up-php's pool and their logrotate rules are byte for
-#      byte as before (R02-D9);
+#      the installer's cli:root entries from both runs. The two sites gain
+#      no deploy fields in their state files (R02-D9). Below the release's
+#      security template version they are re-rendered and record the current
+#      one (R07-D12: up-php's vhost and pool change, up-static's vhost and
+#      both log rules don't); otherwise they keep their version and every
+#      file byte for byte;
 #   5. serve the previous release again and run its installer: D25 refuses
 #      the downgrade and changes nothing.
 # shellcheck source=../probes/lib.sh
@@ -33,6 +35,10 @@ manifest_version() {
 old=$(manifest_version "$prev/dist/manifest.json") || die "no previous release in $prev: run e2e/scripts/build-previous.sh first"
 new=$(manifest_version "$E2E_WORK/dist/manifest.json") || die "no release in $E2E_WORK/dist: run e2e/scripts/build.sh first"
 log "from $old to $new"
+# The new release's template versions (R07-D12): its repair re-renders a
+# site below the security one and records the current one.
+read -r tv_current tv_security < <(python3 -I -c 'import json, sys; t = json.load(open(sys.argv[1])).get("template_versions") or {}; print(t.get("current", 0), t.get("security", 0))' "$E2E_WORK/dist/manifest.json") ||
+	die "the release in $E2E_WORK/dist has no readable manifest"
 
 # installer <name> runs the installer the release server serves, as §4
 # tells an admin to, keeping its output as install.<name>.out and .err
@@ -137,7 +143,8 @@ check_sites "on $old"
 # neither file, so the upgrade's repair run is what writes them.
 allow_before=$(in_c sh -c 'ls /etc/cron.allow /etc/at.allow 2>/dev/null' || true)
 # What the agent rendered for the two sites (R02-D9: a release that keeps
-# their template_version re-renders nothing), hashed before and after.
+# their template_version re-renders nothing; R07-D12: one with a newer
+# security version re-renders them), hashed before and after.
 rendered=(
 	/etc/nginx/sites-available/zimam-up-static.conf
 	/etc/nginx/sites-available/zimam-up-php.conf
@@ -250,33 +257,60 @@ if in_c "$agent" maintenance >"$E2E_WORK/maintenance.txt" 2>&1; then
 else
 	fail "upgrade: zimam-agent maintenance failed: $(tail -n 20 "$E2E_WORK/maintenance.txt")"
 fi
-# R02-D9: the sites from $old keep their template_version and gain no
-# deploy fields; nothing of theirs is rendered again.
+# R02-D9: the sites from $old gain no deploy fields. A site below the new
+# release's security template version is re-rendered and records the
+# current one (R07-D12); any other keeps its version, and nothing of it is
+# rendered again.
+declare -A tv_want
 for site in up-static up-php; do
+	tv_want[$site]=${tv_before[$site]}
+	if ((tv_before[$site] < tv_security)); then
+		tv_want[$site]=$tv_current
+	fi
 	problems=$(in_c python3 -I -c '
 import json, sys
 st = json.load(open(sys.argv[1]))
 bad = []
 if st.get("template_version") != int(sys.argv[2]):
-    bad.append("template_version is %r, was %s" % (st.get("template_version"), sys.argv[2]))
+    bad.append("template_version is %r, want %s" % (st.get("template_version"), sys.argv[2]))
 bad += ["%s is %r" % (k, st[k]) for k in ("repository", "releases", "keep_releases") if k in st]
-print("; ".join(bad))' "/var/lib/zimam/sites/$site.json" "${tv_before[$site]}" 2>&1) || problems="unreadable: $problems"
+print("; ".join(bad))' "/var/lib/zimam/sites/$site.json" "${tv_want[$site]}" 2>&1) || problems="unreadable: $problems"
 	if [[ -z $problems ]]; then
-		pass "upgrade: $site's state keeps template_version ${tv_before[$site]}, without repository, releases or keep_releases"
+		pass "upgrade: $site's state has template_version ${tv_want[$site]} (was ${tv_before[$site]}), without repository, releases or keep_releases"
 	else
 		fail "upgrade: $site's state on $new: $problems"
 	fi
 done
+# Template version 4 (R07-D14) changes a PHP site's vhost and pool only; a
+# static site's vhost and every site's log rules render as before.
+rerendered() {
+	local want=${tv_want[up-php]} was=${tv_before[up-php]}
+	[[ $1 == *zimam-up-php.conf ]] && ((want != was && want >= 4))
+}
 rendered_after=$(in_c sha256sum "${rendered[@]}" 2>&1) || true
 for f in "${rendered[@]}"; do
 	was=$(hash_of "$rendered_before" "$f")
 	now=$(hash_of "$rendered_after" "$f")
-	if [[ -n $was && $now == "$was" ]]; then
+	if rerendered "$f"; then
+		if [[ -n $now && $now != "$was" ]]; then
+			pass "upgrade: $f was re-rendered from the security templates"
+		else
+			fail "upgrade: $f wasn't re-rendered on $new: sha256 ${was:-none} before, ${now:-none} after"
+		fi
+	elif [[ -n $was && $now == "$was" ]]; then
 		pass "upgrade: $f is byte for byte as on $old"
 	else
 		fail "upgrade: $f changed on $new: sha256 ${was:-none} before, ${now:-none} after"
 	fi
 done
+if ((tv_security >= 4)); then
+	if in_c grep -qx 'listen.owner = root' "/etc/php/$php/fpm/pool.d/zimam-up-php.conf" &&
+		[[ $(in_c stat -c '%a %U:%G' /etc/nginx/zimam/up-static/security.conf) == "640 root:www-data" ]]; then
+		pass "upgrade: up-php's socket belongs to root and security.conf is 0640 root:www-data"
+	else
+		fail "upgrade: the security templates didn't reach the sites from $old"
+	fi
+fi
 end=$(audit_lines)
 before=$(bootstrap_steps 0 "$first")
 after=$(bootstrap_steps "$mark" "$end")
