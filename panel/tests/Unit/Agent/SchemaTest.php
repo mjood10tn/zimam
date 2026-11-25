@@ -65,6 +65,11 @@ use App\Agent\Commands\SystemStatus;
 use App\Agent\Commands\UpdatesAuto;
 use App\Agent\Commands\UpdatesInstall;
 use App\Agent\Commands\ValkeyInstall;
+use App\Agent\Commands\ZimamAutoPatch;
+use App\Agent\Commands\ZimamRefreshUpdates;
+use App\Agent\Commands\ZimamRollback;
+use App\Agent\Commands\ZimamUpdates;
+use App\Agent\Commands\ZimamUpgrade;
 use App\Agent\Exceptions\AgentException;
 use App\Agent\Exceptions\AgentNotFound;
 use App\Agent\Exceptions\AgentValidationFailed;
@@ -94,7 +99,7 @@ final class SchemaTest extends TestCase
         $limits = [];
         foreach (['limits.go', 'limits_e2e.go'] as $file) {
             $source = file_get_contents(base_path("../agent/internal/jobs/{$file}"));
-            preg_match_all('/(?:^\s*|limits\[)"([a-z0-9.]+)"\]?(?::|\s*=)\s*(?:Limits)?\{[^}]*RuntimeMaxSec:\s*(\d+)/m', $source, $hits, PREG_SET_ORDER);
+            preg_match_all('/(?:^\s*|limits\[)"([a-z0-9._]+)"\]?(?::|\s*=)\s*(?:Limits)?\{[^}]*RuntimeMaxSec:\s*(\d+)/m', $source, $hits, PREG_SET_ORDER);
             foreach ($hits as $hit) {
                 $limits[$hit[1]] = (int) $hit[2];
             }
@@ -171,6 +176,11 @@ final class SchemaTest extends TestCase
             new UpdatesInstall('all'),
             new SystemReboot('03:30'),
             new SystemRebootCancel,
+            new ZimamUpdates,
+            new ZimamRefreshUpdates,
+            new ZimamUpgrade('0.7.1'),
+            new ZimamRollback,
+            new ZimamAutoPatch(true, '03:00', 2),
         ];
 
         return array_combine(
@@ -540,6 +550,21 @@ final class SchemaTest extends TestCase
         }
         $this->assertSame(['enabled' => true, 'auto_reboot' => true, 'reboot_time' => '04:00'], $fake->call(new SystemStatus)->data['auto_updates']);
         $this->assertParamsValid(new UpdatesAuto(false, false));
+    }
+
+    /** The fake's Zimam release answers (R07-D6..D10), and system.status with an update offered. */
+    public function testFakeZimamResultsMatchSchemas(): void
+    {
+        $fake = (new FakeAgentClient)->zimamRelease('0.7.0', available: ['0.7.1', '0.8.0'], lastAutoPatch: ['from' => '0.7.0', 'to' => '0.7.1']);
+        $this->assertResult('zimam.updates', $fake->call(new ZimamUpdates)->data, 'fake zimam.updates');
+        $fake->follow($fake->call(new ZimamUpdates)->data['last_auto_patch']['job'], 0, function (): void {});
+        $this->assertResult('system.status', $fake->call(new SystemStatus)->data, 'system.status with an update');
+        foreach ([new ZimamRefreshUpdates, new ZimamAutoPatch(false, '23:30', 12), new ZimamUpgrade('0.7.1'), new ZimamRollback] as $command) {
+            $final = $fake->follow($fake->submit($command)->id, 0, function (): void {});
+            $this->assertSame('succeeded', $final->status, $command->name());
+            $this->assertResult($command->name(), $final->result, "fake {$command->name()} result");
+        }
+        $this->assertResult('zimam.updates', $fake->call(new ZimamUpdates)->data, 'fake zimam.updates after a rollback');
     }
 
     private function assertParamsValid(AgentCommand $command): void

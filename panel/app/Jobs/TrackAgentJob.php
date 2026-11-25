@@ -20,6 +20,9 @@ final class TrackAgentJob implements ShouldQueue
     /** A bug in an outcome handler fails the job instead of retrying it every 3 s until retryUntil. */
     public int $maxExceptions = 3;
 
+    /** Jobs that restart the agent and the panel while they run (R07-D7, D9). */
+    public const RESTARTING = ['zimam.upgrade', 'zimam.rollback'];
+
     public function __construct(public AgentJob $agentJob) {}
 
     public function handle(AgentClient $agent, JobOutcomes $outcomes): void
@@ -31,6 +34,13 @@ final class TrackAgentJob implements ShouldQueue
 
             return;
         } catch (AgentException $e) {
+            // An upgrade restarts the agent: a reply cut short without an
+            // error code is the restart, not the job's end (Task 1's spike).
+            if ($e->agentCode() === null && in_array($this->agentJob->command, self::RESTARTING, true)) {
+                $this->release(3);
+
+                return;
+            }
             // not_found: the agent no longer knows the job.
             $outcomes->fail($this->agentJob, $e->agentCode() ?? 'internal', $e->getMessage());
 

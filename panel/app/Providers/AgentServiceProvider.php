@@ -25,6 +25,7 @@ use App\Agent\Outcomes\ServerSecurityOutcomes;
 use App\Agent\Outcomes\SettingsOutcomes;
 use App\Agent\Outcomes\SiteOutcomes;
 use App\Agent\Outcomes\WorkerOutcomes;
+use App\Agent\Outcomes\ZimamOutcomes;
 use App\Agent\SocketAgentClient;
 use App\Agent\UnixSocketTransport;
 use Illuminate\Support\ServiceProvider;
@@ -55,6 +56,7 @@ class AgentServiceProvider extends ServiceProvider
             GuardedChangeOutcomes::register($outcomes);
             ServerSecurityOutcomes::register($outcomes);
             OsUpdateOutcomes::register($outcomes);
+            ZimamOutcomes::register($outcomes);
 
             return $outcomes;
         });

@@ -5,6 +5,8 @@ namespace App\Agent;
 use App\Agent\Commands\JobCancel;
 use App\Agent\Commands\JobFollow;
 use App\Agent\Commands\JobStatus;
+use App\Agent\Commands\ZimamAutoPatch;
+use App\Agent\Commands\ZimamUpgrade;
 use App\Agent\Exceptions\AgentBusy;
 use App\Agent\Exceptions\AgentConflict;
 use App\Agent\Exceptions\AgentException;
@@ -16,6 +18,7 @@ use App\Models\SecurityFinding;
 use App\Models\SiteBasicAuthUser;
 use App\Models\SiteRepository;
 use App\Models\SiteWorker;
+use App\Models\ZimamUpgrade as ZimamUpgradeModel;
 use App\Support\CronSchedule;
 use App\Support\IpEntry;
 use Carbon\CarbonImmutable;
@@ -132,6 +135,13 @@ final class FakeAgentClient implements AgentClient
     /** @var array{enabled: bool, restrict_origin: bool} Cloudflare mode on the fake's server */
     private array $cloudflare = ['enabled' => false, 'restrict_origin' => false];
 
+    /** @var array<string, mixed> Zimam's own releases as zimam.updates answers them (R07-D6) */
+    private array $zimam = [
+        'installed' => '0.7.0', 'previous' => null, 'rollback_offered' => false, 'floor' => '0.7.0',
+        'available' => [], 'update_available' => null, 'checked_at' => null,
+        'auto_patch' => ['enabled' => false, 'window_start' => '03:00', 'window_hours' => 2], 'last_auto_patch' => null,
+    ];
+
     public function __construct()
     {
         $this->systemStatus = self::serverStatus(demo: false);
@@ -184,6 +194,48 @@ final class FakeAgentClient implements AgentClient
         $this->systemStatus = $change($this->systemStatus);
 
         return $this;
+    }
+
+    /**
+     * Sets Zimam's own release on the fake's server: the installed version,
+     * the newer ones the signed channel lists, the one kept for a rollback,
+     * and an automatic patch maintenance started (a zimam.upgrade job of its
+     * own). system.status then reports the newest as update_available.
+     *
+     * @param  list<string>  $available
+     * @param  array{from: string, to: string}|null  $lastAutoPatch
+     */
+    public function zimamRelease(string $installed, array $available = [], ?string $previous = null, bool $rollbackOffered = false, ?array $lastAutoPatch = null): static
+    {
+        $this->zimam = array_replace($this->zimam, [
+            'installed' => $installed, 'floor' => $installed, 'previous' => $previous, 'rollback_offered' => $rollbackOffered,
+            'available' => array_map(fn (string $v): array => ['version' => $v, 'notes_url' => "https://github.com/mjood10tn/zimam/releases/tag/v{$v}"], $available),
+            'checked_at' => self::goTime(CarbonImmutable::now('UTC')),
+        ]);
+        $this->zimamAvailable();
+        if ($lastAutoPatch !== null) {
+            $command = new ZimamUpgrade($lastAutoPatch['to']);
+            $this->zimam['last_auto_patch'] = $lastAutoPatch + [
+                'started_at' => self::goTime(CarbonImmutable::now('UTC')),
+                'job' => $this->queue($command, self::subject($command)),
+                'status' => 'queued',
+            ];
+        }
+
+        return $this;
+    }
+
+    /** update_available from the available list, as the agent works it out. */
+    private function zimamAvailable(): void
+    {
+        $versions = array_column($this->zimam['available'], 'version');
+        $minor = implode('.', array_slice(explode('.', $this->zimam['installed']), 0, 2)).'.';
+        $patches = array_values(array_filter($versions, fn (string $v): bool => str_starts_with($v, $minor)));
+        $this->zimam['update_available'] = $versions === [] ? null : ['newest' => end($versions), 'newest_patch' => $patches === [] ? null : end($patches)];
+        $this->systemStatus['update_available'] = $this->zimam['update_available'];
+        if ($this->systemStatus['update_available'] === null) {
+            unset($this->systemStatus['update_available']);
+        }
     }
 
     /** Gives a site a certificate on the fake's server, as a succeeded cert.issue would. */
@@ -481,6 +533,7 @@ final class FakeAgentClient implements AgentClient
             $command->name() === 'backup.list' => $this->backupList($command->params()['plan']),
             $command->name() === 'firewall.status' => $this->firewall,
             $command->name() === 'fail2ban.status' => $this->fail2ban,
+            $command->name() === 'zimam.updates' => $this->zimam,
             $command->name() === 'change.confirm' => $this->endChange($command->params()['change'], revert: false),
             $command->name() === 'change.revert' => $this->endChange($command->params()['change'], revert: true),
             $command->name() === 'backup.runs' => ['runs' => array_values(array_filter(
@@ -659,6 +712,10 @@ final class FakeAgentClient implements AgentClient
             'fail2ban.unban' => $params + ['unbanned' => in_array($params['address'], array_column(array_column($this->fail2ban['jails'], 'banned', 'name')[$params['jail']] ?? [], 'address'), true)],
             'security.check' => self::securityFindings($params),
             'logs.policy' => $params,
+            'zimam.refresh_updates' => ['checked_at' => self::goTime(CarbonImmutable::now('UTC'))] + $this->zimam,
+            'zimam.auto_patch' => $params,
+            'zimam.upgrade' => ['from' => $this->zimam['installed'], 'to' => $params['version']],
+            'zimam.rollback' => ['from' => $this->zimam['installed'], 'to' => $this->zimam['previous'] ?? $this->zimam['installed']],
             // Let's Encrypt's certificates last 90 days.
             'cert.issue' => ['expires_at' => self::goTime(CarbonImmutable::now('UTC')->addDays(90))],
             default => [],
@@ -804,6 +861,24 @@ final class FakeAgentClient implements AgentClient
         }
         if ($command === 'system.reboot' && is_array($result) && $params['at'] !== 'now') {
             $this->systemStatus['reboot_scheduled'] = $result['scheduled_at'];
+        }
+        if ($command === 'zimam.auto_patch') {
+            $this->zimam['auto_patch'] = $params;
+        }
+        // The new release is installed with the old one kept (R07-D7); a
+        // rollback goes back to it and keeps nothing (R07-D9).
+        if ($command === 'zimam.upgrade') {
+            $minor = fn (string $v): string => implode('.', array_slice(explode('.', $v), 0, 2));
+            $from = $this->zimam['installed'];
+            $this->zimam = array_replace($this->zimam, [
+                'installed' => $params['version'], 'floor' => $params['version'], 'previous' => $from,
+                'rollback_offered' => $minor($from) === $minor($params['version']),
+                'available' => array_values(array_filter($this->zimam['available'], fn (array $r): bool => version_compare($r['version'], $params['version'], '>'))),
+            ]);
+            $this->zimamAvailable();
+        }
+        if ($command === 'zimam.rollback' && $this->zimam['previous'] !== null) {
+            $this->zimam = array_replace($this->zimam, ['installed' => $this->zimam['previous'], 'previous' => null, 'rollback_offered' => false]);
         }
         if ($command === 'system.reboot.cancel') {
             unset($this->systemStatus['reboot_scheduled']);
@@ -1123,6 +1198,18 @@ final class FakeAgentClient implements AgentClient
             }
 
             return;
+        }
+        if ($command->name() === 'zimam.upgrade' && (strlen($params['version']) > 64 || ! preg_match(ZimamUpgradeModel::VERSION_PATTERN, $params['version']))) {
+            throw new AgentValidationFailed('Invalid parameters', ['version' => 'must be a SemVer version such as 0.7.1']);
+        }
+        if ($command->name() === 'zimam.auto_patch') {
+            $errors = array_filter([
+                'window_start' => preg_match(ZimamAutoPatch::TIME_PATTERN, $params['window_start']) ? null : 'must be HH:MM, 00:00 to 23:59',
+                'window_hours' => $params['window_hours'] >= ZimamAutoPatch::MIN_HOURS && $params['window_hours'] <= ZimamAutoPatch::MAX_HOURS ? null : 'must be 1–12 hours',
+            ]);
+            if ($errors !== []) {
+                throw new AgentValidationFailed('Invalid parameters', $errors);
+            }
         }
         $time = '/^([01][0-9]|2[0-3]):[0-5][0-9]\z/';
         if ($command->name() === 'updates.auto' && $params['auto_reboot'] && ! preg_match($time, $params['reboot_time'] ?? '')) {
@@ -1498,6 +1585,7 @@ final class FakeAgentClient implements AgentClient
             str_starts_with($command->name(), 'site.') || $command->name() === 'cert.issue' => 'site:'.($params['name'] ?? ''),
             in_array($command->name(), ['db.create', 'db.drop', 'db.user', 'backup.restore'], true) => 'site:'.($params['site'] ?? ''),
             $command->name() === 'backup.run' => 'backup:'.$params['plan'],
+            in_array($command->name(), ['zimam.upgrade', 'zimam.rollback'], true) => 'upgrade',
             str_starts_with($command->name(), 'php.') && $command->name() !== 'php.default' => 'php:'.($params['version'] ?? ''),
             default => 'server',
         };
