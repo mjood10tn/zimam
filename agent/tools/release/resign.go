@@ -14,20 +14,32 @@ import (
 	"zimam/agent/internal/release"
 )
 
-// maxResignDays keeps a re-signed manifest to the 30 days a build gives it
-// (design §3).
-const maxResignDays = 30
+// maxResignDays keeps a re-signed manifest to the 45 days a build gives it
+// (design §3, OQ3).
+const maxResignDays = 45
 
 // resign gives a published release's manifest a new expiry, -days from now,
-// and signs it again (R01-D18). The directory must verify as it is, except
-// for the expiry: the signature under this key, every artifact's hash and
-// the file set. The new manifest differs from the old one only in the
-// expires value, and is verified again once written.
+// and signs it again (R01-D18, R07-D11). The directory must verify as it is,
+// except for the expiry: the signature, every artifact's hash and the file
+// set. The new manifest differs from the old one only in the expires value
+// and, with -key-id, the key it names, and is verified again once written.
+//
+// Without -keys, the manifest must already be signed by -key. With -keys
+// (a key directory, every key in it trusted) and -key-id (the id there of
+// -key), it may be signed by any of those keys, and a v2 manifest then names
+// -key-id: re-signing after a rotation. A v1 manifest names no key, and the
+// agents that read it carry only the key that signed it, so it stays v1 and
+// only that key re-signs it. With -renew-under, a manifest more than that
+// many days from its expiry is left alone (R07-D11: 30).
 func resign(args []string, stdout, stderr io.Writer) error {
 	f := flags("resign", stderr)
 	key := f.String("key", "", "")
 	days := f.Int("days", 0, "")
-	if f.Parse(args) != nil || *key == "" || *days < 1 || *days > maxResignDays || f.NArg() != 1 {
+	keysDir := f.String("keys", "", "")
+	keyID := f.String("key-id", "", "")
+	renewUnder := f.Int("renew-under", 0, "")
+	if f.Parse(args) != nil || *key == "" || *days < 1 || *days > maxResignDays || f.NArg() != 1 ||
+		(*keysDir == "") != (*keyID == "") || *renewUnder < 0 {
 		return errUsage
 	}
 	priv, err := readPrivateKey(*key)
@@ -45,13 +57,33 @@ func resign(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	keys, err := resignKeys(pub, data, sig)
+	var keys release.KeySet
+	if *keysDir == "" {
+		keys, err = resignKeys(pub, data, sig)
+	} else {
+		keys, err = loadKeys(*keysDir, false)
+	}
 	if err != nil {
 		return err
 	}
 	m, err := verifyIgnoringExpiry(keys, data, sig)
 	if err != nil {
 		return err
+	}
+	if *keyID != "" {
+		if !pub.Equal(keys[*keyID]) {
+			return fmt.Errorf("the signing key isn't %s in %s", *keyID, *keysDir)
+		}
+		switch {
+		case m.ManifestVersion >= release.ManifestV2:
+			// After verify, KeyID is the key that signed it.
+		case len(sig) != ed25519.SignatureSize || !ed25519.Verify(pub, data, sig):
+			return fmt.Errorf("release %s has a v1 manifest, which names no key: only the key that signed it may re-sign it", m.Version)
+		}
+	}
+	if left := time.Until(m.Expires); *renewUnder > 0 && left > time.Duration(*renewUnder)*24*time.Hour {
+		fmt.Fprintf(stdout, "release %s left alone: it expires %s, more than %d days away\n", m.Version, m.Expires.Format(time.RFC3339), *renewUnder)
+		return checkDir(m, dir)
 	}
 	if err := checkDir(m, dir); err != nil {
 		return err
@@ -64,6 +96,10 @@ func resign(args []string, stdout, stderr io.Writer) error {
 		return errors.New("manifest.json isn't in the form the release tool writes, so it can't be re-signed with only its expiry changed")
 	}
 	old := m.Expires
+	if *keyID != "" && m.ManifestVersion >= release.ManifestV2 {
+		m.KeyID = *keyID
+		keys = release.KeySet{*keyID: pub}
+	}
 	m.Expires = time.Now().UTC().Add(time.Duration(*days) * 24 * time.Hour).Truncate(time.Second)
 	newData, err := encodeManifest(m)
 	if err != nil {

@@ -122,7 +122,9 @@ printf '%s' "$script" >"$dist/install.sh"
 chmod 0755 "$dist/install.sh"
 
 echo "== manifest"
-expires=$(date -u -d '+30 days' +%Y-%m-%dT%H:%M:%SZ)
+# OQ3: a manifest lasts 45 days; resign.yml renews it weekly once fewer
+# than 30 are left (R07-D11).
+expires=$(date -u -d '+45 days' +%Y-%m-%dT%H:%M:%SZ)
 v2=(-key-id "$key_id" -notes-url "$base_url/tag/v$version")
 [[ -z ${MIN_UPGRADE_FROM:-} ]] || v2+=(-min-upgrade-from "$MIN_UPGRADE_FROM")
 "$work/release" manifest -version "$version" -expires "$expires" -composer "$work/composer.json" \

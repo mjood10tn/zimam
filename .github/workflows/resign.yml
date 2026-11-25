@@ -1,49 +1,64 @@
 name: resign
 
-# Gives a published release's manifest a new expiry, 30 days ahead, and signs
-# it again (R01-D18). install.sh and the agent refuse an expired manifest, so
-# without this a fresh install or a repair run of the latest release fails
-# 30 days after its build. Nothing but manifest.json and manifest.json.sig
-# changes: release resign refuses unless the release verifies as published,
-# except for its expiry, and changes no other byte of the manifest.
+# Re-signs live release manifests before they expire (R01-D18, R07-D11).
+# install.sh and the agent refuse an expired manifest, so without this a
+# fresh install, a repair run or an upgrade to a release fails 45 days after
+# it was signed (OQ3). Every Monday it re-signs every minor's latest release
+# (the signed channel's "latest") that has fewer than 30 days left, for
+# another 45 days. Dispatched by hand, it re-signs one tag whatever its time
+# left.
+#
+# Nothing but manifest.json and manifest.json.sig changes: release resign
+# refuses unless the release verifies as published, except for its expiry,
+# and changes no other byte of the manifest but expires (and key_id when it
+# re-keys). A manifest signed by another key than this environment's is
+# skipped with a warning unless the dispatch asks to re-key it: servers
+# that missed a rotation's bridge release carry only the key that signed it
+# (R07-D4), and re-keying it would strand them. See the release-keys
+# runbook.
 #
 # The job holds the signing key, so like release.yml's build job it runs
-# only Go, git, gh and GitHub's own actions pinned by commit, and restores no
-# cache. Dispatched by hand from master; the release environment waits for
-# the owner's approval.
+# only Go, git, gh, jq and GitHub's own actions pinned by commit, and
+# restores no cache. It runs in its own environment, resign, limited to the
+# default branch and without a reviewer, so the schedule doesn't wait for
+# an approval (OQ5).
 on:
+  schedule:
+    - cron: '23 4 * * 1'
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to re-sign, e.g. v0.1.0
-        required: true
+        description: Release tag to re-sign now, e.g. v0.7.1 (empty for every minor's latest)
+        required: false
         type: string
+      rekey:
+        description: Re-sign with this environment's key even a manifest another key signed
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: resign-${{ inputs.tag }}
+  group: resign
   cancel-in-progress: false
 
 jobs:
   resign:
-    environment: release
+    environment: resign
     runs-on: ubuntu-26.04
     permissions:
       contents: write
     env:
       TAG: ${{ inputs.tag }}
+      REKEY: ${{ inputs.rekey }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: check the tag and the release key
+      - name: check the release key
         run: |
-          if ! [[ $TAG =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::tag $TAG isn't v<major>.<minor>.<patch>[-<pre-release>]"
-            exit 1
-          fi
           # The key set agents carry (R07-D2): release/keys/active and a
           # committed <id>.pub for each id in it.
           ids="$(grep -Ev '^[[:space:]]*(#|$)' release/keys/active || true)"
@@ -63,44 +78,89 @@ jobs:
           cache: false
       - name: build the release tool
         run: go -C agent build -trimpath -o "$RUNNER_TEMP/release" ./tools/release
-      - name: download the release
+      - name: list the releases to re-sign
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          dist="$RUNNER_TEMP/dist"
-          mkdir "$dist"
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$dist"
-          version="$(jq -r .version "$dist/manifest.json")"
-          if [ "$TAG" != "v$version" ]; then
-            echo "::error::tag $TAG isn't v$version from manifest.json"
-            exit 1
+          list="$RUNNER_TEMP/tags"
+          if [ -n "$TAG" ]; then
+            if ! [[ $TAG =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "::error::tag $TAG isn't v<major>.<minor>.<patch>[-<pre-release>]"
+              exit 1
+            fi
+            echo "$TAG" >"$list"
+          else
+            channel="$RUNNER_TEMP/channel"
+            mkdir "$channel"
+            gh release download --repo "$GITHUB_REPOSITORY" --dir "$channel" --pattern channel.json
+            jq -r '.latest[] | "v" + .' "$channel/channel.json" | sort -u >"$list"
           fi
+          cat "$list"
       - name: re-sign
         env:
+          GH_TOKEN: ${{ github.token }}
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          # The id of the key in RELEASE_SIGNING_KEY, as in release.yml.
+          RELEASE_KEY_ID: ${{ vars.RELEASE_KEY_ID }}
         run: |
+          if [ -z "$RELEASE_KEY_ID" ]; then
+            echo "::error::the resign environment has no RELEASE_KEY_ID variable"
+            exit 1
+          fi
+          # A dispatch for one tag renews it whatever its time left.
+          renew=30
+          [ -z "$TAG" ] || renew=0
           key="$(mktemp "$RUNNER_TEMP/signing-key.XXXXXX")"
           trap 'rm -f "$key"' EXIT
           printf '%s\n' "$RELEASE_SIGNING_KEY" >"$key"
           unset RELEASE_SIGNING_KEY
-          "$RUNNER_TEMP/release" resign -key "$key" -days 30 "$RUNNER_TEMP/dist"
-      - name: verify against the committed key set
-        # Proves the secret signed for the same key the agents and install.sh
-        # carry, before anything is uploaded.
-        run: '"$RUNNER_TEMP/release" verify -keys release/keys -agent-version "${TAG#v}" "$RUNNER_TEMP/dist"'
-      - name: replace the manifest
+          : >"$RUNNER_TEMP/changed"
+          failed=0
+          while read -r tag; do
+            dist="$RUNNER_TEMP/dist/$tag"
+            mkdir -p "$dist"
+            if ! gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$dist"; then
+              echo "::error::couldn't download $tag"
+              failed=1
+              continue
+            fi
+            if [ "$tag" != "v$(jq -r .version "$dist/manifest.json")" ]; then
+              echo "::error::$tag's manifest.json is another release's"
+              failed=1
+              continue
+            fi
+            named="$(jq -r '.key_id // ""' "$dist/manifest.json")"
+            if [ "$named" != "$RELEASE_KEY_ID" ] && [ "$REKEY" != true ]; then
+              echo "::warning::$tag is signed by ${named:-a v1 key}, not $RELEASE_KEY_ID; left to expire unless re-signed by hand (runbook) or dispatched with rekey"
+              continue
+            fi
+            cp "$dist/manifest.json" "$RUNNER_TEMP/before.json"
+            if ! "$RUNNER_TEMP/release" resign -key "$key" -keys release/keys -key-id "$RELEASE_KEY_ID" \
+              -days 45 -renew-under "$renew" "$dist"; then
+              echo "::error::re-signing $tag failed"
+              failed=1
+              continue
+            fi
+            cmp -s "$RUNNER_TEMP/before.json" "$dist/manifest.json" || echo "$tag" >>"$RUNNER_TEMP/changed"
+          done <"$RUNNER_TEMP/tags"
+          exit "$failed"
+      - name: verify and replace the manifests
+        # The key is gone by now. Each re-signed release verifies against the
+        # committed key set before and after its upload; --clobber deletes
+        # the old asset first (Task 1's spike), so a failure here fails the
+        # run loudly for a re-run.
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
-            "$RUNNER_TEMP/dist/manifest.json" "$RUNNER_TEMP/dist/manifest.json.sig"
-      - name: verify what is published
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          published="$(mktemp -d "$RUNNER_TEMP/published.XXXXXX")"
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$published"
-          "$RUNNER_TEMP/release" verify -keys release/keys -agent-version "${TAG#v}" "$published"
-          cmp "$RUNNER_TEMP/dist/manifest.json" "$published/manifest.json"
-          cmp "$RUNNER_TEMP/dist/manifest.json.sig" "$published/manifest.json.sig"
-          jq -r '"expires " + .expires' "$published/manifest.json"
+          while read -r tag; do
+            dist="$RUNNER_TEMP/dist/$tag"
+            "$RUNNER_TEMP/release" verify -keys release/keys -agent-version "${tag#v}" "$dist"
+            gh release upload "$tag" --repo "$GITHUB_REPOSITORY" --clobber \
+              "$dist/manifest.json" "$dist/manifest.json.sig"
+            published="$(mktemp -d "$RUNNER_TEMP/published.XXXXXX")"
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$published"
+            "$RUNNER_TEMP/release" verify -keys release/keys -agent-version "${tag#v}" "$published"
+            cmp "$dist/manifest.json" "$published/manifest.json"
+            cmp "$dist/manifest.json.sig" "$published/manifest.json.sig"
+            echo "$tag: $(jq -r '"expires " + .expires + ", signed by " + (.key_id // "the v1 key")' "$published/manifest.json")"
+          done <"$RUNNER_TEMP/changed"
