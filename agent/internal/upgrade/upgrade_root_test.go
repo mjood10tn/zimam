@@ -20,7 +20,9 @@ func TestSwapWhileJobUnitRunsOldBinary(t *testing.T) {
 		t.Fatal("the roottest tests need root")
 	}
 	dir := t.TempDir()
-	bin := filepath.Join(dir, "zimam-swap-test")
+	// Named sleep: Ubuntu 26.04's sleep is the multi-call Rust coreutils,
+	// which picks its program by the file's name.
+	bin := filepath.Join(dir, "sleep")
 	copyOrFatal(t, "/usr/bin/sleep", bin)
 	unit := "zimam-swap-test-" + time.Now().Format("150405")
 	if out, err := exec.Command("/usr/bin/systemd-run", "--unit", unit, "--collect", bin, "5").CombinedOutput(); err != nil {
