@@ -2,7 +2,11 @@ package bootstrap
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -86,4 +90,36 @@ func TestPanelVhostStaysHTTPSWithCertRecord(t *testing.T) {
 // setupLinkScript answers zimam:setup-link with out.
 func setupLinkScript(out string) sysexec.Script {
 	return sysexec.Script{Path: "/usr/sbin/runuser", Args: []string{"-u", "zimam", "--", "/usr/bin/php8.5", "/home/zimam/panel/current/artisan", "zimam:setup-link"}, Result: sysexec.Result{Stdout: []byte(out)}}
+}
+
+// The HTTPS check trusts the panel's own lineage, not a CA pool: a test CA
+// (e2e's Pebble) issues from a root the server doesn't trust. Nginx must
+// serve that certificate, valid now and for the panel's name.
+func TestPanelHTTPSCheckMatchesLineage(t *testing.T) {
+	dir := t.TempDir()
+	mine, other := filepath.Join(dir, "mine.pem"), filepath.Join(dir, "other.pem")
+	writeCert(t, mine)
+	writeCert(t, other)
+	leaf := func(path string) tls.ConnectionState {
+		block, _ := pem.Decode([]byte(mustRead(t, path)))
+		c, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tls.ConnectionState{PeerCertificates: []*x509.Certificate{c}}
+	}
+	lineage := []byte(mustRead(t, mine))
+	at := func(d time.Duration) func() time.Time { return func() time.Time { return testNow.Add(d) } }
+	if err := servesCert(lineage, testDomain, at(time.Hour))(leaf(mine)); err != nil {
+		t.Errorf("the lineage's own certificate: %v", err)
+	}
+	for name, err := range map[string]error{
+		"another certificate": servesCert(lineage, testDomain, at(time.Hour))(leaf(other)),
+		"expired":             servesCert(lineage, testDomain, at(200*24*time.Hour))(leaf(mine)),
+		"another name":        servesCert(lineage, "evil.example.net", at(time.Hour))(leaf(mine)),
+	} {
+		if err == nil {
+			t.Errorf("%s passed", name)
+		}
+	}
 }
