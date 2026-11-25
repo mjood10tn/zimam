@@ -63,8 +63,13 @@ func (u *run) fetch(ctx context.Context, rel string) ([]byte, error) {
 	return b, nil
 }
 
-// fetchChannel downloads and verifies the latest channel (R07-D6).
+// fetchChannel downloads and verifies the latest channel (R07-D6), and
+// tries once more after a failure (retryOnce).
 func (u *run) fetchChannel(ctx context.Context) (*release.Channel, error) {
+	return retryOnce(ctx, u.Logf, func() (*release.Channel, error) { return u.fetchChannelOnce(ctx) })
+}
+
+func (u *run) fetchChannelOnce(ctx context.Context) (*release.Channel, error) {
 	data, err := u.fetch(ctx, "latest/download/channel.json")
 	if err != nil {
 		return nil, err
@@ -77,8 +82,21 @@ func (u *run) fetchChannel(ctx context.Context) (*release.Channel, error) {
 }
 
 // fetchManifest downloads and verifies the release's manifest, and
-// returns it with the SHA-256 of its bytes.
+// returns it with the SHA-256 of its bytes. It tries once more after a
+// failure (retryOnce).
 func (u *run) fetchManifest(ctx context.Context) (*release.Manifest, string, error) {
+	type signed struct {
+		m   *release.Manifest
+		sha string
+	}
+	s, err := retryOnce(ctx, u.Logf, func() (signed, error) {
+		m, sha, err := u.fetchManifestOnce(ctx)
+		return signed{m, sha}, err
+	})
+	return s.m, s.sha, err
+}
+
+func (u *run) fetchManifestOnce(ctx context.Context) (*release.Manifest, string, error) {
 	dir := "download/v" + u.to + "/"
 	data, err := u.fetch(ctx, dir+"manifest.json")
 	if err != nil {

@@ -54,6 +54,7 @@ type world struct {
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	p := paths.Paths{Root: t.TempDir()}
+	retryWait = 0 // a reader's retry (retryOnce) doesn't wait in tests
 	for _, dir := range []string{"usr/local/sbin", "var/lib/zimam/downloads", "run/zimam/locks", "home/zimam/panel/releases/" + from} {
 		if err := os.MkdirAll(filepath.Join(p.Root, dir), 0o700); err != nil {
 			t.Fatal(err)

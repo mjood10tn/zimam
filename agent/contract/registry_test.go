@@ -89,6 +89,9 @@ var designCommands = []struct {
 	// v0.7.0 upgrade commands (R07 plan, "New agent commands").
 	{"zimam.upgrade", KindJob, "upgrade", true, true},
 	{"zimam.rollback", KindJob, "upgrade", true, true},
+	{"zimam.updates", KindRead, "", false, true},
+	{"zimam.refresh_updates", KindJob, "server", true, true},
+	{"zimam.auto_patch", KindJob, "server", true, true},
 }
 
 // subjectPattern turns a §5.3 subject such as "site:<name>" or
@@ -102,8 +105,8 @@ func subjectPattern(s string) *regexp.Regexp {
 }
 
 func TestDescriptorsMatchDesign(t *testing.T) {
-	if len(designCommands) != 62 {
-		t.Fatalf("the table has %d rows, want all 18 of §5.3, v0.2.0's 6, v0.3.0's 7, v0.4.0's 6, v0.5.0's 10, v0.6.0's 13 and v0.7.0's 2", len(designCommands))
+	if len(designCommands) != 65 {
+		t.Fatalf("the table has %d rows, want all 18 of §5.3, v0.2.0's 6, v0.3.0's 7, v0.4.0's 6, v0.5.0's 10, v0.6.0's 13 and v0.7.0's 5", len(designCommands))
 	}
 	rows := map[string]int{}
 	for i, row := range designCommands {

@@ -519,3 +519,28 @@ func TestStatusReportsAutoUpdatesAndScheduledReboot(t *testing.T) {
 		t.Errorf("reboot_scheduled = %v", got.RebootScheduled)
 	}
 }
+
+// R07-D6: a newer release in the cached channel is reported, with the
+// newest patch of the installed minor; without a cache, nothing is.
+func TestStatusUpdateAvailable(t *testing.T) {
+	d := statusDeps(t, sysexec.NewFakeRunner(nginxV(t)))
+	if st := getStatus(t, d); st.UpdateAvailable != nil {
+		t.Errorf("before any check: %+v", st.UpdateAvailable)
+	}
+	if err := os.MkdirAll(d.Paths.StateDir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := (release.State{Installed: release.Installed{Version: "0.7.0"}, Floor: "0.7.0"}).Save(d.Paths); err != nil {
+		t.Fatal(err)
+	}
+	cache := `{"attempted_at":"2026-11-01T09:00:00Z","checked_at":"2026-11-01T09:00:00Z","channel":{"channel_version":1,"key_id":"dev","generated":"2026-11-01T00:00:00Z",` +
+		`"releases":[{"version":"0.7.0","artifacts":"sha256:00"},{"version":"0.7.2","artifacts":"sha256:01"},{"version":"0.8.0","artifacts":"sha256:02"}],` +
+		`"latest":{"0.7":"0.7.2","0.8":"0.8.0"}}}`
+	if err := os.WriteFile(d.Paths.ChannelCache(), []byte(cache), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	u := getStatus(t, d).UpdateAvailable
+	if u == nil || u.Newest == nil || *u.Newest != "0.8.0" || u.NewestPatch == nil || *u.NewestPatch != "0.7.2" {
+		t.Errorf("update_available = %+v", u)
+	}
+}

@@ -60,6 +60,9 @@ var limits = map[string]Limits{
 	// v0.7.0 upgrade commands (the plan's "New agent commands" table).
 	"zimam.upgrade":  {MemoryMax: "1G", RuntimeMaxSec: 1800},
 	"zimam.rollback": {MemoryMax: "1G", RuntimeMaxSec: 900},
+	// R07-D6, D10: a refresh may wait 30 s for its one retry.
+	"zimam.refresh_updates": {MemoryMax: "128M", RuntimeMaxSec: 120},
+	"zimam.auto_patch":      {MemoryMax: "64M", RuntimeMaxSec: 60},
 }
 
 // LimitsFor returns a job command's limits. Every job command has them; a

@@ -18,3 +18,16 @@ func TestZimamUpgradeParams(t *testing.T) {
 		}
 	}
 }
+
+func TestAutoPatchValidate(t *testing.T) {
+	for _, ok := range []AutoPatch{DefaultAutoPatch, {Enabled: true, WindowStart: "23:30", WindowHours: 12}, {WindowStart: "00:00", WindowHours: 1}} {
+		if err := ok.Validate(); err != nil {
+			t.Errorf("%+v: %v", ok, err)
+		}
+	}
+	for _, bad := range []AutoPatch{{WindowStart: "24:00", WindowHours: 2}, {WindowStart: "3:00", WindowHours: 2}, {WindowStart: "03:00"}, {WindowStart: "03:00", WindowHours: 13}, {Enabled: true}} {
+		if err := bad.Validate(); err == nil {
+			t.Errorf("%+v passed", bad)
+		}
+	}
+}

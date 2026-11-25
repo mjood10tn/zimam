@@ -18,6 +18,7 @@ import (
 	"zimam/agent/internal/release"
 	"zimam/agent/internal/services"
 	"zimam/agent/internal/sysexec"
+	"zimam/agent/internal/upgrade"
 )
 
 const (
@@ -57,6 +58,7 @@ func systemStatus(d sysexec.Deps) Handler {
 			ACMEDirectory:   cfg.ACMEDirectory,
 			AutoUpdates:     autoUpdates(ctx, d),
 			RebootScheduled: osupdates.ScheduledReboot(d.Paths),
+			UpdateAvailable: zimamUpdateAvailable(d, cfg),
 		}, nil
 	}
 }
@@ -220,6 +222,18 @@ func nodeStatus(ctx context.Context, d sysexec.Deps) *contract.NodeStatus {
 		st.Available = append(st.Available, contract.AvailableNode{Major: r.Major, EndOfLife: r.EndOfLife, Supported: r.SupportedOn(now), Recommended: r.Major == contract.DefaultNodeMajor})
 	}
 	return st
+}
+
+// zimamUpdateAvailable is a newer Zimam release from the cached channel
+// (R07-D6), or nil: none is newer, none was checked, or the cache can't be
+// read, which is logged and never fails the status.
+func zimamUpdateAvailable(d sysexec.Deps, cfg config.Agent) *contract.UpdateAvailable {
+	u, err := upgrade.Updates(d.Paths, cfg, release.Version)
+	if err != nil {
+		d.Logf("system.status: Zimam updates unknown: %v", err)
+		return nil
+	}
+	return u.UpdateAvailable
 }
 
 // autoUpdates is apt's automatic update settings (R06-D12, D16), or nil

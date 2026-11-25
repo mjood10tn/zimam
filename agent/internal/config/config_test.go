@@ -190,3 +190,25 @@ func TestConfigLoadMissingFile(t *testing.T) {
 		t.Errorf("Load of a missing file = %v, want ErrNotExist", err)
 	}
 }
+
+// auto_patch is absent until the owner sets it, which reads as the default,
+// off (R07-D10, OQ6); an invalid window is refused.
+func TestConfigAutoPatch(t *testing.T) {
+	p := paths.Paths{Root: t.TempDir()}
+	a := testAgent()
+	if got := a.AutoPatchSetting(); got != contract.DefaultAutoPatch || got.Enabled {
+		t.Errorf("default = %+v", got)
+	}
+	a.AutoPatch = &contract.AutoPatch{Enabled: true, WindowStart: "04:30", WindowHours: 3}
+	if err := Save(p, a); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(p)
+	if err != nil || got.AutoPatchSetting() != *a.AutoPatch {
+		t.Errorf("Load = %+v, %v", got.AutoPatch, err)
+	}
+	a.AutoPatch = &contract.AutoPatch{Enabled: true, WindowStart: "04:30", WindowHours: 13}
+	if err := Save(p, a); err == nil {
+		t.Error("a 13-hour window was saved")
+	}
+}

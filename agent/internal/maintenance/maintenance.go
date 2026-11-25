@@ -39,8 +39,8 @@ var runBudget = 18 * time.Minute
 // step ends rotationReserve before the run's budget, so the steps after it
 // still have time.
 type stepLimits struct {
-	reconcile, updates, caps, retention, keyring, fpmReload, cloudflare time.Duration
-	rotationReserve                                                     time.Duration
+	reconcile, updates, caps, retention, keyring, fpmReload, cloudflare, releases time.Duration
+	rotationReserve                                                               time.Duration
 }
 
 var limits = stepLimits{
@@ -51,6 +51,7 @@ var limits = stepLimits{
 	keyring:         3 * time.Minute,
 	fpmReload:       3 * time.Minute,
 	cloudflare:      2 * time.Minute,
+	releases:        3 * time.Minute,
 	rotationReserve: 5 * time.Minute,
 }
 
@@ -91,12 +92,17 @@ type changes struct {
 	CloudflareRefreshed bool `json:"cloudflare_refreshed,omitempty"`
 }
 
+// Releases is the release step (R07-D6, D10): the daily refresh of the
+// signed channel and the automatic patch. The upgrade package provides it,
+// which itself depends on this package; nil skips it.
+type Releases func(ctx context.Context) error
+
 // Run is one maintenance run, which never overlaps another. Its steps don't
 // depend on each other: each runs even when one before it failed, and Run
 // returns every failure. A failed keyring refresh is only logged, since the
 // installed keyring keeps working. A run that changed something writes one
 // audit entry, as cli:root.
-func Run(ctx context.Context, d sysexec.Deps, j Jobs, homes Homes, w interface{ Write(audit.Entry) error }) error {
+func Run(ctx context.Context, d sysexec.Deps, j Jobs, homes Homes, w interface{ Write(audit.Entry) error }, releases Releases) error {
 	start := d.Now()
 	// The budget starts here, so a wait for the lock counts against it: the
 	// wait and the run together stay under the unit's TimeoutStartSec.
@@ -188,6 +194,16 @@ func Run(ctx context.Context, d sysexec.Deps, j Jobs, homes Homes, w interface{ 
 	cancel()
 	if err != nil {
 		errs = append(errs, fmt.Errorf("refreshing Cloudflare's ranges: %w", err))
+	}
+	// Last: an automatic patch's job restarts the agent; it runs in its own
+	// unit and audits itself, so it isn't one of this run's changes.
+	if releases != nil {
+		sctx, cancel = step(runCtx, limits.releases)
+		err = releases(sctx)
+		cancel()
+		if err != nil {
+			errs = append(errs, fmt.Errorf("checking Zimam's releases: %w", err))
+		}
 	}
 	err = errors.Join(errs...)
 	if len(c.RestoredConfigs) == 0 && len(c.RevertedChanges) == 0 && c.ReconciledJobs == 0 && !c.KeyringRefreshed && len(c.DeletedArchives) == 0 && c.PrunedJobs == 0 && len(c.RotationTimeouts) == 0 && len(c.ReloadedPHP) == 0 && !c.CloudflareRefreshed {
