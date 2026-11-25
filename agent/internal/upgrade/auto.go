@@ -93,6 +93,11 @@ func Refresh(ctx context.Context, d Deps) (contract.ZimamUpdatesResult, error) {
 	}
 	u := &run{Deps: d}
 	channel, err := u.fetchChannel(ctx)
+	// A replayed older channel would hide newer releases (it can never
+	// install an older one: the floor): keep the newer one cached.
+	if err == nil && c.Channel != nil && channel.Generated.Before(c.Channel.Generated) {
+		err = fmt.Errorf("the release channel served was generated %s, before the one this server has (%s)", channel.Generated.Format(time.RFC3339), c.Channel.Generated.Format(time.RFC3339))
+	}
 	now := d.Now().UTC()
 	c.AttemptedAt, c.Error = now, ""
 	if errors.Is(err, release.ErrBadChannelSignature) {
