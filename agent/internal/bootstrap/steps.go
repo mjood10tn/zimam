@@ -469,6 +469,14 @@ func (r *run) siteApply(ctx context.Context) error {
 	if err := php.ApplyFPM(ctx, d, v); err != nil {
 		return err
 	}
+	// Once the panel has had a certificate (its record), a missing lineage
+	// doesn't turn it back to HTTP: the vhost stays until certApply gets
+	// a certificate again (R07-D16). Only an install that never had one,
+	// or has no vhost yet, gets the HTTP vhost.
+	if !r.certExists() && exists(p.CertRecord("panel")) && exists(p.NginxPanelAvailable()) {
+		d.Logf("Keeping the panel's vhost: its certificate record exists, so the next step gets the certificate back")
+		return nil
+	}
 	vhost, err := r.panelVhost(r.certExists())
 	if err != nil {
 		return err

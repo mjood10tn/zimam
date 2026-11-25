@@ -34,6 +34,8 @@ for pem in "$split"/*.pem; do
 done
 
 cd "$E2E_ROOT/e2e/browser" || exit
-npm ci --no-audit --no-fund
+# No package's install script runs here (R07-D16); the browser comes from
+# playwright install below.
+npm ci --ignore-scripts --no-audit --no-fund
 npx playwright install --with-deps chromium
 E2E_WORK=$E2E_WORK E2E_DOMAIN=$E2E_DOMAIN E2E_TARGET=$E2E_TARGET npx playwright test "$@"

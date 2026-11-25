@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\EnforcePanelIpAllowlist;
+use App\Http\Middleware\ForbidFraming;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -22,6 +23,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // setup page and Livewire's update requests included; only the
         // hooks, which authenticate by signature or token, are exempt (OQ2).
         $middleware->prepend(EnforcePanelIpAllowlist::class);
+        $middleware->append(ForbidFraming::class);
         // The client's address is the TCP peer as Nginx passes it, rewritten
         // by realip only in Cloudflare mode; no proxy header is ever read
         // (R06-D8, global rule 10).

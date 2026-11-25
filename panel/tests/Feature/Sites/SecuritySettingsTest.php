@@ -137,6 +137,7 @@ final class SecuritySettingsTest extends TestCase
             ->fillForm(['password_protection' => true, 'users' => [['username' => 'alice', 'password' => 'correct horse']]])
             ->call('save')
             ->assertHasNoFormErrors();
+        $this->trackToTheEnd(AgentJob::sole());
 
         $user = SiteBasicAuthUser::sole();
         $this->assertSame('alice', $user->username);
@@ -145,7 +146,6 @@ final class SecuritySettingsTest extends TestCase
         $this->assertSame(['cost' => 12], password_get_info($user->password_hash)['options']);
 
         // Left empty for a user who has one, the password stays as it was.
-        $this->trackToTheEnd(AgentJob::sole());
         Livewire::test(SecurityTab::class, ['site' => $site->fresh()])
             ->assertFormSet(['users.0.username' => 'alice', 'users.0.password' => null])
             ->call('save')
@@ -265,6 +265,27 @@ final class SecuritySettingsTest extends TestCase
         $this->assertSame(['203.0.113.0/24', '2001:db8::/32'], $settings->ip_deny);
         $this->assertSame([], $settings->ip_allow);
         $this->assertTrue($settings->force_https);
+    }
+
+    /**
+     * The users are stored once the agent has written them to htpasswd, like
+     * the other settings (R07-D15): a failed apply leaves the stored ones,
+     * which are what the server still has.
+     */
+    public function testBasicAuthUsersStoredOnlyAfterSuccess(): void
+    {
+        $site = $this->site();
+        $form = ['password_protection' => true, 'users' => [['username' => 'alice', 'password' => 'correct horse']]];
+        $this->agent->scriptJob('site.security', ['running', 'failed'], message: 'configuration test failed');
+        Livewire::test(SecurityTab::class, ['site' => $site])->fillForm($form)->call('save')->assertHasNoFormErrors();
+        $this->assertSame(0, SiteBasicAuthUser::count(), 'stored before the agent applied them');
+        $this->trackToTheEnd(AgentJob::sole());
+        $this->assertSame(0, SiteBasicAuthUser::count(), 'stored although the apply failed');
+
+        $this->agent->scriptJob('site.security', ['running', 'succeeded']);
+        Livewire::test(SecurityTab::class, ['site' => $site->fresh()])->fillForm($form)->call('save')->assertHasNoFormErrors();
+        $this->trackToTheEnd(AgentJob::query()->latest('id')->first());
+        $this->assertSame('alice', SiteBasicAuthUser::sole()->username);
     }
 
     /** A failed apply leaves the stored settings as they were and shows why. */

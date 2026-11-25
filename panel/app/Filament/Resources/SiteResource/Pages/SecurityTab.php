@@ -28,7 +28,6 @@ use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
 use Filament\Support\Exceptions\Halt;
 use Illuminate\Contracts\View\View;
-use Illuminate\Support\Facades\DB;
 use Livewire\Component;
 
 /**
@@ -199,7 +198,7 @@ class SecurityTab extends Component implements HasActions, HasSchemas
             users: $users,
         );
         try {
-            app(SubmitAgentCommand::class)->run($command, $this->site);
+            $job = app(SubmitAgentCommand::class)->run($command, $this->site);
         } catch (Halt) {
             return;
         } catch (AgentValidationFailed $e) {
@@ -218,7 +217,12 @@ class SecurityTab extends Component implements HasActions, HasSchemas
             return;
         }
         if ($protect) {
-            $this->storeUsers($users);
+            // Stored by the outcome once the agent has written htpasswd (R07-D15).
+            SiteBasicAuthUser::holdForJob($job, $users);
+            // The typed passwords leave the page's state.
+            foreach (array_keys($this->data['users'] ?? []) as $key) {
+                $this->data['users'][$key]['password'] = null;
+            }
         }
         $this->site->update(['last_error' => null]);
         Notification::make()->title(__('zimam.security.submitted', ['name' => $this->site->name]))->body(__('zimam.php.submitted_body'))->success()->send();
@@ -246,16 +250,6 @@ class SecurityTab extends Component implements HasActions, HasSchemas
         }
 
         return $users;
-    }
-
-    /** @param list<array{username: string, password_hash: string}> $users */
-    private function storeUsers(array $users): void
-    {
-        DB::transaction(function () use ($users): void {
-            $this->site->basicAuthUsers()->delete();
-            $this->site->basicAuthUsers()->createMany($users);
-        });
-        $this->mount();
     }
 
     public function render(): View

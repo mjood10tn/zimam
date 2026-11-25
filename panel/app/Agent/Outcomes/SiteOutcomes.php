@@ -7,6 +7,7 @@ use App\Agent\AgentJobStatus;
 use App\Agent\JobOutcomes;
 use App\Models\AgentJob;
 use App\Models\Site;
+use App\Models\SiteBasicAuthUser;
 use App\Models\SiteCredential;
 use Illuminate\Support\Facades\DB;
 
@@ -57,6 +58,7 @@ final class SiteOutcomes
             if (! $site instanceof Site) {
                 return;
             }
+            SiteBasicAuthUser::storeHeld($job, $site, $status->status === AgentJob::SUCCEEDED);
             if ($status->status !== AgentJob::SUCCEEDED) {
                 $site->update(['last_error' => $status->status === AgentJob::CANCELLED ? __('zimam.security.cancelled') : $status->message]);
 

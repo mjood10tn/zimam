@@ -112,6 +112,10 @@ class Setup extends SimplePage
         $this->abortUnlessUsable($token);
 
         $user = DB::transaction(function () use ($data, $token): User {
+            // First, so a request that lost the race changes nothing.
+            if (! $token->consume()) {
+                $this->abortUnlessUsable(null);
+            }
             $user = User::query()->first();
             if ($user === null) {
                 $user = User::query()->create([
@@ -133,7 +137,6 @@ class Setup extends SimplePage
                 ])->save();
                 DB::table('sessions')->where('user_id', $user->getKey())->delete();
             }
-            $token->markUsed();
 
             return $user;
         });

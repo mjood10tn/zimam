@@ -44,8 +44,19 @@ func panelSetupLink(args []string, stdin io.Reader, stdout, stderr io.Writer) in
 	return setupLink(ctx, d, audit.Writer{Paths: p}, args, stdout, stderr)
 }
 
-// setupLink runs zimam:setup-link as zimam and prints its output as it
-// is. The audit entry records the flag and the outcome, never the link.
+// panelHTTPS checks that the panel answers over HTTPS, as an upgrade's
+// health check does; tests replace it.
+var panelHTTPS = func(ctx context.Context, d sysexec.Deps) error {
+	if _, err := os.Stat(d.Paths.LetsEncryptCert("zimam-panel")); err != nil {
+		return fmt.Errorf("the panel has no certificate yet (%w); run zimam-agent bootstrap --repair", err)
+	}
+	return bootstrap.PanelAnswers(ctx, d)
+}
+
+// setupLink checks that the panel answers over HTTPS, then runs
+// zimam:setup-link as zimam and prints the link and the allowlist line
+// that passed SetupLink's checks (R07-D16). The audit entry records the
+// flag and the outcome, never the link.
 func setupLink(ctx context.Context, d sysexec.Deps, w audit.Writer, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("panel setup-link", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -55,7 +66,13 @@ func setupLink(ctx context.Context, d sysexec.Deps, w audit.Writer, args []strin
 		return exitUsage
 	}
 	start := d.Now()
-	out, _, err := bootstrap.SetupLink(ctx, d, *clear)
+	var out []byte
+	err := panelHTTPS(ctx, d)
+	if err != nil {
+		err = fmt.Errorf("the panel doesn't answer over HTTPS, so a setup link wouldn't open: %w", err)
+	} else {
+		out, _, err = bootstrap.SetupLink(ctx, d, *clear)
+	}
 	outcome := "ok"
 	if err != nil {
 		outcome = "error:" + string(contract.ErrInternal)

@@ -188,7 +188,16 @@ jobs:
         # (install.sh included).
         env:
           TAG: ${{ github.ref_name }}
-        run: go -C agent run ./tools/release verify -keys ../release/keys -agent-version "${TAG#v}" ../dist
+        run: |
+          # verify checks the channel only when there is one; a release
+          # always publishes it (R07-D6, R07-D16).
+          for f in channel.json channel.json.sig; do
+            if [ ! -s "dist/$f" ]; then
+              echo "::error::dist has no $f"
+              exit 1
+            fi
+          done
+          go -C agent run ./tools/release verify -keys ../release/keys -agent-version "${TAG#v}" ../dist
       - name: publish the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
