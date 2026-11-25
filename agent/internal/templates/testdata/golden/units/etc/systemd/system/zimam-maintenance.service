@@ -8,3 +8,9 @@ ExecStart=/usr/local/sbin/zimam-agent maintenance
 # Longer than a keyring refresh and apt's lock wait together; a hung run
 # would otherwise block every later one.
 TimeoutStartSec=20min
+# Only what doesn't get in its way (R07-D17): it runs the helper as other
+# users, deletes root's logs and starts job units.
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+LockPersonality=yes
