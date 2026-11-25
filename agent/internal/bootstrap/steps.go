@@ -46,6 +46,7 @@ func (r *run) steps() []Step {
 		{"panel-certificate", r.certDone, r.certApply},
 		{"units", r.unitsDone, r.unitsApply},
 		{"log-policy", r.logsDone, r.logsApply},
+		{"site-templates", r.siteTemplatesDone, r.siteTemplatesApply},
 		// The link is the run's output, so this step always runs. A new
 		// link only replaces unused ones; an admin's password and 2FA
 		// change only when someone opens it.

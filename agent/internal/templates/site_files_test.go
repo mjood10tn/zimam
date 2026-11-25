@@ -30,7 +30,7 @@ func TestSiteVhostStaticOrPHP(t *testing.T) {
 
 	php := mustRender(t, "nginx/site.conf", SiteVhost{Name: "shop", Domain: "shop.example.com", PHPVersion: "8.4"})
 	contains(t, "a PHP vhost", php, "    index index.php index.html;\n", "        try_files $uri $uri/ /index.php?$query_string;\n",
-		"    location ~ \\.php$ {\n        fastcgi_pass unix:/run/php/zimam-shop-8.4.sock;\n        include fastcgi_params;\n"+
+		"    location ~ \\.php$ {\n        try_files $uri =404;\n        fastcgi_pass unix:/run/php/zimam-shop-8.4.sock;\n        include fastcgi_params;\n"+
 			"        fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;\n        fastcgi_param DOCUMENT_ROOT $realpath_root;\n    }\n")
 }
 
@@ -72,7 +72,7 @@ func TestSecurityConfDefaults(t *testing.T) {
 func TestSitePool(t *testing.T) {
 	out := mustRender(t, "php/site-pool.conf", SitePool{Name: "shop", PHPVersion: "8.4"})
 	contains(t, "the pool", out, "[zimam-shop]\n", "user = s_shop\n", "group = s_shop\n", "listen = /run/php/zimam-shop-8.4.sock\n",
-		"listen.owner = s_shop\n", "listen.group = www-data\n", "listen.mode = 0660\n", "pm = ondemand\n",
+		"listen.owner = root\n", "listen.group = www-data\n", "listen.mode = 0660\n", "pm = ondemand\n",
 		"php_admin_value[error_log] = /home/s_shop/logs/php-error.log\n", "php_admin_value[session.save_path] = /home/s_shop/tmp\n")
 	lacks(t, "the default pool", out, "open_basedir", "disable_functions")
 	out = mustRender(t, "php/site-pool.conf", SitePool{Name: "shop", PHPVersion: "8.4", BlockRiskyFunctions: true, RestrictToSiteFolder: true})

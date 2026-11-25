@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -299,7 +300,9 @@ func newEnv(t *testing.T) *env {
 	for _, v := range []contract.PHPVersion{"8.4", "8.5"} {
 		writeFile(t, e.p.PHPFPMBinary(v), "")
 	}
-	writeFile(t, e.p.EtcGroup(), "root:x:0:\nwww-data:x:33:\n")
+	// www-data's group is the test's own, so security.conf and htpasswd can
+	// be given to it.
+	writeFile(t, e.p.EtcGroup(), "root:x:0:\nwww-data:x:"+strconv.Itoa(os.Getgid())+":\n")
 	writeFile(t, e.p.EtcPasswd(), "root:x:0:0:root:/root:/bin/bash\nwww-data:x:33:33:www-data:/var/www:/usr/sbin/nologin\nnobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin\n")
 	for _, s := range []sysexec.Script{
 		{Path: "/usr/sbin/groupadd", Args: []string{"-g", "1000", "s_shop"}},

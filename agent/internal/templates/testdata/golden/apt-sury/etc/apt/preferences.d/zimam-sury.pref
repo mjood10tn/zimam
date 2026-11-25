@@ -3,3 +3,8 @@
 Package: php*
 Pin: origin "packages.sury.org"
 Pin-Priority: 900
+
+# sury's other packages (libgd3, libpcre3, ...) never replace Ubuntu's.
+Package: *
+Pin: origin "packages.sury.org"
+Pin-Priority: 100

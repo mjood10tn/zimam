@@ -506,9 +506,13 @@ func ensureVhost(ctx context.Context, d sysexec.Deps, st State) error {
 	if err := os.MkdirAll(d.Paths.SiteNginxDir(st.Name), 0o755); err != nil {
 		return err
 	}
+	gid, err := groupID(d.Paths.EtcGroup(), "www-data")
+	if err != nil {
+		return err
+	}
 	d.Logf("Writing %s's vhost and security settings, then running nginx -t", st.Name)
 	return nginx.ApplySite(ctx, d, []configtx.Change{
-		configtx.RootFile(secPath, secConf, 0o644),
+		securityConf(d, st.Name, secConf, gid),
 		configtx.RootFile(avail, vhost, 0o644),
 	}, nginx.Link{Path: enabled, Target: avail})
 }

@@ -180,8 +180,9 @@ func TestSecurityAppliesAndStores(t *testing.T) {
 	if !securityEqual(st.Security, want) {
 		t.Errorf("state = %+v, want %+v", st.Security, want)
 	}
-	if conf := string(e.read(e.p.SiteSecurityConf("shop"))); !strings.Contains(conf, `max-age=31536000; includeSubDomains`) {
-		t.Errorf("security.conf has no HSTS header:\n%s", conf)
+	// HSTS is in the vhost's HTTPS server (R07-D14).
+	if vhost := string(e.read(e.p.NginxSiteAvailable("shop"))); !strings.Contains(vhost, `max-age=31536000; includeSubDomains`) {
+		t.Errorf("the vhost has no HSTS header:\n%s", vhost)
 	}
 	if pool := string(e.read(e.p.PHPPool("8.4", "shop"))); !strings.Contains(pool, "open_basedir") || strings.Contains(pool, "disable_functions") {
 		t.Errorf("pool =\n%s", pool)
@@ -205,7 +206,7 @@ func TestSecurityAppliesAndStores(t *testing.T) {
 	if err := ensureVhost(context.Background(), e.d, st); err != nil {
 		t.Fatal(err)
 	}
-	if conf := string(e.read(e.p.SiteSecurityConf("shop"))); !strings.Contains(conf, "allow 192.0.2.0/24;") || !strings.Contains(conf, "max-age=31536000") {
+	if conf := string(e.read(e.p.SiteSecurityConf("shop"))); !strings.Contains(conf, "allow 192.0.2.0/24;") || !strings.Contains(string(e.read(e.p.NginxSiteAvailable("shop"))), "max-age=31536000") {
 		t.Errorf("ensureVhost dropped the settings:\n%s", conf)
 	}
 }
@@ -324,4 +325,28 @@ func TestSecuritySaveCorrectsHtpasswdGroup(t *testing.T) {
 	if allApplied([]configtx.Change{wrong}) {
 		t.Error("allApplied = true for a file whose owner differs from the wanted one")
 	}
+}
+
+// security.conf is root:www-data 0640 like htpasswd (R07-D14): Nginx reads
+// it, site users don't, so a site can't learn another's IP rules. Provision
+// and site.security both write it so.
+func TestSecurityConfMode0640(t *testing.T) {
+	e := securityEnv(t) // provisions shop
+	check := func(when string) {
+		t.Helper()
+		fi, err := os.Stat(e.p.SiteSecurityConf("shop"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode().Perm() != 0o640 || int(fi.Sys().(*syscall.Stat_t).Gid) != os.Getgid() {
+			t.Errorf("after %s: security.conf mode %o group %d, want 0640 and www-data's (%d)", when, fi.Mode().Perm(), fi.Sys().(*syscall.Stat_t).Gid, os.Getgid())
+		}
+	}
+	check("provision")
+	p := defaults()
+	p.HeadersPreset = !p.HeadersPreset
+	if _, err := e.secure(p); err != nil {
+		t.Fatal(err)
+	}
+	check("site.security")
 }

@@ -3,7 +3,9 @@ server {
     listen 80;
     listen [::]:80;
     server_name {{safe .Domain}};{{template "nginx/site.conf logs" .}}
-{{if and .HTTPS .ForceHTTPS -}}
+{{- /* With a certificate, a password-protected site redirects too, so its
+password never crosses HTTP (R07-D14). */}}
+{{if and .HTTPS (or .ForceHTTPS .PasswordProtection) -}}
 {{template "nginx/site.conf acme"}}
 
     location / {
@@ -23,6 +25,9 @@ server {
     ssl_certificate     /etc/letsencrypt/live/zimam-{{safe .Name}}/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/zimam-{{safe .Name}}/privkey.pem;
     include /etc/nginx/zimam/tls.conf;
+{{- if .HSTSMaxAge}}
+    add_header Strict-Transport-Security "max-age={{.HSTSMaxAge}}{{if .HSTSIncludeSubdomains}}; includeSubDomains{{end}}" always;
+{{- end}}
 {{template "nginx/site.conf app" .}}}
 {{end -}}
 
@@ -75,6 +80,7 @@ releases/<r> is the site's own. */}}
 {{- if .PHPVersion}}
 
     location ~ \.php$ {
+        try_files $uri =404;
         fastcgi_pass unix:/run/php/zimam-{{safe .Name}}-{{safe .PHPVersion}}.sock;
         include fastcgi_params;
         fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;

@@ -15,7 +15,9 @@ import (
 	"syscall"
 
 	"zimam/agent/contract"
+	"zimam/agent/internal/config"
 	"zimam/agent/internal/configtx"
+	"zimam/agent/internal/logpolicy"
 	"zimam/agent/internal/nginx"
 	"zimam/agent/internal/php"
 	"zimam/agent/internal/sysexec"
@@ -81,13 +83,11 @@ func securityData(st State) (templates.SiteSecurity, error) {
 		return templates.SiteSecurity{}, err
 	}
 	return templates.SiteSecurity{
-		Name:                  st.Name,
-		HeadersPreset:         st.Security.HeadersPreset,
-		HSTSMaxAge:            contract.HSTSMaxAge(st.Security.HSTSMaxAge),
-		HSTSIncludeSubdomains: st.Security.HSTSIncludeSubdomains,
-		IPDeny:                deny,
-		IPAllow:               allow,
-		PasswordProtection:    st.Security.PasswordProtection,
+		Name:               st.Name,
+		HeadersPreset:      st.Security.HeadersPreset,
+		IPDeny:             deny,
+		IPAllow:            allow,
+		PasswordProtection: st.Security.PasswordProtection,
 	}, nil
 }
 
@@ -104,6 +104,8 @@ func siteFiles(d sysexec.Deps, st State) (secConf, vhost, pool []byte, err error
 	https := exists(d.Paths.LetsEncryptCert("zimam-" + string(st.Name)))
 	vhost, err = templates.Render("nginx/site.conf", templates.SiteVhost{
 		Name: st.Name, Domain: st.Domain, PHPVersion: st.PHPVersion, HTTPS: https, ForceHTTPS: https && st.Security.ForceHTTPS,
+		HSTSMaxAge: contract.HSTSMaxAge(st.Security.HSTSMaxAge), HSTSIncludeSubdomains: st.Security.HSTSIncludeSubdomains,
+		PasswordProtection: st.Security.PasswordProtection,
 	})
 	if err != nil {
 		return nil, nil, nil, err
@@ -153,7 +155,7 @@ func ApplySecurity(ctx context.Context, d sysexec.Deps, p contract.SiteSecurityP
 		htpasswd = configtx.Change{Path: htpasswd.Path, Content: content, Mode: 0o640, UID: -1, GID: gid}
 	}
 	changes := []configtx.Change{
-		configtx.RootFile(d.Paths.SiteSecurityConf(p.Name), secConf, 0o644),
+		securityConf(d, p.Name, secConf, gid),
 		htpasswd,
 		configtx.RootFile(d.Paths.NginxSiteAvailable(p.Name), vhost, 0o644),
 	}
@@ -172,6 +174,56 @@ func ApplySecurity(ctx context.Context, d sysexec.Deps, p contract.SiteSecurityP
 	}
 	d.Logf("%s's security settings apply", p.Name)
 	return contract.SiteSecurityResult{Name: p.Name}, nil
+}
+
+// securityConf is the change that writes a site's security.conf, root:www-data
+// 0640 like htpasswd (R07-D14): Nginx reads it, site users don't.
+func securityConf(d sysexec.Deps, name contract.SiteName, content []byte, wwwData int) configtx.Change {
+	return configtx.Change{Path: d.Paths.SiteSecurityConf(name), Content: content, Mode: 0o640, UID: -1, GID: wwwData}
+}
+
+// Rerender writes a site's vhost, security.conf, pool and log rules from
+// this release's templates and records templates.Version in its state file
+// (R07-D12). It holds the site's subject lock, so no site job runs
+// meanwhile, and tests the files as site.security does: a failed test puts
+// every file back and leaves the state file as it was.
+func Rerender(ctx context.Context, d sysexec.Deps, name contract.SiteName) error {
+	unlock, err := sysexec.Lock(ctx, d.Paths.SubjectLock("site_"+string(name)))
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	st, err := Load(d.Paths, name)
+	if err != nil {
+		return err
+	}
+	secConf, vhost, pool, err := siteFiles(d, st)
+	if err != nil {
+		return err
+	}
+	gid, err := groupID(d.Paths.EtcGroup(), "www-data")
+	if err != nil {
+		return err
+	}
+	changes := []configtx.Change{securityConf(d, name, secConf, gid), configtx.RootFile(d.Paths.NginxSiteAvailable(name), vhost, 0o644)}
+	if pool != nil {
+		changes = append(changes, configtx.RootFile(d.Paths.PHPPool(st.PHPVersion, name), pool, 0o644))
+	}
+	d.Logf("Re-rendering %s's files from template version %d to %d", name, st.TemplateVersion, templates.Version)
+	if err := applySecurityFiles(ctx, d, st, changes); err != nil {
+		return err
+	}
+	return logpolicy.WithLock(ctx, d.Paths, func() error {
+		cfg, err := config.Load(d.Paths)
+		if err != nil {
+			return err
+		}
+		if err := logpolicy.ApplySite(ctx, d, name, st.Type, cfg.LogRetentionDays); err != nil {
+			return err
+		}
+		st.TemplateVersion = templates.Version
+		return Save(d.Paths, st)
+	})
 }
 
 // applySecurityFiles is ApplySecurity's transaction and reloads.

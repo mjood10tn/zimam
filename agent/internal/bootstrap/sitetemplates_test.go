@@ -1,0 +1,114 @@
+package bootstrap
+
+import (
+	"context"
+	"os"
+	"slices"
+	"strconv"
+	"testing"
+
+	"zimam/agent/contract"
+	"zimam/agent/internal/sites"
+	"zimam/agent/internal/sysexec"
+	"zimam/agent/internal/templates"
+)
+
+// installedWithSites is an installed server with a static site per name, at
+// template version v, whose vhost holds "old".
+func installedWithSites(t *testing.T, v int, names ...contract.SiteName) *world {
+	t.Helper()
+	w := newWorld(t)
+	w.mustRun(opts())
+	mustWrite(t, w.p.EtcGroup(), "root:x:0:\nwww-data:x:"+strconv.Itoa(os.Getgid())+":\n")
+	for _, n := range names {
+		st := sites.State{Name: n, Domain: contract.Domain(string(n) + ".example.com"), Type: contract.SiteStatic, TemplateVersion: v, Security: sites.DefaultSecurity()}
+		if err := sites.Save(w.p, st); err != nil {
+			t.Fatal(err)
+		}
+		mustWrite(t, w.p.NginxSiteAvailable(n), "old")
+	}
+	return w
+}
+
+func templateVersion(t *testing.T, w *world, name contract.SiteName) int {
+	t.Helper()
+	st, err := sites.Load(w.p, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st.TemplateVersion
+}
+
+// R07-D12: a repair re-renders every site below the newest security
+// template version, so an upgrade's template fixes reach existing sites.
+func TestRepairRerendersSitesBelowSecurityVersion(t *testing.T) {
+	w := installedWithSites(t, 1, "shop")
+	entries := len(w.auditEntries())
+	if _, err := w.b.Run(context.Background(), Options{Repair: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.auditedSteps(entries); !slices.Equal(got, []string{"site-templates"}) {
+		t.Fatalf("the repair applied %q, want site-templates", got)
+	}
+	if v := templateVersion(t, w, "shop"); v != templates.Version {
+		t.Errorf("template_version = %d, want %d", v, templates.Version)
+	}
+	if vhost := mustRead(t, w.p.NginxSiteAvailable("shop")); vhost == "old" {
+		t.Error("the vhost wasn't re-rendered")
+	}
+	if fi, err := os.Stat(w.p.SiteSecurityConf("shop")); err != nil || fi.Mode().Perm() != 0o640 {
+		t.Errorf("security.conf: %v, %v; want it written 0640", fi, err)
+	}
+	if _, err := os.Stat(w.p.SiteLogrotateConf("shop")); err != nil {
+		t.Errorf("the site's log rules weren't written: %v", err)
+	}
+	// Converged: the next repair has nothing to do.
+	entries = len(w.auditEntries())
+	if _, err := w.b.Run(context.Background(), Options{Repair: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.auditedSteps(entries); len(got) != 0 {
+		t.Errorf("a second repair applied %q", got)
+	}
+}
+
+// A template change that isn't security's waits for v1.1's diff and apply
+// (OQ1): a site at or above the security version keeps its files.
+func TestRepairLeavesNonSecurityChanges(t *testing.T) {
+	defer func(v int) { securityVersion = v }(securityVersion)
+	securityVersion = 2
+	w := installedWithSites(t, 3, "shop")
+	if _, err := w.b.Run(context.Background(), Options{Repair: true}); err != nil {
+		t.Fatal(err)
+	}
+	if v := templateVersion(t, w, "shop"); v != 3 {
+		t.Errorf("template_version = %d, want 3 kept", v)
+	}
+	if vhost := mustRead(t, w.p.NginxSiteAvailable("shop")); vhost != "old" {
+		t.Errorf("the vhost was re-rendered for a change that isn't security's:\n%s", vhost)
+	}
+}
+
+// A site whose new files fail nginx -t gets its old files back and keeps
+// its version, for the next repair to try; the other sites and the repair
+// go on, so one site can't fail an upgrade.
+func TestRerenderFailureRestoresSite(t *testing.T) {
+	w := installedWithSites(t, 1, "blog", "shop")
+	failed := false
+	w.sys.fail = func(c sysexec.Cmd) error {
+		if c.Path == "/usr/sbin/nginx" && !failed {
+			failed = true // blog's test, the first
+			return &sysexec.ExitError{Path: c.Path, Code: 1, Stderr: []byte("emerg")}
+		}
+		return nil
+	}
+	if _, err := w.b.Run(context.Background(), Options{Repair: true}); err != nil {
+		t.Fatalf("one site's failure failed the repair: %v", err)
+	}
+	if vhost := mustRead(t, w.p.NginxSiteAvailable("blog")); vhost != "old" || templateVersion(t, w, "blog") != 1 {
+		t.Errorf("blog: vhost %q at version %d; want its old vhost back at 1", vhost, templateVersion(t, w, "blog"))
+	}
+	if templateVersion(t, w, "shop") != templates.Version {
+		t.Error("shop wasn't re-rendered after blog failed")
+	}
+}

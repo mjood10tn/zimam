@@ -43,18 +43,21 @@ type SiteVhost struct {
 	PHPVersion contract.PHPVersion // empty for a static site
 	HTTPS      bool                // the site's certificate exists
 	ForceHTTPS bool                // the HTTP server redirects (§9.6); only with HTTPS
+	// HSTS goes in the HTTPS server only, and password protection makes
+	// the HTTP server redirect once there is one (R07-D14).
+	HSTSMaxAge            contract.HSTSMaxAge // 0 is off
+	HSTSIncludeSubdomains bool
+	PasswordProtection    bool
 }
 
 // SiteSecurity fills nginx/security.conf (§9.6). IP entries are the parsed
 // prefixes, never the raw input (D21).
 type SiteSecurity struct {
-	Name                  contract.SiteName // names the htpasswd file
-	HeadersPreset         bool
-	HSTSMaxAge            contract.HSTSMaxAge // 0 is off
-	HSTSIncludeSubdomains bool
-	IPDeny                []netip.Prefix
-	IPAllow               []netip.Prefix // when not empty, everyone else is denied
-	PasswordProtection    bool
+	Name               contract.SiteName // names the htpasswd file
+	HeadersPreset      bool
+	IPDeny             []netip.Prefix
+	IPAllow            []netip.Prefix // when not empty, everyone else is denied
+	PasswordProtection bool
 }
 
 // Htpasswd fills nginx/htpasswd (§9.6): one "username:bcrypt hash" line per

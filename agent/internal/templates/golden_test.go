@@ -138,12 +138,12 @@ var goldenCases = map[string][]goldenFile{
 	// redirect: every HSTS max-age with and without include_subdomains,
 	// the header preset off, an allow list, a deny list and both, password
 	// protection, and each pool setting alone and together.
-	"security-hsts-86400":                 secured(SiteSecurity{HeadersPreset: true, HSTSMaxAge: 86400}, SitePool{}),
-	"security-hsts-86400-subdomains":      secured(SiteSecurity{HeadersPreset: true, HSTSMaxAge: 86400, HSTSIncludeSubdomains: true}, SitePool{}),
-	"security-hsts-2592000":               secured(SiteSecurity{HeadersPreset: true, HSTSMaxAge: 2592000}, SitePool{}),
-	"security-hsts-2592000-subdomains":    secured(SiteSecurity{HeadersPreset: true, HSTSMaxAge: 2592000, HSTSIncludeSubdomains: true}, SitePool{}),
-	"security-hsts-31536000":              secured(SiteSecurity{HeadersPreset: true, HSTSMaxAge: 31536000}, SitePool{}),
-	"security-hsts-31536000-subdomains":   secured(SiteSecurity{HeadersPreset: true, HSTSMaxAge: 31536000, HSTSIncludeSubdomains: true}, SitePool{}),
+	"security-hsts-86400":                 hsts(86400, false),
+	"security-hsts-86400-subdomains":      hsts(86400, true),
+	"security-hsts-2592000":               hsts(2592000, false),
+	"security-hsts-2592000-subdomains":    hsts(2592000, true),
+	"security-hsts-31536000":              hsts(31536000, false),
+	"security-hsts-31536000-subdomains":   hsts(31536000, true),
 	"security-headers-off":                secured(SiteSecurity{}, SitePool{}),
 	"security-ip-allow":                   secured(SiteSecurity{HeadersPreset: true, IPAllow: testAllow}, SitePool{}),
 	"security-ip-deny":                    secured(SiteSecurity{HeadersPreset: true, IPDeny: testDeny}, SitePool{}),
@@ -168,13 +168,23 @@ var (
 // secured is the PHP site shop over HTTPS with force_https, with these
 // security settings and pool flags; password protection brings htpasswd.
 func secured(sec SiteSecurity, pool SitePool) []goldenFile {
+	return securedVhost(SiteVhost{}, sec, pool)
+}
+
+// hsts is secured with the header preset and an HSTS setting, which the
+// vhost's HTTPS server carries (R07-D14).
+func hsts(maxAge contract.HSTSMaxAge, subdomains bool) []goldenFile {
+	return securedVhost(SiteVhost{HSTSMaxAge: maxAge, HSTSIncludeSubdomains: subdomains}, SiteSecurity{HeadersPreset: true}, SitePool{})
+}
+
+func securedVhost(v SiteVhost, sec SiteSecurity, pool SitePool) []goldenFile {
 	var p paths.Paths
 	sec.Name = "shop"
 	pool.Name, pool.PHPVersion = "shop", "8.4"
+	v.Name, v.Domain, v.PHPVersion, v.HTTPS, v.ForceHTTPS = "shop", "shop.example.com", "8.4", true, true
+	v.PasswordProtection = sec.PasswordProtection
 	files := []goldenFile{
-		{path: p.NginxSiteAvailable("shop"), tmpl: "nginx/site.conf", data: func() any {
-			return SiteVhost{Name: "shop", Domain: "shop.example.com", PHPVersion: "8.4", HTTPS: true, ForceHTTPS: true}
-		}},
+		{path: p.NginxSiteAvailable("shop"), tmpl: "nginx/site.conf", data: func() any { return v }},
 		{path: p.SiteSecurityConf("shop"), tmpl: "nginx/security.conf", data: func() any { return sec }},
 		{path: "/etc/nginx/zimam/tls.conf", tmpl: "nginx/tls.conf"},
 		{path: p.PHPPool("8.4", "shop"), tmpl: "php/site-pool.conf", data: func() any { return pool }},

@@ -3,3 +3,8 @@
 Package: php*
 Pin: origin "{{safe .Host}}"
 Pin-Priority: 900
+
+# sury's other packages (libgd3, libpcre3, ...) never replace Ubuntu's.
+Package: *
+Pin: origin "{{safe .Host}}"
+Pin-Priority: 100

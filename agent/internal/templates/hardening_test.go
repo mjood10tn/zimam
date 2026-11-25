@@ -1,0 +1,119 @@
+package templates
+
+import (
+	"strings"
+	"testing"
+)
+
+// R07-D14: these are template version 4's security fixes, which `bootstrap
+// --repair` brings to existing sites (R07-D12).
+
+func renderS(t *testing.T, tmpl string, data any) string {
+	t.Helper()
+	out, err := Render(tmpl, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
+// servers splits a vhost into its server blocks, the HTTP one first.
+func servers(t *testing.T, vhost string) []string {
+	t.Helper()
+	s := strings.Split(vhost, "server {")[1:]
+	if len(s) == 0 {
+		t.Fatalf("no server in:\n%s", vhost)
+	}
+	return s
+}
+
+// A request for a .php file that doesn't exist gets 404 from Nginx instead
+// of reaching PHP-FPM with a path it might resolve otherwise.
+func TestPHPLocationTriesFile(t *testing.T) {
+	vhost := renderS(t, "nginx/site.conf", SiteVhost{Name: "shop", Domain: "shop.example.com", PHPVersion: "8.4", HTTPS: true})
+	for i, s := range servers(t, vhost) {
+		loc := s[strings.Index(s, `location ~ \.php$ {`):]
+		loc = loc[:strings.Index(loc, "}")]
+		if !strings.Contains(loc, "try_files $uri =404;") || strings.Index(loc, "try_files") > strings.Index(loc, "fastcgi_pass") {
+			t.Errorf("server %d's PHP location doesn't try the file first:\n%s", i+1, loc)
+		}
+	}
+}
+
+// Only .php runs, and the pool's socket belongs to root with Nginx's group,
+// so the site's own code can't connect to it and set PHP_ADMIN_VALUE.
+func TestPoolLimitsExtensionsAndRootOwnsSocket(t *testing.T) {
+	pool := renderS(t, "php/site-pool.conf", SitePool{Name: "shop", PHPVersion: "8.4"})
+	for _, line := range []string{"listen.owner = root", "listen.group = www-data", "listen.mode = 0660", "security.limit_extensions = .php"} {
+		if !strings.Contains(pool, "\n"+line+"\n") {
+			t.Errorf("pool lacks %q:\n%s", line, pool)
+		}
+	}
+	if strings.Contains(pool, "listen.owner = s_shop") {
+		t.Errorf("the site user still owns its socket:\n%s", pool)
+	}
+}
+
+// HSTS goes out only over HTTPS, where browsers heed it. With a certificate,
+// a password-protected site's HTTP server redirects rather than ask for the
+// password in clear; without one, HTTP is all it has.
+func TestHSTSAndBasicAuthOnlyOverHTTPS(t *testing.T) {
+	sec := renderS(t, "nginx/security.conf", SiteSecurity{Name: "shop", HeadersPreset: true, PasswordProtection: true})
+	if strings.Contains(sec, "Strict-Transport-Security") {
+		t.Errorf("security.conf, included over HTTP too, carries HSTS:\n%s", sec)
+	}
+	v := SiteVhost{Name: "shop", Domain: "shop.example.com", PHPVersion: "8.4", HTTPS: true, HSTSMaxAge: 31536000, HSTSIncludeSubdomains: true, PasswordProtection: true}
+	s := servers(t, renderS(t, "nginx/site.conf", v))
+	if len(s) != 2 {
+		t.Fatalf("%d servers, want HTTP and HTTPS", len(s))
+	}
+	if strings.Contains(s[0], "Strict-Transport-Security") || strings.Contains(s[0], "security.conf") || !strings.Contains(s[0], "return 301 https://") {
+		t.Errorf("the HTTP server of a protected site with a certificate doesn't only redirect:\n%s", s[0])
+	}
+	if !strings.Contains(s[1], `add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;`) {
+		t.Errorf("the HTTPS server lacks HSTS:\n%s", s[1])
+	}
+	v.HTTPS, v.PasswordProtection = false, true
+	s = servers(t, renderS(t, "nginx/site.conf", v))
+	if len(s) != 1 || !strings.Contains(s[0], "security.conf") || strings.Contains(s[0], "Strict-Transport-Security") {
+		t.Errorf("a site without a certificate must serve over HTTP with its security.conf and no HSTS:\n%s", s[0])
+	}
+	v = SiteVhost{Name: "shop", Domain: "shop.example.com", HTTPS: true}
+	if s = servers(t, renderS(t, "nginx/site.conf", v)); !strings.Contains(s[0], "security.conf") {
+		t.Errorf("an unprotected site without the redirect still serves over HTTP:\n%s", s[0])
+	}
+}
+
+// sury's own packages other than php* (libgd3, libpcre3 and the like) never
+// replace Ubuntu's: they get priority 100, under the default 500.
+func TestSuryPinNarrowed(t *testing.T) {
+	pin := renderS(t, "apt/zimam-sury.pref", SuryRepo{URL: "https://packages.sury.org/php/", Host: "packages.sury.org"})
+	for _, stanza := range []string{
+		"Package: php*\nPin: origin \"packages.sury.org\"\nPin-Priority: 900\n",
+		"Package: *\nPin: origin \"packages.sury.org\"\nPin-Priority: 100\n",
+	} {
+		if !strings.Contains(pin, stanza) {
+			t.Errorf("pin lacks\n%s\nin\n%s", stanza, pin)
+		}
+	}
+}
+
+// History lists every version once, in order, ending at Version, and
+// SecurityVersion is its newest security entry.
+func TestHistoryMatchesVersions(t *testing.T) {
+	if len(History) != Version || History[len(History)-1].Version != Version {
+		t.Fatalf("History has %d entries ending at %d, want one per version up to %d", len(History), History[len(History)-1].Version, Version)
+	}
+	newest := 0
+	for i, h := range History {
+		if h.Version != i+1 || h.Reason == "" {
+			t.Errorf("entry %d = %+v", i, h)
+		}
+		if h.Security {
+			newest = h.Version
+		}
+	}
+	if newest != SecurityVersion || SecurityVersion != 4 {
+		t.Errorf("SecurityVersion = %d, newest security entry %d; want both 4", SecurityVersion, newest)
+	}
+}
