@@ -14,3 +14,9 @@ package templates
 // file. No existing site has them and no other output changed, so nothing
 // is re-rendered on upgrade: existing sites keep their template_version.
 const Version = 3
+
+// SecurityVersion is the newest Version whose changes are marked security
+// (R07-D12): `bootstrap --repair` re-renders every site below it. No
+// version before v0.7.0's template fixes is one, so 0 re-renders nothing.
+// Manifests carry it as template_versions.security.
+const SecurityVersion = 0

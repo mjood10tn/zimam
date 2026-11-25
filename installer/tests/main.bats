@@ -10,6 +10,8 @@ setup_file() {
 	export KEYS=$BATS_FILE_TMPDIR
 	openssl genpkey -algorithm ed25519 -out "$KEYS/key.pem"
 	openssl pkey -in "$KEYS/key.pem" -pubout -out "$KEYS/pub.pem"
+	TEST_KEYS=$(key_line dev "$KEYS/pub.pem")
+	export TEST_KEYS
 }
 
 setup() {
@@ -64,7 +66,7 @@ EOF
 }
 
 install_sh() {
-	installer_split 'RELEASE_PUBLIC_KEY_PEM=$(<"$KEYS/pub.pem"); RELEASE_BASE_URL=https://releases.example.com/zimam; main "$@"' "$@"
+	installer_split 'RELEASE_KEYS=$TEST_KEYS; RELEASE_BASE_URL=https://releases.example.com/zimam; main "$@"' "$@"
 }
 
 @test "stdout is the setup link alone" {

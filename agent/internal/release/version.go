@@ -14,8 +14,10 @@ import (
 var (
 	// Version is the release's SemVer version.
 	Version = "0.0.0-dev"
-	// PublicKey is the base64 of the raw 32-byte Ed25519 release key.
-	PublicKey = ""
+	// ReleaseKeys is the release key set (R07-D2): "<id>:<base64 of the
+	// raw 32-byte Ed25519 key>", one or two, comma-separated, from
+	// release/keys/active. ParseKeySet reads it.
+	ReleaseKeys = ""
 	// BaseURL is where the release's artifacts are downloaded from.
 	BaseURL = ""
 )

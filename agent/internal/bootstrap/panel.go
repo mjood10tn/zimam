@@ -3,7 +3,6 @@ package bootstrap
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
@@ -200,7 +199,7 @@ func (r *run) release(ctx context.Context) (*release.Manifest, error) {
 	if r.manifest != nil {
 		return r.manifest, nil
 	}
-	if len(r.PublicKey) != ed25519.PublicKeySize {
+	if len(r.Keys) == 0 {
 		return nil, errors.New("this agent carries no release key, so it can't verify a release: bootstrap needs a release build")
 	}
 	if !strings.HasPrefix(r.BaseURL, "https://") && !strings.HasPrefix(r.BaseURL, "http://") {
@@ -214,7 +213,10 @@ func (r *run) release(ctx context.Context) (*release.Manifest, error) {
 	if err != nil {
 		return nil, err
 	}
-	m, err := release.Verify(r.PublicKey, data, sig, r.Deps.Now(), r.AgentVersion)
+	m, err := release.Verify(data, sig, r.Keys, r.Deps.Now())
+	if err == nil {
+		err = m.CheckAgent(r.AgentVersion)
+	}
 	if err != nil {
 		return nil, err
 	}

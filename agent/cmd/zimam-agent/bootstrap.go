@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/ed25519"
-	"encoding/base64"
 	"errors"
 	"flag"
 	"fmt"
@@ -41,7 +39,7 @@ func runBootstrap(args []string, stdin io.Reader, stdout, stderr io.Writer) int 
 	if os.Geteuid() != 0 {
 		return fail(errors.New("must run as root"))
 	}
-	pub, err := releaseKey(release.PublicKey)
+	keys, err := release.BuildKeys()
 	if err != nil {
 		return fail(err)
 	}
@@ -67,7 +65,7 @@ func runBootstrap(args []string, stdin io.Reader, stdout, stderr io.Writer) int 
 		Audit:        audit.Writer{Paths: p},
 		Zimam:        zimam,
 		IDs:          bootstrap.IDs{RootUID: 0, RootGID: 0, AgentGID: agentGID},
-		PublicKey:    pub,
+		Keys:         keys,
 		BaseURL:      release.BaseURL,
 		AgentVersion: release.Version,
 	}
@@ -126,16 +124,6 @@ func bootstrapOptions(args []string, stderr io.Writer) (bootstrap.Options, bool)
 		fmt.Fprintf(stderr, "zimam-agent bootstrap: %s\n", p)
 	}
 	return o, len(problems) == 0
-}
-
-// releaseKey decodes the release key the build stamped into the agent. A
-// development build has none.
-func releaseKey(stamped string) (ed25519.PublicKey, error) {
-	raw, err := base64.StdEncoding.DecodeString(stamped)
-	if err != nil || len(raw) != ed25519.PublicKeySize {
-		return nil, errors.New("this agent carries no release key (a development build), so it can't verify a release")
-	}
-	return ed25519.PublicKey(raw), nil
 }
 
 func groupID(name string) (int, error) {

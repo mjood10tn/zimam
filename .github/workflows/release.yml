@@ -68,10 +68,19 @@ jobs:
             echo "::error::tag $TAG isn't v<major>.<minor>.<patch>[-<pre-release>]"
             exit 1
           fi
-          if [ ! -s release/release-key.pub ]; then
-            echo "::error::release/release-key.pub isn't committed"
+          # The key set agents carry (R07-D2): release/keys/active and a
+          # committed <id>.pub for each id in it.
+          ids="$(grep -Ev '^[[:space:]]*(#|$)' release/keys/active || true)"
+          if [ -z "$ids" ]; then
+            echo "::error::release/keys/active lists no key"
             exit 1
           fi
+          for id in $ids; do
+            if [ ! -s "release/keys/$id.pub" ]; then
+              echo "::error::release/keys/$id.pub isn't committed"
+              exit 1
+            fi
+          done
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: agent/go.mod
@@ -84,6 +93,21 @@ jobs:
         with:
           name: panel
           path: panel-dist
+      - name: download the latest release's channel
+        # R07-D6: this release's channel.json is the latest one plus itself.
+        # Releases before v0.7.0 published none, so the first one starts
+        # the channel. build-release.sh checks its signature.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous="$RUNNER_TEMP/previous-channel"
+          mkdir "$previous"
+          if gh release download --repo "$GITHUB_REPOSITORY" --dir "$previous" \
+            --pattern channel.json --pattern channel.json.sig; then
+            echo "PREVIOUS_CHANNEL=$previous/channel.json" >>"$GITHUB_ENV"
+          else
+            echo "::notice::the latest release has no channel.json; the channel starts with this release"
+          fi
       - name: build and sign
         env:
           TAG: ${{ github.ref_name }}
@@ -104,11 +128,12 @@ jobs:
             echo "::error::tag $TAG isn't v$version from manifest.json"
             exit 1
           fi
-          # No e2e build, and each agent carries the committed release key.
-          # verify then proves that the secret signed for that same key.
-          go -C agent run ./tools/release check-binary -key ../release/release-key.pub \
+          # No e2e build, and each agent carries the committed key set
+          # (R07-D2). verify then proves the secret signed for a key of that
+          # same set, the one the manifest and the channel name.
+          go -C agent run ./tools/release check-binary -keys ../release/keys \
             ../dist/zimam-agent-linux-amd64 ../dist/zimam-agent-linux-arm64
-          go -C agent run ./tools/release verify -key ../release/release-key.pub -agent-version "$version" ../dist
+          go -C agent run ./tools/release verify -keys ../release/keys -agent-version "$version" ../dist
           # D7: panel_php_min is Composer's config.platform.php.
           platform="$(jq -r .config.platform.php panel/composer.json)"
           panel_php_min="$(jq -r .panel_php_min dist/manifest.json)"
@@ -150,11 +175,12 @@ jobs:
           artifact-ids: ${{ needs.build.outputs.dist-id }}
           path: dist
       - name: verify what gets published
-        # Every file is checked against the manifest signed for the committed
-        # key, and the directory holds nothing else (install.sh included).
+        # Every file is checked against the manifest signed by a committed
+        # key, the channel too, and the directory holds nothing else
+        # (install.sh included).
         env:
           TAG: ${{ github.ref_name }}
-        run: go -C agent run ./tools/release verify -key ../release/release-key.pub -agent-version "${TAG#v}" ../dist
+        run: go -C agent run ./tools/release verify -keys ../release/keys -agent-version "${TAG#v}" ../dist
       - name: publish the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}

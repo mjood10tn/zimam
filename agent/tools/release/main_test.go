@@ -196,8 +196,8 @@ func TestManifestDeterministic(t *testing.T) {
 	}
 	// The manifest the tool writes is the one the agent reads.
 	_, priv, _ := ed25519.GenerateKey(nil)
-	m, err := release.Verify(priv.Public().(ed25519.PublicKey), first, ed25519.Sign(priv, first),
-		time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), "0.1.0")
+	m, err := release.Verify(first, ed25519.Sign(priv, first), release.KeySet{"test": priv.Public().(ed25519.PublicKey)},
+		time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,14 +302,14 @@ func TestToolSignVerifiesWithOpenSSL(t *testing.T) {
 
 func TestVerifyCommand(t *testing.T) {
 	dir, public := dist(t)
-	if out := mustRun(t, "verify", "-key", public, "-agent-version", "0.1.0", dir); !strings.Contains(out, "0.1.0") {
+	if out := mustRun(t, "verify", "-keys", keysDir(t, public), "-agent-version", "0.1.0", dir); !strings.Contains(out, "0.1.0") {
 		t.Fatalf("verify printed %q", out)
 	}
 	_, otherPublic := keyPair(t)
-	if _, _, code := runTool(t, "verify", "-key", otherPublic, "-agent-version", "0.1.0", dir); code == 0 {
+	if _, _, code := runTool(t, "verify", "-keys", keysDir(t, otherPublic), "-agent-version", "0.1.0", dir); code == 0 {
 		t.Fatal("verify accepted another key")
 	}
-	if _, _, code := runTool(t, "verify", "-key", public, "-agent-version", "0.0.9", dir); code == 0 {
+	if _, _, code := runTool(t, "verify", "-keys", keysDir(t, public), "-agent-version", "0.0.9", dir); code == 0 {
 		t.Fatal("verify accepted an agent older than min_agent_version")
 	}
 	for name, tamper := range map[string]func(dir string){
@@ -328,7 +328,7 @@ func TestVerifyCommand(t *testing.T) {
 	} {
 		dir, public := dist(t)
 		tamper(dir)
-		if _, _, code := runTool(t, "verify", "-key", public, "-agent-version", "0.1.0", dir); code == 0 {
+		if _, _, code := runTool(t, "verify", "-keys", keysDir(t, public), "-agent-version", "0.1.0", dir); code == 0 {
 			t.Errorf("%s: verify exited 0", name)
 		}
 	}
@@ -347,7 +347,7 @@ func TestVerifyRefusesArtifactPaths(t *testing.T) {
 		})
 		writeFile(t, filepath.Join(dir, "manifest.json"), string(m))
 		mustRun(t, "sign", "-key", private, filepath.Join(dir, "manifest.json"))
-		_, stderr, code := runTool(t, "verify", "-key", public, "-agent-version", "0.1.0", dir)
+		_, stderr, code := runTool(t, "verify", "-keys", keysDir(t, public), "-agent-version", "0.1.0", dir)
 		if code == 0 || !strings.Contains(stderr, "artifact name") {
 			t.Errorf("artifact %q: exit %d: %s", name, code, stderr)
 		}
@@ -378,16 +378,16 @@ func rawKey(t *testing.T, private string) string {
 	return strings.TrimSpace(mustRun(t, "pubkey", "-key", private, "-raw"))
 }
 
-const publicKeyVar = "zimam/agent/internal/release.PublicKey"
+const publicKeyVar = "zimam/agent/internal/release.ReleaseKeys"
 
 func TestCheckBinaryFindsE2ETag(t *testing.T) {
 	private, public := keyPair(t)
 	key := rawKey(t, private)
-	if _, stderr, code := runTool(t, "check-binary", "-key", public, buildTiny(t, publicKeyVar, key)); code != 0 {
+	if _, stderr, code := runTool(t, "check-binary", "-keys", keysDir(t, public), buildTiny(t, publicKeyVar, "test:"+key)); code != 0 {
 		t.Fatalf("release build refused: %s", stderr)
 	}
 	for _, tags := range [][]string{{"e2e"}, {"netgo", "e2e"}} {
-		_, stderr, code := runTool(t, "check-binary", "-key", public, buildTiny(t, publicKeyVar, key, tags...))
+		_, stderr, code := runTool(t, "check-binary", "-keys", keysDir(t, public), buildTiny(t, publicKeyVar, "test:"+key, tags...))
 		if code == 0 || !strings.Contains(stderr, "e2e") {
 			t.Fatalf("-tags %s: exit %d: %s", strings.Join(tags, ","), code, stderr)
 		}
@@ -398,10 +398,10 @@ func TestCheckBinaryNeedsTheReleaseKey(t *testing.T) {
 	private, public := keyPair(t)
 	otherPrivate, _ := keyPair(t)
 	for name, binary := range map[string]string{
-		"another key":    buildTiny(t, publicKeyVar, rawKey(t, otherPrivate)),
-		"misspelled var": buildTiny(t, "zimam/agent/internal/release.PublicKy", rawKey(t, private)),
+		"another key":    buildTiny(t, publicKeyVar, "test:"+rawKey(t, otherPrivate)),
+		"misspelled var": buildTiny(t, "zimam/agent/internal/release.ReleaseKy", "test:"+rawKey(t, private)),
 	} {
-		_, stderr, code := runTool(t, "check-binary", "-key", public, binary)
+		_, stderr, code := runTool(t, "check-binary", "-keys", keysDir(t, public), binary)
 		if code == 0 || !strings.Contains(stderr, "release key") {
 			t.Errorf("%s: exit %d: %s", name, code, stderr)
 		}
@@ -409,7 +409,7 @@ func TestCheckBinaryNeedsTheReleaseKey(t *testing.T) {
 }
 
 func TestUsage(t *testing.T) {
-	for _, args := range [][]string{nil, {"nope"}, {"sign"}, {"verify", "-key", "k"}} {
+	for _, args := range [][]string{nil, {"nope"}, {"sign"}, {"verify", "-keys", "k"}} {
 		if _, stderr, code := runTool(t, args...); code != 2 || !strings.Contains(stderr, "usage") {
 			t.Errorf("release %s: exit %d: %s", strings.Join(args, " "), code, stderr)
 		}

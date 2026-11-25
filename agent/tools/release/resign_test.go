@@ -106,7 +106,7 @@ func TestResignedManifestVerifies(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir, private, public := signedDist(t, expires)
 			mustRun(t, "resign", "-key", private, "-days", "30", dir)
-			if out := mustRun(t, "verify", "-key", public, "-agent-version", "0.1.0", dir); !strings.Contains(out, "0.1.0") {
+			if out := mustRun(t, "verify", "-keys", keysDir(t, public), "-agent-version", "0.1.0", dir); !strings.Contains(out, "0.1.0") {
 				t.Fatalf("verify printed %q", out)
 			}
 		})

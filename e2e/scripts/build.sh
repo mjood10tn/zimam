@@ -33,9 +33,13 @@ else
 	log "a throwaway key and the e2e release $E2E_VERSION for http://$BRIDGE:$E2E_PORT"
 	(cd "$E2E_ROOT/agent" && go run ./tools/release keygen -out "$w/keys")
 fi
+# The key set the agent and install.sh carry (R07-D2): the one key, as e2e.
+mkdir "$w/keys/set"
+cp "$w/keys/release-key.pub" "$w/keys/set/e2e.pub"
+printf 'e2e\n' >"$w/keys/set/active"
 # The same two steps as release.yml: the panel first, then the signed release.
 bash "$E2E_ROOT/.github/scripts/build-panel.sh" "$E2E_VERSION" "$w/panel-dist"
-bash "$E2E_ROOT/.github/scripts/build-release.sh" "$E2E_VERSION" "http://$BRIDGE:$E2E_PORT" "$w/keys/release-key" \
+RELEASE_KEYS_DIR=$w/keys/set bash "$E2E_ROOT/.github/scripts/build-release.sh" "$E2E_VERSION" "http://$BRIDGE:$E2E_PORT" "$w/keys/release-key" \
 	"$w/panel-dist/zimam-panel-$E2E_VERSION.tar.gz" --e2e
 mv "$E2E_ROOT/dist" "$w/dist"
 

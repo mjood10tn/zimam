@@ -9,5 +9,5 @@ import (
 )
 
 func main() {
-	fmt.Println(release.Version, release.Flavor, release.PublicKey)
+	fmt.Println(release.Version, release.Flavor, release.ReleaseKeys)
 }

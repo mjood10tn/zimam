@@ -6,7 +6,6 @@ package bootstrap
 
 import (
 	"context"
-	"crypto/ed25519"
 	"fmt"
 	"io"
 	"io/fs"
@@ -40,14 +39,14 @@ type IDs struct {
 }
 
 // Bootstrap holds what the steps need. The release fields come from the
-// build (release.PublicKey, BaseURL, Version); tests set their own.
+// build (release.ReleaseKeys, BaseURL, Version); tests set their own.
 type Bootstrap struct {
 	Deps         sysexec.Deps // Config is set by the agent-config step
 	Helper       Helper
 	Audit        audit.Writer
 	Zimam        helper.Account
 	IDs          IDs
-	PublicKey    ed25519.PublicKey
+	Keys         release.KeySet
 	BaseURL      string
 	AgentVersion string
 }

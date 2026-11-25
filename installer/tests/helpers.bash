@@ -75,3 +75,9 @@ AGENT_BIN=$T/zimam-agent
 ZIMAM_HOME=$T/home/zimam
 EOF
 }
+
+# key_line prints install.sh's RELEASE_KEYS line for the PEM public key $2
+# under the id $1: the id, a space and the base64 body of the PEM.
+key_line() {
+	printf '%s %s\n' "$1" "$(sed -n 2p "$2")"
+}

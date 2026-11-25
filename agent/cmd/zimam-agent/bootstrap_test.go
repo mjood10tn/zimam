@@ -2,9 +2,6 @@ package main
 
 import (
 	"bytes"
-	"crypto/ed25519"
-	"crypto/rand"
-	"encoding/base64"
 	"strings"
 	"testing"
 )
@@ -37,19 +34,5 @@ func TestBootstrapParsesEveryFlag(t *testing.T) {
 	if o.PanelDomain != "panel.example.com" || o.Email != "admin@example.com" || o.PHP != "8.4" || o.Version != "1.2.3" ||
 		o.ACMEServer != "https://pebble:14000/dir" || o.ACMECABundle != "/root/pebble-ca.pem" {
 		t.Fatalf("options %+v", o)
-	}
-}
-
-func TestReleaseKey(t *testing.T) {
-	if _, err := releaseKey(""); err == nil {
-		t.Error("a development build's empty key was accepted")
-	}
-	if _, err := releaseKey(base64.StdEncoding.EncodeToString([]byte("short"))); err == nil {
-		t.Error("a 5-byte key was accepted")
-	}
-	pub, _, _ := ed25519.GenerateKey(rand.Reader)
-	got, err := releaseKey(base64.StdEncoding.EncodeToString(pub))
-	if err != nil || !got.Equal(pub) {
-		t.Errorf("releaseKey = %x, %v; want %x", got, err, pub)
 	}
 }
