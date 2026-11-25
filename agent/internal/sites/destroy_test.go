@@ -379,3 +379,19 @@ func TestDestroyWithoutCronFile(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A process that forks while pkill runs survives it. The job kills again
+// whenever pgrep finds anything, until pgrep has found nothing for
+// processQuiet (R07-D13).
+func TestDestroyKillsForkingProcesses(t *testing.T) {
+	e := provisioned(t)
+	processQuiet = 300 * time.Millisecond      // newEnv set it to 0 and puts it back
+	e.onRun[pgrepCmd] = func() { e.procs = 1 } // a child appears after the first look
+	n := len(e.run.Calls())
+	if _, err := e.destroy(); err != nil {
+		t.Fatalf("Destroy: %v", err)
+	}
+	if got := e.callsSince(n); count(got, pkillCmd) != 2 {
+		t.Errorf("pkill ran %d times, want 2 (again after the fork): %q", count(got, pkillCmd), got)
+	}
+}

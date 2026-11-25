@@ -68,6 +68,12 @@ func Check(d sysexec.Deps, p contract.SiteProvisionParams) error {
 	if p.Domain == cfg.PanelDomain {
 		return conflict("%s is the panel's own domain.", p.Domain)
 	}
+	return checkTaken(d, p)
+}
+
+// checkTaken answers conflict for a domain another site has and for a site
+// that exists with other settings.
+func checkTaken(d sysexec.Deps, p contract.SiteProvisionParams) error {
 	all, err := All(d.Paths)
 	if err != nil {
 		return err
@@ -110,6 +116,17 @@ func conflict(format string, args ...any) error {
 // redoes nothing that is already in place.
 func Provision(ctx context.Context, d sysexec.Deps, h Helper, lookup Lookup, p contract.SiteProvisionParams) (contract.SiteProvisionResult, error) {
 	if err := p.Validate(); err != nil {
+		return contract.SiteProvisionResult{}, err
+	}
+	// Held until the state file is saved: a provision of another site with
+	// the same domain runs under another subject, and checking first and
+	// saving last would let both take the domain (R07-D13).
+	unlock, err := sysexec.Lock(ctx, d.Paths.SitesLock())
+	if err != nil {
+		return contract.SiteProvisionResult{}, err
+	}
+	defer unlock()
+	if err := checkTaken(d, p); err != nil {
 		return contract.SiteProvisionResult{}, err
 	}
 	st := State{Name: p.Name, Domain: p.Domain, Type: p.Type, PHPVersion: p.PHPVersion, TemplateVersion: templates.Version, Security: DefaultSecurity()}

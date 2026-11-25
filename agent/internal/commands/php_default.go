@@ -46,6 +46,13 @@ func phpDefault(ctx context.Context, j *jobs.Context, p contract.Params) (any, e
 	if err := php.SetDefault(ctx, d, v); err != nil {
 		return nil, err
 	}
+	// The subject keeps other jobs out, not zimam.auto_patch or
+	// maintenance; the config lock does.
+	unlock, err := sysexec.Lock(ctx, d.Paths.ConfigLock())
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	cfg, err := config.Load(d.Paths)
 	if err != nil {
 		return nil, err

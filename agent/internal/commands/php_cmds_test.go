@@ -39,6 +39,9 @@ func newPHPEnv(t *testing.T) *phpEnv {
 		touch(t, e.p.PHPGlobalConf(v))
 	}
 	touch(t, e.p.PanelPool("8.5"))
+	if err := os.MkdirAll(e.p.LocksDir(), 0o700); err != nil { // php.default takes the config lock
+		t.Fatal(err)
+	}
 	e.d = sysexec.Deps{Paths: e.p, Run: e.run, Logf: t.Logf, Now: func() time.Time { return e.now }}
 	return e
 }

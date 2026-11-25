@@ -2,7 +2,9 @@ package metrics
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -76,5 +78,19 @@ func TestDiskUsageFromStatfs(t *testing.T) {
 	}
 	if len(logged) != 1 {
 		t.Errorf("logged %d lines, want one for /gone", len(logged))
+	}
+}
+
+// A mount point can hold any byte but NUL, a newline included (\012 in
+// /proc/self/mounts). Logged raw, it would forge a journal line, so every
+// string that came from a tenant is logged quoted (R07-D13).
+func TestTenantStringsQuotedInLogs(t *testing.T) {
+	refuse := func(string, *unix.Statfs_t) error { return errors.New("permission denied") }
+	var logged []string
+	diskUsage(ParseMounts([]byte("/dev/sdb1 "+`/mnt/a\012[forged]\040x`+" ext4 rw 0 0\n")), refuse, func(f string, a ...any) {
+		logged = append(logged, fmt.Sprintf(f, a...))
+	})
+	if len(logged) != 1 || strings.Contains(logged[0], "\n") || !strings.Contains(logged[0], `"/mnt/a\n[forged] x"`) {
+		t.Errorf("logged %q, want the mount point quoted on one line", logged)
 	}
 }

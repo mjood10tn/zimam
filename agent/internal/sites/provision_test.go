@@ -426,3 +426,31 @@ func TestProvisionRetryKeepsDeployFields(t *testing.T) {
 		t.Errorf("after the second provision, state = %+v, %v; want %+v", got, err, st)
 	}
 }
+
+// Two provisions of different sites with one domain run under different
+// subjects. The domain check runs again under sites.lock, held until the
+// state file is saved, so the one that waits finds the other's site and
+// stops (R07-D13).
+func TestConcurrentProvisionSameDomainOneWins(t *testing.T) {
+	e := newEnv(t)
+	unlock, err := sysexec.Lock(context.Background(), e.p.SitesLock())
+	if err != nil {
+		t.Fatal(err)
+	}
+	blog := static
+	blog.Name = "blog"
+	done := make(chan error, 1)
+	go func() {
+		_, err := e.provision(blog)
+		done <- err
+	}()
+	time.Sleep(300 * time.Millisecond) // blog passed its precheck and waits
+	if err := Save(e.p, State{Name: "shop", Domain: static.Domain, Type: contract.SiteStatic, TemplateVersion: 1, Security: DefaultSecurity()}); err != nil {
+		t.Fatal(err)
+	}
+	unlock()
+	wantCode(t, <-done, contract.ErrConflict)
+	if got := e.calls(); len(got) != 0 {
+		t.Errorf("the losing provision ran %q", got)
+	}
+}

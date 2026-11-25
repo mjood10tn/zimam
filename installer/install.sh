@@ -424,6 +424,10 @@ After=zimam-agent.socket
 ExecStart=/usr/local/sbin/zimam-agent serve
 Restart=on-failure
 UMask=0077
+TasksMax=512
+LimitNOFILE=4096
+OOMScoreAdjust=-500
+MemoryMax=1G
 EOF
 }
 

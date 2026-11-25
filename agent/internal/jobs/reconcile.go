@@ -54,6 +54,7 @@ func (m *Manager) reconcileJob(ctx context.Context, id contract.JobID) (bool, er
 		return false, err
 	}
 	var reason string
+	from := st.Status // what the decision below rests on
 	switch {
 	case u.ActiveState == "failed":
 		reason = cmp.Or(u.Result, "failed")
@@ -66,9 +67,13 @@ func (m *Manager) reconcileJob(ctx context.Context, id contract.JobID) (bool, er
 	default:
 		return false, nil // queued; its unit may still be on its way
 	}
-	// finish checks the state again under the job's lock: the runner may
-	// have finished since.
-	st, sp, done, err := m.finish(ctx, id, func(st *state) { fail(st, contract.ErrInternal, reason) })
+	// finishFrom checks the state again under the job's lock: the runner
+	// may have started or finished since, and a unit not found for a
+	// queued job says nothing about a running one.
+	if u.ActiveState == "failed" {
+		from = ""
+	}
+	st, sp, done, err := m.finishFrom(ctx, id, from, func(st *state) { fail(st, contract.ErrInternal, reason) })
 	if err != nil {
 		return false, err
 	}

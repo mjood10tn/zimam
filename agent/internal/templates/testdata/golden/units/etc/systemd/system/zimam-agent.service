@@ -1,0 +1,13 @@
+# /etc/systemd/system/zimam-agent.service
+[Unit]
+Requires=zimam-agent.socket
+After=zimam-agent.socket
+
+[Service]
+ExecStart=/usr/local/sbin/zimam-agent serve
+Restart=on-failure
+UMask=0077
+TasksMax=512
+LimitNOFILE=4096
+OOMScoreAdjust=-500
+MemoryMax=1G

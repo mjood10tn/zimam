@@ -16,6 +16,7 @@ import (
 	"os"
 	"runtime/debug"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"zimam/agent/contract"
@@ -28,6 +29,14 @@ const maxLine = 1 << 20 // 1 MiB, not counting the newline (§5.2)
 // writeTimeout bounds writing a reply, so a client that stops reading can't
 // hold its connection open.
 const writeTimeout = 10 * time.Second
+
+// maxConns and maxStreams cap the connections served at once and the
+// job.follow streams among them; callers beyond either get busy at once, so
+// a panel that opens connections without end can't wedge the agent (R07-D13).
+const (
+	maxConns   = 64
+	maxStreams = 16
+)
 
 var errLineTooLong = errors.New("line too long")
 
@@ -42,6 +51,8 @@ type Server struct {
 	// command that answers directly (§5.2: 10 s and 30 s).
 	RequestTimeout time.Duration
 	DirectTimeout  time.Duration
+
+	streams atomic.Int32 // job.follow streams running
 }
 
 // Auditor writes audit entries. audit.Writer is the real one.
@@ -62,6 +73,7 @@ func (s *Server) Serve(ctx context.Context) error {
 	defer stop()
 	var conns sync.WaitGroup
 	defer conns.Wait()
+	slots := make(chan struct{}, maxConns)
 	var delay time.Duration
 	for {
 		c, err := s.Listener.Accept()
@@ -84,12 +96,21 @@ func (s *Server) Serve(ctx context.Context) error {
 			continue
 		}
 		delay = 0
-		conns.Go(func() { s.serveConn(ctx, c) })
+		select {
+		case slots <- struct{}{}:
+			conns.Go(func() {
+				defer func() { <-slots }()
+				s.serveConn(ctx, c, false)
+			})
+		default:
+			conns.Go(func() { s.serveConn(ctx, c, true) })
+		}
 	}
 }
 
 // serveConn checks the caller, answers at most one request and closes c.
-func (s *Server) serveConn(ctx context.Context, c net.Conn) {
+// When busy, an allowed caller gets busy without its request being read.
+func (s *Server) serveConn(ctx context.Context, c net.Conn, busy bool) {
 	defer c.Close()
 	defer func() {
 		if r := recover(); r != nil {
@@ -107,6 +128,11 @@ func (s *Server) serveConn(ctx context.Context, c net.Conn) {
 		s.reject(cl, contract.ErrForbidden, "", nil) // the caller gets no reply
 		return
 	}
+	if busy {
+		c.SetWriteDeadline(time.Now().Add(writeTimeout))
+		writeLine(c, s.reject(cl, contract.ErrBusy, fmt.Sprintf("The agent is serving %d connections; try again shortly", maxConns), nil))
+		return
+	}
 	c.SetReadDeadline(cl.start.Add(s.RequestTimeout))
 	var reply any
 	if line, err := readLine(bufio.NewReader(c)); err != nil {
@@ -115,8 +141,13 @@ func (s *Server) serveConn(ctx context.Context, c net.Conn) {
 		reply = s.dispatch(ctx, cl, line)
 	}
 	if st, ok := reply.(commands.Stream); ok {
-		s.stream(ctx, c, cl.req.Command, st)
-		return
+		if s.streams.Add(1) <= maxStreams {
+			defer s.streams.Add(-1)
+			s.stream(ctx, c, cl.req.Command, st)
+			return
+		}
+		s.streams.Add(-1)
+		reply = s.reject(cl, contract.ErrBusy, fmt.Sprintf("The agent is following %d jobs; try again shortly", maxStreams), nil)
 	}
 	c.SetWriteDeadline(time.Now().Add(writeTimeout))
 	if err := writeLine(c, reply); err != nil {
