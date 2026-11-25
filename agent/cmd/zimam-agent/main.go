@@ -32,6 +32,7 @@ var subcommands = map[string]subcommand{
 	"as-user":            runAsUser,
 	"version":            version,
 	"upgrade":            runUpgrade,
+	"rollback":           runRollback,
 }
 
 func main() {

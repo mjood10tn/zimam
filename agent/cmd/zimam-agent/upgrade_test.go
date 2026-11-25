@@ -16,3 +16,12 @@ func TestUpgradeUsage(t *testing.T) {
 		t.Errorf("as a test user: exit %d, %q", code, stderr)
 	}
 }
+
+func TestRollbackUsage(t *testing.T) {
+	if code, _, stderr := runCapture([]string{"rollback", "0.7.0"}); code != exitUsage || !strings.Contains(stderr, "usage") {
+		t.Errorf("rollback 0.7.0: exit %d, %q", code, stderr)
+	}
+	if code, _, stderr := runCapture([]string{"rollback"}); code == 0 || !strings.Contains(stderr, "zimam.rollback") {
+		t.Errorf("as a test user: exit %d, %q", code, stderr)
+	}
+}

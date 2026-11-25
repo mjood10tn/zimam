@@ -16,6 +16,14 @@ func init() {
 		Result:  UpgradeResult{},
 		Subject: func(Params) string { return "upgrade" },
 	})
+	Register(Descriptor{
+		Name:    "zimam.rollback",
+		Kind:    KindJob,
+		Audited: true,
+		Params:  func() Params { return &ZimamRollbackParams{} },
+		Result:  UpgradeResult{},
+		Subject: func(Params) string { return "upgrade" },
+	})
 }
 
 // SemVerRe is SemVer 2.0.0's own pattern (semver.org): major, minor, patch,
@@ -50,6 +58,12 @@ func (p *ZimamUpgradeParams) Validate() error {
 	f.Check("version", p.Version)
 	return f.Err()
 }
+
+// ZimamRollbackParams has nothing: a rollback goes to the release the last
+// upgrade replaced, and nowhere else (R07-D9).
+type ZimamRollbackParams struct{}
+
+func (*ZimamRollbackParams) Validate() error { return nil }
 
 // UpgradeResult is what an upgrade or a rollback did: the release the
 // server ran and the one it runs now.
