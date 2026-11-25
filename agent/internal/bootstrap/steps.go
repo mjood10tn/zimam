@@ -21,6 +21,7 @@ import (
 	"zimam/agent/internal/nginx"
 	"zimam/agent/internal/osupdates"
 	"zimam/agent/internal/php"
+	"zimam/agent/internal/release"
 	"zimam/agent/internal/sysexec"
 	"zimam/agent/internal/systemd"
 	"zimam/agent/internal/templates"
@@ -40,6 +41,7 @@ func (r *run) steps() []Step {
 		{"php", r.phpDone, r.phpApply},
 		{"nginx", r.nginxDone, r.nginxApply},
 		{"panel-release", r.releaseDone, r.releaseApply},
+		{"release-state", r.stateDone, r.stateApply},
 		{"panel-site", r.siteDone, r.siteApply},
 		{"panel-certificate", r.certDone, r.certApply},
 		{"units", r.unitsDone, r.unitsApply},
@@ -392,6 +394,33 @@ func (r *run) nginxApply(ctx context.Context) error {
 		}
 	}
 	return err
+}
+
+// Step 6b: release.json (R07-D5, D16): the release now installed, its
+// manifest's hash and its panel. Done once it names this release.
+
+func (r *run) stateDone(ctx context.Context) (bool, error) {
+	if !exists(r.Deps.Paths.ReleaseState()) {
+		return false, nil
+	}
+	st, err := release.LoadState(r.Deps.Paths, r.o.Version)
+	if err != nil {
+		return false, err
+	}
+	return st.Installed.Version == r.o.Version && st.Installed.Panel == r.o.Version, nil
+}
+
+func (r *run) stateApply(ctx context.Context) error {
+	m, err := r.release(ctx)
+	if err != nil {
+		return err
+	}
+	st, err := release.LoadState(r.Deps.Paths, m.Version)
+	if err != nil {
+		return err
+	}
+	st.Record(m, r.sha)
+	return st.Save(r.Deps.Paths)
 }
 
 // Step 7: the panel's PHP pool and vhost (§7.1, §9.3).

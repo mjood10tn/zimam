@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io/fs"
 	"os"
@@ -24,7 +26,7 @@ import (
 func phpV(s string) contract.PHPVersion { return contract.PHPVersion(s) }
 
 var designOrder = []string{
-	"agent-config", "directories", "automatic-updates", "sury-repository", "php", "nginx", "panel-release",
+	"agent-config", "directories", "automatic-updates", "sury-repository", "php", "nginx", "panel-release", "release-state",
 	"panel-site", "panel-certificate", "units", "log-policy", "setup-link",
 }
 
@@ -76,15 +78,15 @@ func TestResumeAfterCertFailure(t *testing.T) {
 	if !errors.As(err, &se) || se.Step != "panel-certificate" {
 		t.Fatalf("first run: %v, want a failure at panel-certificate", err)
 	}
-	if got, want := w.auditedSteps(0), append(slices.Clone(designOrder[:8]), "panel-certificate error:internal"); !slices.Equal(got, want) {
+	if got, want := w.auditedSteps(0), append(slices.Clone(designOrder[:9]), "panel-certificate error:internal"); !slices.Equal(got, want) {
 		t.Fatalf("first run audited %q, want %q", got, want)
 	}
 
 	w.sys.fail = nil
 	entries := len(w.auditEntries())
 	w.mustRun(opts())
-	if got := w.auditedSteps(entries); !slices.Equal(got, designOrder[8:]) {
-		t.Fatalf("second run applied %q, want %q (steps 1–8 skipped)", got, designOrder[8:])
+	if got := w.auditedSteps(entries); !slices.Equal(got, designOrder[9:]) {
+		t.Fatalf("second run applied %q, want %q (steps 1–9 skipped)", got, designOrder[9:])
 	}
 }
 
@@ -702,5 +704,43 @@ func TestRepairLeavesAutoUpdatesAsTheyAre(t *testing.T) {
 	}
 	if _, err := os.Stat(w.p.AptAutoUpgrades()); err == nil {
 		t.Error("a repair wrote 21zimam-auto-upgrades")
+	}
+}
+
+// R07-D5, D16: bootstrap records the installed release, its manifest's hash
+// and the panel's version in release.json, root 0600.
+func TestBootstrapRecordsPanelVersion(t *testing.T) {
+	w := newWorld(t)
+	w.mustRun(opts())
+	st, err := release.LoadState(w.p, "0.0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := w.http.files[testBaseURL+"/download/v"+testVersion+"/manifest.json"]
+	sum := sha256.Sum256(manifest)
+	want := release.Installed{Version: testVersion, Panel: testVersion, ManifestSHA256: "sha256:" + hex.EncodeToString(sum[:])}
+	if st.Installed != want || st.Floor != testVersion || st.Previous != nil {
+		t.Fatalf("release.json = %+v, want installed %+v and floor %s", st, want, testVersion)
+	}
+	if fi, err := os.Stat(w.p.ReleaseState()); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("release.json: %v %v", fi, err)
+	}
+}
+
+// A release below the floor (a replayed older signed release) is refused
+// before anything is installed from it.
+func TestBootstrapRefusesBelowFloor(t *testing.T) {
+	w := newWorld(t)
+	mustMkdir(t, w.p.StateDir())
+	st := release.State{Installed: release.Installed{Version: "0.2.0", Panel: "0.2.0"}, Floor: "0.2.0"}
+	if err := st.Save(w.p); err != nil {
+		t.Fatal(err)
+	}
+	_, err := w.b.Run(context.Background(), opts())
+	if !errors.Is(err, release.ErrBelowFloor) {
+		t.Fatalf("got %v, want ErrBelowFloor", err)
+	}
+	if _, err := os.Stat(w.p.AgentConfig()); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal("agent.json was written for a release below the floor")
 	}
 }

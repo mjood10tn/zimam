@@ -131,6 +131,10 @@ func (p Paths) SiteState(name contract.SiteName) string {
 	return p.at("var/lib/zimam/sites", string(name)+".json")
 }
 func (p Paths) DownloadsDir() string { return p.at("var/lib/zimam/downloads") }
+
+// ReleaseState (root 0600) is the installed release, the one kept for a
+// rollback and the floor (R07-D5).
+func (p Paths) ReleaseState() string { return p.at("var/lib/zimam/release.json") }
 func (p Paths) CertsDir() string     { return p.at("var/lib/zimam/certs") }
 
 // UIDHighwater (root 0600) records the highest uid ever given to a site

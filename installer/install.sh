@@ -379,17 +379,19 @@ install_agent() {
 	install -o root -g root -m 0755 "$WORK_DIR/zimam-agent-linux-$ARCH" "$AGENT_BIN.zimam-new"
 	# A repair run never moves the server to an older release. The new
 	# agent, verified above, compares the versions in Go, run from where
-	# it's installed: a hardened /tmp may be mounted noexec. An agent too
-	# old to report its version can't be compared, and is replaced.
-	local installed code=0
+	# it's installed: a hardened /tmp may be mounted noexec. It also checks
+	# the floor in release.json, the newest release the server ever ran
+	# (R07-D5), and says why it refuses. An agent too old to report its
+	# version can't be compared, and is replaced.
+	local installed reason code=0
 	if [[ -x $AGENT_BIN ]] && installed=$("$AGENT_BIN" version 2>/dev/null) &&
 		[[ $installed =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-		"$AGENT_BIN.zimam-new" version --at-least "$installed" >/dev/null 2>&1 || code=$?
+		reason=$("$AGENT_BIN.zimam-new" version --at-least "$installed" 2>&1 >/dev/null) || code=$?
 		if ((code != 0)); then
 			rm -f "$AGENT_BIN.zimam-new"
 			((code == 1)) ||
 				die "The installer couldn't run the downloaded agent to compare versions (exit $code). Nothing was changed."
-			die "This server runs zimam-agent $installed, which is newer than release $RELEASE_VERSION. Run the installer with --version $installed or newer to repair it."
+			die "This server can't move to release $RELEASE_VERSION: ${reason%%$'\n'*}. Run the installer with --version $installed or newer to repair it."
 		fi
 	fi
 	mv -f "$AGENT_BIN.zimam-new" "$AGENT_BIN"
