@@ -157,7 +157,11 @@ func (w *world) publish(v string, edit func(*release.Manifest)) {
 	if prev, ok := w.http.files[baseURL+"/latest/download/channel.json"]; ok {
 		c, _ = release.VerifyChannel(prev, w.http.files[baseURL+"/latest/download/channel.json.sig"], w.published)
 	}
-	c, err := c.Add(&m, w.signerID, testNow)
+	generated := testNow
+	if w.d.Now != nil {
+		generated = w.d.Now()
+	}
+	c, err := c.Add(&m, w.signerID, generated)
 	if err != nil {
 		w.t.Fatal(err)
 	}

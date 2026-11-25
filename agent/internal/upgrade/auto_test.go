@@ -260,3 +260,26 @@ func TestMaintainRefreshesDaily(t *testing.T) {
 		t.Errorf("%d channel downloads over 25 hours, want 2", got)
 	}
 }
+
+// A replayed older channel is refused and the newer cached one stays.
+func TestRefreshRefusesOlderChannel(t *testing.T) {
+	w, _, _ := autoWorld(t, contract.DefaultAutoPatch)
+	old := map[string][]byte{}
+	for _, f := range []string{"channel.json", "channel.json.sig"} {
+		old[f] = w.http.files[baseURL+"/latest/download/"+f]
+	}
+	w.d.Now = func() time.Time { return testNow.Add(time.Hour) }
+	w.publish("0.7.2", nil)
+	if _, err := Refresh(context.Background(), w.d); err != nil {
+		t.Fatal(err)
+	}
+	for f, b := range old {
+		w.http.files[baseURL+"/latest/download/"+f] = b
+	}
+	if _, err := Refresh(context.Background(), w.d); err == nil || !strings.Contains(err.Error(), "before the one") {
+		t.Fatalf("err = %v", err)
+	}
+	if res, _ := Updates(w.p, w.d.Config, from); len(res.Available) != 2 {
+		t.Errorf("available %+v, want the newer channel kept", res.Available)
+	}
+}
