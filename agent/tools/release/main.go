@@ -8,7 +8,7 @@
 //	release channel -keys <dir> [-previous <channel.json>] -manifest <manifest.json> -out <file>
 //	release sign -key <private-key> <file>
 //	release verify -keys <dir> -agent-version <v> <dir>
-//	release resign -key <private-key> -days <n> <dir>
+//	release resign -key <private-key> -days <n> [-keys <dir> -key-id <id>] [-renew-under <days>] <dir>
 //	release check-binary -keys <dir> <binary>...
 //
 // Private keys are PKCS #8 PEM and public keys PEM SubjectPublicKeyInfo, the
@@ -59,7 +59,7 @@ var commands = map[string]command{
 	"channel":      {"channel -keys <dir> [-previous <channel.json>] -manifest <manifest.json> -out <file>", channel},
 	"sign":         {"sign -key <private-key> <file>", sign},
 	"verify":       {"verify -keys <dir> -agent-version <v> <dir>", verify},
-	"resign":       {"resign -key <private-key> -days <n> <dir>", resign},
+	"resign":       {"resign -key <private-key> -days <n> [-keys <dir> -key-id <id>] [-renew-under <days>] <dir>", resign},
 	"check-binary": {"check-binary -keys <dir> <binary>...", checkBinary},
 }
 

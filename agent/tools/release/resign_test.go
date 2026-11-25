@@ -160,11 +160,93 @@ func TestResignUsage(t *testing.T) {
 		{"resign", dir},
 		{"resign", "-key", private, dir},
 		{"resign", "-key", private, "-days", "0", dir},
-		{"resign", "-key", private, "-days", "31", dir},
+		{"resign", "-key", private, "-days", "46", dir},
+		{"resign", "-key", private, "-days", "30", "-key-id", "dev", dir},
+		{"resign", "-key", private, "-days", "30", "-renew-under", "-1", dir},
 		{"resign", "-key", private, "-days", "30"},
 	} {
 		if _, stderr, code := runTool(t, args...); code != 2 || !strings.Contains(stderr, "usage") {
 			t.Errorf("release %s: exit %d: %s", strings.Join(args, " "), code, stderr)
 		}
+	}
+}
+
+var keyIDField = regexp.MustCompile(`"key_id": "[^"]*"`)
+
+// R07-D11: re-signing with the current key names it: only expires and
+// key_id change, and the result verifies under the new key.
+func TestResignOnlyChangesExpiryAndKey(t *testing.T) {
+	devPrivate, devPublic := keyPair(t)
+	newPrivate, newPublic := keyPair(t)
+	keys := keysDirOf(t, map[string]string{"dev": devPublic, "zimam-2027": newPublic}, "dev", "zimam-2027")
+	dir := distV2(t, devPrivate, "dev", "0.7.0")
+	before, _ := readBoth(t, dir)
+	mustRun(t, "resign", "-key", newPrivate, "-keys", keys, "-key-id", "zimam-2027", "-days", "45", dir)
+	after, _ := readBoth(t, dir)
+	if !strings.Contains(after, `"key_id": "zimam-2027"`) {
+		t.Fatalf("key_id not updated:\n%s", after)
+	}
+	strip := func(s string) string { return keyIDField.ReplaceAllString(expiresField.ReplaceAllString(s, "E"), "K") }
+	if strip(after) != strip(before) {
+		t.Fatalf("resign changed more than expires and key_id:\nbefore:\n%s\nafter:\n%s", before, after)
+	}
+	mustRun(t, "verify", "-keys", keysDirOf(t, map[string]string{"zimam-2027": newPublic}, "zimam-2027"), "-agent-version", "0.7.0", dir)
+
+	// The key id must be the private key's: a wrong one is refused untouched.
+	dir = distV2(t, devPrivate, "dev", "0.7.0")
+	beforeM, beforeS := readBoth(t, dir)
+	if _, stderr, code := runTool(t, "resign", "-key", devPrivate, "-keys", keys, "-key-id", "zimam-2027", "-days", "45", dir); code == 0 {
+		t.Fatal("a key id that isn't the signing key's was accepted")
+	} else if !strings.Contains(stderr, "zimam-2027") {
+		t.Errorf("stderr: %s", stderr)
+	}
+	if afterM, afterS := readBoth(t, dir); afterM != beforeM || afterS != beforeS {
+		t.Fatal("a refused resign changed the release")
+	}
+}
+
+// R07-D11: a manifest more than -renew-under days from its expiry is left
+// alone, byte for byte.
+func TestResignSkipsFarFromExpiry(t *testing.T) {
+	for name, c := range map[string]struct {
+		expires time.Duration
+		changed bool
+	}{
+		"40 days left": {40 * 24 * time.Hour, false},
+		"20 days left": {20 * 24 * time.Hour, true},
+		"expired":      {-time.Hour, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, private, _ := signedDist(t, time.Now().Add(c.expires))
+			beforeM, beforeS := readBoth(t, dir)
+			out := mustRun(t, "resign", "-key", private, "-days", "45", "-renew-under", "30", dir)
+			afterM, afterS := readBoth(t, dir)
+			if changed := afterM != beforeM || afterS != beforeS; changed != c.changed {
+				t.Fatalf("changed = %v, want %v (%s)", changed, c.changed, out)
+			}
+			if !c.changed && !strings.Contains(out, "left alone") {
+				t.Errorf("stdout %q", out)
+			}
+		})
+	}
+}
+
+// A v1 manifest names no key, and agents before v0.7.0 carry only the key
+// that signed it: it stays v1, and only that key may re-sign it.
+func TestResignKeepsV1ManifestsV1(t *testing.T) {
+	dir, private, public := signedDist(t, time.Now().Add(time.Hour))
+	_, otherPublic := keyPair(t)
+	keys := keysDirOf(t, map[string]string{"dev": public, "zimam-2027": otherPublic}, "dev", "zimam-2027")
+	mustRun(t, "resign", "-key", private, "-keys", keys, "-key-id", "dev", "-days", "45", dir)
+	after, _ := readBoth(t, dir)
+	if strings.Contains(after, "key_id") || strings.Contains(after, "manifest_version") {
+		t.Fatalf("the v1 manifest gained v2 fields:\n%s", after)
+	}
+
+	otherDir, _, _ := signedDist(t, time.Now().Add(time.Hour))
+	newPrivate, newPublic := keyPair(t)
+	keys = keysDirOf(t, map[string]string{"zimam-2027": newPublic}, "zimam-2027")
+	if _, _, code := runTool(t, "resign", "-key", newPrivate, "-keys", keys, "-key-id", "zimam-2027", "-days", "45", otherDir); code == 0 {
+		t.Fatal("a v1 manifest was re-signed by another key")
 	}
 }
