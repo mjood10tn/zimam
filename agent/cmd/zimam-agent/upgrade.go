@@ -1,0 +1,108 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"zimam/agent/contract"
+	"zimam/agent/internal/audit"
+	"zimam/agent/internal/config"
+	"zimam/agent/internal/helper"
+	"zimam/agent/internal/paths"
+	"zimam/agent/internal/release"
+	"zimam/agent/internal/sysexec"
+	"zimam/agent/internal/upgrade"
+)
+
+// runUpgrade is `zimam-agent upgrade <version>`: the zimam.upgrade job's
+// code, run as root from a shell and audited as cli:root (global rule 7).
+func runUpgrade(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) != 1 {
+		fmt.Fprintln(stderr, "usage: zimam-agent upgrade <version>")
+		return exitUsage
+	}
+	params := contract.ZimamUpgradeParams{Version: contract.ReleaseVersion(args[0])}
+	if err := params.Validate(); err != nil {
+		fmt.Fprintf(stderr, "zimam-agent upgrade: %q %v\n", args[0], err)
+		return exitUsage
+	}
+	return runCLIUpgrade("zimam.upgrade", params, stdout, stderr, func(ctx context.Context, d upgrade.Deps) (contract.UpgradeResult, error) {
+		return upgrade.Run(ctx, d, params.Version)
+	})
+}
+
+// runCLIUpgrade runs an upgrade or a rollback as root, with progress on
+// stderr, and audits it as cli:root under the job command's name.
+func runCLIUpgrade(command string, params any, stdout, stderr io.Writer,
+	do func(ctx context.Context, d upgrade.Deps) (contract.UpgradeResult, error)) int {
+	fail := func(err error) int {
+		fmt.Fprintf(stderr, "zimam-agent %s: %v\n", command, err)
+		return 1
+	}
+	if os.Geteuid() != 0 {
+		return fail(errors.New("must run as root"))
+	}
+	p := systemPaths()
+	d, err := upgradeDeps(p, stderr)
+	if err != nil {
+		return fail(err)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	start := time.Now()
+	res, err := do(ctx, d)
+	outcome := "ok"
+	if ae := (*contract.AgentError)(nil); errors.As(err, &ae) {
+		outcome = "error:" + string(ae.Code)
+	} else if err != nil {
+		outcome = "error:" + string(contract.ErrInternal)
+	}
+	if aerr := (audit.Writer{Paths: p}).Write(audit.Entry{
+		TS: start, Actor: "cli:root", Command: command, Params: audit.Redact(params),
+		Outcome: outcome, DurationMS: time.Since(start).Milliseconds(),
+	}); err == nil {
+		err = aerr
+	}
+	if err != nil {
+		return fail(err)
+	}
+	fmt.Fprintf(stdout, "Zimam %s is installed (was %s).\n", res.To, res.From)
+	return 0
+}
+
+// upgradeDeps is a real server's upgrade.Deps, logging to stderr.
+func upgradeDeps(p paths.Paths, stderr io.Writer) (upgrade.Deps, error) {
+	cfg, err := config.Load(p)
+	if err != nil {
+		return upgrade.Deps{}, err
+	}
+	return upgrade.SystemDeps(sysexec.Deps{
+		Paths:  p,
+		Run:    sysexec.ExecRunner{},
+		Config: cfg,
+		Logf:   func(format string, args ...any) { fmt.Fprintf(stderr, format+"\n", args...) },
+		Now:    time.Now,
+	}, &helper.Client{AgentBinary: p.AgentBinary()})
+}
+
+// recoverUpgrade puts the installed release back after an upgrade a crash
+// interrupted mid-swap (R07 review focus). serve and maintenance run it
+// as they start; it never stops them.
+func recoverUpgrade(ctx context.Context, p paths.Paths, stderr io.Writer) {
+	if st, err := release.LoadState(p, release.Version); err == nil && st.Pending == nil {
+		return
+	}
+	d, err := upgradeDeps(p, stderr)
+	if err == nil {
+		_, err = upgrade.Recover(ctx, d)
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "checking for an interrupted upgrade: %v\n", err)
+	}
+}

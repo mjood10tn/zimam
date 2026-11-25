@@ -41,6 +41,9 @@ var production = map[string]string{
 	"SiteState":               "/var/lib/zimam/sites/shop.json",
 	"DownloadsDir":            "/var/lib/zimam/downloads",
 	"ReleaseState":            "/var/lib/zimam/release.json",
+	"AgentKeepDir":            "/usr/local/lib/zimam/agent",
+	"AgentKept":               "/usr/local/lib/zimam/agent/zimam-agent-site:shop", // the version argument is "site:shop" too
+	"UpgradeLock":             "/run/zimam/locks/release-swap.lock",
 	"CertsDir":                "/var/lib/zimam/certs",
 	"UpdatesCache":            "/var/lib/zimam/updates.json",
 	"KeyringRefresh":          "/var/lib/zimam/keyring-refresh.json",
@@ -239,5 +242,14 @@ func TestPathsUnderRoot(t *testing.T) {
 		if want := root + production[name]; got != want {
 			t.Errorf("%s() = %q, want %q", name, got, want)
 		}
+	}
+}
+
+// The upgrade and rollback jobs hold their subject's lock; an upgrade then
+// takes UpgradeLock in the same process, so the two must be other files.
+func TestUpgradeLockIsntTheSubjectLock(t *testing.T) {
+	p := Paths{}
+	if p.UpgradeLock() == p.SubjectLock("upgrade") {
+		t.Fatal("UpgradeLock is the upgrade subject's lock: a job would wait on itself")
 	}
 }

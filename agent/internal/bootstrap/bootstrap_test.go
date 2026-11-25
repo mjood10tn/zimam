@@ -744,3 +744,59 @@ func TestBootstrapRefusesBelowFloor(t *testing.T) {
 		t.Fatal("agent.json was written for a release below the floor")
 	}
 }
+
+// `bootstrap --repair` (R07-D7 step 6) converges an installed server from
+// agent.json alone: every step but the setup link, and nothing to print.
+func TestRepairIsIdempotent(t *testing.T) {
+	w := newWorld(t)
+	w.mustRun(opts())
+	entries, events, requests := len(w.auditEntries()), w.eventCount(), w.http.count()
+	for range 2 {
+		link, err := w.b.Run(context.Background(), Options{Repair: true})
+		if err != nil || link != "" {
+			t.Fatalf("repair = %q, %v; want no link and no error", link, err)
+		}
+	}
+	if got := w.auditedSteps(entries); len(got) != 0 {
+		t.Fatalf("repairs of a converged server applied %q", got)
+	}
+	if n := w.http.count() - requests; n != 0 {
+		t.Fatalf("the repairs made %d downloads", n)
+	}
+	for _, e := range w.eventsSince(events) {
+		if !strings.HasPrefix(e, "helper stat ") && !strings.HasPrefix(e, "run /usr/bin/systemctl is-") {
+			t.Errorf("a repair of a converged server did %s", e)
+		}
+	}
+}
+
+func TestRepairConvergesWhatDrifted(t *testing.T) {
+	w := newWorld(t)
+	w.mustRun(opts())
+	if err := os.Remove(w.p.SystemdUnit("zimam-panel-queue.service")); err != nil {
+		t.Fatal(err)
+	}
+	entries := len(w.auditEntries())
+	if _, err := w.b.Run(context.Background(), Options{Repair: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.auditedSteps(entries); !slices.Equal(got, []string{"units"}) {
+		t.Fatalf("the repair applied %q, want units", got)
+	}
+	if _, err := os.Stat(w.p.SystemdUnit("zimam-panel-queue.service")); err != nil {
+		t.Fatal("the repair didn't write the unit back")
+	}
+}
+
+// A repair is for an installed server: without agent.json there is no
+// panel domain, and it writes nothing.
+func TestRepairNeedsAnInstalledServer(t *testing.T) {
+	w := newWorld(t)
+	_, err := w.b.Run(context.Background(), Options{Repair: true})
+	if err == nil || !strings.Contains(err.Error(), "agent.json") {
+		t.Fatalf("repair of a new server: %v", err)
+	}
+	if w.http.count() != 0 {
+		t.Fatal("a refused repair downloaded something")
+	}
+}

@@ -135,7 +135,19 @@ func (p Paths) DownloadsDir() string { return p.at("var/lib/zimam/downloads") }
 // ReleaseState (root 0600) is the installed release, the one kept for a
 // rollback and the floor (R07-D5).
 func (p Paths) ReleaseState() string { return p.at("var/lib/zimam/release.json") }
-func (p Paths) CertsDir() string     { return p.at("var/lib/zimam/certs") }
+
+// AgentKeepDir (root 0700) keeps the agent binary an upgrade replaced, for
+// one rollback (R07-D7, D9, OQ7).
+func (p Paths) AgentKeepDir() string { return p.at("usr/local/lib/zimam/agent") }
+func (p Paths) AgentKept(version string) string {
+	return p.at("usr/local/lib/zimam/agent", "zimam-agent-"+version)
+}
+
+// UpgradeLock is held for a whole upgrade or rollback, so the agent's own
+// start doesn't take a swap in progress for an interrupted one. It isn't
+// SubjectLock("upgrade"), which the job runner itself holds.
+func (p Paths) UpgradeLock() string { return p.at("run/zimam/locks/release-swap.lock") }
+func (p Paths) CertsDir() string    { return p.at("var/lib/zimam/certs") }
 
 // UIDHighwater (root 0600) records the highest uid ever given to a site
 // user, so a deleted site's uid is never handed out again.

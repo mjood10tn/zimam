@@ -60,6 +60,10 @@ type Options struct {
 	Version      string // the release to install: install.sh passes the one it verified
 	ACMEServer   string
 	ACMECABundle string
+	// Repair converges an installed server (R07-D7 step 6): the domain
+	// comes from agent.json, the release is the agent's own, and the run
+	// prints no setup link. An upgrade runs it with the new agent.
+	Repair bool
 }
 
 // Step is one §4 step. Done says whether there is nothing left to do;
@@ -105,6 +109,13 @@ func StepNames() []string {
 // Run applies every step that isn't done, in order, and returns the setup
 // link. It stops at the first failure: running it again resumes there.
 func (b *Bootstrap) Run(ctx context.Context, o Options) (string, error) {
+	if o.Repair {
+		cfg, err := config.Load(b.Deps.Paths)
+		if err != nil {
+			return "", fmt.Errorf("a repair needs an installed server: reading agent.json: %w", err)
+		}
+		o.PanelDomain = cfg.PanelDomain
+	}
 	if o.Version == "" {
 		o.Version = b.AgentVersion
 	}
@@ -117,6 +128,9 @@ func (b *Bootstrap) Run(ctx context.Context, o Options) (string, error) {
 		return "", &StepError{Step: "directories", Err: err, Hint: hint("directories", o)}
 	}
 	for _, s := range r.steps() {
+		if o.Repair && s.Name == "setup-link" {
+			continue
+		}
 		start := b.Deps.Now()
 		done, err := s.Done(ctx)
 		if err == nil && done {

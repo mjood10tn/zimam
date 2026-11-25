@@ -57,6 +57,8 @@ var limits = map[string]Limits{
 	"updates.install":      {MemoryMax: "2G", RuntimeMaxSec: 3600},
 	"system.reboot":        {MemoryMax: "64M", RuntimeMaxSec: 60},
 	"system.reboot.cancel": {MemoryMax: "64M", RuntimeMaxSec: 60},
+	// v0.7.0 upgrade commands (the plan's "New agent commands" table).
+	"zimam.upgrade": {MemoryMax: "1G", RuntimeMaxSec: 1800},
 }
 
 // LimitsFor returns a job command's limits. Every job command has them; a

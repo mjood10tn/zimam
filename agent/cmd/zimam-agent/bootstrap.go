@@ -21,7 +21,8 @@ import (
 	"zimam/agent/internal/sysexec"
 )
 
-const bootstrapUsage = "usage: zimam-agent bootstrap --panel-domain <fqdn> [--email <address>] [--php <x.y>] [--version <x.y.z>] [--acme-server <url>] [--acme-ca-bundle <path>] [--yes]"
+const bootstrapUsage = "usage: zimam-agent bootstrap --panel-domain <fqdn> [--email <address>] [--php <x.y>] [--version <x.y.z>] [--acme-server <url>] [--acme-ca-bundle <path>] [--yes]\n" +
+	"       zimam-agent bootstrap --repair"
 
 // runBootstrap is `zimam-agent bootstrap` (design §4), which install.sh
 // runs last. Progress goes to stderr; stdout gets only the setup link, so
@@ -77,7 +78,9 @@ func runBootstrap(args []string, stdin io.Reader, stdout, stderr io.Writer) int 
 		}
 		return 1
 	}
-	fmt.Fprintln(stdout, link)
+	if !o.Repair {
+		fmt.Fprintln(stdout, link)
+	}
 	return 0
 }
 
@@ -93,9 +96,19 @@ func bootstrapOptions(args []string, stderr io.Writer) (bootstrap.Options, bool)
 	acmeServer := fs.String("acme-server", "", "")
 	caBundle := fs.String("acme-ca-bundle", "", "")
 	fs.Bool("yes", false, "") // bootstrap never prompts
+	repair := fs.Bool("repair", false, "")
 	if err := fs.Parse(args); err != nil {
 		fmt.Fprintf(stderr, "zimam-agent bootstrap: %v\n", err)
 		return bootstrap.Options{}, false
+	}
+	// --repair (R07-D7) converges an installed server from agent.json: the
+	// install flags have nothing to say.
+	if *repair {
+		if len(args) != 1 {
+			fmt.Fprintln(stderr, "zimam-agent bootstrap: --repair takes no other flags or arguments")
+			return bootstrap.Options{}, false
+		}
+		return bootstrap.Options{Repair: true, Version: release.Version}, true
 	}
 	o := bootstrap.Options{
 		PanelDomain:  contract.Domain(*domain),

@@ -36,3 +36,21 @@ func TestBootstrapParsesEveryFlag(t *testing.T) {
 		t.Fatalf("options %+v", o)
 	}
 }
+
+// --repair (R07-D7) stands alone: the install flags come from agent.json.
+func TestBootstrapRepairFlag(t *testing.T) {
+	var stderr strings.Builder
+	o, ok := bootstrapOptions([]string{"--repair"}, &stderr)
+	if !ok || !o.Repair || o.PanelDomain != "" {
+		t.Fatalf("--repair: %+v, %v, %s", o, ok, stderr.String())
+	}
+	for _, args := range [][]string{
+		{"--repair", "--panel-domain", "panel.example.com"},
+		{"--repair", "extra"},
+		{"--repair", "--yes"},
+	} {
+		if _, ok := bootstrapOptions(args, &stderr); ok {
+			t.Errorf("%q was accepted", args)
+		}
+	}
+}
