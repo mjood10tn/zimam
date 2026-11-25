@@ -112,7 +112,15 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          # R07-D3: the id of the key in RELEASE_SIGNING_KEY, set beside it
+          # in the release environment (dev for v0.7.0, zimam-2027 from
+          # v0.7.1). build-release.sh refuses any other active key.
+          RELEASE_KEY_ID: ${{ vars.RELEASE_KEY_ID }}
         run: |
+          if [ -z "$RELEASE_KEY_ID" ]; then
+            echo "::error::the release environment has no RELEASE_KEY_ID variable"
+            exit 1
+          fi
           key="$(mktemp "$RUNNER_TEMP/signing-key.XXXXXX")"
           trap 'rm -f "$key"' EXIT
           printf '%s\n' "$RELEASE_SIGNING_KEY" >"$key"

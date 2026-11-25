@@ -135,7 +135,7 @@ func (u *run) verify(ctx context.Context) error {
 	case c < 0:
 		return conflict("release %s is older than the installed %s; an upgrade only moves forward", u.to, st.Installed.Version)
 	}
-	channel, err := u.fetchChannel(ctx)
+	channel, err := u.releaseChannel(ctx)
 	if err != nil {
 		return err
 	}

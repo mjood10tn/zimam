@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -70,11 +71,28 @@ func (u *run) fetchChannel(ctx context.Context) (*release.Channel, error) {
 }
 
 func (u *run) fetchChannelOnce(ctx context.Context) (*release.Channel, error) {
-	data, err := u.fetch(ctx, "latest/download/channel.json")
+	return u.fetchChannelAt(ctx, "latest/download/")
+}
+
+// releaseChannel is the channel the upgrade checks its release against: the
+// latest one, or, when that is signed by a key this agent doesn't carry
+// (the key rotated after the release it upgrades to, R07-D4), the channel
+// that release published itself, signed by its own key.
+func (u *run) releaseChannel(ctx context.Context) (*release.Channel, error) {
+	c, err := u.fetchChannel(ctx)
+	if !errors.Is(err, release.ErrBadChannelSignature) {
+		return c, err
+	}
+	u.Logf("The latest channel isn't signed by a key this agent carries; using release %s's own channel", u.to)
+	return retryOnce(ctx, u.Logf, func() (*release.Channel, error) { return u.fetchChannelAt(ctx, "download/v"+u.to+"/") })
+}
+
+func (u *run) fetchChannelAt(ctx context.Context, dir string) (*release.Channel, error) {
+	data, err := u.fetch(ctx, dir+"channel.json")
 	if err != nil {
 		return nil, err
 	}
-	sig, err := u.fetch(ctx, "latest/download/channel.json.sig")
+	sig, err := u.fetch(ctx, dir+"channel.json.sig")
 	if err != nil {
 		return nil, err
 	}

@@ -95,6 +95,11 @@ func Refresh(ctx context.Context, d Deps) (contract.ZimamUpdatesResult, error) {
 	channel, err := u.fetchChannel(ctx)
 	now := d.Now().UTC()
 	c.AttemptedAt, c.Error = now, ""
+	if errors.Is(err, release.ErrBadChannelSignature) {
+		// R07-D4: after a rotation, an agent that missed the bridge release
+		// can't read the newest channel; it upgrades to that release first.
+		err = fmt.Errorf("%w: if the release key rotated, upgrade to the release that introduced the new key first (zimam-agent upgrade <version>; its release notes name it)", err)
+	}
 	if err != nil {
 		c.Error = err.Error()
 	} else {

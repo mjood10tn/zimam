@@ -239,9 +239,11 @@ func TestUpgradeRefusals(t *testing.T) {
 
 func TestBadChannelSignatureRefused(t *testing.T) {
 	w := newWorld(t)
-	sig := baseURL + "/latest/download/channel.json.sig"
-	w.http.files[sig] = append([]byte{}, w.http.files[sig]...)
-	w.http.files[sig][0] ^= 1
+	// The latest channel, and the release's own one the upgrade falls back to.
+	for _, sig := range []string{baseURL + "/latest/download/channel.json.sig", baseURL + "/download/v" + to + "/channel.json.sig"} {
+		w.http.files[sig] = append([]byte{}, w.http.files[sig]...)
+		w.http.files[sig][0] ^= 1
+	}
 	_, err := w.upgrade()
 	wantStep(t, err, "verify")
 	if !errors.Is(err, release.ErrBadChannelSignature) {
@@ -295,5 +297,27 @@ func TestRecoverLeavesARunningUpgrade(t *testing.T) {
 	}
 	if w.state().Pending == nil {
 		t.Fatal("Recover cleared the pending swap of a running upgrade")
+	}
+}
+
+// R07-D4: once a release signed by a new key is out, a server that carries
+// only the old key can't read the newest channel; it still reaches the
+// bridge release, signed by the old key, through that release's own channel,
+// and refuses the one signed by the new key.
+func TestUpgradeAcrossKeyRotation(t *testing.T) {
+	w := newWorld(t)
+	w.rotate("next")
+	w.publish("0.7.2", func(m *release.Manifest) { m.MinUpgradeFrom = to })
+
+	if _, err := Run(context.Background(), w.d, "0.7.2"); err == nil {
+		t.Fatal("an agent without the new key upgraded to a release it signed")
+	}
+	w.unchanged()
+	res, err := Run(context.Background(), w.d, to)
+	if err != nil {
+		t.Fatalf("the bridge release: %v\n%s", err, w.logs)
+	}
+	if res.From != from || res.To != to {
+		t.Errorf("result %+v", res)
 	}
 }
