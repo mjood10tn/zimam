@@ -295,6 +295,11 @@ if [ "${#units[@]}" -gt 0 ]; then
 		printf '#!/bin/sh\nexit 0\n' >/usr/local/sbin/zimam-agent
 		chmod 0755 /usr/local/sbin/zimam-agent
 	fi
+	# install.sh writes the agent's socket, which zimam-agent.service
+	# requires; bootstrap doesn't render it, so the image gets install.sh's.
+	if grep -qs '^Requires=zimam-agent.socket' "${units[@]}" && [ ! -e /etc/systemd/system/zimam-agent.socket ]; then
+		printf '[Socket]\nListenStream=/run/zimam/agent.sock\nSocketUser=root\nSocketGroup=root\nSocketMode=0660\n\n[Install]\nWantedBy=sockets.target\n' >/etc/systemd/system/zimam-agent.socket
+	fi
 	installed=()
 	for u in "${units[@]}"; do
 		installed+=("/etc/systemd/system/$(basename "$u")")

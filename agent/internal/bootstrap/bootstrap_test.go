@@ -27,8 +27,12 @@ func phpV(s string) contract.PHPVersion { return contract.PHPVersion(s) }
 
 var designOrder = []string{
 	"agent-config", "directories", "automatic-updates", "sury-repository", "php", "nginx", "panel-release", "release-state",
-	"panel-site", "panel-certificate", "units", "log-policy", "setup-link",
+	"panel-site", "panel-certificate", "units", "log-policy", "site-templates", "setup-link",
 }
+
+// installOrder is the steps a new install applies: it has no sites to
+// re-render.
+var installOrder = slices.DeleteFunc(slices.Clone(designOrder), func(s string) bool { return s == "site-templates" })
 
 func TestStepOrderMatchesDesign(t *testing.T) {
 	if got := StepNames(); !slices.Equal(got, designOrder) {
@@ -36,8 +40,8 @@ func TestStepOrderMatchesDesign(t *testing.T) {
 	}
 	w := newWorld(t)
 	w.mustRun(opts())
-	if got := w.auditedSteps(0); !slices.Equal(got, designOrder) {
-		t.Fatalf("audited steps = %q, want %q", got, designOrder)
+	if got := w.auditedSteps(0); !slices.Equal(got, installOrder) {
+		t.Fatalf("audited steps = %q, want %q", got, installOrder)
 	}
 }
 
@@ -78,15 +82,15 @@ func TestResumeAfterCertFailure(t *testing.T) {
 	if !errors.As(err, &se) || se.Step != "panel-certificate" {
 		t.Fatalf("first run: %v, want a failure at panel-certificate", err)
 	}
-	if got, want := w.auditedSteps(0), append(slices.Clone(designOrder[:9]), "panel-certificate error:internal"); !slices.Equal(got, want) {
+	if got, want := w.auditedSteps(0), append(slices.Clone(installOrder[:9]), "panel-certificate error:internal"); !slices.Equal(got, want) {
 		t.Fatalf("first run audited %q, want %q", got, want)
 	}
 
 	w.sys.fail = nil
 	entries := len(w.auditEntries())
 	w.mustRun(opts())
-	if got := w.auditedSteps(entries); !slices.Equal(got, designOrder[9:]) {
-		t.Fatalf("second run applied %q, want %q (steps 1–9 skipped)", got, designOrder[9:])
+	if got := w.auditedSteps(entries); !slices.Equal(got, installOrder[9:]) {
+		t.Fatalf("second run applied %q, want %q (steps 1–9 skipped)", got, installOrder[9:])
 	}
 }
 
@@ -420,15 +424,15 @@ func TestEachAppliedStepAudited(t *testing.T) {
 	w := newWorld(t)
 	w.mustRun(opts())
 	entries := w.auditEntries()
-	if len(entries) != len(designOrder) {
-		t.Fatalf("%d audit entries, want one per step (%d)", len(entries), len(designOrder))
+	if len(entries) != len(installOrder) {
+		t.Fatalf("%d audit entries, want one per step (%d)", len(entries), len(installOrder))
 	}
 	for i, e := range entries {
 		if e["actor"] != "cli:root" || e["command"] != "bootstrap" || e["peer_uid"] != nil || e["outcome"] != "ok" {
 			t.Errorf("entry %d: %v", i, e)
 		}
-		if params := e["params"].(map[string]any); params["step"] != designOrder[i] {
-			t.Errorf("entry %d is for %v, want %s", i, params["step"], designOrder[i])
+		if params := e["params"].(map[string]any); params["step"] != installOrder[i] {
+			t.Errorf("entry %d is for %v, want %s", i, params["step"], installOrder[i])
 		}
 	}
 }

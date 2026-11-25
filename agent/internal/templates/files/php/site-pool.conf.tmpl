@@ -3,9 +3,10 @@
 user = s_{{safe .Name}}
 group = s_{{safe .Name}}
 listen = /run/php/zimam-{{safe .Name}}-{{safe .PHPVersion}}.sock
-listen.owner = s_{{safe .Name}}
+listen.owner = root
 listen.group = www-data
 listen.mode = 0660
+security.limit_extensions = .php
 pm = ondemand
 pm.max_children = 5
 pm.process_idle_timeout = 10s
