@@ -40,6 +40,7 @@ var production = map[string]string{
 	"SitesStateDir":           "/var/lib/zimam/sites",
 	"SiteState":               "/var/lib/zimam/sites/shop.json",
 	"DownloadsDir":            "/var/lib/zimam/downloads",
+	"ReleaseState":            "/var/lib/zimam/release.json",
 	"CertsDir":                "/var/lib/zimam/certs",
 	"UpdatesCache":            "/var/lib/zimam/updates.json",
 	"KeyringRefresh":          "/var/lib/zimam/keyring-refresh.json",

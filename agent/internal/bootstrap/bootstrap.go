@@ -88,6 +88,7 @@ type run struct {
 	o        Options
 	cfg      config.Agent
 	manifest *release.Manifest
+	sha      string // the manifest's SHA-256, for release.json
 	link     string
 	fresh    bool // no agent.json when this run started: a new install
 }

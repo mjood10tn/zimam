@@ -43,7 +43,8 @@ cp "$T/release/${url##*/}" "$out"'
 # release serves a signed release $1 whose agent prints the link and exits
 # with $2. Its version --at-least compares with sort -V, which is enough
 # for these versions; the real agent compares in Go. VERSION_EXIT makes it
-# fail the way a binary that can't run does.
+# fail the way a binary that can't run does, and FLOOR gives the server a
+# floor in release.json (R07-D5) that the real agent reads.
 release() {
 	mkdir -p "$T/release"
 	cat >"$T/release/zimam-agent-linux-amd64" <<EOF
@@ -51,8 +52,13 @@ release() {
 printf "%s\n" "\$*" >>"\$T/agent.log"
 if [[ \$1 == version ]]; then
 	[[ -z \${VERSION_EXIT:-} ]] || exit "\$VERSION_EXIT"
-	[[ \$(printf "%s\n" "\$3" "$1" | sort -V | head -1) == "\$3" ]]
-	exit
+	if [[ -n \${FLOOR:-} && \$(printf "%s\n" "\$FLOOR" "$1" | sort -V | head -1) != "\$FLOOR" ]]; then
+		echo "zimam-agent $1 is older than \$FLOOR, the newest release this server has run" >&2
+		exit 1
+	fi
+	[[ \$(printf "%s\n" "\$3" "$1" | sort -V | head -1) == "\$3" ]] && exit
+	echo "zimam-agent $1 is older than \$3" >&2
+	exit 1
 fi
 echo "bootstrap progress" >&2
 [[ $2 == 0 ]] && echo "\$LINK"
@@ -117,7 +123,7 @@ installed() {
 	installed 1.3.0
 	install_sh --panel-domain panel.example.com
 	[ "$status" -eq 1 ]
-	[[ $stderr == *"runs zimam-agent 1.3.0, which is newer than release 1.2.3"* ]]
+	[[ $stderr == *"can't move to release 1.2.3: zimam-agent 1.2.3 is older than 1.3.0."* ]]
 	[[ $stderr == *"--version 1.3.0"* ]]
 	grep -qx "version --at-least 1.3.0" "$T/agent.log"
 	run ! grep -q bootstrap "$T/agent.log"
@@ -134,8 +140,22 @@ installed() {
 	install_sh --panel-domain panel.example.com
 	[ "$status" -eq 1 ]
 	[[ $stderr == *"couldn't run the downloaded agent to compare versions (exit 126)"* ]]
-	[[ $stderr != *"newer than release"* ]]
+	[[ $stderr != *"can't move to release"* ]]
 	[ "$("$T/zimam-agent" version)" = 1.2.3 ]
+	[ ! -e "$T/zimam-agent.zimam-new" ]
+}
+
+# R07-D5: after a rollback the installed agent is below the floor, the
+# newest release the server ever ran; a repair run with a release between
+# them is refused too, with the agent's reason.
+@test "repair refuses a release below the floor" {
+	installed 1.2.0
+	export FLOOR=1.3.0
+	install_sh --panel-domain panel.example.com
+	[ "$status" -eq 1 ]
+	[[ $stderr == *"can't move to release 1.2.3: zimam-agent 1.2.3 is older than 1.3.0, the newest release this server has run."* ]]
+	run ! grep -q bootstrap "$T/agent.log"
+	[ "$("$T/zimam-agent" version)" = 1.2.0 ]
 	[ ! -e "$T/zimam-agent.zimam-new" ]
 }
 

@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -224,7 +226,17 @@ func (r *run) release(ctx context.Context) (*release.Manifest, error) {
 	if m.Version != r.o.Version {
 		return nil, fmt.Errorf("the manifest served for release %s is release %s's", r.o.Version, m.Version)
 	}
-	r.manifest = m
+	// R07-D5: never a release below the floor. A server from before
+	// v0.7.0 has no release.json yet, and nothing to compare with.
+	st, err := release.LoadState(r.Deps.Paths, m.Version)
+	if err != nil {
+		return nil, err
+	}
+	if err := st.Allows(m); err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(data)
+	r.manifest, r.sha = m, "sha256:"+hex.EncodeToString(sum[:])
 	return m, nil
 }
 
