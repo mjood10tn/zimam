@@ -51,7 +51,7 @@ func signed(t *testing.T, priv ed25519.PrivateKey, m Manifest) (manifest, sig []
 func TestVerifyAccepts(t *testing.T) {
 	pub, priv := testKey(t)
 	manifest, sig := signed(t, priv, testManifest())
-	m, err := Verify(pub, manifest, sig, testNow, "0.1.0")
+	m, err := verifyAgent(pub, manifest, sig, testNow, "0.1.0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,14 +66,14 @@ func TestVerifyRejectsOneFlippedByte(t *testing.T) {
 	for i := range manifest {
 		tampered := []byte(string(manifest))
 		tampered[i] ^= 0x01
-		if _, err := Verify(pub, tampered, sig, testNow, "0.1.0"); !errors.Is(err, ErrBadSignature) {
+		if _, err := verifyAgent(pub, tampered, sig, testNow, "0.1.0"); !errors.Is(err, ErrBadSignature) {
 			t.Fatalf("byte %d flipped: err = %v, want ErrBadSignature", i, err)
 		}
 	}
 	for i := range sig {
 		tampered := []byte(string(sig))
 		tampered[i] ^= 0x01
-		if _, err := Verify(pub, manifest, tampered, testNow, "0.1.0"); !errors.Is(err, ErrBadSignature) {
+		if _, err := verifyAgent(pub, manifest, tampered, testNow, "0.1.0"); !errors.Is(err, ErrBadSignature) {
 			t.Fatalf("signature byte %d flipped: err = %v, want ErrBadSignature", i, err)
 		}
 	}
@@ -83,10 +83,10 @@ func TestVerifyRejectsWrongKey(t *testing.T) {
 	_, priv := testKey(t)
 	other, _ := testKey(t)
 	manifest, sig := signed(t, priv, testManifest())
-	if _, err := Verify(other, manifest, sig, testNow, "0.1.0"); !errors.Is(err, ErrBadSignature) {
+	if _, err := verifyAgent(other, manifest, sig, testNow, "0.1.0"); !errors.Is(err, ErrBadSignature) {
 		t.Fatalf("err = %v, want ErrBadSignature", err)
 	}
-	if _, err := Verify(nil, manifest, sig, testNow, "0.1.0"); !errors.Is(err, ErrBadSignature) {
+	if _, err := verifyAgent(nil, manifest, sig, testNow, "0.1.0"); !errors.Is(err, ErrBadSignature) {
 		t.Fatalf("no key: err = %v, want ErrBadSignature", err)
 	}
 }
@@ -95,7 +95,7 @@ func TestVerifyRejectsShortSignature(t *testing.T) {
 	pub, priv := testKey(t)
 	manifest, sig := signed(t, priv, testManifest())
 	for _, s := range [][]byte{nil, sig[:ed25519.SignatureSize-1], append(sig, 0)} {
-		if _, err := Verify(pub, manifest, s, testNow, "0.1.0"); !errors.Is(err, ErrBadSignature) {
+		if _, err := verifyAgent(pub, manifest, s, testNow, "0.1.0"); !errors.Is(err, ErrBadSignature) {
 			t.Fatalf("%d-byte signature: err = %v, want ErrBadSignature", len(s), err)
 		}
 	}
@@ -104,11 +104,11 @@ func TestVerifyRejectsShortSignature(t *testing.T) {
 func TestVerifyChecksSignatureBeforeParsing(t *testing.T) {
 	pub, priv := testKey(t)
 	garbage := []byte(`{"version": not json`)
-	if _, err := Verify(pub, garbage, make([]byte, ed25519.SignatureSize), testNow, "0.1.0"); !errors.Is(err, ErrBadSignature) {
+	if _, err := verifyAgent(pub, garbage, make([]byte, ed25519.SignatureSize), testNow, "0.1.0"); !errors.Is(err, ErrBadSignature) {
 		t.Fatalf("unsigned garbage: err = %v, want ErrBadSignature", err)
 	}
 	// Signed garbage gets past the signature and fails on parsing.
-	_, err := Verify(pub, garbage, ed25519.Sign(priv, garbage), testNow, "0.1.0")
+	_, err := verifyAgent(pub, garbage, ed25519.Sign(priv, garbage), testNow, "0.1.0")
 	if err == nil || errors.Is(err, ErrBadSignature) {
 		t.Fatalf("signed garbage: err = %v, want a parse error", err)
 	}
@@ -118,7 +118,7 @@ func TestVerifyRejectsUnknownField(t *testing.T) {
 	pub, priv := testKey(t)
 	manifest, _ := signed(t, priv, testManifest())
 	manifest = []byte(strings.Replace(string(manifest), `{`, `{"extra":1,`, 1))
-	_, err := Verify(pub, manifest, ed25519.Sign(priv, manifest), testNow, "0.1.0")
+	_, err := verifyAgent(pub, manifest, ed25519.Sign(priv, manifest), testNow, "0.1.0")
 	if err == nil || !strings.Contains(err.Error(), "extra") {
 		t.Fatalf("err = %v, want an unknown field error", err)
 	}
@@ -129,11 +129,11 @@ func TestVerifyRejectsExpired(t *testing.T) {
 	m := testManifest()
 	manifest, sig := signed(t, priv, m)
 	for _, now := range []time.Time{m.Expires, m.Expires.Add(time.Second)} {
-		if _, err := Verify(pub, manifest, sig, now, "0.1.0"); !errors.Is(err, ErrExpired) {
+		if _, err := verifyAgent(pub, manifest, sig, now, "0.1.0"); !errors.Is(err, ErrExpired) {
 			t.Fatalf("at %s: err = %v, want ErrExpired", now, err)
 		}
 	}
-	if _, err := Verify(pub, manifest, sig, m.Expires.Add(-time.Second), "0.1.0"); err != nil {
+	if _, err := verifyAgent(pub, manifest, sig, m.Expires.Add(-time.Second), "0.1.0"); err != nil {
 		t.Fatalf("a second before expiry: %v", err)
 	}
 }
@@ -144,7 +144,7 @@ func TestVerifyRejectsUnknownProtocol(t *testing.T) {
 		m := testManifest()
 		m.Protocol = p
 		manifest, sig := signed(t, priv, m)
-		_, err := Verify(pub, manifest, sig, testNow, "0.1.0")
+		_, err := verifyAgent(pub, manifest, sig, testNow, "0.1.0")
 		if err == nil || !strings.Contains(err.Error(), "protocol") {
 			t.Fatalf("protocol %d: err = %v, want a protocol error", p, err)
 		}
@@ -155,13 +155,13 @@ func TestVerifyRejectsOldAgent(t *testing.T) {
 	pub, priv := testKey(t)
 	manifest, sig := signed(t, priv, testManifest())
 	for _, agent := range []string{"0.0.9", "0.1.0-rc.1", "0.0.0-dev", "not-a-version"} {
-		_, err := Verify(pub, manifest, sig, testNow, agent)
+		_, err := verifyAgent(pub, manifest, sig, testNow, agent)
 		if err == nil || !strings.Contains(err.Error(), "0.1.0 or newer") {
 			t.Fatalf("agent %s: err = %v, want a minimum version error", agent, err)
 		}
 	}
 	for _, agent := range []string{"0.1.0", "0.1.1", "1.0.0"} {
-		if _, err := Verify(pub, manifest, sig, testNow, agent); err != nil {
+		if _, err := verifyAgent(pub, manifest, sig, testNow, agent); err != nil {
 			t.Fatalf("agent %s: %v", agent, err)
 		}
 	}
@@ -180,7 +180,7 @@ func TestVerifyRejectsBadVersions(t *testing.T) {
 				m.MinAgentVersion = bad
 			}
 			manifest, sig := signed(t, priv, m)
-			_, err := Verify(pub, manifest, sig, testNow, "0.1.0")
+			_, err := verifyAgent(pub, manifest, sig, testNow, "0.1.0")
 			if err == nil || !strings.Contains(err.Error(), field) {
 				t.Fatalf("%s %q: err = %v, want an error naming the field", field, bad, err)
 			}
@@ -255,4 +255,14 @@ func TestCompareVersions(t *testing.T) {
 			t.Errorf("CompareVersions(0.0.0-dev, %q) = %d, want 1", bad, got)
 		}
 	}
+}
+
+// verifyAgent is what bootstrap does with a manifest: Verify against a set
+// holding pub as the key "dev", then the agent's minimum version.
+func verifyAgent(pub ed25519.PublicKey, manifest, sig []byte, now time.Time, agent string) (*Manifest, error) {
+	m, err := Verify(manifest, sig, KeySet{"dev": pub}, now)
+	if err != nil {
+		return nil, err
+	}
+	return m, m.CheckAgent(agent)
 }

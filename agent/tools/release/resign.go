@@ -45,7 +45,11 @@ func resign(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	m, err := verifyIgnoringExpiry(pub, data, sig)
+	keys, err := resignKeys(pub, data, sig)
+	if err != nil {
+		return err
+	}
+	m, err := verifyIgnoringExpiry(keys, data, sig)
 	if err != nil {
 		return err
 	}
@@ -78,7 +82,7 @@ func resign(args []string, stdout, stderr io.Writer) error {
 	if sig, err = os.ReadFile(manifestPath + ".sig"); err != nil {
 		return err
 	}
-	if m, err = release.Verify(pub, data, sig, time.Now(), m.Version); err != nil {
+	if m, err = release.Verify(data, sig, keys, time.Now()); err != nil {
 		return fmt.Errorf("the re-signed manifest: %w", err)
 	}
 	if err := checkDir(m, dir); err != nil {
@@ -89,23 +93,26 @@ func resign(args []string, stdout, stderr io.Writer) error {
 	return nil
 }
 
-// verifyIgnoringExpiry runs release.Verify at a moment just before the
-// manifest expires, so every check but the expiry applies. The signature is
-// checked before the expiry is read from the bytes, and release.Verify
-// checks it again. The agent version is the release's own, which is its
-// min_agent_version.
-func verifyIgnoringExpiry(pub ed25519.PublicKey, data, sig []byte) (*release.Manifest, error) {
+// verifyIgnoringExpiry runs release.Verify at the zero time, which is before
+// every expiry, so every check but the expiry applies.
+func verifyIgnoringExpiry(keys release.KeySet, data, sig []byte) (*release.Manifest, error) {
+	return release.Verify(data, sig, keys, time.Time{})
+}
+
+// resignKeys is the key set resign verifies with: the signing key under the
+// id the manifest names, read only after the signature over the exact
+// bytes passed. A v1 manifest names none.
+func resignKeys(pub ed25519.PublicKey, data, sig []byte) (release.KeySet, error) {
 	if len(sig) != ed25519.SignatureSize || !ed25519.Verify(pub, data, sig) {
 		return nil, release.ErrBadSignature
 	}
 	var head struct {
-		Version string    `json:"version"`
-		Expires time.Time `json:"expires"`
+		KeyID string `json:"key_id"`
 	}
 	if err := json.Unmarshal(data, &head); err != nil {
 		return nil, fmt.Errorf("release manifest: %w", err)
 	}
-	return release.Verify(pub, data, sig, head.Expires.Add(-time.Second), head.Version)
+	return release.KeySet{head.KeyID: pub}, nil
 }
 
 // replaceFile writes data to a new file beside name, then renames it over

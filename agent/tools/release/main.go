@@ -3,15 +3,19 @@
 //
 //	release keygen -out <dir>
 //	release pubkey -key <private-key> [-raw]
-//	release manifest -version <v> -expires <RFC 3339 time> -composer <composer.json> -out <file> <artifact>...
+//	release keyset -keys <dir>
+//	release manifest -version <v> -expires <RFC 3339 time> -composer <composer.json> [-key-id <id> [-min-upgrade-from <v>] [-notes-url <url>]] -out <file> <artifact>...
+//	release channel -keys <dir> [-previous <channel.json>] -manifest <manifest.json> -out <file>
 //	release sign -key <private-key> <file>
-//	release verify -key <public-key> -agent-version <v> <dir>
+//	release verify -keys <dir> -agent-version <v> <dir>
 //	release resign -key <private-key> -days <n> <dir>
-//	release check-binary -key <public-key> <binary>...
+//	release check-binary -keys <dir> <binary>...
 //
 // Private keys are PKCS #8 PEM and public keys PEM SubjectPublicKeyInfo, the
 // forms openssl reads. A signature is raw Ed25519 over a file's exact bytes,
-// written beside it as <file>.sig.
+// written beside it as <file>.sig. A key directory is laid out as
+// release/keys: <id>.pub files and an active file naming the set agents
+// carry (R07-D2).
 package main
 
 import (
@@ -39,6 +43,7 @@ import (
 
 	"zimam/agent/contract"
 	"zimam/agent/internal/release"
+	"zimam/agent/internal/templates"
 )
 
 type command struct {
@@ -49,11 +54,13 @@ type command struct {
 var commands = map[string]command{
 	"keygen":       {"keygen -out <dir>", keygen},
 	"pubkey":       {"pubkey -key <private-key> [-raw]", pubkey},
-	"manifest":     {"manifest -version <v> -expires <RFC 3339 time> -composer <composer.json> -out <file> <artifact>...", manifest},
+	"keyset":       {"keyset -keys <dir>", keyset},
+	"manifest":     {"manifest -version <v> -expires <RFC 3339 time> -composer <composer.json> [-key-id <id> [-min-upgrade-from <v>] [-notes-url <url>]] -out <file> <artifact>...", manifest},
+	"channel":      {"channel -keys <dir> [-previous <channel.json>] -manifest <manifest.json> -out <file>", channel},
 	"sign":         {"sign -key <private-key> <file>", sign},
-	"verify":       {"verify -key <public-key> -agent-version <v> <dir>", verify},
+	"verify":       {"verify -keys <dir> -agent-version <v> <dir>", verify},
 	"resign":       {"resign -key <private-key> -days <n> <dir>", resign},
-	"check-binary": {"check-binary -key <public-key> <binary>...", checkBinary},
+	"check-binary": {"check-binary -keys <dir> <binary>...", checkBinary},
 }
 
 // errUsage makes run print the subcommand's usage and exit 2.
@@ -164,12 +171,17 @@ var phpVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+$`)
 // manifest writes manifest.json for the artifacts, each listed by its base
 // name. The release ships its agent and panel together, so the protocol is
 // the newest one the agent speaks and min_agent_version is the release's own
-// version. The same inputs always give the same bytes.
+// version. The same inputs always give the same bytes. With -key-id it is a
+// v2 manifest (R07-D1) naming the key that signs it; without, a v1 one as
+// v0.1–v0.6 wrote, which only tests still make.
 func manifest(args []string, stdout, stderr io.Writer) error {
 	f := flags("manifest", stderr)
 	version := f.String("version", "", "")
 	expires := f.String("expires", "", "")
 	composer := f.String("composer", "", "")
+	keyID := f.String("key-id", "", "")
+	minUpgradeFrom := f.String("min-upgrade-from", "", "")
+	notesURL := f.String("notes-url", "", "")
 	out := f.String("out", "", "")
 	if f.Parse(args) != nil || *version == "" || *expires == "" || *composer == "" || *out == "" || f.NArg() == 0 {
 		return errUsage
@@ -192,6 +204,19 @@ func manifest(args []string, stdout, stderr io.Writer) error {
 		PanelPHPMin:     php,
 		Expires:         exp.UTC().Truncate(time.Second),
 		Artifacts:       map[string]string{},
+	}
+	switch {
+	case *keyID != "":
+		m.ManifestVersion = release.ManifestV2
+		m.KeyID = *keyID
+		m.MinUpgradeFrom = *minUpgradeFrom
+		m.NotesURL = *notesURL
+		m.TemplateVersions = &release.TemplateVersions{Current: templates.Version, Security: templates.SecurityVersion}
+		if err := m.CheckV2(); err != nil {
+			return err
+		}
+	case *minUpgradeFrom != "" || *notesURL != "":
+		return errors.New("-min-upgrade-from and -notes-url need -key-id: they are manifest v2 fields")
 	}
 	outPath, err := filepath.Abs(*out)
 	if err != nil {
@@ -283,15 +308,16 @@ func sign(args []string, stdout, stderr io.Writer) error {
 var artifactName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
 
 // verify checks a release directory as a server would: the manifest with
-// release.Verify, then every artifact it lists.
+// release.Verify against the active key set, then every artifact it lists,
+// then channel.json when the directory has one.
 func verify(args []string, stdout, stderr io.Writer) error {
 	f := flags("verify", stderr)
-	key := f.String("key", "", "")
+	keysDir := f.String("keys", "", "")
 	agentVersion := f.String("agent-version", "", "")
-	if f.Parse(args) != nil || *key == "" || *agentVersion == "" || f.NArg() != 1 {
+	if f.Parse(args) != nil || *keysDir == "" || *agentVersion == "" || f.NArg() != 1 {
 		return errUsage
 	}
-	pub, err := readPublicKey(*key)
+	keys, err := loadKeys(*keysDir, true)
 	if err != nil {
 		return err
 	}
@@ -304,15 +330,29 @@ func verify(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	m, err := release.Verify(pub, data, sig, time.Now(), *agentVersion)
+	m, err := release.Verify(data, sig, keys, time.Now())
+	if err == nil {
+		err = m.CheckAgent(*agentVersion)
+	}
 	if err != nil {
 		return err
 	}
 	if err := checkDir(m, dir); err != nil {
 		return err
 	}
+	if err := checkChannel(dir, keys, m); err != nil {
+		return err
+	}
 	fmt.Fprintf(stdout, "release %s and its %d artifacts verified\n", m.Version, len(m.Artifacts))
 	return nil
+}
+
+// signedItself are the files a release directory holds besides its
+// artifacts, each with its own signature: the manifest, and the channel
+// built after it (R07-D6).
+var signedItself = map[string]bool{
+	"manifest.json": true, "manifest.json.sig": true,
+	"channel.json": true, "channel.json.sig": true,
 }
 
 // checkDir checks every artifact a verified manifest lists, and that the
@@ -334,7 +374,7 @@ func checkDir(m *release.Manifest, dir string) error {
 	}
 	for _, e := range entries {
 		name := e.Name()
-		if _, listed := m.Artifacts[name]; !listed && name != "manifest.json" && name != "manifest.json.sig" {
+		if _, listed := m.Artifacts[name]; !listed && !signedItself[name] {
 			return fmt.Errorf("%s is in the release directory but not in the manifest", name)
 		}
 	}
@@ -351,26 +391,27 @@ func checkArtifact(m *release.Manifest, dir, name string) error {
 }
 
 // checkBinary refuses an agent built with the e2e tag or without the
-// release key stamped into release.PublicKey (design §3, §14.4). Release
+// active key set stamped into release.ReleaseKeys (design §3, §14.4,
+// R07-D2). Release
 // builds use -trimpath, which keeps -ldflags out of the build info, so the
 // key is looked for in the binary's bytes: a misspelled -X stamps nothing.
 // The build info is read, never run, so an arm64 agent is checked on amd64.
 func checkBinary(args []string, stdout, stderr io.Writer) error {
 	f := flags("check-binary", stderr)
-	key := f.String("key", "", "")
-	if f.Parse(args) != nil || *key == "" || f.NArg() == 0 {
+	keysDir := f.String("keys", "", "")
+	if f.Parse(args) != nil || *keysDir == "" || f.NArg() == 0 {
 		return errUsage
 	}
-	pub, err := readPublicKey(*key)
+	keys, err := loadKeys(*keysDir, true)
 	if err != nil {
 		return err
 	}
-	stamped := []byte(base64.StdEncoding.EncodeToString(pub))
+	stamped := []byte(keys.String())
 	for _, name := range f.Args() {
 		if err := checkOneBinary(name, stamped); err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
-		fmt.Fprintf(stdout, "%s: a release build with the release key\n", name)
+		fmt.Fprintf(stdout, "%s: a release build with the release key set\n", name)
 	}
 	return nil
 }
@@ -390,7 +431,7 @@ func checkOneBinary(name string, stamped []byte) error {
 		return err
 	}
 	if !bytes.Contains(data, stamped) {
-		return errors.New("the release key isn't stamped into release.PublicKey")
+		return errors.New("the release key set isn't stamped into release.ReleaseKeys")
 	}
 	return nil
 }

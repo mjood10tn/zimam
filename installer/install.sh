@@ -9,8 +9,10 @@
 # goes to stderr; stdout gets the setup link alone, as the last line.
 set -Eeuo pipefail
 
-# Filled in by .github/scripts/build-release.sh.
-RELEASE_PUBLIC_KEY_PEM='@@RELEASE_PUBLIC_KEY_PEM@@'
+# Filled in by .github/scripts/build-release.sh. RELEASE_KEYS is the release
+# key set (R07-D2), the same one the agent carries: one "<key id> <base64
+# of the key's DER SubjectPublicKeyInfo>" per line.
+RELEASE_KEYS='@@RELEASE_KEYS@@'
 RELEASE_BASE_URL='@@RELEASE_BASE_URL@@'
 
 # What the installer reads and writes. The tests point these elsewhere.
@@ -293,16 +295,26 @@ fetch() {
 	curl -fsSL --retry 3 -o "$2" "$1" || die "Couldn't download $1."
 }
 
-# Verify the manifest's signature over its exact bytes, then its expiry,
-# then the agent binary's digest. Nothing read from the manifest is used
-# before the signature check passes.
+# Verify the manifest's signature over its exact bytes with each key of the
+# set, then that a v2 manifest names the key that signed it (R07-D1), then
+# its expiry, then the agent binary's digest. Nothing read from the manifest
+# is used before the signature check passes.
 verify_release() {
-	local dir=$1 arch=$2 key expires want got
+	local dir=$1 arch=$2 key id b64 signer='' named expires want got
 	key="$dir/release-key.pem"
-	printf '%s\n' "$RELEASE_PUBLIC_KEY_PEM" >"$key"
-	openssl pkeyutl -verify -pubin -inkey "$key" -rawin \
-		-in "$dir/manifest.json" -sigfile "$dir/manifest.json.sig" >/dev/null 2>&1 ||
-		die "The release manifest's signature is not valid."
+	while read -r id b64; do
+		[[ -n $id ]] || continue
+		printf -- '-----BEGIN PUBLIC KEY-----\n%s\n-----END PUBLIC KEY-----\n' "$b64" >"$key"
+		if openssl pkeyutl -verify -pubin -inkey "$key" -rawin \
+			-in "$dir/manifest.json" -sigfile "$dir/manifest.json.sig" >/dev/null 2>&1; then
+			signer=$id
+			break
+		fi
+	done <<<"$RELEASE_KEYS"
+	[[ -n $signer ]] || die "The release manifest's signature is not valid."
+	named=$(manifest_key "$dir/manifest.json") || die "The release manifest $named"
+	[[ $named == - || $named == "$signer" ]] ||
+		die "The release manifest names the key \"$named\" but is signed by \"$signer\"."
 	expires=$(manifest_field "$dir/manifest.json" expires)
 	[[ $(date -u +%s) -lt $(date -u -d "$expires" +%s) ]] ||
 		die "The release manifest expired on $expires."
@@ -322,6 +334,31 @@ value = json.load(open(sys.argv[1]))
 for key in sys.argv[2:]:
     value = value[key]
 print(value)
+PY
+}
+
+# manifest_key reads a signed manifest strictly: one JSON object and nothing
+# after it. It prints the key id a v2 manifest names, or - for a v1 manifest
+# (v0.1–v0.6), and fails with a reason for anything else.
+manifest_key() {
+	python3 -I - "$@" <<'PY'
+import json, sys
+try:
+    m = json.load(open(sys.argv[1]))
+except ValueError as e:
+    print("isn't one JSON object:", e)
+    sys.exit(1)
+if not isinstance(m, dict):
+    print("isn't a JSON object.")
+    sys.exit(1)
+v = m.get("manifest_version")
+if v is None and "key_id" not in m:
+    print("-")
+elif v == 2 and isinstance(m.get("key_id"), str):
+    print(m["key_id"])
+else:
+    print("has manifest_version %r, which this installer doesn't read." % (v,))
+    sys.exit(1)
 PY
 }
 

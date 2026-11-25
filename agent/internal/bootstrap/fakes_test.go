@@ -113,7 +113,7 @@ func newWorld(t *testing.T) *world {
 		Audit:        audit.Writer{Paths: p},
 		Zimam:        helper.Account{Name: "zimam", UID: 999, GID: 999, Groups: []uint32{999, 998}, Home: "/home/zimam"},
 		IDs:          IDs{RootUID: os.Getuid(), RootGID: os.Getgid(), AgentGID: os.Getgid()},
-		PublicKey:    pub,
+		Keys:         release.KeySet{"dev": pub},
 		BaseURL:      testBaseURL,
 		AgentVersion: testVersion,
 	}

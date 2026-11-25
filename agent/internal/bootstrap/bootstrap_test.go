@@ -523,7 +523,7 @@ func TestManifestSignatureChecked(t *testing.T) {
 func TestManifestVersionMustMatch(t *testing.T) {
 	w := newWorld(t)
 	_, priv, _ := ed25519.GenerateKey(rand.Reader)
-	w.b.PublicKey = priv.Public().(ed25519.PublicKey)
+	w.b.Keys = release.KeySet{"dev": priv.Public().(ed25519.PublicKey)}
 	w.publish(priv, panelTarball(t), func(m *release.Manifest) { m.Version = "0.0.9"; m.MinAgentVersion = "0.0.9" })
 	if _, err := w.b.Run(context.Background(), opts()); err == nil || !strings.Contains(err.Error(), "0.0.9") {
 		t.Fatalf("got %v, want a refusal of the 0.0.9 manifest served for 0.1.0", err)
@@ -536,7 +536,7 @@ func TestRerunRefusesAnOlderRelease(t *testing.T) {
 	w := newWorld(t)
 	w.mustRun(opts())
 	_, priv, _ := ed25519.GenerateKey(rand.Reader)
-	w.b.PublicKey = priv.Public().(ed25519.PublicKey)
+	w.b.Keys = release.KeySet{"dev": priv.Public().(ed25519.PublicKey)}
 	w.publish(priv, panelTarball(t), func(m *release.Manifest) { m.Version = "0.0.9"; m.MinAgentVersion = "0.0.9" })
 	o := opts()
 	o.Version = "0.0.9"

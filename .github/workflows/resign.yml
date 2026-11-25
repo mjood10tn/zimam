@@ -44,10 +44,19 @@ jobs:
             echo "::error::tag $TAG isn't v<major>.<minor>.<patch>[-<pre-release>]"
             exit 1
           fi
-          if [ ! -s release/release-key.pub ]; then
-            echo "::error::release/release-key.pub isn't committed"
+          # The key set agents carry (R07-D2): release/keys/active and a
+          # committed <id>.pub for each id in it.
+          ids="$(grep -Ev '^[[:space:]]*(#|$)' release/keys/active || true)"
+          if [ -z "$ids" ]; then
+            echo "::error::release/keys/active lists no key"
             exit 1
           fi
+          for id in $ids; do
+            if [ ! -s "release/keys/$id.pub" ]; then
+              echo "::error::release/keys/$id.pub isn't committed"
+              exit 1
+            fi
+          done
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: agent/go.mod
@@ -75,10 +84,10 @@ jobs:
           printf '%s\n' "$RELEASE_SIGNING_KEY" >"$key"
           unset RELEASE_SIGNING_KEY
           "$RUNNER_TEMP/release" resign -key "$key" -days 30 "$RUNNER_TEMP/dist"
-      - name: verify against the committed key
+      - name: verify against the committed key set
         # Proves the secret signed for the same key the agents and install.sh
         # carry, before anything is uploaded.
-        run: '"$RUNNER_TEMP/release" verify -key release/release-key.pub -agent-version "${TAG#v}" "$RUNNER_TEMP/dist"'
+        run: '"$RUNNER_TEMP/release" verify -keys release/keys -agent-version "${TAG#v}" "$RUNNER_TEMP/dist"'
       - name: replace the manifest
         env:
           GH_TOKEN: ${{ github.token }}
@@ -91,7 +100,7 @@ jobs:
         run: |
           published="$(mktemp -d "$RUNNER_TEMP/published.XXXXXX")"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$published"
-          "$RUNNER_TEMP/release" verify -key release/release-key.pub -agent-version "${TAG#v}" "$published"
+          "$RUNNER_TEMP/release" verify -keys release/keys -agent-version "${TAG#v}" "$published"
           cmp "$RUNNER_TEMP/dist/manifest.json" "$published/manifest.json"
           cmp "$RUNNER_TEMP/dist/manifest.json.sig" "$published/manifest.json.sig"
           jq -r '"expires " + .expires' "$published/manifest.json"
