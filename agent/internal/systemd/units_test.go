@@ -135,7 +135,7 @@ func TestZimamUnits(t *testing.T) {
 			t.Errorf("%s is empty", u.Name)
 		}
 	}
-	want := []string{"zimam-panel-queue.service", "zimam-panel-scheduler.service", "zimam-panel-scheduler.timer", "zimam-maintenance.service", "zimam-maintenance.timer"}
+	want := []string{"zimam-panel-queue.service", "zimam-panel-scheduler.service", "zimam-panel-scheduler.timer", "zimam-maintenance.service", "zimam-maintenance.timer", "zimam-agent.service"}
 	if !slices.Equal(got, want) {
 		t.Errorf("units %q, want %q", got, want)
 	}
@@ -161,5 +161,34 @@ func TestOneshotUnitsHaveATimeLimit(t *testing.T) {
 		if strings.Contains(content, "Type=oneshot") && !strings.Contains(content, "\nTimeoutStartSec=") {
 			t.Errorf("%s is a oneshot without TimeoutStartSec=:\n%s", u.Name, content)
 		}
+	}
+}
+
+// The agent's own unit carries R07-D13's limits, and bootstrap writes it as
+// install.sh does, byte for byte, so an upgrade's repair brings the limits
+// to servers installed before them and neither undoes the other.
+func TestAgentUnitHasLimits(t *testing.T) {
+	units, err := ZimamUnits("8.4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(units, func(u Unit) bool { return u.Name == "zimam-agent.service" })
+	if i < 0 {
+		t.Fatal("ZimamUnits has no zimam-agent.service")
+	}
+	if units[i].Enable {
+		t.Error("zimam-agent.service is enabled; its socket starts it")
+	}
+	for _, line := range []string{"TasksMax=512", "LimitNOFILE=4096", "OOMScoreAdjust=-500", "MemoryMax=1G"} {
+		if !strings.Contains(string(units[i].Content), "\n"+line+"\n") {
+			t.Errorf("zimam-agent.service lacks %s", line)
+		}
+	}
+	fixture, err := os.ReadFile("../../../installer/tests/fixtures/zimam-agent.service")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(units[i].Content) != string(fixture) {
+		t.Errorf("zimam-agent.service differs from install.sh's:\n%s\nwant\n%s", units[i].Content, fixture)
 	}
 }

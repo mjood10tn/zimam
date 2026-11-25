@@ -254,7 +254,7 @@ func rcloneConf(remotes func() []RcloneRemote) []goldenFile {
 func units() []goldenFile {
 	var p paths.Paths
 	var files []goldenFile
-	for _, name := range []string{"zimam-panel-queue.service", "zimam-panel-scheduler.service", "zimam-panel-scheduler.timer", "zimam-maintenance.service", "zimam-maintenance.timer"} {
+	for _, name := range []string{"zimam-panel-queue.service", "zimam-panel-scheduler.service", "zimam-panel-scheduler.timer", "zimam-maintenance.service", "zimam-maintenance.timer", "zimam-agent.service"} {
 		files = append(files, goldenFile{path: p.SystemdUnit(name), tmpl: "systemd/" + name, data: func() any { return PanelUnits{PanelPHP: "8.4"} }})
 	}
 	return files

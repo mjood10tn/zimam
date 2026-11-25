@@ -8,6 +8,7 @@ import (
 	"zimam/agent/internal/jobs"
 	"zimam/agent/internal/logpolicy"
 	"zimam/agent/internal/sites"
+	"zimam/agent/internal/sysexec"
 )
 
 func init() {
@@ -24,6 +25,13 @@ func logsPolicy(ctx context.Context, j *jobs.Context, p contract.Params) (any, e
 	// Everything the rules are rendered from is read inside the lock: the
 	// site list and agent.json may have changed while this job waited.
 	err := logpolicy.WithLock(ctx, d.Paths, func() error {
+		// agent.json has other writers (zimam.auto_patch, maintenance);
+		// the config lock keeps their changes and this one apart.
+		unlock, err := sysexec.Lock(ctx, d.Paths.ConfigLock())
+		if err != nil {
+			return err
+		}
+		defer unlock()
 		cfg, err := config.Load(d.Paths)
 		if err != nil {
 			return err

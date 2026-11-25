@@ -151,6 +151,11 @@ func (m *Manager) call(ctx context.Context, id contract.JobID, sp spec, logf fun
 	if err := contract.DecodeStrict(sp.Params, p); err != nil {
 		return nil, fmt.Errorf("decoding the params: %w", err)
 	}
+	// Dispatch validated them; again here, so the runner never rests only
+	// on spec.json having no other writer (R07-D13).
+	if err := p.Validate(); err != nil {
+		return nil, err
+	}
 	defer func() {
 		if r := recover(); r != nil {
 			log.Printf("job %s: panic: %v\n%s", id, r, debug.Stack())

@@ -119,7 +119,7 @@ func Run(ctx context.Context, d sysexec.Deps, j Jobs, homes Homes, w interface{ 
 	var c changes
 	var errs []error
 	// First, so nothing below runs or reloads against an untested file.
-	c.RestoredConfigs, err = configtx.Recover(d.Paths.ConfigTxDir())
+	c.RestoredConfigs, err = configtx.Recover(runCtx, d.Paths.ConfigTxDir(), d.Paths.ReloadLock())
 	if err != nil {
 		errs = append(errs, fmt.Errorf("restoring abandoned config changes: %w", err))
 	}

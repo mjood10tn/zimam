@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -110,7 +111,7 @@ func dotfilesBlocked(ctx context.Context, e Env, st sites.State, a helper.Accoun
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
 		if err := e.Helper.RemoveTree(rctx, a, rel); err != nil {
-			e.D.Logf("security.check: removing %s: %v", rel, err)
+			e.D.Logf("security.check: removing %q: %v", rel, err)
 		}
 	}()
 	code, _, err = e.Probe.Get(ctx, https, string(st.Domain), "/"+name)
@@ -159,7 +160,12 @@ func worldWritable(ctx context.Context, e Env, a helper.Account) contract.Findin
 	if r.Count == 0 {
 		return finding(check, contract.FindingPass, "None among %d entries.%s", r.Scanned, more)
 	}
-	shown := r.Paths[:min(len(r.Paths), firstPaths)]
+	// Quoted: a file name can hold a newline, and the detail goes into the
+	// job log (R07-D13).
+	shown := make([]string, 0, firstPaths)
+	for _, p := range r.Paths[:min(len(r.Paths), firstPaths)] {
+		shown = append(shown, strconv.Quote(p))
+	}
 	return finding(check, contract.FindingFail, "%d world-writable entries; the first: %s.%s", r.Count, strings.Join(shown, ", "), more)
 }
 

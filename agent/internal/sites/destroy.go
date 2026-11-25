@@ -27,9 +27,13 @@ const (
 	certbot  = "/usr/bin/certbot"
 )
 
-// processWait is how long the site user's processes get to end after
-// SIGKILL. A variable, so tests can shorten it.
-var processWait = 5 * time.Second
+// processWait is how long killAll may take in all, and processQuiet how
+// long pgrep must find nothing before the site user counts as stopped
+// (R07-D13). Variables, so tests can shorten them.
+var (
+	processWait  = 30 * time.Second
+	processQuiet = 2 * time.Second
+)
 
 // CheckDestroy is site.destroy's precheck: not_found for a site with
 // nothing on the server. A site whose provisioning failed has no state
@@ -197,23 +201,42 @@ func Destroy(ctx context.Context, d sysexec.Deps, h Helper, lookup Lookup, name 
 	return contract.SiteNameResult{Name: name}, nil
 }
 
-// killAll sends SIGKILL to every process of username, then waits until pgrep
-// finds none. pkill and pgrep exit 1 when nothing matches.
+// killAll sends SIGKILL to every process of username, and again whenever
+// pgrep finds one, until pgrep has found none for processQuiet: a process
+// that forks during pkill outlives a single pass. pkill and pgrep exit 1
+// when nothing matches.
 func killAll(ctx context.Context, d sysexec.Deps, username string) error {
 	d.Logf("Stopping every process of %s", username)
-	if _, err := d.Run.Run(ctx, sysexec.Cmd{Path: pkill, Args: []string{"-KILL", "-u", username}}); err != nil && !exitCode(err, 1) {
+	kill := func() error {
+		if _, err := d.Run.Run(ctx, sysexec.Cmd{Path: pkill, Args: []string{"-KILL", "-u", username}}); err != nil && !exitCode(err, 1) {
+			return err
+		}
+		return nil
+	}
+	if err := kill(); err != nil {
 		return err
 	}
 	deadline := time.Now().Add(processWait)
+	var quiet time.Time // since when pgrep has found nothing
 	for {
 		_, err := d.Run.Run(ctx, sysexec.Cmd{Path: pgrep, Args: []string{"-u", username}})
 		switch {
 		case exitCode(err, 1):
-			return nil
+			if quiet.IsZero() {
+				quiet = time.Now()
+			}
+			if time.Since(quiet) >= processQuiet {
+				return nil
+			}
 		case err != nil:
 			return err
 		case time.Now().After(deadline):
 			return fmt.Errorf("processes of %s were still running %s after SIGKILL", username, processWait)
+		default:
+			quiet = time.Time{}
+			if err := kill(); err != nil {
+				return err
+			}
 		}
 		select {
 		case <-ctx.Done():

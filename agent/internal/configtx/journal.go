@@ -1,6 +1,7 @@
 package configtx
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -13,6 +14,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"zimam/agent/internal/sysexec"
 )
 
 // Journal is the directory where Apply keeps a record of each change while
@@ -98,12 +101,19 @@ func (r *record) done() {
 // previous file, removes the files the change created, and returns the paths
 // it touched. The previous files had passed their own test, so they're
 // restored as they were. A change still in flight keeps its lock and is left
-// alone.
-func Recover(dir string) ([]string, error) {
+// alone. It holds the reload lock (reloadLock) throughout, as every Apply
+// that reloads does, so it can't restore a file under a later change that is
+// being tested or has just gone live (R07-D13).
+func Recover(ctx context.Context, dir, reloadLock string) ([]string, error) {
 	names, err := filepath.Glob(filepath.Join(dir, "*"))
-	if err != nil {
+	if err != nil || len(names) == 0 {
 		return nil, err
 	}
+	unlock, err := sysexec.Lock(ctx, reloadLock)
+	if err != nil {
+		return nil, fmt.Errorf("waiting for the reload lock: %w", err)
+	}
+	defer unlock()
 	var touched []string
 	var errs []error
 	for _, name := range names {

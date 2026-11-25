@@ -33,7 +33,14 @@ type testParams struct {
 	Password string            `json:"password,omitempty" secret:"true"`
 }
 
-func (testParams) Validate() error { return nil }
+// Validate refuses the password "invalid", so a test can store params that
+// dispatch would have refused.
+func (p testParams) Validate() error {
+	if p.Password == "invalid" {
+		return &contract.AgentError{Code: contract.ErrValidationFailed, Message: "Invalid parameters", Fields: contract.FieldErrors{"password": "is invalid"}}
+	}
+	return nil
+}
 
 type testResult struct {
 	Greeting string `json:"greeting"`
@@ -73,6 +80,7 @@ type fakeSystemd struct {
 	reset    []string
 	startErr error
 	onStop   func(unit string) // runs inside Stop, which waits for the job's process as systemctl stop does
+	onShow   func(unit string) // runs after Show has read the unit, for a change that races it
 }
 
 func (f *fakeSystemd) StartTransient(_ context.Context, unit string, props, argv []string) error {
@@ -100,8 +108,13 @@ func (f *fakeSystemd) Stop(_ context.Context, unit string) error {
 
 func (f *fakeSystemd) Show(_ context.Context, unit string) (UnitState, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
-	if u, ok := f.units[unit]; ok {
+	u, ok := f.units[unit]
+	onShow := f.onShow
+	f.mu.Unlock()
+	if onShow != nil {
+		onShow(unit)
+	}
+	if ok {
 		return u, nil
 	}
 	return UnitState{LoadState: "not-found", ActiveState: "inactive", Result: "success"}, nil

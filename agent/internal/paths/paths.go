@@ -48,6 +48,10 @@ func (p Paths) AptRepoLock() string     { return p.at("run/zimam/locks/apt-repo.
 // ComposerLock keeps two downloads of the pinned Composer apart.
 func (p Paths) ComposerLock() string { return p.at("run/zimam/locks/composer.lock") }
 
+// SitesLock keeps a site.provision's domain check and its state file
+// together, so two provisions can't both take one domain (R07-D13).
+func (p Paths) SitesLock() string { return p.at("run/zimam/locks/sites.lock") }
+
 // LogrotateLock serialises every write of logrotate rules (root 0600).
 func (p Paths) LogrotateLock() string { return p.at("run/zimam/locks/logrotate.lock") }
 

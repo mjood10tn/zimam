@@ -46,3 +46,20 @@ func TestJobPastDeadlineIsRecordedFailed(t *testing.T) {
 		t.Errorf("state = %+v, want failed", st)
 	}
 }
+
+// The runner validates the stored params again before the handler runs
+// (R07-D13), so it never depends only on spec.json having no other writer.
+func TestRunRevalidatesParams(t *testing.T) {
+	f := newFixture(t)
+	called := false
+	f.m.Handlers["php.default"] = func(context.Context, *Context, contract.Params) (any, error) {
+		called = true
+		return testResult{}, nil
+	}
+	id := f.submit(t, "php.default", &testParams{Password: "invalid"})
+	f.run(t, id)
+	st := f.state(t, id)
+	if called || st.Status != contract.JobFailed || st.ErrorCode == nil || *st.ErrorCode != contract.ErrValidationFailed {
+		t.Errorf("handler called %t, state %+v; want failed with validation_failed and no handler run", called, st)
+	}
+}

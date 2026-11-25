@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
+
+	"zimam/agent/internal/sysexec"
 )
 
 func setJournal(t *testing.T, dir string) {
@@ -56,7 +59,7 @@ func TestRecoverRollsBackAnAbandonedChange(t *testing.T) {
 	rec := stageAll(t, []Change{change(kept, "new, untested"), change(added, "new file"), {Path: gone, Remove: true}})
 	rec.f.Close() // the process dies; its lock goes with it
 
-	touched, err := Recover(journal)
+	touched, err := Recover(context.Background(), journal, filepath.Join(dir, "reload.lock"))
 	if err != nil {
 		t.Fatalf("Recover: %v", err)
 	}
@@ -93,7 +96,7 @@ func TestRecoverLeavesAChangeInFlight(t *testing.T) {
 	writeFile(t, kept, "old")
 	rec := stageAll(t, []Change{change(kept, "new")})
 
-	if touched, err := Recover(journal); err != nil || len(touched) != 0 {
+	if touched, err := Recover(context.Background(), journal, filepath.Join(dir, "reload.lock")); err != nil || len(touched) != 0 {
 		t.Fatalf("Recover = %q, %v; want nothing touched", touched, err)
 	}
 	if got := readFile(t, kept); got != "new" || len(records(t, journal)) != 1 {
@@ -137,7 +140,36 @@ func TestJournalOff(t *testing.T) {
 	if err := Apply(context.Background(), []Change{change(conf, "new")}, func(context.Context) error { return nil }); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
-	if touched, err := Recover(filepath.Join(dir, "missing")); err != nil || len(touched) != 0 {
+	if touched, err := Recover(context.Background(), filepath.Join(dir, "missing"), filepath.Join(dir, "reload.lock")); err != nil || len(touched) != 0 {
 		t.Errorf("Recover of a missing directory = %q, %v", touched, err)
+	}
+}
+
+// Recover holds the reload lock while it restores, so it can't undo a file a
+// later change (site.security) is testing or has just put live (R07-D13).
+func TestRecoverTakesReloadLock(t *testing.T) {
+	dir := t.TempDir()
+	journal := filepath.Join(dir, "configtx")
+	setJournal(t, journal)
+	kept := filepath.Join(dir, "kept.conf")
+	writeFile(t, kept, "old")
+	rec := stageAll(t, []Change{change(kept, "new, untested")})
+	rec.f.Close()
+	lock := filepath.Join(dir, "reload.lock")
+	unlock, err := sysexec.Lock(context.Background(), lock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if touched, err := Recover(ctx, journal, lock); err == nil || len(touched) != 0 {
+		t.Fatalf("Recover under a held reload lock = %q, %v; want it to wait and give up", touched, err)
+	}
+	if got := readFile(t, kept); got != "new, untested" {
+		t.Errorf("kept.conf = %q; Recover restored it without the lock", got)
+	}
+	unlock()
+	if touched, err := Recover(context.Background(), journal, lock); err != nil || len(touched) != 1 {
+		t.Errorf("Recover once the lock is free = %q, %v; want kept.conf restored", touched, err)
 	}
 }

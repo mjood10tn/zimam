@@ -522,3 +522,49 @@ func TestRejectionsAreAudited(t *testing.T) {
 		})
 	}
 }
+
+// R07-D13: the server holds at most 64 connections; the next caller gets
+// busy at once instead of waiting, so a panel can't wedge the agent.
+func TestSixtyFifthConnectionBusy(t *testing.T) {
+	srv := startServer(t)
+	for range maxConns {
+		c, err := net.Dial("unix", srv.sock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close() // idle: each holds its slot until RequestTimeout
+	}
+	// Accept takes connections in order, so all 64 hold a slot by now.
+	expectError(t, srv, request("test.read", `{"name":"shop"}`), contract.ErrBusy)
+}
+
+// R07-D13: at most 16 job.follow streams run at once; the 17th gets busy.
+func TestSeventeenthFollowBusy(t *testing.T) {
+	srv := startServer(t, func(s *Server) {
+		s.Handlers["test.read"] = func(context.Context, contract.Params) (any, error) {
+			return commands.Stream(func(ctx context.Context, send func(any) error) error {
+				if err := send(contract.LogLine{Type: "log", Job: testID, Line: "first"}); err != nil {
+					return err
+				}
+				<-ctx.Done()
+				return ctx.Err()
+			}), nil
+		}
+	})
+	for range maxStreams {
+		c, err := net.Dial("unix", srv.sock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		if _, err := c.Write(request("test.read", `{"name":"shop"}`)); err != nil {
+			t.Fatal(err)
+		}
+		c.SetReadDeadline(time.Now().Add(5 * time.Second))
+		buf := make([]byte, 256)
+		if n, err := c.Read(buf); err != nil || !bytes.Contains(buf[:n], []byte(`"first"`)) {
+			t.Fatalf("stream did not start: %q, %v", buf[:n], err)
+		}
+	}
+	expectError(t, srv, request("test.read", `{"name":"shop"}`), contract.ErrBusy)
+}

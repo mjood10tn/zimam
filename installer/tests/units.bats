@@ -53,3 +53,11 @@ setup() {
 	[ "$status" -eq 0 ]
 	[ -z "$output" ]
 }
+
+@test "the agent unit carries the limits" {
+	installer 'service_unit >"$T/service"'
+	[ "$status" -eq 0 ]
+	for line in TasksMax=512 LimitNOFILE=4096 OOMScoreAdjust=-500 MemoryMax=1G; do
+		grep -qx "$line" "$T/service"
+	done
+}

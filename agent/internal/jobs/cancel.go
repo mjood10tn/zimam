@@ -55,26 +55,37 @@ func (m *Manager) cancel(ctx context.Context, id contract.JobID) (contract.JobCa
 	}
 	defer unlock()
 	unit := unitName(id)
-	u, err := m.Systemd.Show(ctx, unit)
-	if err != nil {
-		return contract.JobCancelResult{}, err
-	}
-	if u.LoadState != "not-found" { // a queued job's unit may not exist yet
-		// systemctl stop returns once the job's processes have exited; the
-		// runner leaves the state alone when stopped.
-		if err := m.Systemd.Stop(ctx, unit); err != nil {
-			return contract.JobCancelResult{}, fmt.Errorf("stopping %s: %w", unit, err)
+	// A queued job's unit may not exist yet. Without a stop, the job is
+	// cancelled only while it is still queued; if its runner started it
+	// after the look, look again and stop the unit it now has (R07-D13).
+	for range 2 {
+		u, err := m.Systemd.Show(ctx, unit)
+		if err != nil {
+			return contract.JobCancelResult{}, err
 		}
-		m.Systemd.ResetFailed(ctx, unit) // in case it failed on the way down
+		from := contract.JobQueued
+		if u.LoadState != "not-found" {
+			// systemctl stop returns once the job's processes have exited;
+			// the runner leaves the state alone when stopped.
+			if err := m.Systemd.Stop(ctx, unit); err != nil {
+				return contract.JobCancelResult{}, fmt.Errorf("stopping %s: %w", unit, err)
+			}
+			m.Systemd.ResetFailed(ctx, unit) // in case it failed on the way down
+			from = ""
+		}
+		st, _, done, err := m.finishFrom(ctx, id, from, func(st *state) { st.Status = contract.JobCancelled })
+		if err != nil {
+			return contract.JobCancelResult{}, err
+		}
+		if done {
+			return contract.JobCancelResult{Status: contract.JobCancelled}, nil
+		}
+		if st.final() {
+			return contract.JobCancelResult{}, finished(id, st.Status) // it ended on its own meanwhile
+		}
 	}
-	st, _, done, err := m.finish(ctx, id, func(st *state) { st.Status = contract.JobCancelled })
-	if err != nil {
-		return contract.JobCancelResult{}, err
-	}
-	if !done {
-		return contract.JobCancelResult{}, finished(id, st.Status) // it ended on its own meanwhile
-	}
-	return contract.JobCancelResult{Status: contract.JobCancelled}, nil
+	return contract.JobCancelResult{}, &contract.AgentError{Code: contract.ErrConflict,
+		Message: fmt.Sprintf("Job %s started while it was being cancelled, and its unit can't be found. Try again.", id)}
 }
 
 func finished(id contract.JobID, s contract.JobState) error {

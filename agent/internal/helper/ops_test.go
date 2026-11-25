@@ -697,3 +697,26 @@ func TestRenameReplacesInsideHome(t *testing.T) {
 		t.Errorf("outside holds %v", entries)
 	}
 }
+
+// A site can make a directory 0500 (or 0000), which its own user can't
+// empty. remove-tree gives such directories back their owner's write bit
+// and tries again, so a site can't block its own deletion (R07-D13).
+func TestRemoveTreeHandles0500Dirs(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory modes")
+	}
+	root, home, _ := testHome(t)
+	put(t, home, "site/locked/inner/x.txt", "x")
+	put(t, home, "site/sealed/y.txt", "y")
+	for dir, mode := range map[string]os.FileMode{"site/locked/inner": 0o500, "site/locked": 0o500, "site/sealed": 0} {
+		if err := os.Chmod(filepath.Join(home, dir), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := removeTree(root, "."); err != nil {
+		t.Fatalf("removeTree: %v", err)
+	}
+	if ns := names(t, home); len(ns) != 0 {
+		t.Errorf("the home still holds %q", ns)
+	}
+}

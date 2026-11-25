@@ -285,7 +285,59 @@ func removeTree(root *os.Root, name string) error {
 	if path.Clean(name) == "." {
 		return removeContents(root, ".")
 	}
+	return removeAll(root, name)
+}
+
+// removeAll is root.RemoveAll that also empties directories the site made
+// 0500 or 0000, which its own user can't empty either: on a failure it
+// gives every directory under name mode 0700 and tries again, so a site
+// can't block its own deletion (R07-D13).
+func removeAll(root *os.Root, name string) error {
+	if err := root.RemoveAll(name); err == nil || !errors.Is(err, fs.ErrPermission) {
+		return err
+	}
+	if err := makeWritable(root, name); err != nil {
+		return err
+	}
 	return root.RemoveAll(name)
+}
+
+// makeWritable gives name and every directory under it mode 0700. Lstat
+// skips symlinks, and os.Root keeps each chmod inside the home.
+func makeWritable(root *os.Root, name string) error {
+	stack := []string{name}
+	for len(stack) > 0 {
+		d := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		fi, err := root.Lstat(d)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if !fi.IsDir() {
+			continue
+		}
+		if fi.Mode().Perm()&0o700 != 0o700 {
+			if err := root.Chmod(d, 0o700); err != nil {
+				return err
+			}
+		}
+		f, err := root.Open(d)
+		if err != nil {
+			return err
+		}
+		names, err := f.Readdirnames(-1)
+		f.Close()
+		if err != nil {
+			return err
+		}
+		for _, n := range names {
+			stack = append(stack, path.Join(d, n))
+		}
+	}
+	return nil
 }
 
 // removeContents deletes everything inside dir. os.Root resolves every path
@@ -302,7 +354,7 @@ func removeContents(root *os.Root, dir string) error {
 		return err
 	}
 	for _, n := range names {
-		if err := root.RemoveAll(path.Join(dir, n)); err != nil {
+		if err := removeAll(root, path.Join(dir, n)); err != nil {
 			return err
 		}
 	}

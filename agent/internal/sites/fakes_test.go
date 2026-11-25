@@ -280,6 +280,11 @@ var testNow = time.Date(2026, 11, 3, 9, 0, 0, 0, time.UTC)
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	e := &env{t: t, p: paths.Paths{Root: t.TempDir()}, run: sysexec.NewFakeRunner(), help: newFakeHelper(), users: map[string]bool{}, failOnce: map[string]string{}, onRun: map[string]func(){}}
+	// One empty pgrep is enough here; TestDestroyKillsForkingProcesses
+	// sets a quiet time of its own.
+	old := processQuiet
+	t.Cleanup(func() { processQuiet = old })
+	processQuiet = 0
 	cfg := config.New("panel.example.com", "8.4", "8.4")
 	if err := config.Save(e.p, cfg); err != nil {
 		t.Fatal(err)

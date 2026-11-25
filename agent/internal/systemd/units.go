@@ -39,6 +39,9 @@ var zimamUnits = []struct {
 	{"zimam-panel-scheduler.timer", true},
 	{"zimam-maintenance.service", false},
 	{"zimam-maintenance.timer", true},
+	// The agent's own service, which install.sh writes too: its socket
+	// starts it, and an upgrade's repair brings it R07-D13's limits.
+	{"zimam-agent.service", false},
 }
 
 // ZimamUnits renders Zimam's own units for the panel's PHP version.

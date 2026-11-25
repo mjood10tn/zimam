@@ -75,7 +75,7 @@ func diskUsage(mounts []Mount, stat func(string, *unix.Statfs_t) error, logf fun
 	for _, m := range mounts {
 		var st unix.Statfs_t
 		if err := stat(m.Point, &st); err != nil {
-			logf("system.metrics: statfs %s: %v", m.Point, err)
+			logf("system.metrics: statfs %q: %v", m.Point, err) // a mount point is any bytes (R07-D13)
 			continue
 		}
 		unit := uint64(st.Frsize)

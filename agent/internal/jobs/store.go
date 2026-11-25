@@ -219,13 +219,21 @@ func (m *Manager) update(ctx context.Context, id contract.JobID, change func(*st
 // failed start. It returns the spec as it was, for the audit entry, and
 // false when the job was already final.
 func (m *Manager) finish(ctx context.Context, id contract.JobID, set func(*state)) (state, *spec, bool, error) {
+	return m.finishFrom(ctx, id, "", set)
+}
+
+// finishFrom is finish for a decision made while the job was in status
+// from: under the job's lock it finishes the job only if it is still there,
+// and otherwise returns false, so a check-then-act on a status the runner
+// has since changed records nothing (R07-D13). An empty from is any status.
+func (m *Manager) finishFrom(ctx context.Context, id contract.JobID, from contract.JobState, set func(*state)) (state, *spec, bool, error) {
 	unlock, err := m.lockJob(ctx, id)
 	if err != nil {
 		return state{}, nil, false, err
 	}
 	defer unlock()
 	st, err := m.readState(id)
-	if err != nil || st.final() {
+	if err != nil || st.final() || (from != "" && st.Status != from) {
 		return st, nil, false, err
 	}
 	set(&st)

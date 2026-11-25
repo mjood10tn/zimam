@@ -301,7 +301,7 @@ func restoreFiles(ctx context.Context, d sysexec.Deps, h RestoreHelper, a helper
 	}
 	slices.Sort(skipped)
 	for _, name := range skipped {
-		d.Logf("Leaving out the link %s -> %s: it points outside the restore folder or through another link", name, links[name])
+		d.Logf("Leaving out the link %q -> %q: it points outside the restore folder or through another link", name, links[name])
 	}
 	if _, err := spool.Seek(0, io.SeekStart); err != nil {
 		return nil, err
