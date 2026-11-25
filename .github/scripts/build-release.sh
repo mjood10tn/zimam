@@ -13,7 +13,10 @@
 #   PREVIOUS_CHANNEL  the latest release's channel.json, its .sig beside it,
 #                     which this release's channel extends; without it the
 #                     channel starts with this release;
-#   MIN_UPGRADE_FROM  the manifest's min_upgrade_from (R07-D4).
+#   MIN_UPGRADE_FROM  the manifest's min_upgrade_from (R07-D4);
+#   RELEASE_KEY_ID    the id the signing key must have (release.yml sets it
+#                     from the environment's variable), so a release is never
+#                     signed by another active key than the one intended.
 #
 # The key is on disk while this runs, so it runs nothing but Go, git and the
 # shell: no Composer, npm or PHP. The panel tarball is only hashed and
@@ -83,6 +86,8 @@ while read -r id; do
 	keys_lines+="$id $(sed -n 2p "$keys_dir/$id.pub")"$'\n'
 done <"$keys_dir/active"
 [[ -n $key_id ]] || die "the signing key's public half isn't one of the active keys in $keys_dir"
+[[ -z ${RELEASE_KEY_ID:-} || $RELEASE_KEY_ID == "$key_id" ]] ||
+	die "the signing key is $key_id, but RELEASE_KEY_ID says $RELEASE_KEY_ID"
 keyset=$("$work/release" keyset -keys "$keys_dir")
 echo "signing with $key_id; agents and install.sh carry $keyset"
 

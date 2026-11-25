@@ -39,16 +39,22 @@ var testNow = time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
 // world is a server running release 0.7.0 under a temporary root, and a
 // release server publishing 0.7.0 and 0.7.1.
 type world struct {
-	t      *testing.T
-	p      paths.Paths
-	priv   ed25519.PrivateKey
-	keys   release.KeySet
-	http   *fakeTransport
-	run    *fakeRunner
-	help   *fakeHelper
-	logs   *bytes.Buffer
-	health func(ctx context.Context, version string) error
-	d      Deps
+	t    *testing.T
+	p    paths.Paths
+	priv ed25519.PrivateKey
+	keys release.KeySet
+	// signer and signerID sign what publish publishes, priv and "test"
+	// until a test rotates the key; published holds every key that ever
+	// signed, so publish can read the channel it extends.
+	signer    ed25519.PrivateKey
+	signerID  string
+	published release.KeySet
+	http      *fakeTransport
+	run       *fakeRunner
+	help      *fakeHelper
+	logs      *bytes.Buffer
+	health    func(ctx context.Context, version string) error
+	d         Deps
 }
 
 func newWorld(t *testing.T) *world {
@@ -71,6 +77,7 @@ func newWorld(t *testing.T) *world {
 	pub, priv, _ := ed25519.GenerateKey(nil)
 	w := &world{
 		t: t, p: p, priv: priv, keys: release.KeySet{"test": pub},
+		signer: priv, signerID: "test", published: release.KeySet{"test": pub},
 		http: &fakeTransport{files: map[string][]byte{}},
 		run:  &fakeRunner{},
 		help: &fakeHelper{root: filepath.Join(p.Root, "home/zimam")},
@@ -131,7 +138,7 @@ func (w *world) publish(v string, edit func(*release.Manifest)) {
 	panel := []byte("panel " + v)
 	agentName := "zimam-agent-linux-" + runtime.GOARCH
 	m := release.Manifest{
-		ManifestVersion: release.ManifestV2, KeyID: "test", Version: v, Protocol: 1, MinAgentVersion: v,
+		ManifestVersion: release.ManifestV2, KeyID: w.signerID, Version: v, Protocol: 1, MinAgentVersion: v,
 		PanelPHPMin: "8.3", TemplateVersions: &release.TemplateVersions{Current: 3},
 		Expires:   testNow.AddDate(0, 0, 30),
 		Artifacts: map[string]string{agentName: sum(agent), "zimam-panel-" + v + ".tar.gz": sum(panel)},
@@ -142,21 +149,32 @@ func (w *world) publish(v string, edit func(*release.Manifest)) {
 	data, _ := json.MarshalIndent(m, "", "  ")
 	dir := baseURL + "/download/v" + v + "/"
 	w.http.files[dir+"manifest.json"] = data
-	w.http.files[dir+"manifest.json.sig"] = ed25519.Sign(w.priv, data)
+	w.http.files[dir+"manifest.json.sig"] = ed25519.Sign(w.signer, data)
 	w.http.files[dir+agentName] = agent
 	w.http.files[dir+"zimam-panel-"+v+".tar.gz"] = panel
 
 	var c *release.Channel
 	if prev, ok := w.http.files[baseURL+"/latest/download/channel.json"]; ok {
-		c, _ = release.VerifyChannel(prev, w.http.files[baseURL+"/latest/download/channel.json.sig"], w.keys)
+		c, _ = release.VerifyChannel(prev, w.http.files[baseURL+"/latest/download/channel.json.sig"], w.published)
 	}
-	c, err := c.Add(&m, "test", testNow)
+	c, err := c.Add(&m, w.signerID, testNow)
 	if err != nil {
 		w.t.Fatal(err)
 	}
 	cdata, _ := release.EncodeChannel(c)
-	w.http.files[baseURL+"/latest/download/channel.json"] = cdata
-	w.http.files[baseURL+"/latest/download/channel.json.sig"] = ed25519.Sign(w.priv, cdata)
+	csig := ed25519.Sign(w.signer, cdata)
+	// Each release publishes its channel as one of its own assets too.
+	for _, at := range []string{baseURL + "/latest/download/", dir} {
+		w.http.files[at+"channel.json"] = cdata
+		w.http.files[at+"channel.json.sig"] = csig
+	}
+}
+
+// rotate makes a new key sign everything published from now on (R07-D4).
+func (w *world) rotate(id string) ed25519.PublicKey {
+	pub, priv, _ := ed25519.GenerateKey(nil)
+	w.signer, w.signerID, w.published[id] = priv, id, pub
+	return pub
 }
 
 func (w *world) state() release.State {
