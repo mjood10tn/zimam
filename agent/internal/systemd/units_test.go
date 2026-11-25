@@ -192,3 +192,39 @@ func TestAgentUnitHasLimits(t *testing.T) {
 		t.Errorf("zimam-agent.service differs from install.sh's:\n%s\nwant\n%s", units[i].Content, fixture)
 	}
 }
+
+// R07-D17: the panel's queue worker and scheduler run in R04-D2's sandbox
+// with /home/zimam bound; maintenance, which runs the helper as other users
+// and deletes root's logs, gets only the directives that don't get in its
+// way. Job units keep full privileges (they run apt and useradd).
+func TestPanelAndMaintenanceUnitsSandboxed(t *testing.T) {
+	units, err := ZimamUnits("8.4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := map[string]string{}
+	for _, u := range units {
+		content[u.Name] = string(u.Content)
+	}
+	panelSet := []string{"NoNewPrivileges=yes", "PrivateTmp=yes", "ProtectSystem=strict", "ProtectHome=tmpfs",
+		"BindPaths=/home/zimam", "ReadWritePaths=/home/zimam", "RestrictSUIDSGID=yes", "ProtectKernelTunables=yes",
+		"ProtectControlGroups=yes", "LockPersonality=yes", "UMask=0027"}
+	for _, name := range []string{"zimam-panel-queue.service", "zimam-panel-scheduler.service"} {
+		for _, line := range panelSet {
+			if !strings.Contains(content[name], "\n"+line+"\n") {
+				t.Errorf("%s lacks %s:\n%s", name, line, content[name])
+			}
+		}
+	}
+	m := content["zimam-maintenance.service"]
+	for _, line := range []string{"PrivateTmp=yes", "ProtectKernelTunables=yes", "ProtectControlGroups=yes", "LockPersonality=yes"} {
+		if !strings.Contains(m, "\n"+line+"\n") {
+			t.Errorf("maintenance lacks %s:\n%s", line, m)
+		}
+	}
+	for _, line := range []string{"ProtectSystem=", "ProtectHome=", "NoNewPrivileges="} {
+		if strings.Contains(m, line) {
+			t.Errorf("maintenance has %s, which would stop it:\n%s", line, m)
+		}
+	}
+}
