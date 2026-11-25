@@ -1,0 +1,177 @@
+<?php
+
+namespace Tests\Feature\Updates;
+
+use App\Actions\SyncAutoPatch;
+use App\Agent\Exceptions\AgentUnavailable;
+use App\Agent\ServerStatus;
+use App\Filament\Pages\Updates;
+use App\Filament\Widgets\Warnings;
+use App\Livewire\UpgradeProgress;
+use App\Models\AgentJob;
+use App\Models\ZimamUpgrade;
+use Livewire\Livewire;
+use Tests\Feature\Deployments\DeploymentsTestCase;
+
+/** Settings → Updates, the upgrade's progress and the dashboard's update card (R07-D6..D10). */
+final class UpdatesTest extends DeploymentsTestCase
+{
+    public function testPageListsInstalledAndAvailable(): void
+    {
+        $this->agent->zimamRelease('0.7.0', available: ['0.7.1', '0.8.0']);
+
+        Livewire::test(Updates::class)
+            ->assertSee('0.7.0')
+            ->assertSee('0.7.1')
+            ->assertSee('0.8.0')
+            ->assertSee('https://github.com/mjood10tn/zimam/releases/tag/v0.8.0');
+    }
+
+    public function testUpgradeNeedsPasswordConfirmation(): void
+    {
+        $this->agent->zimamRelease('0.7.0', available: ['0.7.1']);
+
+        Livewire::test(Updates::class)
+            ->callAction('upgrade', ['version' => '0.7.1', 'current_password' => 'wrong'])
+            ->assertHasActionErrors(['current_password']);
+        $this->assertSame([], $this->submitted('zimam.upgrade'));
+
+        Livewire::test(Updates::class)
+            ->callAction('upgrade', ['version' => '0.7.1', 'current_password' => self::PASSWORD])
+            ->assertHasNoActionErrors();
+        $this->assertSame([['version' => '0.7.1']], $this->submitted('zimam.upgrade'));
+        $upgrade = ZimamUpgrade::sole();
+        $this->assertSame(['0.7.0', '0.7.1', ZimamUpgrade::PANEL, ZimamUpgrade::RUNNING], [$upgrade->from_version, $upgrade->to_version, $upgrade->trigger, $upgrade->status]);
+        $this->assertSame('zimam.upgrade', $upgrade->agentJob->command);
+    }
+
+    public function testOnlyNewerVersionsOffered(): void
+    {
+        $this->agent->zimamRelease('0.7.1', available: ['0.7.2', '0.8.0']);
+
+        $options = Livewire::test(Updates::class)->instance()->versionOptions();
+        $this->assertSame(['0.7.2', '0.8.0'], array_keys($options));
+
+        Livewire::test(Updates::class)
+            ->callAction('upgrade', ['version' => '0.7.0', 'current_password' => self::PASSWORD])
+            ->assertHasActionErrors(['version']);
+        $this->assertSame([], $this->submitted('zimam.upgrade'));
+    }
+
+    public function testUpgradeHiddenWhenNothingNewer(): void
+    {
+        $this->agent->zimamRelease('0.7.1');
+
+        Livewire::test(Updates::class)
+            ->assertActionHidden('upgrade')
+            ->assertSee(__('zimam.upgrades.up_to_date'));
+    }
+
+    public function testRollbackHiddenWhenNotOffered(): void
+    {
+        $this->agent->zimamRelease('0.7.1');
+        Livewire::test(Updates::class)->assertActionHidden('rollback');
+
+        $this->agent->zimamRelease('0.7.1', previous: '0.7.0', rollbackOffered: true);
+        Livewire::test(Updates::class)
+            ->assertActionVisible('rollback')
+            ->callAction('rollback', ['current_password' => self::PASSWORD]);
+        $this->assertCount(1, $this->submitted('zimam.rollback'));
+        $this->assertSame(['0.7.1', '0.7.0'], [ZimamUpgrade::sole()->from_version, ZimamUpgrade::sole()->to_version]);
+
+        // Across a minor the agent offers none (R07-D9): the page says why.
+        $this->agent->zimamRelease('0.8.0', previous: '0.7.3', rollbackOffered: false);
+        Livewire::test(Updates::class)
+            ->assertActionHidden('rollback')
+            ->assertSee(__('zimam.upgrades.rollback.across_minor', ['version' => '0.7.3']));
+    }
+
+    public function testAutoPatchSettingsSubmit(): void
+    {
+        $this->agent->zimamRelease('0.7.0');
+
+        Livewire::test(Updates::class)
+            ->assertFormSet(['enabled' => false, 'window_start' => '03:00', 'window_hours' => 2])
+            ->fillForm(['enabled' => true, 'window_start' => '04:30', 'window_hours' => 3])
+            ->call('saveAutoPatch')
+            ->assertNotified(__('zimam.upgrades.auto.submitted'));
+        $this->assertSame([['enabled' => true, 'window_start' => '04:30', 'window_hours' => 3]], $this->submitted('zimam.auto_patch'));
+
+        Livewire::test(Updates::class)
+            ->fillForm(['enabled' => true, 'window_start' => '25:00', 'window_hours' => 13])
+            ->call('saveAutoPatch')
+            ->assertHasErrors(['data.window_start', 'data.window_hours']);
+        $this->assertCount(1, $this->submitted('zimam.auto_patch'));
+    }
+
+    public function testRefreshSubmits(): void
+    {
+        $this->agent->zimamRelease('0.7.0');
+
+        Livewire::test(Updates::class)->callAction('refresh');
+        $this->assertCount(1, $this->submitted('zimam.refresh_updates'));
+    }
+
+    public function testUpgradeOutcomeRecorded(): void
+    {
+        $this->agent->zimamRelease('0.7.0', available: ['0.7.1']);
+        Livewire::test(Updates::class)->callAction('upgrade', ['version' => '0.7.1', 'current_password' => self::PASSWORD]);
+
+        $this->trackToTheEnd(ZimamUpgrade::sole()->agentJob);
+
+        $upgrade = ZimamUpgrade::sole();
+        $this->assertSame(ZimamUpgrade::SUCCEEDED, $upgrade->status);
+        $this->assertNotNull($upgrade->finished_at);
+    }
+
+    /** The agent and the panel restart mid-upgrade (Task 1's spike): tracking waits, it doesn't fail. */
+    public function testProgressResumesAfterRestart(): void
+    {
+        $this->agent->zimamRelease('0.7.0', available: ['0.7.1']);
+        Livewire::test(Updates::class)->callAction('upgrade', ['version' => '0.7.1', 'current_password' => self::PASSWORD]);
+        $job = ZimamUpgrade::sole()->agentJob;
+
+        // For 20 s the agent is gone: its socket refuses, then it answers.
+        $gone = now()->addSeconds(20);
+        $this->agent->respond('job.status', function () use ($gone) {
+            if (now()->lt($gone)) {
+                throw new AgentUnavailable('Cannot reach the agent');
+            }
+
+            return null;
+        });
+        $this->track($job);
+        $this->assertFalse($job->refresh()->isFinished());
+        Livewire::test(UpgradeProgress::class, ['upgrade' => ZimamUpgrade::sole()])
+            ->assertSee(__('zimam.upgrades.progress.running', ['version' => '0.7.1']));
+
+        $this->travel(25)->seconds();
+        $this->trackToTheEnd($job);
+        $this->assertSame(AgentJob::SUCCEEDED, $job->refresh()->status);
+        Livewire::test(UpgradeProgress::class, ['upgrade' => ZimamUpgrade::sole()])
+            ->assertSee(__('zimam.upgrades.progress.succeeded', ['version' => '0.7.1']));
+    }
+
+    /** A patch maintenance applied by itself shows up in the history and is tracked (R07-D10). */
+    public function testAutoPatchSyncedIntoHistory(): void
+    {
+        $this->agent->zimamRelease('0.7.0', lastAutoPatch: ['from' => '0.7.0', 'to' => '0.7.1']);
+
+        app(SyncAutoPatch::class)->run();
+        app(SyncAutoPatch::class)->run();
+
+        $upgrade = ZimamUpgrade::sole();
+        $this->assertSame([ZimamUpgrade::AUTO, '0.7.0', '0.7.1'], [$upgrade->trigger, $upgrade->from_version, $upgrade->to_version]);
+        $this->trackToTheEnd($upgrade->agentJob);
+        $this->assertSame(ZimamUpgrade::SUCCEEDED, $upgrade->refresh()->status);
+    }
+
+    public function testDashboardShowsAvailableUpdate(): void
+    {
+        $this->agent->zimamRelease('0.7.0', available: ['0.7.1']);
+        ServerStatus::fresh();
+
+        Livewire::test(Warnings::class)
+            ->assertSee(__('zimam.dashboard.warnings.zimam_update.title', ['version' => '0.7.1']));
+    }
+}

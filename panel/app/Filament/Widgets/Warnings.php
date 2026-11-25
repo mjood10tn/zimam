@@ -6,6 +6,7 @@ use App\Agent\AgentHealth;
 use App\Agent\MetricsReading;
 use App\Agent\ServerStatus;
 use App\Filament\Pages\ServerSecurity;
+use App\Filament\Pages\Updates;
 use App\Models\Certificate;
 use App\Support\DisplayTime;
 use App\Support\MetricWarnings;
@@ -66,6 +67,16 @@ class Warnings extends Widget
                 'detail' => __('zimam.dashboard.warnings.security_updates.detail'),
                 'action' => ['label' => __('zimam.dashboard.warnings.security_updates.action'), 'url' => ServerSecurity::getUrl().'#updates'],
                 'at' => __('zimam.dashboard.checked', ['time' => self::time(is_string($checked) ? CarbonImmutable::parse($checked) : $status->issuedAt, 'H:i')]),
+            ];
+        }
+        $zimam = $status->data['update_available']['newest'] ?? null;
+        if (is_string($zimam)) {
+            $warnings[] = [
+                'severity' => 'warning',
+                'title' => __('zimam.dashboard.warnings.zimam_update.title', ['version' => $zimam]),
+                'detail' => __('zimam.dashboard.warnings.zimam_update.detail'),
+                'action' => ['label' => __('zimam.dashboard.warnings.zimam_update.action'), 'url' => Updates::getUrl()],
+                'at' => __('zimam.dashboard.checked', ['time' => self::time($status->issuedAt, 'H:i')]),
             ];
         }
         array_push($warnings, ...$this->certificateWarnings());
