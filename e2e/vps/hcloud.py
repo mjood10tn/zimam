@@ -16,6 +16,7 @@ The token comes from HCLOUD_TOKEN. Only the standard library is used.
 import datetime
 import json
 import os
+import shlex
 import sys
 import time
 import urllib.error
@@ -133,8 +134,11 @@ def create(tag, arch, key_file):
         wait_action(r["action"])
         net = server["public_net"]
         ipv6 = net["ipv6"]["ip"].split("/")[0] + "1"  # the /64's first address, which Hetzner configures
-        print(f"SERVER_ID={server['id']}\nSERVER_TYPE={server_type}\nLOCATION={location}\nIMAGE={image}\n"
-              f"IPV4={net['ipv4']['ip']}\nIPV6={ipv6}")
+        # create.sh sources this, so every value is shell-quoted: the API's
+        # answer never runs as shell (R07-D16).
+        env = {"SERVER_ID": server["id"], "SERVER_TYPE": server_type, "LOCATION": location, "IMAGE": image,
+               "IPV4": net["ipv4"]["ip"], "IPV6": ipv6}
+        print("\n".join(f"{k}={shlex.quote(str(v))}" for k, v in env.items()))
         return
     raise SystemExit(f"no server could be created: {last}")
 

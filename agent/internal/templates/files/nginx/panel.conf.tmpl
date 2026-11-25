@@ -1,9 +1,23 @@
 # Managed by Zimam. Changes here are overwritten.
+
+# The setup link's token stays out of the access log: the request line and
+# the referrer, which pages the setup page loads send, say /setup/[redacted].
+map $request $zimam_panel_request {
+    "~^(?<zimam_method>\S+) /setup/[^ ?]*(?<zimam_rest>.*)$" "$zimam_method /setup/[redacted]$zimam_rest";
+    default $request;
+}
+map $http_referer $zimam_panel_referer {
+    "~^(?<zimam_origin>[^/]*//[^/]+)/setup/" "$zimam_origin/setup/[redacted]";
+    default $http_referer;
+}
+log_format zimam_panel '$remote_addr - $remote_user [$time_local] "$zimam_panel_request" $status $body_bytes_sent "$zimam_panel_referer" "$http_user_agent"';
+
 {{if .HTTPS -}}
 server {
     listen 80;
     listen [::]:80;
     server_name {{safe .Domain}};
+    access_log /var/log/nginx/access.log zimam_panel;
 {{template "nginx/panel.conf acme"}}
     location / {
         return 301 https://$host$request_uri;
@@ -48,6 +62,7 @@ server {
 {{end -}}
 
 {{define "nginx/panel.conf app"}}
+    access_log /var/log/nginx/access.log zimam_panel;
     root /home/zimam/panel/current/public;
 {{- /* zimam owns current and public, and www-data is in every site's
 group: a link only works when it and its target have the same owner, so a

@@ -22,12 +22,17 @@ final class SocketAgentClient implements AgentClient
     /** §5.2's limit on a line. */
     public const MAX_LINE = 1024 * 1024;
 
+    /** Seconds the agent gives a direct command before it answers that it didn't finish (§5.2). */
+    public const AGENT_DIRECT_TIMEOUT = 30;
+
     /**
-     * @param  int  $readTimeout  seconds a direct command may take to answer (§5.2: 30)
+     * @param  int  $readTimeout  seconds a direct command may take to answer: the
+     *                            agent's limit plus 5, so its "did not finish" reply
+     *                            arrives before the panel gives up (R07-D15)
      */
     public function __construct(
         private readonly AgentTransport $transport,
-        private readonly int $readTimeout = 30,
+        private readonly int $readTimeout = self::AGENT_DIRECT_TIMEOUT + 5,
     ) {}
 
     public function call(AgentCommand $command): AgentResult

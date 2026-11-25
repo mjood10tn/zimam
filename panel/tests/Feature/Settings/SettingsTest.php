@@ -97,7 +97,7 @@ final class SettingsTest extends TestCase
     public function testAllowlistSavedAndEnforced(): void
     {
         Livewire::test(Settings::class)
-            ->fillForm(['ip_allowlist' => "127.0.0.0/8\n2001:db8::/32"])
+            ->fillForm(['ip_allowlist' => "127.0.0.0/8\n2001:db8::/32", 'current_password' => 'password'])
             ->call('save')
             ->assertHasNoFormErrors();
         $this->assertSame(['127.0.0.0/8', '2001:db8::/32'], app(PanelSettings::class)->panelIpAllowlist());
@@ -114,14 +114,37 @@ final class SettingsTest extends TestCase
     public function testSelfLockoutNeedsConfirmation(): void
     {
         $page = Livewire::test(Settings::class)
-            ->fillForm(['ip_allowlist' => '10.0.0.0/8'])
+            ->fillForm(['ip_allowlist' => '10.0.0.0/8', 'current_password' => 'password'])
             ->call('save')
             ->assertHasFormErrors(['confirm_lockout'])
             ->assertSee('sudo zimam-agent panel setup-link --clear-ip-allowlist');
         $this->assertSame([], app(PanelSettings::class)->panelIpAllowlist());
 
-        $page->fillForm(['confirm_lockout' => true])->call('save')->assertHasNoFormErrors();
+        $page->fillForm(['confirm_lockout' => true, 'current_password' => 'password'])->call('save')->assertHasNoFormErrors();
         $this->assertSame(['10.0.0.0/8'], app(PanelSettings::class)->panelIpAllowlist());
+    }
+
+    /** Changing the allowlist asks for the password (R07-D15); other settings don't. */
+    public function testAllowlistChangeNeedsConfirmation(): void
+    {
+        Livewire::test(Settings::class)
+            ->fillForm(['ip_allowlist' => '127.0.0.0/8'])
+            ->call('save')
+            ->assertHasFormErrors(['current_password' => 'required']);
+        Livewire::test(Settings::class)
+            ->fillForm(['ip_allowlist' => '127.0.0.0/8', 'current_password' => 'not the password'])
+            ->call('save')
+            ->assertHasFormErrors(['current_password']);
+        $this->assertSame([], app(PanelSettings::class)->panelIpAllowlist());
+
+        Livewire::test(Settings::class)
+            ->fillForm(['ip_allowlist' => '127.0.0.0/8', 'current_password' => 'password'])
+            ->call('save')
+            ->assertHasNoFormErrors()
+            ->assertFormSet(['current_password' => null]);
+        $this->assertSame(['127.0.0.0/8'], app(PanelSettings::class)->panelIpAllowlist());
+
+        Livewire::test(Settings::class)->fillForm(['log_retention_days' => 30])->call('save')->assertHasNoFormErrors();
     }
 
     public function testCapHelpTextDescribesSeparateBudgets(): void

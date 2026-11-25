@@ -108,7 +108,7 @@ final class SocketAgentClientTest extends TestCase
         $this->assertSame('user:7', json_decode($transport->lines[0])->actor);
     }
 
-    /** Direct commands wait 30 seconds for a reply; job.follow waits as long as the job runs (§5.2). */
+    /** Direct commands wait 35 seconds for a reply; job.follow waits as long as the job runs (§5.2). */
     public function testFollowHasNoReadTimeout(): void
     {
         $transport = MemoryTransport::replying(['type' => 'result', 'ok' => true, 'data' => self::jobStatus('succeeded')]);
@@ -117,7 +117,21 @@ final class SocketAgentClientTest extends TestCase
         $client->call(new SystemStatus);
         $client->follow(self::JOB, 0, fn () => null);
 
-        $this->assertSame([30, null], $transport->timeouts);
+        $this->assertSame([35, null], $transport->timeouts);
+    }
+
+    /**
+     * The agent gives a direct command 30 seconds and then answers that it
+     * didn't finish; the panel waits 5 seconds longer, so it reads that
+     * answer instead of timing out at the same moment (R07-D15).
+     */
+    public function testReadTimeoutLongerThanAgents(): void
+    {
+        $this->assertSame(30, SocketAgentClient::AGENT_DIRECT_TIMEOUT);
+        $transport = MemoryTransport::replying(['type' => 'accepted', 'job' => self::JOB]);
+        (new SocketAgentClient($transport))->submit(new E2eSleep(1, 'server'));
+
+        $this->assertSame([SocketAgentClient::AGENT_DIRECT_TIMEOUT + 5], $transport->timeouts);
     }
 
     public function testSubmitReturnsTheAcceptedJob(): void

@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"zimam/agent/internal/helper"
 	"zimam/agent/internal/release"
@@ -336,11 +337,16 @@ func Artisan(ctx context.Context, d sysexec.Deps, script string, args ...string)
 	return d.Run.Run(ctx, sysexec.Cmd{Path: runuser, Args: argv, Env: []string{"HOME=" + zimamHome}, Dir: "/", Setsid: true})
 }
 
-var setupLinkLine = regexp.MustCompile(`^https://[^\s/]+/setup/[A-Za-z0-9_-]{43}$`)
+// setupLinkLine is the link zimam:setup-link prints first; the host must
+// be the panel's domain (R07-D16).
+var setupLinkLine = regexp.MustCompile(`^https://([a-z0-9.-]+)/setup/[A-Za-z0-9_-]{43}$`)
 
-// SetupLink runs zimam:setup-link as zimam (§4). It returns the command's
-// output, the link and then the panel IP allowlist, and the link alone.
-// Nothing here logs either: the link is a secret until it is used.
+// SetupLink runs zimam:setup-link as zimam (§4). It returns what to print,
+// the link and then the panel IP allowlist line, and the link alone. Only a
+// link to the panel's own domain passes, and the allowlist line loses its
+// control characters, so zimam can't send escape sequences to root's
+// terminal (R07-D16). Nothing here logs either: the link is a secret until
+// it is used.
 func SetupLink(ctx context.Context, d sysexec.Deps, clearAllowlist bool) (output []byte, link string, err error) {
 	args := []string{"zimam:setup-link"}
 	if clearAllowlist {
@@ -350,9 +356,19 @@ func SetupLink(ctx context.Context, d sysexec.Deps, clearAllowlist bool) (output
 	if err != nil {
 		return nil, "", err
 	}
-	first, _, _ := strings.Cut(string(res.Stdout), "\n")
-	if !setupLinkLine.MatchString(first) {
-		return nil, "", errors.New("zimam:setup-link didn't print a setup link on its first line")
+	lines := strings.SplitN(string(res.Stdout), "\n", 3)
+	m := setupLinkLine.FindStringSubmatch(lines[0])
+	if m == nil || m[1] != string(d.Config.PanelDomain) {
+		return nil, "", fmt.Errorf("zimam:setup-link didn't print a setup link for %s on its first line", d.Config.PanelDomain)
 	}
-	return res.Stdout, first, nil
+	out := lines[0] + "\n"
+	if len(lines) > 1 && lines[1] != "" {
+		out += strings.Map(func(r rune) rune {
+			if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) || r == utf8.RuneError {
+				return -1
+			}
+			return r
+		}, lines[1]) + "\n"
+	}
+	return []byte(out), lines[0], nil
 }

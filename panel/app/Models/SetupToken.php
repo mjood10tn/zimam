@@ -30,8 +30,19 @@ class SetupToken extends Model
             ->first();
     }
 
-    public function markUsed(): void
+    /**
+     * Marks the token used if it still is usable, in one conditional UPDATE,
+     * and says whether this call did: of two requests that both found it,
+     * only one wins (R07-D15).
+     */
+    public function consume(): bool
     {
-        $this->forceFill(['used_at' => now()])->save();
+        $now = now();
+
+        return static::query()
+            ->whereKey($this->getKey())
+            ->whereNull('used_at')
+            ->where('expires_at', '>', $now)
+            ->update(['used_at' => $now]) === 1;
     }
 }

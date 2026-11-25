@@ -117,3 +117,27 @@ func TestHistoryMatchesVersions(t *testing.T) {
 		t.Errorf("SecurityVersion = %d, newest security entry %d; want both 4", SecurityVersion, newest)
 	}
 }
+
+// The setup link's token never reaches Nginx's access log: the panel's
+// servers log through a format whose request line and referrer have
+// /setup/<token> replaced (R07-D15). Pages the setup page loads send it as
+// their referrer.
+func TestPanelLogRedactsSetupPath(t *testing.T) {
+	for _, https := range []bool{false, true} {
+		vhost := renderS(t, "nginx/panel.conf", PanelVhost{Domain: "panel.example.com", HTTPS: https})
+		for _, want := range []string{
+			"map $request $zimam_panel_request {",
+			"map $http_referer $zimam_panel_referer {",
+			"log_format zimam_panel ",
+		} {
+			if !strings.Contains(vhost, want) {
+				t.Errorf("https=%t: no %q in\n%s", https, want, vhost)
+			}
+		}
+		for i, s := range servers(t, vhost) {
+			if !strings.Contains(s, "access_log /var/log/nginx/access.log zimam_panel;") {
+				t.Errorf("https=%t: server %d logs in the default format:\n%s", https, i+1, s)
+			}
+		}
+	}
+}

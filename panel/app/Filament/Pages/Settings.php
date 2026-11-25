@@ -7,6 +7,7 @@ use App\Agent\AgentHealth;
 use App\Agent\Commands\LogsPolicy;
 use App\Agent\Exceptions\AgentException;
 use App\Agent\Exceptions\AgentValidationFailed;
+use App\Filament\Actions\ConfirmsPassword;
 use App\Models\AgentJob;
 use App\Settings\PanelSettings;
 use App\Support\IpEntry;
@@ -19,6 +20,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
@@ -110,6 +112,9 @@ class Settings extends Page
                             }
                         }
                     }),
+                // Changing who may reach the panel asks for the password (R07-D15).
+                ConfirmsPassword::field()
+                    ->required(fn (Get $get): bool => IpEntry::lines((string) $get('ip_allowlist')) !== app(PanelSettings::class)->panelIpAllowlist()),
                 Checkbox::make('confirm_lockout')
                     ->label(__('zimam.settings.confirm_lockout', ['command' => self::RECOVERY_COMMAND]))
                     ->visible(fn (): bool => $this->lockoutPending),
@@ -152,6 +157,8 @@ class Settings extends Page
             $settings->setPanelIpAllowlist($entries);
             Notification::make()->title(__('zimam.settings.allowlist_saved'))->success()->send();
         }
+        // The password is never kept in the page's state.
+        $this->data['current_password'] = null;
         $this->lockoutPending = false;
 
         $policy = new LogsPolicy((int) $state['log_retention_days'], (int) $state['audit_retention_days'], (int) $state['site_log_cap_gib'] * self::GIB);

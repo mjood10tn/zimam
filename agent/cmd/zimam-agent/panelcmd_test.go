@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"slices"
 	"strings"
@@ -33,6 +34,10 @@ func setupLinkDeps(t *testing.T) (sysexec.Deps, *sysexec.FakeRunner) {
 		sysexec.Script{Path: "/usr/sbin/runuser", Args: argv, Result: sysexec.Result{Stdout: []byte(setupLinkOutput)}},
 		sysexec.Script{Path: "/usr/sbin/runuser", Args: append(slices.Clone(argv), "--clear-ip-allowlist"), Result: sysexec.Result{Stdout: []byte(setupLinkOutput)}},
 	)
+	// The real check needs Nginx; TestSetupLinkChecksHTTPS sets a failing one.
+	old := panelHTTPS
+	t.Cleanup(func() { panelHTTPS = old })
+	panelHTTPS = func(context.Context, sysexec.Deps) error { return nil }
 	cfg := config.New("panel.example.com", "8.5", "8.5")
 	return sysexec.Deps{Paths: p, Run: run, Config: cfg, Logf: t.Logf, Now: time.Now}, run
 }
@@ -134,4 +139,22 @@ func mustReadFile(t *testing.T, name string) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+// setup-link checks that the panel answers over HTTPS before it makes a
+// link: a link that can't open helps nobody, and a new one replaces the
+// old (R07-D16). The refusal is audited and makes no link.
+func TestSetupLinkChecksHTTPS(t *testing.T) {
+	d, run := setupLinkDeps(t)
+	panelHTTPS = func(context.Context, sysexec.Deps) error { return errors.New("GET /up: connection refused") }
+	code, stdout, stderr := runSetupLink(t, d)
+	if code != 1 || stdout != "" || !strings.Contains(stderr, "HTTPS") {
+		t.Fatalf("setup-link = %d, %q, %q; want 1, nothing printed, and the reason", code, stdout, stderr)
+	}
+	if n := len(run.Calls()); n != 0 {
+		t.Errorf("setup-link ran %d commands; want no link made", n)
+	}
+	if e := readAudit(t, d.Paths); len(e) != 1 || e[0]["outcome"] != "error:internal" {
+		t.Errorf("audit = %v, want one failed entry", e)
+	}
 }

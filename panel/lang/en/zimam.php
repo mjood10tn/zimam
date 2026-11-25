@@ -31,6 +31,7 @@ return [
     'confirm_password' => [
         'label' => 'Current password',
         'wrong' => 'The password is incorrect.',
+        'throttled' => 'Too many wrong passwords. Try again in :seconds seconds.',
     ],
 
     'agent' => [

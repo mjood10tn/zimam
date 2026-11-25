@@ -49,10 +49,36 @@ final class SetupTokenTest extends TestCase
     public function testSingleUse(): void
     {
         $token = $this->issue();
-        SetupToken::findUsable($token)->markUsed();
+        SetupToken::findUsable($token)->consume();
 
         $this->assertNull(SetupToken::findUsable($token));
         $this->get("/setup/{$token}")->assertNotFound();
+    }
+
+    /**
+     * Two requests that both found the token usable: one conditional UPDATE
+     * decides, so only the first consumes it (R07-D15).
+     */
+    public function testSetupTokenUsedOnceUnderRace(): void
+    {
+        $token = $this->issue();
+        $first = SetupToken::findUsable($token);
+        $second = SetupToken::findUsable($token);
+
+        $this->assertTrue($first->consume());
+        $this->assertFalse($second->consume());
+        $this->assertNull(SetupToken::findUsable($token));
+    }
+
+    /** An expired token can't be consumed, even by a request that found it before it expired. */
+    public function testExpiredTokenNotConsumed(): void
+    {
+        Carbon::setTestNow('2026-11-01 10:00:00');
+        $token = $this->issue();
+        $found = SetupToken::findUsable($token);
+
+        Carbon::setTestNow('2026-11-01 11:00:00');
+        $this->assertFalse($found->consume());
     }
 
     public function testUnknownTokenNotFound(): void
