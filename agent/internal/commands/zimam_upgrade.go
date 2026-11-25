@@ -4,7 +4,10 @@ import (
 	"context"
 
 	"zimam/agent/contract"
+	"zimam/agent/internal/config"
 	"zimam/agent/internal/jobs"
+	"zimam/agent/internal/release"
+	"zimam/agent/internal/sysexec"
 	"zimam/agent/internal/upgrade"
 )
 
@@ -26,5 +29,29 @@ func init() {
 			return nil, err
 		}
 		return upgrade.Rollback(ctx, d)
+	}
+	// zimam.refresh_updates (R07-D6): download the signed channel now.
+	jobHandlers["zimam.refresh_updates"] = func(ctx context.Context, j *jobs.Context, _ contract.Params) (any, error) {
+		d, err := upgrade.SystemDeps(j.Deps(), j.Helper)
+		if err != nil {
+			return nil, err
+		}
+		return upgrade.Refresh(ctx, d)
+	}
+	// zimam.auto_patch (R07-D10): maintenance reads the setting.
+	jobHandlers["zimam.auto_patch"] = func(ctx context.Context, j *jobs.Context, p contract.Params) (any, error) {
+		return upgrade.SetAutoPatch(ctx, j.Deps(), *p.(*contract.AutoPatch))
+	}
+}
+
+// zimamUpdates answers zimam.updates from the cached channel (R07-D6). It
+// reads agent.json on every call, since zimam.auto_patch changes it.
+func zimamUpdates(d sysexec.Deps) Handler {
+	return func(context.Context, contract.Params) (any, error) {
+		cfg, err := config.Load(d.Paths)
+		if err != nil {
+			return nil, err
+		}
+		return upgrade.Updates(d.Paths, cfg, release.Version)
 	}
 }

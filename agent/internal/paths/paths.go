@@ -136,6 +136,16 @@ func (p Paths) DownloadsDir() string { return p.at("var/lib/zimam/downloads") }
 // rollback and the floor (R07-D5).
 func (p Paths) ReleaseState() string { return p.at("var/lib/zimam/release.json") }
 
+// ChannelCache (root 0600) is the signed channel last downloaded and
+// verified (R07-D6); AutoPatchState (root 0600) the window and the job of
+// the last automatic patch (R07-D10).
+func (p Paths) ChannelCache() string   { return p.at("var/lib/zimam/channel.json") }
+func (p Paths) AutoPatchState() string { return p.at("var/lib/zimam/auto-patch.json") }
+
+// ConfigLock is held while a job or maintenance rewrites agent.json from
+// what it read, so two writers never undo each other.
+func (p Paths) ConfigLock() string { return p.at("run/zimam/locks/agent-config.lock") }
+
 // AgentKeepDir (root 0700) keeps the agent binary an upgrade replaced, for
 // one rollback (R07-D7, D9, OQ7).
 func (p Paths) AgentKeepDir() string { return p.at("usr/local/lib/zimam/agent") }

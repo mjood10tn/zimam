@@ -14,6 +14,7 @@ import (
 	"zimam/agent/internal/helper"
 	"zimam/agent/internal/maintenance"
 	"zimam/agent/internal/sysexec"
+	"zimam/agent/internal/upgrade"
 )
 
 // runMaintenance is `zimam-agent maintenance`, which zimam-maintenance.timer
@@ -48,7 +49,16 @@ func runMaintenance(args []string, stdin io.Reader, stdout, stderr io.Writer) in
 		Now:    time.Now,
 	}
 	recoverUpgrade(ctx, p, stderr)
-	if err := maintenance.Run(ctx, d, jobManager(p, cfg, -1), maintenance.Homes{Helper: &helper.Client{AgentBinary: p.AgentBinary()}, Lookup: helper.LookupAccount}, audit.Writer{Paths: p}); err != nil {
+	jobs := jobManager(p, cfg, -1)
+	w := audit.Writer{Paths: p}
+	releases := func(ctx context.Context) error {
+		ud, err := upgradeDeps(p, stderr)
+		if err != nil {
+			return err
+		}
+		return upgrade.Maintain(ctx, ud, jobs, w)
+	}
+	if err := maintenance.Run(ctx, d, jobs, maintenance.Homes{Helper: &helper.Client{AgentBinary: p.AgentBinary()}, Lookup: helper.LookupAccount}, w, releases); err != nil {
 		return fail(err)
 	}
 	return 0

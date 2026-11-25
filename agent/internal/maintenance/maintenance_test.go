@@ -124,7 +124,7 @@ func (e *env) serve(keyring []byte) {
 }
 
 func (e *env) maintain() error {
-	return Run(context.Background(), e.d, e.jobs, Homes{}, audit.Writer{Paths: e.d.Paths})
+	return Run(context.Background(), e.d, e.jobs, Homes{}, audit.Writer{Paths: e.d.Paths}, nil)
 }
 
 // commandLines is each command run, as one line.
@@ -639,7 +639,7 @@ func TestStepTimeoutDoesNotCancelLaterSteps(t *testing.T) {
 	homes := Homes{Helper: h, Lookup: func(name string) (helper.Account, error) {
 		return helper.Account{Name: name, UID: 1000, GID: 1000, Home: "/home/" + name}, nil
 	}}
-	err := Run(context.Background(), e.d, blockingJobs{}, homes, audit.Writer{Paths: e.d.Paths})
+	err := Run(context.Background(), e.d, blockingJobs{}, homes, audit.Writer{Paths: e.d.Paths}, nil)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("Run = %v, want the reconcile step's timeout", err)
 	}
@@ -674,7 +674,7 @@ func TestLockWaitCountsAgainstTheRunBudget(t *testing.T) {
 	}()
 	var left time.Duration
 	jobs := deadlineJobs{left: &left}
-	if err := Run(context.Background(), e.d, jobs, Homes{}, audit.Writer{Paths: e.d.Paths}); err != nil {
+	if err := Run(context.Background(), e.d, jobs, Homes{}, audit.Writer{Paths: e.d.Paths}, nil); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if waited := time.Since(began); left <= 0 || left > runBudget-1400*time.Millisecond {
@@ -739,5 +739,22 @@ func TestMaintenanceRevertsOrphanedRecord(t *testing.T) {
 	b, _ := os.ReadFile(e.d.Paths.AuditLog())
 	if !strings.Contains(string(b), `"reverted_changes":["`+string(id)+`"]`) {
 		t.Errorf("audit log doesn't name the reverted change:\n%s", b)
+	}
+}
+
+// The release step (R07-D6, D10) runs on every run, and its failure is
+// reported with the others.
+func TestRunRunsTheReleaseStep(t *testing.T) {
+	e := newEnv(t)
+	var calls int
+	err := Run(context.Background(), e.d, e.jobs, Homes{}, audit.Writer{Paths: e.d.Paths}, func(ctx context.Context) error {
+		if _, ok := ctx.Deadline(); !ok {
+			t.Error("the release step has no deadline")
+		}
+		calls++
+		return errors.New("channel down")
+	})
+	if calls != 1 || err == nil || !strings.Contains(err.Error(), "channel down") {
+		t.Errorf("calls %d, err %v", calls, err)
 	}
 }

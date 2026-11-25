@@ -33,6 +33,9 @@ type SystemStatusResult struct {
 	// be read; and a scheduled reboot (R06-D14), absent when none is.
 	AutoUpdates     *AutoUpdates `json:"auto_updates,omitempty"`
 	RebootScheduled *time.Time   `json:"reboot_scheduled,omitempty"`
+	// R07-D6: a newer Zimam release from the cached signed channel; absent
+	// when none is newer, before the first check, and on an older agent.
+	UpdateAvailable *UpdateAvailable `json:"update_available,omitempty"`
 }
 
 // PHPStatus carries the allowlist and its end dates as well as what is

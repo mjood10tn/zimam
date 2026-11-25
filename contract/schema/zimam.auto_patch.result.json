@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "enabled": {
+      "type": "boolean"
+    },
+    "window_hours": {
+      "maximum": 12,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "window_start": {
+      "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "enabled",
+    "window_hours",
+    "window_start"
+  ],
+  "title": "zimam.auto_patch result",
+  "type": "object"
+}

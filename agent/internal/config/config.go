@@ -38,6 +38,9 @@ type Agent struct {
 	LogRetentionDays   contract.RetentionDays      `json:"log_retention_days"`
 	AuditRetentionDays contract.AuditRetentionDays `json:"audit_retention_days"`
 	SiteLogCapBytes    contract.SiteCapBytes       `json:"site_log_cap_bytes"`
+	// AutoPatch is the automatic patch updates setting (R07-D10); absent
+	// means contract.DefaultAutoPatch, off (OQ6).
+	AutoPatch *contract.AutoPatch `json:"auto_patch,omitempty"`
 	// E2EGitHost is for e2e builds only (e2egithost.go): release builds
 	// refuse an agent.json that has it.
 	E2EGitHost *E2EGitHost `json:"e2e_git_host,omitempty"`
@@ -76,10 +79,22 @@ func (a Agent) Validate() error {
 	f.Check("log_retention_days", a.LogRetentionDays)
 	f.Check("audit_retention_days", a.AuditRetentionDays)
 	f.Check("site_log_cap_bytes", a.SiteLogCapBytes)
+	if a.AutoPatch != nil {
+		f.Check("auto_patch", a.AutoPatch)
+	}
 	if a.E2EGitHost != nil {
 		f.Check("e2e_git_host", a.E2EGitHost)
 	}
 	return f.Err()
+}
+
+// AutoPatchSetting is the automatic patch setting, the default when none
+// was chosen.
+func (a Agent) AutoPatchSetting() contract.AutoPatch {
+	if a.AutoPatch == nil {
+		return contract.DefaultAutoPatch
+	}
+	return *a.AutoPatch
 }
 
 // Load reads agent.json strictly, then validates it.
