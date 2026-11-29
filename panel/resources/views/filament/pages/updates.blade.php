@@ -34,9 +34,14 @@
                 <p class="text-sm">{{ __('zimam.upgrades.rollback.across_minor', ['version' => $updates['previous']]) }}</p>
             @endif
 
+            {{-- {{ $action }} renders a hidden action as a disabled button. --}}
             <div class="flex flex-wrap gap-3">
-                {{ $this->upgradeAction }}
-                {{ $this->rollbackAction }}
+                @if ($this->upgradeAction->isVisible())
+                    {{ $this->upgradeAction }}
+                @endif
+                @if ($this->rollbackAction->isVisible())
+                    {{ $this->rollbackAction }}
+                @endif
                 {{ $this->refreshAction }}
             </div>
 

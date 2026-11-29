@@ -119,6 +119,14 @@ final class UpdatesTest extends DeploymentsTestCase
         $this->assertSame([['at' => 'now']], $this->submitted('system.reboot'));
     }
 
+    public function testCancelRebootShownOnlyWhenScheduled(): void
+    {
+        // A hidden action rendered with {{ }} would still show, disabled.
+        Livewire::test(UpdatesSection::class)
+            ->assertActionHidden('cancelReboot')
+            ->assertDontSee(__('zimam.server_security.updates.reboot.cancel'));
+    }
+
     public function testScheduledRebootShownAndCancellable(): void
     {
         Livewire::test(UpdatesSection::class)
