@@ -30,6 +30,16 @@ func TestSwapWhileJobUnitRunsOldBinary(t *testing.T) {
 	}
 	t.Cleanup(func() { exec.Command("/usr/bin/systemctl", "stop", unit).Run() })
 	pid := strings.TrimSpace(output(t, "/usr/bin/systemctl", "show", "--property=MainPID", "--value", unit))
+	// systemd-run returns once the unit's process exists, which may still be
+	// systemd-executor setting it up (systemd 259), and Rust coreutils checks
+	// its own executable's name when it starts, which the swap below would
+	// make "sleep (deleted)": wait until the stand-in is in its nanosleep.
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		wchan, _ := os.ReadFile("/proc/" + pid + "/wchan")
+		if strings.Contains(string(wchan), "nanosleep") || time.Now().After(end) {
+			break
+		}
+	}
 
 	// The new binary, renamed over the old one, as swap does.
 	copyOrFatal(t, "/usr/bin/true", bin+".new")
