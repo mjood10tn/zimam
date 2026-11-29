@@ -43,7 +43,10 @@
             </p>
             <div class="mt-3 flex flex-wrap gap-3">
                 {{ $this->scheduleRebootAction }}
-                {{ $this->cancelRebootAction }}
+                {{-- {{ $action }} renders a hidden action as a disabled button. --}}
+                @if ($this->cancelRebootAction->isVisible())
+                    {{ $this->cancelRebootAction }}
+                @endif
                 {{ $this->rebootNowAction }}
             </div>
         </div>

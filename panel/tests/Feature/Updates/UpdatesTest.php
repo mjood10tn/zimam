@@ -62,19 +62,24 @@ final class UpdatesTest extends DeploymentsTestCase
     {
         $this->agent->zimamRelease('0.7.1');
 
+        // A hidden action rendered with {{ }} would still show, disabled.
         Livewire::test(Updates::class)
             ->assertActionHidden('upgrade')
+            ->assertDontSee(__('zimam.upgrades.upgrade.label'))
             ->assertSee(__('zimam.upgrades.up_to_date'));
     }
 
     public function testRollbackHiddenWhenNotOffered(): void
     {
         $this->agent->zimamRelease('0.7.1');
-        Livewire::test(Updates::class)->assertActionHidden('rollback');
+        Livewire::test(Updates::class)
+            ->assertActionHidden('rollback')
+            ->assertDontSee(trim(__('zimam.upgrades.rollback.label', ['version' => ''])));
 
         $this->agent->zimamRelease('0.7.1', previous: '0.7.0', rollbackOffered: true);
         Livewire::test(Updates::class)
             ->assertActionVisible('rollback')
+            ->assertSee(__('zimam.upgrades.rollback.label', ['version' => '0.7.0']))
             ->callAction('rollback', ['current_password' => self::PASSWORD]);
         $this->assertCount(1, $this->submitted('zimam.rollback'));
         $this->assertSame(['0.7.1', '0.7.0'], [ZimamUpgrade::sole()->from_version, ZimamUpgrade::sole()->to_version]);
