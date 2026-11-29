@@ -39,7 +39,9 @@ export default defineConfig({
   // v04-workers) use v0.2.0's site "laravel" and the Node.js that
   // e2e/scenarios/v04-workers.sh leaves installed. v0.5.0's Backups page
   // (--project v05-backups) needs the sinks (e2e/sinks). v0.6.0's Server
-  // security page is --project v06-security.
+  // security page is --project v06-security. v0.7.0's upgrade and rollback
+  // from the Updates page (--project v07-upgrade, then v07-rollback) run in
+  // e2e/scenarios/v07-upgrade.sh's own container, after its setup project.
   projects: [
     { name: 'setup', testMatch: 'setup.spec.ts' },
     { name: 'recovery', testMatch: 'recovery.spec.ts', dependencies: ['setup'] },
@@ -54,5 +56,7 @@ export default defineConfig({
     { name: 'v04-workers', testMatch: 'workers.spec.ts' },
     { name: 'v05-backups', testMatch: 'backups.spec.ts' },
     { name: 'v06-security', testMatch: 'server-security.spec.ts' },
+    { name: 'v07-upgrade', testMatch: 'updates.spec.ts', grep: /an upgrade from the panel/ },
+    { name: 'v07-rollback', testMatch: 'updates.spec.ts', grep: /a rollback from the panel/ },
   ],
 });

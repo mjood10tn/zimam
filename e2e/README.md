@@ -33,6 +33,9 @@ The end-to-end harness (design §14.2): a release built with the `e2e` tag and a
 | The previous release, built by its own `build.sh` | `scripts/build-previous.sh` | host |
 | This tree as the next release, signed with the previous release's key | `scripts/build.sh` with `E2E_VERSION` and `E2E_RELEASE_KEY` | host |
 | Install the previous release, set it up in Chromium, provision `up-static` and `up-php`, then run this tree's installer: the upgrade's checks, then a refused downgrade | `scenarios/upgrade.sh` | host |
+| v0.7.0: the upgrade's container goes; a fresh one with `E2E_WORK` and `E2E_CONTAINER` set to `zimam-v07` | `scripts/down.sh`, `scripts/up.sh` | host |
+| v0.7.0: three builds of this tree, `0.7.0-e2e.1`, `.2` and `.3`, with rotating throwaway keys (below) | `scripts/build-upgrades.sh` | host with Go, PHP and Composer, and npm |
+| v0.7.0: install `.1`; the refusal probes; the panel upgrades to `.2` under a request loop, and a site set below the security templates is re-rendered; a failed health check swaps back; the panel rolls back to `.1`, and a release below the floor is refused; `.1` refuses `.3` and reaches it through `.2`; an automatic patch moves `.2` to `.3` | `scenarios/v07-upgrade.sh` | host |
 | Logs for a failed run, then tear down | `scripts/collect-logs.sh`, `scripts/down.sh` | host |
 
 `up.sh` writes `$E2E_WORK/state.env` (the bridge and container addresses), and every later step reads it. `E2E_WORK` defaults to `/tmp/zimam-e2e`; `E2E_CONTAINER`, `E2E_IMAGE` and `E2E_VERSION` can be set too (`scripts/common.sh`). `serve-release.sh` serves `$E2E_WORK/dist` by default, or the release in `E2E_DIST`, and reads the version from its manifest.
@@ -88,6 +91,30 @@ The scenario:
    - both vhosts, `up-php`'s FPM pool and both sites' logrotate rules have the same SHA-256 as before the upgrade;
    - the audit log has the cli:root `bootstrap` entries of both installer runs.
 5. Serves the previous release again and runs its installer. This is the `refuses a downgrade` case: the installer must exit non-zero with D25's message, the new agent must stay, and the audit log must not grow.
+
+## v0.7.0's upgrades
+
+`scenarios/v07-upgrade.sh` checks the agent's own upgrade path (`zimam.upgrade`, `zimam.rollback`, automatic patches) and a key rotation (R07-D4), between three builds of this tree that `scripts/build-upgrades.sh` makes in `$E2E_WORK/releases`, with throwaway keys in `$E2E_WORK/upgrade-keys`:
+
+| Release | Signed by | Agents carry | `min_upgrade_from` |
+| --- | --- | --- | --- |
+| `0.7.0-e2e.1` | `e2e-a` | `{e2e-a}` | – |
+| `0.7.0-e2e.2` | `e2e-a` | `{e2e-a, e2e-b}` | – |
+| `0.7.0-e2e.3` | `e2e-b` | `{e2e-b}` | `0.7.0-e2e.2` |
+
+A third key, `e2e-c`, is in no set. Each release's channel extends the previous one's, as `release.yml`'s do. The panel is built once; its tarball holds no version. `serve-release.sh` with `E2E_RELEASES` serves all three under `download/v<version>/` and the one the scenario names as `latest/download/`.
+
+The scenario runs in LXD only: `probes/upgrade.sh` rewrites the served files on this host (and puts them back). In order:
+1. install `.1`, set it up in Chromium (`setup`), provision `up-static` and `up-php`;
+2. with `.2` the latest, `probes/upgrade.sh signed` (`probes/README.md`);
+3. `up-php`'s state is set to template version 3 and its vhost edited; the panel upgrades to `.2` (`--project v07-upgrade`): Check now lists it, Upgrade with the password, and the progress follows the job through the panel's own restart without the test reloading. A request loop against both sites runs throughout and every answer must be 200. Then the agent, the panel's `current` and `release.json` say `.2` (previous `.1`, floor `.2`), and `up-php` is re-rendered (R07-D12);
+4. with `.3` the latest and the panel's HTTPS on 127.0.0.1 blocked (an nftables rule in the container), `zimam-agent upgrade` to `.3` fails at its health step and swaps both back: `.2` runs, `release.json` is unchanged, `/up` answers;
+5. the panel rolls back to `.1` (`--project v07-rollback`); the floor stays `.2`, and `probes/upgrade.sh floor` refuses a signed release between `.1` and `.2`;
+6. on `.1`, `zimam-agent upgrade` refuses `.3` (signed by a key it doesn't carry) and reaches `.2` through `.2`'s own channel, the latest being `e2e-b`'s;
+7. `zimam.auto_patch` turns automatic patches on with a window starting now, and one `zimam-maintenance.service` run moves `.2` to `.3` as `cli:root`;
+8. the audit log has the upgrades and the rollback, and both sites still answer.
+
+A site's security template version is the same in all three builds, so step 3 sets `up-php` below it by hand: the repair's re-render is the same code path a release with a newer security version takes. `vps.yml` doesn't run this scenario.
 
 ## The Git host
 
