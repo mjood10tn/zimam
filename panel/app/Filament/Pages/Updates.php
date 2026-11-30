@@ -161,6 +161,7 @@ class Updates extends Page
                     ->visible(fn (): bool => (bool) ($this->updates()['rollback_offered'] ?? false))
                     ->modalHeading(__('zimam.upgrades.rollback.heading'))
                     ->modalDescription(fn (): string => __('zimam.upgrades.rollback.description', ['version' => $previous()]))
+                    ->modalSubmitActionLabel(__('zimam.upgrades.rollback.submit'))
                     ->action(fn () => $this->start(new ZimamRollback, $previous(), __('zimam.upgrades.rollback.submitted', ['version' => $previous()]))),
             ),
             fn (): ?string => ZimamUpgrade::running() !== null ? __('zimam.upgrades.upgrade.running') : null,

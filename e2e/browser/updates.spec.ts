@@ -63,7 +63,7 @@ test('v0.7.0: a rollback from the panel', async ({ page }) => {
   await page.goto(`${panel}/admin/updates`);
   await expect(page.getByText(`Zimam ${to} is installed.`)).toBeVisible();
 
-  await confirm(page, page.getByRole('button', { name: `Roll back to ${from}` }), 'Roll back Zimam', 'Submit');
+  await confirm(page, page.getByRole('button', { name: `Roll back to ${from}` }), 'Roll back Zimam', 'Roll back');
   await expect(page.getByText(`Moving to ${from}`)).toBeVisible();
   await expect(page.getByText(new RegExp(`Zimam ${escape(from)} is installed`)).first()).toBeVisible({ timeout: 15 * minutes });
 
