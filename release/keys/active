@@ -3,3 +3,4 @@
 # them into the agent and install.sh, and release.yml checks the signing
 # key is one of them.
 dev
+zimam-2027
