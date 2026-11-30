@@ -1658,6 +1658,7 @@ return [
         'rollback' => [
             'label' => 'Roll back to :version',
             'heading' => 'Roll back Zimam',
+            'submit' => 'Roll back',
             'description' => 'The agent and the panel go back to :version, kept from the last upgrade. The panel’s data stays as it is. Only one step back is kept.',
             'submitted' => 'Rollback to :version started',
             'across_minor' => ':version is kept, but it is from an older minor release, so a rollback isn’t offered.',

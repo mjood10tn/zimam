@@ -77,8 +77,9 @@ final class UpdatesTest extends DeploymentsTestCase
             ->assertDontSee(trim(__('zimam.upgrades.rollback.label', ['version' => ''])));
 
         $this->agent->zimamRelease('0.7.1', previous: '0.7.0', rollbackOffered: true);
-        Livewire::test(Updates::class)
-            ->assertActionVisible('rollback')
+        $page = Livewire::test(Updates::class);
+        $this->assertSame(__('zimam.upgrades.rollback.submit'), $page->instance()->getAction('rollback')->getModalSubmitActionLabel());
+        $page->assertActionVisible('rollback')
             ->assertSee(__('zimam.upgrades.rollback.label', ['version' => '0.7.0']))
             ->callAction('rollback', ['current_password' => self::PASSWORD]);
         $this->assertCount(1, $this->submitted('zimam.rollback'));
