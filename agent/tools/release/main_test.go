@@ -415,3 +415,43 @@ func TestUsage(t *testing.T) {
 		}
 	}
 }
+
+// manifestMin writes a v2 manifest for version with -min-upgrade-from min
+// and returns its text and stderr.
+func manifestMin(t *testing.T, version, min string) (data, stderr string, code int) {
+	t.Helper()
+	dir := t.TempDir()
+	artifact := writeFile(t, filepath.Join(dir, "install.sh"), "x")
+	out := filepath.Join(dir, "manifest.json")
+	_, stderr, code = runTool(t, "manifest", "-version", version, "-expires", "2026-12-02T00:00:00Z",
+		"-composer", composerFiles(t, "8.3", "8.3"), "-key-id", "test", "-min-upgrade-from", min,
+		"-out", out, artifact)
+	raw, _ := os.ReadFile(out)
+	return string(raw), stderr, code
+}
+
+// min_upgrade_from names a release older than this one (R071-D1): an equal
+// or newer one would refuse every upgrade to it.
+func TestManifestRefusesMinUpgradeFromNotBelowVersion(t *testing.T) {
+	for _, min := range []string{"0.7.1", "0.8.0"} {
+		_, stderr, code := manifestMin(t, "0.7.1", min)
+		if code == 0 || !strings.Contains(stderr, min) || !strings.Contains(stderr, "0.7.1") {
+			t.Errorf("min %s: exit %d: %s", min, code, stderr)
+		}
+	}
+}
+
+func TestManifestMinUpgradeFromBelowVersion(t *testing.T) {
+	for _, version := range []string{"0.7.1", "0.7.1-rc.1"} {
+		data, stderr, code := manifestMin(t, version, "0.7.0")
+		if code != 0 {
+			t.Fatalf("%s: exit %d: %s", version, code, stderr)
+		}
+		var m struct {
+			MinUpgradeFrom string `json:"min_upgrade_from"`
+		}
+		if err := json.Unmarshal([]byte(data), &m); err != nil || m.MinUpgradeFrom != "0.7.0" {
+			t.Fatalf("%s: min_upgrade_from = %q (%v):\n%s", version, m.MinUpgradeFrom, err, data)
+		}
+	}
+}

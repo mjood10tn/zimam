@@ -121,6 +121,16 @@ jobs:
             echo "::error::the release environment has no RELEASE_KEY_ID variable"
             exit 1
           fi
+          # R071-D1: the oldest release that may upgrade to this one, from
+          # the committed release/min-upgrade-from; no version line, none.
+          min="$(grep -Ev '^[[:space:]]*(#|$)' release/min-upgrade-from || true)"
+          if [ "$(printf '%s' "$min" | grep -c '')" -gt 1 ]; then
+            echo "::error::release/min-upgrade-from has more than one version line"
+            exit 1
+          fi
+          if [ -n "$min" ]; then
+            export MIN_UPGRADE_FROM="$min"
+          fi
           key="$(mktemp "$RUNNER_TEMP/signing-key.XXXXXX")"
           trap 'rm -f "$key"' EXIT
           printf '%s\n' "$RELEASE_SIGNING_KEY" >"$key"
@@ -142,6 +152,14 @@ jobs:
           go -C agent run ./tools/release check-binary -keys ../release/keys \
             ../dist/zimam-agent-linux-amd64 ../dist/zimam-agent-linux-arm64
           go -C agent run ./tools/release verify -keys ../release/keys -agent-version "$version" ../dist
+          # R071-D1: min_upgrade_from is release/min-upgrade-from's line
+          # (both empty for none). release manifest refuses one not below version.
+          want_min="$(grep -Ev '^[[:space:]]*(#|$)' release/min-upgrade-from || true)"
+          min_upgrade_from="$(jq -r '.min_upgrade_from // ""' dist/manifest.json)"
+          if [ "$want_min" != "$min_upgrade_from" ]; then
+            echo "::error::release/min-upgrade-from is '$want_min' but min_upgrade_from is '$min_upgrade_from'"
+            exit 1
+          fi
           # D7: panel_php_min is Composer's config.platform.php.
           platform="$(jq -r .config.platform.php panel/composer.json)"
           panel_php_min="$(jq -r .panel_php_min dist/manifest.json)"
