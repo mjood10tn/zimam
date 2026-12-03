@@ -348,7 +348,11 @@ mark=$(audit_lines)
 E2E_DIST=$prev/dist bash "$E2E_ROOT/e2e/scripts/serve-release.sh"
 code=$(installer downgrade)
 installed=$(in_c "$agent" version)
-if [[ $code != 0 ]] && grep -q "runs zimam-agent $new, which is newer than release $old" "$E2E_WORK/install.downgrade.err" &&
+# The previous release's installer words D25 its own way: up to v0.6.0 it
+# names the newer agent, from v0.7.0 it passes on zimam-agent version
+# --at-least's reason.
+if [[ $code != 0 ]] && grep -qF -e "runs zimam-agent $new, which is newer than release $old" \
+	-e "can't move to release $old: zimam-agent $old is older than $new" "$E2E_WORK/install.downgrade.err" &&
 	[[ $installed == "$new" && $(audit_lines) == "$mark" ]]; then
 	pass "refuses a downgrade: the installer for $old exited $code, and $new stays installed"
 else
