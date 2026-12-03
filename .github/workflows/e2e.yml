@@ -13,10 +13,11 @@ jobs:
     # The end-to-end run (design §14.2) and the milestone gates: an e2e
     # release, signed with a throwaway key, installed by install.sh in a
     # fresh Ubuntu 26.04 LXD container, with Pebble as the ACME server.
-    # Then the upgrade from the previous release, in its own container, and
-    # v0.7.0's upgrades, rollback and key rotation, in a third.
+    # Then the upgrade from the previous release across a key change, in its
+    # own container, v0.7.0's upgrades, rollback and key rotation, in a
+    # third, and the same upgrade by the panel and the CLI, in a fourth.
     runs-on: ubuntu-26.04
-    timeout-minutes: 150
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -97,8 +98,9 @@ jobs:
       - name: running the installer again repairs, after the version check
         run: bash e2e/scenarios/m1-repair.sh
       # The upgrade (e2e/README.md): a fresh container gets the previous
-      # release, built by its own build.sh, then this tree's, signed with
-      # the same key and built as a later version. Its work directory and
+      # release, built by its own build.sh and rebuilt to carry a second
+      # key, then this tree's, signed by that key alone and built as a
+      # later version, as a real key change goes. Its work directory and
       # container replace the main run's for the steps after, collect-logs
       # and tear down included.
       # The main run's builds go too, its logs stay: the runner's disk is small.
@@ -112,14 +114,10 @@ jobs:
           echo "E2E_CONTAINER=zimam-upgrade" >>"$GITHUB_ENV"
       - name: the upgrade, a fresh container, Pebble and challtestsrv
         run: bash e2e/scripts/up.sh
-      - name: the upgrade, the previous release, built by its own build.sh
-        run: bash e2e/scripts/build-previous.sh
-      - name: the upgrade, this tree as the next release, signed with the previous release's key
-        run: |
-          export E2E_VERSION E2E_RELEASE_KEY
-          E2E_VERSION=$(cat "$E2E_WORK/release-previous/next-version")
-          E2E_RELEASE_KEY=$E2E_WORK/release-previous/keys/release-key
-          bash e2e/scripts/build.sh
+      - name: the upgrade, the previous release, built by its own build.sh, signed by e2e and carrying e2e and e2e-next
+        run: E2E_PREVIOUS_ROTATE=1 bash e2e/scripts/build-previous.sh
+      - name: the upgrade, this tree as the next release, signed by e2e-next and carrying it alone
+        run: bash e2e/scripts/build-next.sh
       - name: the upgrade from the previous release by running the installer again, and a refused downgrade
         run: bash e2e/scenarios/upgrade.sh
       # v0.7.0 (e2e/README.md): three builds of this tree with rotating
@@ -136,6 +134,22 @@ jobs:
         run: bash e2e/scripts/build-upgrades.sh
       - name: v0.7.0, the refusal probes, an upgrade and a rollback from the panel, a failed health check swapped back, a key rotation and an automatic patch
         run: bash e2e/scenarios/v07-upgrade.sh
+      # The upgrade across a key change again (e2e/README.md), by the panel
+      # and by zimam-agent upgrade, in a fresh container of its own.
+      - name: free v0.7.0's container and builds for the upgrade by the panel and the CLI
+        run: |
+          bash e2e/scripts/down.sh
+          rm -rf "${E2E_WORK:?}"/{releases,upgrade-keys,upgrade-panel,bin,www}
+          echo "E2E_WORK=$RUNNER_TEMP/zimam-upagent" >>"$GITHUB_ENV"
+          echo "E2E_CONTAINER=zimam-upagent" >>"$GITHUB_ENV"
+      - name: the upgrade by the panel and the CLI, a fresh container, Pebble and challtestsrv
+        run: bash e2e/scripts/up.sh
+      - name: the upgrade by the panel and the CLI, the previous release, signed by e2e and carrying e2e and e2e-next
+        run: E2E_PREVIOUS_ROTATE=1 bash e2e/scripts/build-previous.sh
+      - name: the upgrade by the panel and the CLI, this tree as the next release, signed by e2e-next and carrying it alone
+        run: bash e2e/scripts/build-next.sh
+      - name: the upgrade from the previous release across a key change, by the panel, a rollback, and by zimam-agent upgrade
+        run: bash e2e/scenarios/upgrade-agent.sh
       - name: collect logs
         if: failure()
         run: bash e2e/scripts/collect-logs.sh
@@ -147,6 +161,7 @@ jobs:
             ${{ runner.temp }}/zimam-e2e/logs
             ${{ runner.temp }}/zimam-upgrade/logs
             ${{ runner.temp }}/zimam-v07/logs
+            ${{ runner.temp }}/zimam-upagent/logs
       - name: tear down
         if: always()
         run: bash e2e/scripts/down.sh

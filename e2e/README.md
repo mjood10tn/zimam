@@ -30,12 +30,14 @@ The end-to-end harness (design §14.2): a release built with the `e2e` tag and a
 | Running the installer again repairs, after `zimam-agent version --at-least` (D25) | `scenarios/m1-repair.sh` | host |
 | The main run's container goes; the upgrade gets its own work directory and container | `scripts/down.sh` | host |
 | The upgrade: a fresh container, Pebble and challtestsrv, with `E2E_WORK` and `E2E_CONTAINER` set to `zimam-upgrade` | `scripts/up.sh` | host |
-| The previous release, built by its own `build.sh` | `scripts/build-previous.sh` | host |
-| This tree as the next release, signed with the previous release's key | `scripts/build.sh` with `E2E_VERSION` and `E2E_RELEASE_KEY` | host |
+| The previous release, built by its own `build.sh`, then rebuilt to carry `{e2e, e2e-next}` (below) | `scripts/build-previous.sh` with `E2E_PREVIOUS_ROTATE=1` | host |
+| This tree as the next release, signed by `e2e-next` and carrying it alone | `scripts/build-next.sh` | host |
 | Install the previous release, set it up in Chromium, provision `up-static` and `up-php`, then run this tree's installer: the upgrade's checks, then a refused downgrade | `scenarios/upgrade.sh` | host |
 | v0.7.0: the upgrade's container goes; a fresh one with `E2E_WORK` and `E2E_CONTAINER` set to `zimam-v07` | `scripts/down.sh`, `scripts/up.sh` | host |
 | v0.7.0: three builds of this tree, `0.7.0-e2e.1`, `.2` and `.3`, with rotating throwaway keys (below) | `scripts/build-upgrades.sh` | host with Go, PHP and Composer, and npm |
 | v0.7.0: install `.1`; the refusal probes; the panel upgrades to `.2` under a request loop, and a site set below the security templates is re-rendered; a failed health check swaps back; the panel rolls back to `.1`, and a release below the floor is refused; `.1` refuses `.3` and reaches it through `.2`; an automatic patch moves `.2` to `.3` | `scenarios/v07-upgrade.sh` | host |
+| The upgrade by the panel and the CLI: v0.7.0's container goes; a fresh one with `E2E_WORK` and `E2E_CONTAINER` set to `zimam-upagent`, and the same two builds as the upgrade's | `scripts/down.sh`, `scripts/up.sh`, `scripts/build-previous.sh`, `scripts/build-next.sh` | host |
+| Install the previous release, set it up, provision two sites; the panel upgrades to this tree's release under a request loop, rolls back, and `zimam-agent upgrade` moves it forward again (below) | `scenarios/upgrade-agent.sh` | host |
 | Logs for a failed run, then tear down | `scripts/collect-logs.sh`, `scripts/down.sh` | host |
 
 `up.sh` writes `$E2E_WORK/state.env` (the bridge and container addresses), and every later step reads it. `E2E_WORK` defaults to `/tmp/zimam-e2e`; `E2E_CONTAINER`, `E2E_IMAGE` and `E2E_VERSION` can be set too (`scripts/common.sh`). `serve-release.sh` serves `$E2E_WORK/dist` by default, or the release in `E2E_DIST`, and reads the version from its manifest.
@@ -60,8 +62,9 @@ The server gets the CA in `/usr/local/share/ca-certificates/` and the S3 name in
 - `build-previous.sh` also writes `release-previous/next-version`, the version for this tree's build.
 
 This tree's `build.sh` then builds the current release.
-- `E2E_RELEASE_KEY` points it at `release-previous/keys/release-key`, so one key signs both releases, as it does every real release.
+- `E2E_RELEASE_KEY` points it at `release-previous/keys/release-key`, so one key signs both releases.
 - v0.1.0's `build.sh` reads no key variable and always makes its own key. That is why the key passes from the old build to the new one, not the other way.
+- `e2e.yml` and `vps.yml` run it across a key change instead (`E2E_PREVIOUS_ROTATE=1` and `build-next.sh`, below), as v0.7.1 changes the real key. Without the variable, both builds are as described here; `upgrade.sh` runs either way, and a previous tag before v0.7.0 needs the plain form.
 
 The installer refuses to move a server to an older release (D25), in SemVer order, where a pre-release sorts before its release. So the two builds carry explicit versions:
 - the previous release is built as the tag's version (`v0.1.0` gives `0.1.0`);
@@ -76,6 +79,8 @@ The settings:
 | `E2E_RELEASE_KEY` | `build.sh`: sign with this private key instead of a new one | unset: a new throwaway key |
 | `E2E_VERSION` | `build.sh` | `0.0.0-e2e`; set it to `release-previous/next-version` for the upgrade |
 | `E2E_DIST` | `serve-release.sh` | `$E2E_WORK/dist` |
+| `E2E_PREVIOUS_ROTATE` | `build-previous.sh`: `1` rebuilds the previous release across a key change (below) | unset |
+| `E2E_RELEASE_KEYS_DIR`, `E2E_PREVIOUS_CHANNEL`, `E2E_MIN_UPGRADE_FROM` | `build.sh`: the key set to carry, the channel to extend, the manifest's `min_upgrade_from`; `build-next.sh` sets all three | unset: `{e2e}`, a new channel, none |
 
 The scenario:
 1. Serves the previous release and installs it with `scripts/install.sh`.
@@ -91,6 +96,29 @@ The scenario:
    - both vhosts, `up-php`'s FPM pool and both sites' logrotate rules have the same SHA-256 as before the upgrade;
    - the audit log has the cli:root `bootstrap` entries of both installer runs.
 5. Serves the previous release again and runs its installer. This is the `refuses a downgrade` case: the installer must exit non-zero with D25's message, the new agent must stay, and the audit log must not grow.
+
+## Upgrade from the previous release across a key change
+
+v0.7.1 moves the real release key from `dev` to `zimam-2027` (R07-D4, R071-D5): v0.7.0 is signed by `dev` and carries both, v0.7.1 is signed by `zimam-2027` and carries it alone. The upgrade runs across the same change with throwaway keys, from the real previous tag's code:
+
+| Release | Built by | Signed by | Agents and `install.sh` carry | `min_upgrade_from` |
+| --- | --- | --- | --- | --- |
+| previous (`v0.7.0` gives `0.7.0`) | the tag's own `build.sh`, then the tag's `build-release.sh` again from that build's panel | `e2e` | `{e2e, e2e-next}` | the tag's: none |
+| this tree (`0.7.1-e2e`) | `build-next.sh`: this tree's `build.sh`, extending the previous release's channel | `e2e-next` | `{e2e-next}` | `release/min-upgrade-from`'s line |
+
+`build-previous.sh` with `E2E_PREVIOUS_ROTATE=1` (a tag from v0.7.0 on) makes `e2e-next` and leaves in `release-previous/keys/`:
+- `next-key`, `e2e-next`'s private key (0600);
+- `next-set/`, with `e2e.pub`, `e2e-next.pub` and `active` naming `e2e-next`. The previous channel, signed by `e2e`, still verifies through `e2e.pub`, as v0.7.0's does through the committed `dev.pub`.
+
+`scenarios/upgrade.sh` runs on that pair in the upgrade's container (the installer path). `scenarios/upgrade-agent.sh` runs on the same pair in a fresh container (`zimam-upagent` in `e2e.yml`, the `upgrade-agent` job's server in `vps.yml`), and checks first that the two releases are that key change. In order:
+1. serve the previous release, install it, set it up (`setup`), provision `up-static` and `up-php`; both answer;
+2. serve this tree's release as the latest and the previous one under `download/v<previous>/` (`E2E_RELEASES`). A request loop against both sites runs until step 5 ends, and every answer must be 200;
+3. the panel upgrades (`--project v07-upgrade`). The agent and the panel's `current` say the new version; `release.json` says installed new from this tree's manifest (its `manifest_sha256`), previous old, floor new;
+4. the panel rolls back (`--project v07-rollback`): the old release runs, the floor stays new, both sites answer;
+5. `zimam-agent upgrade <new>` as root, on the old agent, moves it forward again; `release.json` as in step 3;
+6. the audit log has `zimam.upgrade` by `user:1` and by `cli:root`, and `zimam.rollback` by `user:1`, all `ok`.
+
+No step rewrites a served file, so it runs on a VPS too.
 
 ## v0.7.0's upgrades
 
