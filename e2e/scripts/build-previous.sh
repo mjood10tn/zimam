@@ -10,6 +10,12 @@
 # tag's version (E2E_PREVIOUS_VERSION overrides it). Its key,
 # release-previous/keys/release-key, then signs this tree's build too
 # (build.sh's E2E_RELEASE_KEY), as one key signs every real release.
+# With E2E_PREVIOUS_ROTATE=1 (a tag from v0.7.0 on) the release changes key
+# instead, as a real rotation does: the previous release is rebuilt to
+# carry {e2e, e2e-next}, still signed by e2e, and release-previous/keys/
+# gets next-key, e2e-next's private key (0600), and next-set, the key set
+# {e2e-next} with every public key, for this tree's build (build.sh's
+# E2E_RELEASE_KEY and E2E_RELEASE_KEYS_DIR; README.md).
 # Writes release-previous/next-version: a version above the previous one
 # for this tree's build, the tag's with the patch number one higher and
 # the pre-release "e2e" (0.1.0 gives 0.1.1-e2e). The worktree is removed
@@ -62,5 +68,31 @@ E2E_WORK=$prev E2E_VERSION=$version bash "$tree/e2e/scripts/build.sh"
 built=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$prev/dist/manifest.json")
 [[ $built == "$version" ]] || die "the previous build's manifest names $built, not $version"
 [[ -f $prev/keys/release-key ]] || die "$tag's build.sh left no key at $prev/keys/release-key"
+
+# The key change (R071-D5), as R07-D4 rotates real keys: the previous
+# release, rebuilt by the tag's own build-release.sh from its build's
+# panel, is signed by e2e and carries {e2e, e2e-next}; this tree's is then
+# signed by e2e-next and carries {e2e-next} (README.md).
+if [[ ${E2E_PREVIOUS_ROTATE:-} == 1 ]]; then
+	grep -q RELEASE_KEYS_DIR "$tree/.github/scripts/build-release.sh" ||
+		die "$tag's build-release.sh takes no key set: E2E_PREVIOUS_ROTATE needs v0.7.0 or later"
+	keys=$prev/keys
+	log "the key change: $tag again, signed by e2e and carrying {e2e, e2e-next}"
+	mkdir "$keys/next"
+	(cd "$E2E_ROOT/agent" && go run ./tools/release keygen -out "$keys/next") >/dev/null
+	install -m 0600 "$keys/next/release-key" "$keys/next-key"
+	for set in bridge-set next-set; do
+		mkdir "$keys/$set"
+		cp "$keys/release-key.pub" "$keys/$set/e2e.pub"
+		cp "$keys/next/release-key.pub" "$keys/$set/e2e-next.pub"
+	done
+	rm -rf "$keys/next"
+	printf 'e2e\ne2e-next\n' >"$keys/bridge-set/active"
+	printf 'e2e-next\n' >"$keys/next-set/active"
+	RELEASE_KEYS_DIR=$keys/bridge-set RELEASE_KEY_ID=e2e bash "$tree/.github/scripts/build-release.sh" "$version" "http://$BRIDGE:$E2E_PORT" \
+		"$keys/release-key" "$prev/panel-dist/zimam-panel-$version.tar.gz" --e2e
+	rm -rf "$prev/dist"
+	mv "$tree/dist" "$prev/dist"
+fi
 printf '%s\n' "$next" >"$prev/next-version"
 log "built $tag as $version in $prev; this tree builds as $next"

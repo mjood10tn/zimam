@@ -5,7 +5,15 @@
 #     host on the LXD bridge. With E2E_RELEASE_KEY (a private key's path,
 #     outside $E2E_WORK/keys) the release is signed with that key instead:
 #     the upgrade run signs both releases with the key build-previous.sh's
-#     build made, as one release key signs every real release;
+#     build made, as one release key signs every real release. The
+#     upgrade across a key change (build-previous.sh's
+#     E2E_PREVIOUS_ROTATE=1) gives three more, each optional, unset as
+#     before:
+#       E2E_RELEASE_KEYS_DIR  the key set the release carries (an active
+#                             file and <id>.pub keys), instead of {e2e};
+#       E2E_PREVIOUS_CHANNEL  the previous release's channel.json, its .sig
+#                             beside it, which this release's extends;
+#       E2E_MIN_UPGRADE_FROM  the manifest's min_upgrade_from;
 #   - the panel with its dev dependencies, for the contract suite;
 #   - the probe client and the root-only test binaries, for E2E_GOARCH
 #     (the server's architecture; this host's by default).
@@ -33,13 +41,22 @@ else
 	log "a throwaway key and the e2e release $E2E_VERSION for http://$BRIDGE:$E2E_PORT"
 	(cd "$E2E_ROOT/agent" && go run ./tools/release keygen -out "$w/keys")
 fi
-# The key set the agent and install.sh carry (R07-D2): the one key, as e2e.
-mkdir "$w/keys/set"
-cp "$w/keys/release-key.pub" "$w/keys/set/e2e.pub"
-printf 'e2e\n' >"$w/keys/set/active"
+# The key set the agent and install.sh carry (R07-D2): the one key, as e2e,
+# or E2E_RELEASE_KEYS_DIR's.
+keys_dir=${E2E_RELEASE_KEYS_DIR:-}
+if [[ -n $keys_dir ]]; then
+	[[ -f $keys_dir/active ]] || die "no key set at E2E_RELEASE_KEYS_DIR=$keys_dir"
+	keys_dir=$(realpath "$keys_dir")
+	[[ $keys_dir != "$(realpath -m "$w/keys")"/* ]] || die "E2E_RELEASE_KEYS_DIR must be outside $w/keys, which this script empties"
+else
+	keys_dir=$w/keys/set
+	mkdir "$keys_dir"
+	cp "$w/keys/release-key.pub" "$keys_dir/e2e.pub"
+	printf 'e2e\n' >"$keys_dir/active"
+fi
 # The same two steps as release.yml: the panel first, then the signed release.
 bash "$E2E_ROOT/.github/scripts/build-panel.sh" "$E2E_VERSION" "$w/panel-dist"
-RELEASE_KEYS_DIR=$w/keys/set bash "$E2E_ROOT/.github/scripts/build-release.sh" "$E2E_VERSION" "http://$BRIDGE:$E2E_PORT" "$w/keys/release-key" \
+RELEASE_KEYS_DIR=$keys_dir PREVIOUS_CHANNEL=${E2E_PREVIOUS_CHANNEL:-} MIN_UPGRADE_FROM=${E2E_MIN_UPGRADE_FROM:-} bash "$E2E_ROOT/.github/scripts/build-release.sh" "$E2E_VERSION" "http://$BRIDGE:$E2E_PORT" "$w/keys/release-key" \
 	"$w/panel-dist/zimam-panel-$E2E_VERSION.tar.gz" --e2e
 mv "$E2E_ROOT/dist" "$w/dist"
 
