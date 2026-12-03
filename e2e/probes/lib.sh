@@ -96,7 +96,8 @@ probe() {
 	else
 		fail "$name answers ${reply:0:300}"
 	fi
-	entries=$(audit_since "$before")
+	# zimam-maintenance.timer may fire meanwhile; its entry isn't the probe's.
+	entries=$(audit_since "$before" | { grep -v '"actor":"cli:root","command":"maintenance"' || true; })
 	if [[ $(wc -l <<<"$entries") == 1 && $(field outcome <<<"$entries") == "error:$code" ]]; then
 		pass "$name leaves one error:$code entry"
 	else
