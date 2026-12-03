@@ -76,6 +76,21 @@ final class LoginThrottleTest extends TestCase
         $this->assertSame(2, RateLimiter::attempts($key));
     }
 
+    public function testTwoFactorCodeSharesTheLoginLimit(): void
+    {
+        $page = Livewire::test(Login::class);
+        for ($i = 0; $i < 4; $i++) {
+            $this->attempt($page, 'admin@example.com', 'wrong')->assertHasFormErrors(['email']);
+        }
+        $this->attempt($page, 'admin@example.com', 'the right password')->assertHasNoFormErrors();
+        $this->assertGuest();
+
+        $page->set('data.multiFactor.app.code', app(Google2FA::class)->getCurrentOtp(self::SECRET))
+            ->call('authenticate')
+            ->assertNotified();
+        $this->assertGuest();
+    }
+
     private function attempt($page, string $email, string $password)
     {
         return $page->fillForm(['email' => $email, 'password' => $password])->call('authenticate');

@@ -3,6 +3,7 @@
 namespace App\Filament\Pages\Auth;
 
 use App\Support\AuthFailureLog;
+use DanHarrin\LivewireRateLimiting\Exceptions\TooManyRequestsException;
 use Filament\Auth\Http\Responses\Contracts\LoginResponse;
 use Filament\Auth\Pages\Login as BaseLogin;
 use Illuminate\Support\Str;
@@ -34,6 +35,20 @@ class Login extends BaseLogin
      */
     public function authenticate(): ?LoginResponse
     {
+        // Filament 5.12 stopped counting the 2FA code against the login's
+        // limit and gives each challenge its own five tries; a new challenge
+        // costs only a password attempt. Codes still share the five attempts
+        // per email and IP here, so the password doesn't buy more guesses.
+        if ($this->isSubmittingMultiFactorChallenge()) {
+            try {
+                $this->rateLimit(5);
+            } catch (TooManyRequestsException $exception) {
+                $this->getRateLimitedNotification($exception)?->send();
+
+                return null;
+            }
+        }
+
         try {
             return parent::authenticate();
         } catch (ValidationException $e) {
