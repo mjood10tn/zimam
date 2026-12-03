@@ -1,0 +1,6 @@
+# The oldest release that may upgrade to this one (R071-D1): one SemVer
+# version line, or none for no minimum. release.yml passes it to
+# build-release.sh as MIN_UPGRADE_FROM, the manifest carries it as
+# min_upgrade_from, and an agent below it refuses the upgrade. It must be
+# below the release's own version.
+0.7.0

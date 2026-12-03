@@ -215,6 +215,11 @@ func manifest(args []string, stdout, stderr io.Writer) error {
 		if err := m.CheckV2(); err != nil {
 			return err
 		}
+		// A minimum at or above this release would refuse every upgrade
+		// to it (R071-D1).
+		if m.MinUpgradeFrom != "" && release.CompareVersions(m.MinUpgradeFrom, m.Version) >= 0 {
+			return fmt.Errorf("min_upgrade_from %s isn't below the release's version %s", m.MinUpgradeFrom, m.Version)
+		}
 	case *minUpgradeFrom != "" || *notesURL != "":
 		return errors.New("-min-upgrade-from and -notes-url need -key-id: they are manifest v2 fields")
 	}
