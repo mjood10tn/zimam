@@ -18,7 +18,7 @@
 ---
 
 > [!WARNING]
-> **Zimam is early software.** v0.5.0 is the current release. It covers install, sites, PHP versions, certificates, monitoring, security settings and logs, Git deploys and Laravel sites, MySQL and Valkey, queue workers, the scheduler and cron jobs, Node.js, encrypted backups and notifications. Many features a production panel needs are still missing (see [Not yet](#not-yet)). Releases are signed with a development key. Try it on a fresh server you can throw away, not on one that matters.
+> **Zimam is early software.** v0.7.1 is the current release. It covers install, sites, PHP versions, certificates, monitoring, security settings and logs, Git deploys and Laravel sites, MySQL and Valkey, queue workers, the scheduler and cron jobs, Node.js, encrypted backups and notifications, firewall, SSH, fail2ban and Cloudflare settings, OS updates, and upgrades of Zimam from the panel. Many features a production panel needs are still missing (see [Not yet](#not-yet)). Try it on a fresh server you can throw away, not on one that matters.
 
 ## What is Zimam?
 
@@ -105,8 +105,20 @@ It has two parts:
 - Warnings notify when they start, once a day while they last and when they clear; other events notify once. Each channel has a test button and shows its last error.
 - Slack, Discord and Telegram messages go only to those services' own addresses. Tokens, webhook URLs and the SMTP password are encrypted in the panel's database.
 
-**Releases**
-- Signed releases: the installer checks the manifest's Ed25519 signature and every file's SHA-256 before it runs anything it downloaded.
+**Server security**
+- Edit the UFW firewall rules (allow, deny or rate-limit; ports and ranges; from anywhere or from listed addresses) and the SSH settings (password login, root login, ports, `MaxAuthTries`, `LoginGraceTime`) on the Server security page, with your password. The SSH, HTTP and HTTPS rules are locked, rules Zimam didn't make are listed and left alone, and root login can never be set to `yes`.
+- Firewall and SSH changes are guarded: a countdown asks you to keep the change, and if you don't within 120 seconds (firewall) or 300 seconds (SSH), the server puts the previous settings back. A change that locks you out undoes itself, even across a reboot.
+- fail2ban, with jails for SSH, the panel's sign-in and sites' password protection, and a list of addresses that are never banned. See who is banned and unban them from the panel.
+- Cloudflare mode: Nginx takes the visitor's real address from Cloudflare's header, only on connections from Cloudflare's address ranges, which are refreshed weekly. You can also open ports 80 and 443 to Cloudflare only; the panel first lists every site that would stop answering.
+- OS updates: turn Ubuntu's automatic security updates on or off, with an optional automatic reboot at a set time. Install pending updates now with the live log, then reboot, schedule a reboot within 24 hours or cancel one.
+
+**Upgrades and releases**
+- Upgrade Zimam from the panel's Updates screen, which lists newer releases with their notes, or over SSH with `sudo zimam-agent upgrade <version>`. The new panel is unpacked and migrated beside the live one, then the agent and the panel are swapped together and checked. If anything fails after the swap, both are swapped back. The dashboard shows a card when a newer release is out.
+- Roll back one step to the release the upgrade kept, within the same minor version, from the Updates screen or with `sudo zimam-agent rollback`.
+- Automatic patch updates, off by default: once a day, inside a window you set (from 03:00 for 2 hours unless you change it), the server moves to the newest patch of its minor version. A failed automatic patch turns them off.
+- After an upgrade the new agent runs `zimam-agent bootstrap --repair`, which brings the server back in line with its settings, and re-renders each site's config files when the release fixes a security issue in their templates. A site whose new files fail their test keeps its old ones.
+- Signed releases: each release's manifest is signed with Ed25519 and lists every file's SHA-256, and the installer and the agent check both before they run anything they downloaded. They carry the release keys named in `release/keys/active` (`zimam-2027` from v0.7.1) and refuse a manifest signed by any other key.
+- A server never moves to a release older than the newest one it has run. A release can also name the oldest release that may upgrade to it (`release/min-upgrade-from`; `0.7.0` for v0.7.1).
 
 ### Databases and cache: limits to know
 
@@ -162,6 +174,14 @@ Open the link within 60 minutes, then set your email and password. After your fi
 - The installer is safe to run again. Every step checks before it acts, so a second run repairs a broken or interrupted install.
 - To get a new setup link, run `sudo zimam-agent panel setup-link`. If the admin already exists, the link resets their password and 2FA. It also prints the panel IP allowlist.
 - If the allowlist has locked you out, add `--clear-ip-allowlist`.
+- `sudo zimam-agent bootstrap --repair` runs every install step again from the server's saved settings, except the setup link.
+- The installer never moves a server to an older release than the newest one it has run. It stops and says why.
+
+### Upgrading
+
+- **From v0.7.0 or later:** open the panel's Updates screen and pick the release, or run `sudo zimam-agent upgrade 0.7.1` over SSH. v0.7.1 is the first release signed by the `zimam-2027` key; v0.7.0 servers already carry that key, so they upgrade as usual.
+- **From v0.6.0 or older:** these releases can't upgrade themselves. Run the install command above again, with the same `--panel-domain`. It moves the server to the latest release and keeps its sites and settings.
+- Upgrading from v0.6.0 or older re-renders every site's config files. PHP-FPM pool sockets are then owned by root, so a site's own cron jobs and workers can no longer talk FastCGI to the pool; use the PHP CLI instead. A password-protected site with a certificate also starts redirecting HTTP to HTTPS.
 
 ## Security model
 
@@ -170,18 +190,17 @@ Zimam is built on the assumption that the web panel is the part most likely to b
 - **One privileged process.** Only the agent runs as root, and its socket accepts only root and `zimam`. Every request is decoded strictly: unknown fields, duplicate keys, oversized input and invalid values are refused, and the refusal itself is audited.
 - **No path from a site to root.** Root never opens files inside a site's home folder. Work there runs as the site's own user through a small helper that can't follow symlinks or `..` out of the home.
 - **Safe config changes.** Every config file comes from a template, and each change is tested (`nginx -t`, `php-fpm -t`, and so on) before it goes live. If the test fails, the previous files come back.
+- **Limits and sandboxes.** The agent serves at most 64 connections at once, and its systemd unit caps its memory, tasks and open files. The panel's queue and scheduler run in the same systemd sandbox as site workers. After five wrong passwords in a password confirmation, every attempt is refused for the rest of the minute, and changing the IP allowlist asks for the password.
+- **Signed upgrades only.** An upgrade, whether from the panel, over SSH or by automatic patch, checks the release against a signed channel index, the release keys the agent carries and the oldest release the server may move from, and checks every file's SHA-256 before it installs anything.
 - **Tested on every change.** Each commit runs the agent's golden-file and fuzz tests, then a full end-to-end install on Ubuntu 26.04. That run includes a suite of root-escalation probes, which must all be refused and must leave the system unchanged. Before each release the same suite runs on real amd64 and arm64 servers.
 
 Found a security issue? Please report it privately through [GitHub's security advisories](https://github.com/mjood10tn/zimam/security/advisories/new), not in a public issue.
 
 ## Not yet
 
-These are planned but not in v0.5.0:
+These are planned but not in v0.7.1:
 
 - Restoring the panel's own database from a backup, and backups to Google Drive or Dropbox.
-- Editing firewall and SSH settings, and fail2ban.
-- One-click upgrades of Zimam itself.
-- Cloudflare mode.
 - Extra domains per site, www redirects, wildcard certificates and DNS-01.
 - Teams (one admin account for now).
 
@@ -192,7 +211,7 @@ These are planned but not in v0.5.0:
                                    │
                                    │ JSON over /run/zimam/agent.sock
                                    ▼
-                     zimam-agent (Go, root) ──▶ Nginx, PHP-FPM, Certbot, UFW, apt, MySQL, Valkey, systemd, rclone
+                     zimam-agent (Go, root) ──▶ Nginx, PHP-FPM, Certbot, UFW, sshd, fail2ban, apt, MySQL, Valkey, systemd, rclone
                                    │
                                    └──▶ site-user helper (runs as s_<name>)
 ```
@@ -203,10 +222,10 @@ These are planned but not in v0.5.0:
 | `contract/` | JSON Schemas for the agent's commands, generated from its Go types. CI fails when they drift. |
 | `panel/` | The Laravel 13 + Filament 5 panel, on SQLite. |
 | `installer/` | `install.sh` and its tests. |
-| `release/` | The release public key. |
+| `release/` | The release public keys (`keys/<id>.pub`), the keys agents carry (`keys/active`) and the oldest release that may upgrade to this one (`min-upgrade-from`). |
 | `e2e/` | The end-to-end harness: LXD and real-server runs, browser tests and the root-escalation probes. |
 | `brand/` | Logo and icons. |
-| `.github/workflows/` | CI, end-to-end, nightly fuzzing, real-server runs and releases. |
+| `.github/workflows/` | CI, end-to-end, nightly fuzzing, real-server runs, releases and weekly re-signing of release manifests. |
 
 ## Development
 
