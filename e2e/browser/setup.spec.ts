@@ -3,14 +3,14 @@
 // up 2FA. Then signing in again asks for a code.
 import { readFileSync } from 'node:fs';
 import { expect } from '@playwright/test';
-import { code, enrol, expectDashboard, panel, password, saveAdmin, signIn, signOut, work, test } from './support.ts';
+import { code, enrol, expectDashboard, openSetupLink, panel, password, saveAdmin, signIn, signOut, work, test } from './support.ts';
 
 test('the setup link creates the admin, who must set up 2FA, and signing in again asks for a code', async ({ page }) => {
   const link = readFileSync(`${work}/setup-link`, 'utf8').trim();
   const email = 'admin@zimam.test';
   const pass = password();
 
-  await page.goto(link);
+  await openSetupLink(page, link);
   await expect(page.getByRole('heading', { name: 'Create the admin account' })).toBeVisible();
   await page.getByLabel('Email address').fill(email);
   await page.getByRole('textbox', { name: /^Password/ }).fill(pass);
@@ -36,5 +36,5 @@ test('the setup link creates the admin, who must set up 2FA, and signing in agai
 
   // The link was single use. (page.goto, not page.request: only the
   // browser resolves the test names and trusts the run's root.)
-  expect((await page.goto(link))?.status()).toBe(404);
+  expect((await openSetupLink(page, link))?.status()).toBe(404);
 });

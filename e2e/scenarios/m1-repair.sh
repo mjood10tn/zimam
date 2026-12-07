@@ -18,7 +18,7 @@ cat "$E2E_WORK/repair.err" >&2
 [[ $code == 0 ]] || die "FAIL repair: the installer exited $code"
 last=$(tail -n 1 "$E2E_WORK/repair.out")
 [[ $last =~ $E2E_SETUP_LINK ]] ||
-	die "FAIL repair: the installer's last line isn't a setup link: $last"
+	die "FAIL repair: the installer's last line isn't a setup link: $(hide_setup_links "$last")"
 grep -q 'panel-release: already done' "$E2E_WORK/repair.err" ||
 	die "FAIL repair: bootstrap installed the panel release again"
 echo "PASS  repair: the installer ran again, passed the version check and printed a new setup link"
