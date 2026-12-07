@@ -6,8 +6,12 @@ name: vps
 # sslip.io. release.yml calls it before publishing; it can also be started
 # by hand. See e2e/vps/README.md. HCLOUD_TOKEN reaches only the create and
 # delete jobs, which check the repository out fresh, set nothing up and run
-# no package code. The vps job between them builds and tests with Composer
-# and npm code and gets only this run's server: its address and SSH key.
+# no package code. The vps job beside them builds and tests with Composer
+# and npm code. It makes its own SSH key pair before any of that runs and
+# hands create only the public key; create hands back only the server's
+# addresses and host keys (OQ16, e2e/vps/handoff.sh). The repository is
+# public, so no artifact holds a private key, a Playwright trace or a setup
+# link, and the logs are kept a day (R08-D11, OQ17).
 on:
   workflow_call:
     secrets:
@@ -37,9 +41,12 @@ jobs:
       matrix:
         arch: [amd64, arm64]
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    # handoff.sh waits up to 20 minutes for the vps job's key, then create.sh
+    # up to about 18 (SSH 5, sslip.io 8, the API and the roots).
+    timeout-minutes: 45
     permissions:
       contents: read
+      actions: read
     env:
       E2E_GOARCH: ${{ matrix.arch }}
       E2E_VPS_TAG: ${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.arch }}
@@ -49,15 +56,20 @@ jobs:
           persist-credentials: false
       - name: work directory
         run: echo "E2E_WORK=$RUNNER_TEMP/zimam-e2e" >>"$GITHUB_ENV"
-      - name: create the server, wait for SSH and sslip.io
+      - name: wait for the vps job's public key
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash e2e/vps/handoff.sh "vps-pubkey-$E2E_VPS_TAG" "$E2E_WORK/pubkey.zip"
+      - name: create the server with that key, wait for SSH and sslip.io
         env:
           HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
-        run: bash e2e/vps/create.sh
-      # The server's address and the throwaway key that opens it, for the vps
-      # job. The key opens only this run's server, for a day at most.
+          VPS_OWNER_SSH_PUBKEY: ${{ inputs.keep_server && vars.VPS_OWNER_SSH_PUBKEY || '' }}
+        run: bash e2e/vps/create.sh "$E2E_WORK/pubkey.zip"
+      # The server's addresses and host keys, for the vps job; nothing in it
+      # opens the server.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: vps-access-${{ matrix.arch }}
+          name: vps-server-${{ env.E2E_VPS_TAG }}
           path: ${{ runner.temp }}/zimam-e2e/access/
           retention-days: 1
           if-no-files-found: error
@@ -66,9 +78,12 @@ jobs:
   # its own, so a server that fails to come up here never skips the vps job.
   create-upgrade:
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    # handoff.sh waits up to 20 minutes for the upgrade job's key, then
+    # create.sh up to about 18 (SSH 5, sslip.io 8, the API and the roots).
+    timeout-minutes: 45
     permissions:
       contents: read
+      actions: read
     env:
       E2E_GOARCH: amd64
       E2E_VPS_TAG: ${{ github.run_id }}-${{ github.run_attempt }}-upgrade-amd64
@@ -78,13 +93,18 @@ jobs:
           persist-credentials: false
       - name: work directory
         run: echo "E2E_WORK=$RUNNER_TEMP/zimam-e2e" >>"$GITHUB_ENV"
-      - name: create the server, wait for SSH and sslip.io
+      - name: wait for the upgrade job's public key
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash e2e/vps/handoff.sh "vps-pubkey-$E2E_VPS_TAG" "$E2E_WORK/pubkey.zip"
+      - name: create the server with that key, wait for SSH and sslip.io
         env:
           HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
-        run: bash e2e/vps/create.sh
+          VPS_OWNER_SSH_PUBKEY: ${{ inputs.keep_server && vars.VPS_OWNER_SSH_PUBKEY || '' }}
+        run: bash e2e/vps/create.sh "$E2E_WORK/pubkey.zip"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: vps-access-upgrade-amd64
+          name: vps-server-${{ env.E2E_VPS_TAG }}
           path: ${{ runner.temp }}/zimam-e2e/access/
           retention-days: 1
           if-no-files-found: error
@@ -92,9 +112,12 @@ jobs:
   # The upgrade by the panel and the CLI gets its own fresh server too.
   create-upgrade-agent:
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    # handoff.sh waits up to 20 minutes for the upgrade-agent job's key, then
+    # create.sh up to about 18 (SSH 5, sslip.io 8, the API and the roots).
+    timeout-minutes: 45
     permissions:
       contents: read
+      actions: read
     env:
       E2E_GOARCH: amd64
       E2E_VPS_TAG: ${{ github.run_id }}-${{ github.run_attempt }}-upgrade-agent-amd64
@@ -104,38 +127,58 @@ jobs:
           persist-credentials: false
       - name: work directory
         run: echo "E2E_WORK=$RUNNER_TEMP/zimam-e2e" >>"$GITHUB_ENV"
-      - name: create the server, wait for SSH and sslip.io
+      - name: wait for the upgrade-agent job's public key
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash e2e/vps/handoff.sh "vps-pubkey-$E2E_VPS_TAG" "$E2E_WORK/pubkey.zip"
+      - name: create the server with that key, wait for SSH and sslip.io
         env:
           HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
-        run: bash e2e/vps/create.sh
+          VPS_OWNER_SSH_PUBKEY: ${{ inputs.keep_server && vars.VPS_OWNER_SSH_PUBKEY || '' }}
+        run: bash e2e/vps/create.sh "$E2E_WORK/pubkey.zip"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: vps-access-upgrade-agent-amd64
+          name: vps-server-${{ env.E2E_VPS_TAG }}
           path: ${{ runner.temp }}/zimam-e2e/access/
           retention-days: 1
           if-no-files-found: error
 
+  # Runs beside create, not after it: the two hand each other the key and
+  # the server through handoff.sh.
   vps:
-    needs: create
     strategy:
       fail-fast: false
       matrix:
         arch: [amd64, arm64]
     runs-on: ubuntu-26.04
     timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
     env:
       E2E_GOARCH: ${{ matrix.arch }}
       E2E_VPS_TAG: ${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.arch }}
     steps:
+      # This job's own key pair for the server, made before any package code
+      # runs here. Only the public key leaves the runner, for create (OQ16).
+      - name: work directory and this job's SSH key
+        run: |
+          echo "E2E_WORK=$RUNNER_TEMP/zimam-e2e" >>"$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/zimam-e2e/ssh"
+          ssh-keygen -q -t ed25519 -N '' -C '' -f "$RUNNER_TEMP/zimam-e2e/ssh/id_ed25519"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vps-pubkey-${{ env.E2E_VPS_TAG }}
+          path: ${{ runner.temp }}/zimam-e2e/ssh/id_ed25519.pub
+          retention-days: 1
+          if-no-files-found: error
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: work directory
-        run: echo "E2E_WORK=$RUNNER_TEMP/zimam-e2e" >>"$GITHUB_ENV"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: vps-access-${{ matrix.arch }}
-          path: ${{ runner.temp }}/zimam-e2e/access
+      - name: wait for the server create makes with that key
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash e2e/vps/handoff.sh "vps-server-$E2E_VPS_TAG" "$E2E_WORK/server.zip"
       - name: reach the server create made
         run: bash e2e/vps/attach.sh >>"$GITHUB_ENV"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -206,31 +249,43 @@ jobs:
         with:
           name: vps-logs-${{ matrix.arch }}
           path: ${{ runner.temp }}/zimam-e2e/logs
+          retention-days: 1
 
   # The upgrade (e2e/README.md) on its own fresh amd64 server: the previous
   # release, built by its own build.sh and rebuilt to carry a second key,
   # then this tree's, signed by that key alone and built as a later
   # version, as a real key change goes, through the installer again.
   upgrade:
-    needs: create-upgrade
     runs-on: ubuntu-26.04
     timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
     env:
       E2E_GOARCH: amd64
       E2E_VPS_TAG: ${{ github.run_id }}-${{ github.run_attempt }}-upgrade-amd64
     steps:
+      - name: work directory and this job's SSH key
+        run: |
+          echo "E2E_WORK=$RUNNER_TEMP/zimam-e2e" >>"$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/zimam-e2e/ssh"
+          ssh-keygen -q -t ed25519 -N '' -C '' -f "$RUNNER_TEMP/zimam-e2e/ssh/id_ed25519"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vps-pubkey-${{ env.E2E_VPS_TAG }}
+          path: ${{ runner.temp }}/zimam-e2e/ssh/id_ed25519.pub
+          retention-days: 1
+          if-no-files-found: error
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # The tags and history, for build-previous.sh's git describe.
           fetch-depth: 0
-      - name: work directory
-        run: echo "E2E_WORK=$RUNNER_TEMP/zimam-e2e" >>"$GITHUB_ENV"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: vps-access-upgrade-amd64
-          path: ${{ runner.temp }}/zimam-e2e/access
-      - name: reach the server create made
+      - name: wait for the server create-upgrade makes with that key
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash e2e/vps/handoff.sh "vps-server-$E2E_VPS_TAG" "$E2E_WORK/server.zip"
+      - name: reach the server create-upgrade made
         run: bash e2e/vps/attach.sh >>"$GITHUB_ENV"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -263,29 +318,41 @@ jobs:
         with:
           name: vps-logs-upgrade-amd64
           path: ${{ runner.temp }}/zimam-e2e/logs
+          retention-days: 1
 
   # The same key change on a third fresh amd64 server, by the panel, a
   # rollback, and zimam-agent upgrade (e2e/README.md).
   upgrade-agent:
-    needs: create-upgrade-agent
     runs-on: ubuntu-26.04
     timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
     env:
       E2E_GOARCH: amd64
       E2E_VPS_TAG: ${{ github.run_id }}-${{ github.run_attempt }}-upgrade-agent-amd64
     steps:
+      - name: work directory and this job's SSH key
+        run: |
+          echo "E2E_WORK=$RUNNER_TEMP/zimam-e2e" >>"$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/zimam-e2e/ssh"
+          ssh-keygen -q -t ed25519 -N '' -C '' -f "$RUNNER_TEMP/zimam-e2e/ssh/id_ed25519"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vps-pubkey-${{ env.E2E_VPS_TAG }}
+          path: ${{ runner.temp }}/zimam-e2e/ssh/id_ed25519.pub
+          retention-days: 1
+          if-no-files-found: error
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # The tags and history, for build-previous.sh's git describe.
           fetch-depth: 0
-      - name: work directory
-        run: echo "E2E_WORK=$RUNNER_TEMP/zimam-e2e" >>"$GITHUB_ENV"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: vps-access-upgrade-agent-amd64
-          path: ${{ runner.temp }}/zimam-e2e/access
-      - name: reach the server create made
+      - name: wait for the server create-upgrade-agent makes with that key
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash e2e/vps/handoff.sh "vps-server-$E2E_VPS_TAG" "$E2E_WORK/server.zip"
+      - name: reach the server create-upgrade-agent made
         run: bash e2e/vps/attach.sh >>"$GITHUB_ENV"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -318,6 +385,7 @@ jobs:
         with:
           name: vps-logs-upgrade-agent-amd64
           path: ${{ runner.temp }}/zimam-e2e/logs
+          retention-days: 1
 
   # Runs whatever the create jobs, vps and the upgrades did, failed or cancelled
   # included, so a half-created server goes too; keep_server leaves them

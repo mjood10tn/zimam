@@ -106,6 +106,8 @@ jobs:
             shellcheck --version
             shellcheck installer/install.sh installer/tests/*.bash installer/tests/*.bats
             bats installer/tests'
+      - name: vps.yml's key handoff, key reader and log collection (e2e/vps/tests)
+        run: for t in e2e/vps/tests/*.sh; do bash "$t"; done
   panel-php:
     # The panel's tests on the lowest PHP it supports (config.platform.php,
     # D7) and the newest one, plus its asset build.

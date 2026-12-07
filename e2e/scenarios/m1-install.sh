@@ -8,7 +8,7 @@ status=$(cat "$E2E_WORK/install.status")
 [[ $status == 0 ]] || die "FAIL done-when 1: the installer exited $status"
 last=$(tail -n 1 "$E2E_WORK/install.out")
 [[ $last =~ $E2E_SETUP_LINK ]] ||
-	die "FAIL done-when 1: the installer's last line isn't a setup link: $last"
+	die "FAIL done-when 1: the installer's last line isn't a setup link: $(hide_setup_links "$last")"
 printf '%s\n' "$last" >"$E2E_WORK/setup-link"
 echo "PASS  done-when 1: the installer exited 0 and printed a setup link last"
 

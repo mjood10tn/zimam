@@ -120,7 +120,7 @@ has_steps() {
 E2E_DIST=$prev/dist bash "$E2E_ROOT/e2e/scripts/serve-release.sh"
 bash "$E2E_ROOT/e2e/scripts/install.sh" || die "FAIL previous: the installer for $old exited $(cat "$E2E_WORK/install.status")"
 last=$(tail -n 1 "$E2E_WORK/install.out")
-[[ $last =~ $E2E_SETUP_LINK ]] || die "FAIL previous: the installer's last line isn't a setup link: $last"
+[[ $last =~ $E2E_SETUP_LINK ]] || die "FAIL previous: the installer's last line isn't a setup link: $(hide_setup_links "$last")"
 printf '%s\n' "$last" >"$E2E_WORK/setup-link"
 installed=$(in_c "$agent" version)
 [[ $installed == "$old" ]] || die "FAIL previous: the installed agent reports $installed, not $old"
@@ -171,7 +171,7 @@ bash "$E2E_ROOT/e2e/scripts/serve-release.sh"
 code=$(installer upgrade)
 [[ $code == 0 ]] || die "FAIL upgrade: the installer for $new exited $code on $old"
 last=$(tail -n 1 "$E2E_WORK/install.upgrade.out")
-[[ $last =~ $E2E_SETUP_LINK ]] || die "FAIL upgrade: the installer's last line isn't a setup link: $last"
+[[ $last =~ $E2E_SETUP_LINK ]] || die "FAIL upgrade: the installer's last line isn't a setup link: $(hide_setup_links "$last")"
 pass "upgrade: the installer for $new ran on $old and printed a setup link"
 installed=$(in_c "$agent" version)
 if [[ $installed == "$new" ]]; then
