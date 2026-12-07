@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"slices"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/paths"
-	"zimam/agent/internal/templates"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/paths"
+	"github.com/mjood10tn/zimam/agent/internal/templates"
 )
 
 // HostKeyAlgorithms are the values an SFTP destination's HostKeyAlgorithms

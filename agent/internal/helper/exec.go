@@ -23,9 +23,9 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/composer/pin"
-	"zimam/agent/internal/paths"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/composer/pin"
+	"github.com/mjood10tn/zimam/agent/internal/paths"
 )
 
 // The exec operation (R02-D1) runs one program of a fixed set as the site

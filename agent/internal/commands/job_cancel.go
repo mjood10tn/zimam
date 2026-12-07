@@ -3,8 +3,8 @@ package commands
 import (
 	"context"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/jobs"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/jobs"
 )
 
 func jobCancel(m *jobs.Manager) Handler {

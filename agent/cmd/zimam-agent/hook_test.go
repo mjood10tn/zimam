@@ -20,10 +20,10 @@ import (
 	"testing"
 	"time"
 
-	"zimam/agent/internal/acme"
-	"zimam/agent/internal/audit"
-	"zimam/agent/internal/paths"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/acme"
+	"github.com/mjood10tn/zimam/agent/internal/audit"
+	"github.com/mjood10tn/zimam/agent/internal/paths"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 var (

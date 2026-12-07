@@ -9,16 +9,16 @@ import (
 	"slices"
 	"strings"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/config"
-	"zimam/agent/internal/maintenance"
-	"zimam/agent/internal/node"
-	"zimam/agent/internal/osupdates"
-	"zimam/agent/internal/php"
-	"zimam/agent/internal/release"
-	"zimam/agent/internal/services"
-	"zimam/agent/internal/sysexec"
-	"zimam/agent/internal/upgrade"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/config"
+	"github.com/mjood10tn/zimam/agent/internal/maintenance"
+	"github.com/mjood10tn/zimam/agent/internal/node"
+	"github.com/mjood10tn/zimam/agent/internal/osupdates"
+	"github.com/mjood10tn/zimam/agent/internal/php"
+	"github.com/mjood10tn/zimam/agent/internal/release"
+	"github.com/mjood10tn/zimam/agent/internal/services"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/upgrade"
 )
 
 const (

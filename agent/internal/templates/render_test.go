@@ -8,7 +8,7 @@ import (
 	"testing/fstest"
 	"text/template"
 
-	"zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/contract"
 )
 
 // testSet parses templates the way the embedded set is parsed, from a map of

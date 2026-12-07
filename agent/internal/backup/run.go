@@ -11,10 +11,10 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/helper"
-	"zimam/agent/internal/paths"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/helper"
+	"github.com/mjood10tn/zimam/agent/internal/paths"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // RunEnv is what a run needs besides Deps: the helper for the files and

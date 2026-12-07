@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"maps"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/jobs"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/jobs"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // Handler answers a command whose params already passed Validate. A

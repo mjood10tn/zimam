@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io"
 
-	"zimam/agent/internal/release"
+	"github.com/mjood10tn/zimam/agent/internal/release"
 )
 
 // releaseStatePaths are the paths version reads release.json from; tests

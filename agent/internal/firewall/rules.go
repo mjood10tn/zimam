@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/changes"
-	"zimam/agent/internal/configtx"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/changes"
+	"github.com/mjood10tn/zimam/agent/internal/configtx"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // Window is how long the owner has to confirm a firewall change (R06-D1,

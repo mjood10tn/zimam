@@ -16,10 +16,10 @@ import (
 	"testing"
 	"time"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/helper"
-	"zimam/agent/internal/sites"
-	"zimam/agent/internal/templates"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/helper"
+	"github.com/mjood10tn/zimam/agent/internal/sites"
+	"github.com/mjood10tn/zimam/agent/internal/templates"
 )
 
 // homeHelper runs the helper's real operations (helper.Serve) inside a

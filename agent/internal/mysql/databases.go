@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/services"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/services"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // Installed reports whether Zimam installed MySQL on this server.

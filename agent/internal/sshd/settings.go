@@ -13,13 +13,13 @@ import (
 	"slices"
 	"time"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/changes"
-	"zimam/agent/internal/configtx"
-	"zimam/agent/internal/firewall"
-	"zimam/agent/internal/sysexec"
-	"zimam/agent/internal/systemd"
-	"zimam/agent/internal/templates"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/changes"
+	"github.com/mjood10tn/zimam/agent/internal/configtx"
+	"github.com/mjood10tn/zimam/agent/internal/firewall"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/systemd"
+	"github.com/mjood10tn/zimam/agent/internal/templates"
 )
 
 // Window is how long the owner has to confirm an SSH change: long enough to

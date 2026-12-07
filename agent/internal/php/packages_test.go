@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/contract"
 )
 
 func TestPackagesPerVersion(t *testing.T) {

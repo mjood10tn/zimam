@@ -12,7 +12,7 @@ import (
 	"os"
 	"time"
 
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // PanelAnswers sends GET /up to Nginx on 127.0.0.1 with the panel's Host:

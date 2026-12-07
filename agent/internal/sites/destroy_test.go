@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/logpolicy"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/logpolicy"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 const (

@@ -6,12 +6,12 @@ import (
 	"strings"
 	"testing"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/commands"
-	"zimam/agent/internal/config"
-	"zimam/agent/internal/jobs"
-	"zimam/agent/internal/sites"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/commands"
+	"github.com/mjood10tn/zimam/agent/internal/config"
+	"github.com/mjood10tn/zimam/agent/internal/jobs"
+	"github.com/mjood10tn/zimam/agent/internal/sites"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // logs.policy stores the three values in agent.json, re-renders every

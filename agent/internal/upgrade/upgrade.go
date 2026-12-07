@@ -12,11 +12,11 @@ import (
 	"os"
 	"time"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/bootstrap"
-	"zimam/agent/internal/helper"
-	"zimam/agent/internal/release"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/bootstrap"
+	"github.com/mjood10tn/zimam/agent/internal/helper"
+	"github.com/mjood10tn/zimam/agent/internal/release"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // Deps is what an upgrade needs besides sysexec's: the helper for zimam's

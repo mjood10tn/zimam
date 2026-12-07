@@ -3,10 +3,10 @@ package commands
 import (
 	"context"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/helper"
-	"zimam/agent/internal/logs"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/helper"
+	"github.com/mjood10tn/zimam/agent/internal/logs"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // logsEnv reads a site's PHP log through the installed agent binary's

@@ -10,14 +10,14 @@ import (
 	"syscall"
 	"time"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/audit"
-	"zimam/agent/internal/config"
-	"zimam/agent/internal/helper"
-	"zimam/agent/internal/paths"
-	"zimam/agent/internal/release"
-	"zimam/agent/internal/sysexec"
-	"zimam/agent/internal/upgrade"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/audit"
+	"github.com/mjood10tn/zimam/agent/internal/config"
+	"github.com/mjood10tn/zimam/agent/internal/helper"
+	"github.com/mjood10tn/zimam/agent/internal/paths"
+	"github.com/mjood10tn/zimam/agent/internal/release"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/upgrade"
 )
 
 // runUpgrade is `zimam-agent upgrade <version>`: the zimam.upgrade job's

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 const testPass = "k9Qm2ZxL0vB7tR4nYc8WdE1aHs5UjP3fGoIq6XyTz_A"

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // 2026-11-23 is a Monday: a is in ISO week 48, b–e in week 47, f (Sunday

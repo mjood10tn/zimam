@@ -4,7 +4,7 @@ import (
 	"context"
 	"slices"
 
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // packageGuard runs apt-get, dpkg and unattended-upgrade under the job's cancel lock, so

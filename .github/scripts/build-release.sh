@@ -94,7 +94,7 @@ echo "signing with $key_id; agents and install.sh carry $keyset"
 echo "== agents"
 tags=()
 [[ -z $e2e ]] || tags=(-tags e2e)
-pkg=zimam/agent/internal/release
+pkg=github.com/mjood10tn/zimam/agent/internal/release
 ldflags="-s -w -X $pkg.Version=$version -X $pkg.ReleaseKeys=$keyset -X $pkg.BaseURL=$base_url"
 for arch in amd64 arm64; do
 	(cd "$root/agent" && CGO_ENABLED=0 GOOS=linux GOARCH=$arch \

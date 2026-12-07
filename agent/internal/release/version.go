@@ -6,11 +6,11 @@ import (
 	"cmp"
 	"strings"
 
-	"zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/contract"
 )
 
 // Set at build time by .github/scripts/build-release.sh with
-// -ldflags "-X zimam/agent/internal/release.<Name>=<value>". -X only acts on
+// -ldflags "-X github.com/mjood10tn/zimam/agent/internal/release.<Name>=<value>". -X only acts on
 // variables, so these must stay vars. Development builds keep the defaults.
 var (
 	// Version is the release's SemVer version.

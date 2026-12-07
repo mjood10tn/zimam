@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/contract"
 )
 
 // withLocks gives a test server the lock directory a destroy needs.

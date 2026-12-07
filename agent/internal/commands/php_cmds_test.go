@@ -9,13 +9,13 @@ import (
 	"testing"
 	"time"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/commands"
-	"zimam/agent/internal/config"
-	"zimam/agent/internal/jobs"
-	"zimam/agent/internal/paths"
-	"zimam/agent/internal/php"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/commands"
+	"github.com/mjood10tn/zimam/agent/internal/config"
+	"github.com/mjood10tn/zimam/agent/internal/jobs"
+	"github.com/mjood10tn/zimam/agent/internal/paths"
+	"github.com/mjood10tn/zimam/agent/internal/php"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // phpEnv is a server whose agent.json makes 8.4 the default and 8.5 the

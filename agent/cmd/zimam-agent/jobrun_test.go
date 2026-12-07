@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"zimam/agent/internal/config"
-	"zimam/agent/internal/paths"
+	"github.com/mjood10tn/zimam/agent/internal/config"
+	"github.com/mjood10tn/zimam/agent/internal/paths"
 )
 
 func TestJobRunUsage(t *testing.T) {

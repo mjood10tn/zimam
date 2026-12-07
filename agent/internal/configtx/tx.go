@@ -13,8 +13,8 @@ import (
 	"strings"
 	"syscall"
 
-	"zimam/agent/internal/paths"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/paths"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // Change is one file to write, or to remove when Remove is set. UID and GID

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // The call carries the cursor, the pattern and how many pages to scan; the

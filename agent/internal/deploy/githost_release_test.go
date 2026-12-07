@@ -5,7 +5,7 @@ package deploy
 import (
 	"testing"
 
-	"zimam/agent/internal/config"
+	"github.com/mjood10tn/zimam/agent/internal/config"
 )
 
 // A release build reaches GitHub with GitHub's pinned keys whatever the

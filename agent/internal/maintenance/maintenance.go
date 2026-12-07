@@ -17,14 +17,14 @@ import (
 	"slices"
 	"time"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/audit"
-	guarded "zimam/agent/internal/changes"
-	"zimam/agent/internal/cloudflare"
-	"zimam/agent/internal/configtx"
-	"zimam/agent/internal/node"
-	"zimam/agent/internal/php"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/audit"
+	guarded "github.com/mjood10tn/zimam/agent/internal/changes"
+	"github.com/mjood10tn/zimam/agent/internal/cloudflare"
+	"github.com/mjood10tn/zimam/agent/internal/configtx"
+	"github.com/mjood10tn/zimam/agent/internal/node"
+	"github.com/mjood10tn/zimam/agent/internal/php"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 const logrotate = "/usr/sbin/logrotate"

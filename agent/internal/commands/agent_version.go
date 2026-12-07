@@ -4,8 +4,8 @@ import (
 	"context"
 	"slices"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/release"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/release"
 )
 
 func agentVersion(context.Context, contract.Params) (any, error) {

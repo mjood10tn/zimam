@@ -11,14 +11,14 @@ import (
 	"strings"
 	"time"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/composer"
-	"zimam/agent/internal/helper"
-	"zimam/agent/internal/php"
-	"zimam/agent/internal/siteexec"
-	"zimam/agent/internal/siteprocs"
-	"zimam/agent/internal/sites"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/composer"
+	"github.com/mjood10tn/zimam/agent/internal/helper"
+	"github.com/mjood10tn/zimam/agent/internal/php"
+	"github.com/mjood10tn/zimam/agent/internal/siteexec"
+	"github.com/mjood10tn/zimam/agent/internal/siteprocs"
+	"github.com/mjood10tn/zimam/agent/internal/sites"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // Paths inside a site's home, relative to it (Site layout).

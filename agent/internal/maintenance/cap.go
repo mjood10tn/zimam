@@ -13,10 +13,10 @@ import (
 	"syscall"
 	"time"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/helper"
-	"zimam/agent/internal/sites"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/helper"
+	"github.com/mjood10tn/zimam/agent/internal/sites"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // Homes is what the per-site cap needs inside sites' homes: the helper's

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/templates"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/templates"
 )
 
 var laravel84 = contract.SiteProvisionParams{Name: "shop", Domain: "shop.example.com", Type: contract.SiteLaravel, PHPVersion: "8.4"}

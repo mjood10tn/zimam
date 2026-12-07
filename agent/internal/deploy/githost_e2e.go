@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"zimam/agent/internal/config"
+	"github.com/mjood10tn/zimam/agent/internal/config"
 )
 
 // gitSSHCommand is the SSH command git fetches with. In an e2e build with

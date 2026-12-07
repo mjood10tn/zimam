@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/config"
-	"zimam/agent/internal/jobs"
-	"zimam/agent/internal/php"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/config"
+	"github.com/mjood10tn/zimam/agent/internal/jobs"
+	"github.com/mjood10tn/zimam/agent/internal/php"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 func init() {

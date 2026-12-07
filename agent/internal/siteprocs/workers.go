@@ -9,13 +9,13 @@ import (
 	"os"
 	"slices"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/configtx"
-	"zimam/agent/internal/helper"
-	"zimam/agent/internal/sites"
-	"zimam/agent/internal/sysexec"
-	"zimam/agent/internal/systemd"
-	"zimam/agent/internal/templates"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/configtx"
+	"github.com/mjood10tn/zimam/agent/internal/helper"
+	"github.com/mjood10tn/zimam/agent/internal/sites"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/systemd"
+	"github.com/mjood10tn/zimam/agent/internal/templates"
 )
 
 const systemdAnalyze = "/usr/bin/systemd-analyze"

@@ -11,12 +11,12 @@ import (
 	"syscall"
 	"time"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/audit"
-	"zimam/agent/internal/backup"
-	"zimam/agent/internal/config"
-	"zimam/agent/internal/helper"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/audit"
+	"github.com/mjood10tn/zimam/agent/internal/backup"
+	"github.com/mjood10tn/zimam/agent/internal/config"
+	"github.com/mjood10tn/zimam/agent/internal/helper"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // backupRun is `zimam-agent backup run <plan>`, which the plan's timer runs

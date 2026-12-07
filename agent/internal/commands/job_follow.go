@@ -3,8 +3,8 @@ package commands
 import (
 	"context"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/jobs"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/jobs"
 )
 
 // jobFollow streams the job's log from from_offset, then its result (§5.7).

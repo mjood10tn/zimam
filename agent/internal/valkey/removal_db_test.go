@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // purgeIn scripts a purge call in database db, which valkey-cli selects with

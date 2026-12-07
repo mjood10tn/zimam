@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"zimam/agent/internal/release"
+	"github.com/mjood10tn/zimam/agent/internal/release"
 )
 
 // maxResignDays keeps a re-signed manifest to the 45 days a build gives it

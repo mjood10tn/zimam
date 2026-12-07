@@ -16,13 +16,13 @@ import (
 	"testing"
 	"time"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/audit"
-	"zimam/agent/internal/commands"
-	"zimam/agent/internal/jobs"
-	"zimam/agent/internal/paths"
-	"zimam/agent/internal/release"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/audit"
+	"github.com/mjood10tn/zimam/agent/internal/commands"
+	"github.com/mjood10tn/zimam/agent/internal/jobs"
+	"github.com/mjood10tn/zimam/agent/internal/paths"
+	"github.com/mjood10tn/zimam/agent/internal/release"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // Commands that exist only in this test binary: test.read answers with its

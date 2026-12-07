@@ -4,13 +4,13 @@ import (
 	"context"
 	"fmt"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/deploy"
-	"zimam/agent/internal/helper"
-	"zimam/agent/internal/jobs"
-	"zimam/agent/internal/siteprocs"
-	"zimam/agent/internal/sites"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/deploy"
+	"github.com/mjood10tn/zimam/agent/internal/helper"
+	"github.com/mjood10tn/zimam/agent/internal/jobs"
+	"github.com/mjood10tn/zimam/agent/internal/siteprocs"
+	"github.com/mjood10tn/zimam/agent/internal/sites"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 func init() {

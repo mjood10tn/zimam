@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/contract"
 )
 
 // testHome returns a home directory under a temporary directory, opened as

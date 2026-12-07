@@ -14,10 +14,10 @@ import (
 	"strconv"
 	"strings"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/paths"
-	"zimam/agent/internal/siteprocs"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/paths"
+	"github.com/mjood10tn/zimam/agent/internal/siteprocs"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // Collect gathers everything system.metrics returns. A /proc file that

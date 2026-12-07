@@ -3,9 +3,9 @@ package commands
 import (
 	"context"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/metrics"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/metrics"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // systemMetrics answers system.metrics (§7.5), which the panel asks every

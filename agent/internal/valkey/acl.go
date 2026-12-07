@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/templates"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/templates"
 )
 
 // SiteUser is a site's Valkey user, s_<name>, and the SHA-256 of its

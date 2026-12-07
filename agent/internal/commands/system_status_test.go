@@ -16,15 +16,15 @@ import (
 	"testing"
 	"time"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/audit"
-	"zimam/agent/internal/commands"
-	"zimam/agent/internal/config"
-	"zimam/agent/internal/paths"
-	"zimam/agent/internal/release"
-	"zimam/agent/internal/server"
-	"zimam/agent/internal/services"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/audit"
+	"github.com/mjood10tn/zimam/agent/internal/commands"
+	"github.com/mjood10tn/zimam/agent/internal/config"
+	"github.com/mjood10tn/zimam/agent/internal/paths"
+	"github.com/mjood10tn/zimam/agent/internal/release"
+	"github.com/mjood10tn/zimam/agent/internal/server"
+	"github.com/mjood10tn/zimam/agent/internal/services"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 var statusNow = time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)

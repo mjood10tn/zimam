@@ -17,11 +17,11 @@ import (
 	"syscall"
 	"time"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/acme"
-	"zimam/agent/internal/helper"
-	"zimam/agent/internal/sites"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/acme"
+	"github.com/mjood10tn/zimam/agent/internal/helper"
+	"github.com/mjood10tn/zimam/agent/internal/sites"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // Helper is what the site checks need of the site-user helper: the

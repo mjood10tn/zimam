@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // serve gives the server a new set of scripts and says which process it is.

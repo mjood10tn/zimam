@@ -1,6 +1,6 @@
 package composer
 
-import "zimam/agent/internal/composer/pin"
+import "github.com/mjood10tn/zimam/agent/internal/composer/pin"
 
 // release is one Composer release: its version, the phar's SHA-256 and
 // where it is downloaded from.

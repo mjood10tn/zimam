@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"zimam/agent/internal/release"
+	"github.com/mjood10tn/zimam/agent/internal/release"
 )
 
 // channel writes channel.json (R07-D6): the previous release's channel,

@@ -19,9 +19,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/audit"
-	"zimam/agent/internal/commands"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/audit"
+	"github.com/mjood10tn/zimam/agent/internal/commands"
 )
 
 const maxLine = 1 << 20 // 1 MiB, not counting the newline (§5.2)

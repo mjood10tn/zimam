@@ -18,9 +18,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"zimam/agent/internal/helper"
-	"zimam/agent/internal/release"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/helper"
+	"github.com/mjood10tn/zimam/agent/internal/release"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 const (

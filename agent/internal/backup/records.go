@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/paths"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/paths"
 )
 
 // saveRecord writes a run's record (R05-D9).

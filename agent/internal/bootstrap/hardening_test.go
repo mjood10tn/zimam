@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"zimam/agent/internal/config"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/config"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // SetupLink returns only a link to this server's panel domain, and only

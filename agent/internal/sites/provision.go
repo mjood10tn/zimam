@@ -17,15 +17,15 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/config"
-	"zimam/agent/internal/configtx"
-	"zimam/agent/internal/helper"
-	"zimam/agent/internal/logpolicy"
-	"zimam/agent/internal/nginx"
-	"zimam/agent/internal/php"
-	"zimam/agent/internal/sysexec"
-	"zimam/agent/internal/templates"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/config"
+	"github.com/mjood10tn/zimam/agent/internal/configtx"
+	"github.com/mjood10tn/zimam/agent/internal/helper"
+	"github.com/mjood10tn/zimam/agent/internal/logpolicy"
+	"github.com/mjood10tn/zimam/agent/internal/nginx"
+	"github.com/mjood10tn/zimam/agent/internal/php"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/templates"
 )
 
 const (

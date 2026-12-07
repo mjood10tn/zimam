@@ -10,7 +10,7 @@ import (
 	"net/http"
 	"time"
 
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // Probe makes the site checks' requests to this server: to 127.0.0.1, over

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/contract"
 )
 
 // batchRow is a row of the grantee query as the client prints it: tab

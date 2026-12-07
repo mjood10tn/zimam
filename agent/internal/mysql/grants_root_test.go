@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // What the grantee query returns for the three kinds of row a database can

@@ -12,8 +12,8 @@ import (
 	"os"
 	"regexp"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/paths"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/paths"
 )
 
 // Entry is one service: whether Zimam installed it and the version its

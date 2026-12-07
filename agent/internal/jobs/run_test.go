@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/contract"
 )
 
 // The handler's context ends recordTimeout before systemd's RuntimeMaxSec

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"io"
 
-	"zimam/agent/internal/helper"
+	"github.com/mjood10tn/zimam/agent/internal/helper"
 )
 
 // runAsUser is `zimam-agent as-user`, the site-user helper (design §5.6).

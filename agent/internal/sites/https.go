@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"io/fs"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/acme"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/acme"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // CheckCertificate is cert.issue's precheck: not_found for a site that

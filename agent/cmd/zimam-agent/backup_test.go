@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"zimam/agent/internal/audit"
-	"zimam/agent/internal/backup"
-	"zimam/agent/internal/paths"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/audit"
+	"github.com/mjood10tn/zimam/agent/internal/backup"
+	"github.com/mjood10tn/zimam/agent/internal/paths"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // A timer's run is audited as cli:root whatever its outcome; a run that

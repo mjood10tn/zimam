@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 const atqCmd = "/usr/bin/atq"

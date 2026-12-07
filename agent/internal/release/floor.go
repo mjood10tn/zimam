@@ -7,7 +7,7 @@ import (
 	"io/fs"
 	"os"
 
-	"zimam/agent/internal/paths"
+	"github.com/mjood10tn/zimam/agent/internal/paths"
 )
 
 // State is /var/lib/zimam/release.json, root 0600 (R07-D5): the installed

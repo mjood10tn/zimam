@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // Systemd is what jobs need from systemd (§5.7).

@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"strings"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // Status lists UFW's rules from its own files: Zimam's rules grouped back by

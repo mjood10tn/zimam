@@ -9,12 +9,12 @@ import (
 	"syscall"
 	"time"
 
-	"zimam/agent/internal/audit"
-	"zimam/agent/internal/config"
-	"zimam/agent/internal/helper"
-	"zimam/agent/internal/maintenance"
-	"zimam/agent/internal/sysexec"
-	"zimam/agent/internal/upgrade"
+	"github.com/mjood10tn/zimam/agent/internal/audit"
+	"github.com/mjood10tn/zimam/agent/internal/config"
+	"github.com/mjood10tn/zimam/agent/internal/helper"
+	"github.com/mjood10tn/zimam/agent/internal/maintenance"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/upgrade"
 )
 
 // runMaintenance is `zimam-agent maintenance`, which zimam-maintenance.timer

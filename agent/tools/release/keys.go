@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"zimam/agent/internal/release"
+	"github.com/mjood10tn/zimam/agent/internal/release"
 )
 
 // loadKeys reads a key directory laid out as release/keys (R07-D2): one PEM

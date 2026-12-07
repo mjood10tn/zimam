@@ -7,9 +7,9 @@ import (
 	"context"
 	"io"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/helper"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/helper"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // Request is one program run. Every argument is built by the agent from

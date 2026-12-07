@@ -13,14 +13,14 @@ import (
 	"syscall"
 	"time"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/cloudflare"
-	"zimam/agent/internal/fail2ban"
-	"zimam/agent/internal/firewall"
-	"zimam/agent/internal/maintenance"
-	"zimam/agent/internal/osupdates"
-	"zimam/agent/internal/php"
-	"zimam/agent/internal/systemd"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/cloudflare"
+	"github.com/mjood10tn/zimam/agent/internal/fail2ban"
+	"github.com/mjood10tn/zimam/agent/internal/firewall"
+	"github.com/mjood10tn/zimam/agent/internal/maintenance"
+	"github.com/mjood10tn/zimam/agent/internal/osupdates"
+	"github.com/mjood10tn/zimam/agent/internal/php"
+	"github.com/mjood10tn/zimam/agent/internal/systemd"
 )
 
 const sshd = "/usr/sbin/sshd"

@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"testing"
 
-	"zimam/agent/internal/paths"
+	"github.com/mjood10tn/zimam/agent/internal/paths"
 )
 
 func uidEnv(t *testing.T, mark int, loginDefs string) paths.Paths {

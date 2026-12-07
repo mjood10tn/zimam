@@ -3,8 +3,8 @@ package commands
 import (
 	"testing"
 
-	"zimam/agent/internal/jobs"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/jobs"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 func TestNewAddsJobCommands(t *testing.T) {

@@ -7,9 +7,9 @@ import (
 	"io/fs"
 	"os"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/release"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/release"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // Rollback swaps back to the release the last upgrade replaced (R07-D9):

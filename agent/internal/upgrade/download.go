@@ -12,8 +12,8 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"zimam/agent/internal/paths"
-	"zimam/agent/internal/release"
+	"github.com/mjood10tn/zimam/agent/internal/paths"
+	"github.com/mjood10tn/zimam/agent/internal/release"
 )
 
 const (

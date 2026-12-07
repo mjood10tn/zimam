@@ -1,4 +1,4 @@
-module zimam/agent
+module github.com/mjood10tn/zimam/agent
 
 go 1.27
 
