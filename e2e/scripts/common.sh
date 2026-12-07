@@ -47,6 +47,12 @@ else
 fi
 
 log() { printf '== %s\n' "$*" >&2; }
+# hide_setup_links <text> prints the text with every setup link's token
+# hidden: an unused link claims the panel, and a VPS run's job log is
+# public (R08-D11).
+hide_setup_links() {
+	sed -E 's#/setup/[A-Za-z0-9_-]+#/setup/<token>#g' <<<"$1"
+}
 die() {
 	printf 'e2e: %s\n' "$*" >&2
 	exit 1

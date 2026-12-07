@@ -38,7 +38,7 @@ export async function settle(page: Page): Promise<void> {
       null,
       { timeout: 15_000 },
     )
-    .catch(() => console.warn(`settle: the page at ${page.url()} hadn't started within 15 s`));
+    .catch(() => console.warn(`settle: the page at ${hideSetupLinks(page.url())} hadn't started within 15 s`));
 }
 
 // test is Playwright's, with every click, check, fill, selectOption and
@@ -82,14 +82,37 @@ export function loadAdmin(): Admin {
   return JSON.parse(readFileSync(`${work}/admin.json`, 'utf8'));
 }
 
+// A setup link claims the panel until it is used, and a VPS run's job log
+// is public (R08-D11). So nothing a spec prints holds one: text that may
+// goes through hideSetupLinks, and an assertion on a link says only whether
+// it held.
+export function hideSetupLinks(text: string): string {
+  return text.replace(/\/setup\/[A-Za-z0-9_-]+/g, '/setup/<token>');
+}
+
+// openSetupLink opens a setup link. A failed navigation's error names the
+// URL ("navigating to ..."), so it is rethrown with the link hidden.
+export async function openSetupLink(page: Page, link: string): Promise<Response | null> {
+  try {
+    return await page.goto(link);
+  } catch (error) {
+    if (error instanceof Error) {
+      error.message = hideSetupLinks(error.message);
+      error.stack = error.stack && hideSetupLinks(error.stack);
+    }
+    throw error;
+  }
+}
+
 // newSetupLink runs `zimam-agent panel setup-link` in the container, as root
 // over SSH would, and returns the link: its first line.
 export function newSetupLink(): string {
   const asSh = fileURLToPath(new URL('../scripts/as.sh', import.meta.url));
   const out = execFileSync('bash', [asSh, 'root', 'zimam-agent', 'panel', 'setup-link'], { encoding: 'utf8' });
   const link = out.split('\n')[0];
-  expect(link).toMatch(new RegExp(`^${panel.replace(/[.]/g, '\\.')}/setup/[A-Za-z0-9_-]{43}$`));
-  expect(out).toContain('Panel IP allowlist: ');
+  const pattern = new RegExp(`^${panel.replace(/[.]/g, '\\.')}/setup/[A-Za-z0-9_-]{43}$`);
+  expect(pattern.test(link), 'the first line is a setup link to the panel').toBe(true);
+  expect(out.includes('Panel IP allowlist: '), 'an allowlist line follows the link').toBe(true);
   return link;
 }
 

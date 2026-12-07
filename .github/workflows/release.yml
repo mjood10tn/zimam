@@ -176,8 +176,11 @@ jobs:
 
   vps:
     uses: ./.github/workflows/vps.yml
+    # These cap the called jobs' tokens: their handoff.sh lists and
+    # downloads this run's artifacts.
     permissions:
       contents: read
+      actions: read
     secrets:
       HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
 

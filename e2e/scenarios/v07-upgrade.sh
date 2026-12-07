@@ -96,7 +96,7 @@ expect_installed() {
 publish "$v1"
 bash "$E2E_ROOT/e2e/scripts/install.sh" || die "FAIL install: the installer for $v1 exited $(cat "$E2E_WORK/install.status")"
 last=$(tail -n 1 "$E2E_WORK/install.out")
-[[ $last =~ $E2E_SETUP_LINK ]] || die "FAIL install: the installer's last line isn't a setup link: $last"
+[[ $last =~ $E2E_SETUP_LINK ]] || die "FAIL install: the installer's last line isn't a setup link: $(hide_setup_links "$last")"
 printf '%s\n' "$last" >"$E2E_WORK/setup-link"
 bash "$E2E_ROOT/e2e/scripts/browser.sh" --project setup || die "FAIL setup: the setup project failed on $v1"
 lxc file push -q --mode 0755 "$E2E_WORK/bin/probeclient" "$E2E_CONTAINER$PROBECLIENT"

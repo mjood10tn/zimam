@@ -2,19 +2,19 @@
 // link and invalidates the old one. With an admin, the link resets its
 // email, password and 2FA, and the next sign-in must set up 2FA again.
 import { expect } from '@playwright/test';
-import { enrol, expectDashboard, loadAdmin, newSetupLink, password, saveAdmin, signIn, signOut, test } from './support.ts';
+import { enrol, expectDashboard, loadAdmin, newSetupLink, openSetupLink, password, saveAdmin, signIn, signOut, test } from './support.ts';
 
 test('a new setup link from SSH resets access and 2FA', async ({ page }) => {
   const admin = loadAdmin();
 
   const first = newSetupLink();
   const second = newSetupLink();
-  expect(second).not.toBe(first);
-  expect((await page.goto(first))?.status()).toBe(404);
+  expect(second === first, 'the second link differs from the first').toBe(false);
+  expect((await openSetupLink(page, first))?.status()).toBe(404);
 
   const email = 'recovered@zimam.test';
   const pass = password();
-  await page.goto(second);
+  await openSetupLink(page, second);
   await expect(page.getByRole('heading', { name: 'Reset access' })).toBeVisible();
   await page.getByLabel('Email address').fill(email);
   await page.getByRole('textbox', { name: /^Password/ }).fill(pass);

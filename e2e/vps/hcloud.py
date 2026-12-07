@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """The Hetzner Cloud API calls of the real-server run (e2e/vps/README.md).
 
-    hcloud.py create <tag> <arch> <public key file>
+    hcloud.py create <tag> <arch> <vps-pubkey artifact zip>
+        Reads the test job's public key from its artifact (OQ16, pubkey()).
         Picks the Ubuntu 26.04 image, the cheapest shared cx (amd64) or cax
         (arm64) type with at least 2 cores and 4 GB, and a location that has
         it, then uploads the key and creates the server, both labelled
-        zimam-vps=<tag>. Prints shell assignments: SERVER_ID, IPV4, IPV6.
+        zimam-vps=<tag>. With VPS_OWNER_SSH_PUBKEY set, the server takes that
+        key too. Prints shell assignments: SERVER_ID, IPV4, IPV6.
     hcloud.py destroy <tag>
         Deletes the servers and SSH keys labelled zimam-vps=<tag>.
     hcloud.py sweep <hours>
@@ -13,21 +15,28 @@
 
 The token comes from HCLOUD_TOKEN. Only the standard library is used.
 """
+import base64
 import datetime
 import json
 import os
+import re
 import shlex
 import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
 
 API = "https://api.hetzner.cloud/v1"
 LABEL = "zimam-vps"
 # Tried in this order; Falkenstein and Nuremberg have had both cx and cax.
 LOCATIONS = ["fsn1", "nbg1", "hel1"]
 ARCH = {"amd64": ("x86", "cx"), "arm64": ("arm", "cax")}
+# An ssh-ed25519 key blob: the string ssh-ed25519 and the 32-byte key, each
+# after a 4-byte length (4 + 11 + 4 + 32 = 51 bytes, 68 base64 characters).
+ED25519_PREFIX = b"\0\0\0\x0bssh-ed25519\0\0\0\x20"
+ED25519_LINE = re.compile(rb"ssh-ed25519 ([A-Za-z0-9+/]{68}) ?\n?")
 
 
 class APIError(Exception):
@@ -107,18 +116,47 @@ def pick(arch):
     return image, [(name, loc) for _, _, name, loc in ordered]
 
 
-def create(tag, arch, key_file):
+def pubkey(artifact):
+    # Any job of the run, package code included, can upload an artifact by
+    # this name (R08-D11), so the token job never unpacks it: one member,
+    # read in memory, holding one ssh-ed25519 line as ssh-keygen -C '' writes it.
+    try:
+        with zipfile.ZipFile(artifact) as z:
+            members = z.infolist()
+            if len(members) != 1:
+                raise SystemExit(f"{artifact}: {len(members)} files, not one public key")
+            with z.open(members[0]) as f:
+                data = f.read(200)
+    except zipfile.BadZipFile as e:
+        raise SystemExit(f"{artifact}: {e}") from None
+    m = ED25519_LINE.fullmatch(data)
+    if not m:
+        raise SystemExit(f"{artifact}: not a single ssh-ed25519 public key line")
+    if not base64.b64decode(m[1]).startswith(ED25519_PREFIX):
+        raise SystemExit(f"{artifact}: not an ssh-ed25519 key blob")
+    return "ssh-ed25519 " + m[1].decode()
+
+
+def create(tag, arch, artifact):
+    public_key = pubkey(artifact)
     image, candidates = pick(arch)
     labels = {LABEL: tag}
-    key = call("POST", "/ssh_keys", {"name": f"zimam-vps-{tag}", "public_key": open(key_file).read().strip(),
+    key = call("POST", "/ssh_keys", {"name": f"zimam-vps-{tag}", "public_key": public_key,
                                     "labels": labels})["ssh_key"]
+    user_data = {}
+    owner = os.environ.get("VPS_OWNER_SSH_PUBKEY", "").strip()
+    if owner:
+        # Through cloud-init, not as a Hetzner SSH key: parallel creates would
+        # collide on its fingerprint, and destroy and sweep delete every key
+        # labelled zimam-vps.
+        user_data = {"user_data": "#cloud-config\n" + json.dumps({"ssh_authorized_keys": [owner]})}
     last = None
     for server_type, location in candidates:
         try:
             r = call("POST", "/servers", {
                 "name": f"zimam-vps-{tag}", "server_type": server_type, "image": image, "location": location,
                 "ssh_keys": [key["id"]], "labels": labels, "start_after_create": True,
-                "public_net": {"enable_ipv4": True, "enable_ipv6": True},
+                "public_net": {"enable_ipv4": True, "enable_ipv6": True}, **user_data,
             })
         except APIError as e:
             # resource_limit_exceeded: a bigger type than the account's core limit allows (tried

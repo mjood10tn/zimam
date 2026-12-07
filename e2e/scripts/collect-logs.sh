@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Gathers what explains a failed run into $E2E_WORK/logs, which e2e.yml
-# uploads: the container's journal, audit log, Nginx, PHP-FPM, certbot and
-# job logs and the panel's log, the installer's output, this host's Pebble,
-# challtestsrv and release-server logs, and Playwright's traces. It keeps
-# going past whatever is missing.
+# and vps.yml upload: the container's journal, audit log, Nginx, PHP-FPM,
+# certbot and job logs and the panel's log, the installer's output, this
+# host's Pebble, challtestsrv and release-server logs, and, in LXD only,
+# Playwright's traces. It keeps going past whatever is missing.
 #
 # The panel's requests (a slow or failed /admin/login) are explained by
 # Nginx's own logs, which the panel's vhost writes to, and by its PHP-FPM:
@@ -37,7 +37,21 @@ in_c journalctl --no-pager -o short-iso -u 'php*-fpm.service' >"$out/php-fpm-jou
 for unit in "$E2E_UNIT-pebble" "$E2E_UNIT-challtestsrv" "$E2E_UNIT-www"; do
 	as_root journalctl -u "$unit" --no-pager >"$out/$unit.txt" 2>&1
 done
-cp -r "$E2E_WORK/playwright" "$out/" 2>/dev/null
+# On a VPS the logs are a public artifact, uploaded while the server still
+# runs (R08-D11, OQ17). Playwright's traces hold the run's secrets, and a
+# setup link may still claim the panel, so neither goes in. LXD keeps both.
+# A live link reaches only these files: install*.out (the installer's last
+# line) and nginx-error.txt (an error's request and referrer). The access
+# log already says /setup/[redacted] (panel.conf); the rest never holds it:
+# the agent and its audit log never log the link (bootstrap.SetupLink,
+# panelcmd.go), the panel stores and queries only its SHA-256
+# (SetupToken::findUsable), and PHP's production php.ini leaves arguments
+# out of the stack traces in Laravel's log and PHP-FPM's.
+if [[ $E2E_TARGET == vps ]]; then
+	sed -i '\#/setup/#d' "$out"/install*.out "$out"/nginx-*.txt
+else
+	cp -r "$E2E_WORK/playwright" "$out/" 2>/dev/null
+fi
 as_root chown -R "$(id -u):$(id -g)" "$out"
 ls -l "$out"
 exit 0

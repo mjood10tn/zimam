@@ -1,18 +1,22 @@
 #!/usr/bin/env bash
-# Creates the real server one run tests (e2e/vps/README.md): a throwaway SSH
-# key, then a Hetzner Cloud server from the Ubuntu 26.04 image for
-# E2E_GOARCH (amd64 or arm64), labelled zimam-vps=<E2E_VPS_TAG>. Waits for
-# SSH and cloud-init, stops apt's own timers so nothing upgrades packages
-# while the probes compare /etc, fetches Let's Encrypt's staging roots and
+# create.sh <key artifact> creates the real server one run tests
+# (e2e/vps/README.md): a Hetzner Cloud server from the Ubuntu 26.04 image
+# for E2E_GOARCH (amd64 or arm64), labelled zimam-vps=<E2E_VPS_TAG>, that
+# takes the SSH key the testing job made (OQ16). <key artifact> is that
+# job's vps-pubkey artifact as handoff.sh saved it; hcloud.py reads the key
+# from it in memory. With VPS_OWNER_SSH_PUBKEY set, the server takes the
+# owner's key too. create.sh holds no private key and never logs in: it
+# waits for SSH with ssh-keyscan, fetches Let's Encrypt's staging roots and
 # checks them against the pins in STAGING_ROOT_SHA256, and waits for
-# sslip.io to answer the test names. Writes everything the later steps need
-# under $E2E_WORK/access/: server.env, state.env, staging-roots.pem,
-# known_hosts, the key pair in ssh/, and vps.env with the settings for
-# GITHUB_ENV. vps.yml hands that directory to the job that builds and tests,
-# which has no token. Needs HCLOUD_TOKEN.
+# sslip.io to answer the test names. Writes what the testing job needs under
+# $E2E_WORK/access/, all of it public (R08-D11): state.env, staging-roots.pem,
+# known_hosts, and vps.env with the settings for GITHUB_ENV. vps.yml uploads
+# that directory as vps-server-<E2E_VPS_TAG>, and attach.sh picks it up in
+# the job that builds and tests, which has no token. Needs HCLOUD_TOKEN.
 set -Eeuo pipefail
 
 : "${E2E_WORK:?}" "${E2E_GOARCH:?amd64 or arm64}" "${E2E_VPS_TAG:?}" "${HCLOUD_TOKEN:?}" "${STAGING_ROOT_SHA256:?}"
+artifact=${1:?the vps-pubkey artifact handoff.sh saved}
 here=$(cd "$(dirname "$0")" && pwd)
 log() { printf '== %s\n' "$*" >&2; }
 die() {
@@ -21,45 +25,30 @@ die() {
 }
 
 access=$E2E_WORK/access
-mkdir -p "$access/ssh"
-chmod 0700 "$access" "$access/ssh"
-key=$access/ssh/id_ed25519
-rm -f "$key" "$key.pub"
-ssh-keygen -q -t ed25519 -N '' -C "zimam-vps-$E2E_VPS_TAG" -f "$key"
-
-python3 -I "$here/hcloud.py" create "$E2E_VPS_TAG" "$E2E_GOARCH" "$key.pub" >"$access/server.env"
+mkdir -p "$access"
+python3 -I "$here/hcloud.py" create "$E2E_VPS_TAG" "$E2E_GOARCH" "$artifact" >"$E2E_WORK/server.env"
 # shellcheck source=/dev/null
-source "$access/server.env"
+source "$E2E_WORK/server.env"
 domain=${IPV4//./-}.sslip.io
 cat >"$access/vps.env" <<EOF
 E2E_TARGET=vps
 E2E_SSH=root@$IPV4
-E2E_SSH_KEY=$key
 E2E_DOMAIN=$domain
 EOF
-set -a
-# shellcheck source=/dev/null
-source "$access/vps.env"
-set +a
-lxc() { E2E_WORK=$E2E_WORK "$here/lxc-ssh" "$@"; }
 log "server $SERVER_ID ($SERVER_TYPE, $LOCATION, $IMAGE): $IPV4, $IPV6; names under $domain"
 
+# The host keys the server shows first, so the testing job checks them
+# instead of accepting whatever answers. Only a key line counts: ssh-keyscan
+# can print a banner comment before sshd sends its keys.
 end=$((SECONDS + 300))
-until lxc exec c -- true 2>/dev/null; do
-	((SECONDS < end)) || die "no SSH to $IPV4 after 5 minutes"
+until ssh-keyscan -q -T 10 "$IPV4" >"$access/known_hosts" 2>/dev/null; grep -q '^[^#]' "$access/known_hosts"; do
+	((SECONDS < end)) || die "no SSH on $IPV4 after 5 minutes"
 	sleep 5
 done
 log "SSH answers"
-# The host key this run accepted, so the next job checks it instead of
-# accepting whatever answers.
-cp "$E2E_WORK/known_hosts" "$access/known_hosts"
-lxc exec c -- cloud-init status --wait >/dev/null || log "cloud-init ended with an error; carrying on"
-lxc exec c -- systemctl stop apt-daily.timer apt-daily-upgrade.timer apt-daily.service apt-daily-upgrade.service unattended-upgrades.service
-lxc exec c -- bash -c 'while pgrep -x "apt|apt-get|dpkg|unattended-upgr" >/dev/null; do sleep 2; done'
 # CLIENT, this host's address as the server sees it, is added by attach.sh
 # in the job that tests: that job runs on another runner.
 printf 'BRIDGE=127.0.0.1\nCIP=%s\nCIP6=%s\n' "$IPV4" "$IPV6" >"$access/state.env"
-log "uname on the server: $(lxc exec c -- uname -m)"
 
 roots=$access/staging-roots.pem
 : >"$roots"
