@@ -273,6 +273,8 @@ cd panel && php artisan test
 
 Every pull request must pass the `agent`, `contract`, `configcheck`, `panel`, `installer` and `e2e` checks.
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to contribute.
+
 ## License
 
-The license hasn't been chosen yet. Until one is added, all rights are reserved.
+Zimam is licensed under Apache-2.0. See [LICENSE](LICENSE).

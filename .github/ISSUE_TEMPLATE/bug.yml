@@ -1,0 +1,54 @@
+name: Bug report
+description: Something doesn't work as documented.
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Zimam version
+      description: Run `zimam-agent version` on the server.
+      placeholder: "0.8.0"
+    validations:
+      required: true
+  - type: input
+    id: ubuntu
+    attributes:
+      label: Ubuntu version
+      description: Run `lsb_release -d` on the server.
+      placeholder: Ubuntu 26.04 LTS
+    validations:
+      required: true
+  - type: input
+    id: provider
+    attributes:
+      label: Hosting provider
+      placeholder: Hetzner
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Go to ...
+        2. Click ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Paste relevant log lines. Remove passwords, tokens, keys and private addresses first. Never paste secrets.
+      render: text
