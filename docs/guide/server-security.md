@@ -1,15 +1,186 @@
 # Server security
 
-This page is being written.
-
 ## What it does
+
+The **Server security** page holds the settings that decide who can reach your server:
+
+- the firewall (UFW);
+- SSH;
+- fail2ban;
+- Cloudflare mode (see [Cloudflare](cloudflare.md));
+- operating system updates and reboots.
+
+A change that could cut off your own access is a guarded change. Zimam applies it, then counts down. If you don't press **Keep** in time, the server puts the old settings back by itself. Firewall rules and SSH settings are guarded, and so is Cloudflare's origin restriction.
+
+The **Security** page is separate. It runs checks on the server and on each site and shows what fails. See [Security checks](#security-checks).
+
+Every change here asks for your password.
 
 ## Panel steps
 
+### Firewall
+
+1. Open **Server security**, then the **Firewall** section.
+2. Press **Add rule**. Fill in:
+   - **Name**: your label for the rule.
+   - **Action**: **Allow**, **Deny** or **Rate-limit**.
+   - **Protocol**: `tcp` or `udp`.
+   - **Port**, and **Up to port** if the rule covers a range.
+   - **From**: one address or CIDR prefix per line. Leave it empty for anywhere.
+3. Press **Apply rules** and confirm with your password.
+4. A window titled **Keep the new firewall rules?** opens with a countdown (**Reverts by itself in**). Press **Keep** to keep the rules, or **Revert now** to undo them.
+
+You can also use **Edit** and **Delete** on a rule. A delete is a guarded change too.
+
+The table marks rules Zimam keeps for itself as **Kept by Zimam**. You can't edit them. Rules that Zimam didn't make appear under **Rules Zimam didn't make**. Zimam lists them and never changes them.
+
+If UFW is off, the page says so, and no rule is in force. The installer turns UFW on unless you used `--skip-firewall`.
+
+### SSH
+
+1. Open the **SSH** section. It shows the settings Zimam last applied. Until your first save it shows built-in defaults (port 22, password login on), not what `sshd` uses now. Before you save for the first time, set **Ports** to the port your server really uses, or the save switches SSH to the port the form shows.
+2. Change any of:
+   - **Allow password login**: off means keys only. Make sure your key works first.
+   - **Root login**: **Not allowed** or **With a key only**. `yes` is never offered.
+   - **Ports**: up to 4, separated by commas.
+   - **Tries per connection**.
+   - **Seconds to sign in**.
+3. Press **Save SSH settings** and confirm with your password.
+4. Open a new SSH connection with the new settings. Press **Keep** only when it works. Zimam can't test an SSH login for you.
+
+If you change the ports, connect on a new port before you press **Keep**. The firewall opens the new ports first. It closes the old ones only after you keep the change.
+
+### fail2ban
+
+1. Open the **fail2ban** section.
+2. If fail2ban isn't installed, press **Install fail2ban**. Zimam installs it from Ubuntu's own archive and starts the jails.
+3. For each jail, set **On**, **Failures before a ban**, **Within minutes** and **Ban for minutes**. The jails are:
+   - **SSH** (`sshd`);
+   - **Panel sign-in** (`zimam-panel`);
+   - **Sites' password protection** (`zimam-site-auth`).
+4. Put your own address in **Never ban**, one address or CIDR prefix per line. The page shows your current address.
+5. Press **Save fail2ban settings**.
+
+The **Banned now** list shows banned addresses. Press **Unban** on a row to lift a ban.
+
+### Panel IP allowlist
+
+You can limit who can open the panel under **Settings**, in **Allow the panel only from these addresses**: one address or CIDR range per line. An empty list allows every address, and two-factor sign-in still applies. Changing the list asks for your password.
+
+**Always include `127.0.0.1` in the list.** Zimam's own checks open the panel from the server itself. Without `127.0.0.1`, every upgrade fails its health check and rolls back, and `zimam-agent panel setup-link` fails. Hooks (`/hooks/...`) are open to every address. If the list locks you out, see [Recovery](recovery.md#get-a-new-setup-link).
+
+### Updates
+
+The **Updates** section is for operating system packages. Zimam's own upgrades are on a separate page. See [Upgrades](upgrades.md).
+
+- **Install security updates automatically**: Ubuntu's own unattended upgrades, from its security archive only.
+- **Reboot automatically when an update needs it**, with **Reboot at** (HH:MM in the server's time zone). Press **Save automatic updates**.
+- **Install updates now**: choose **Security updates only** or **All updates**. A log follows the run, and **Past installs** keeps the result.
+- **Reboot now**, **Schedule reboot** and **Cancel reboot**.
+
+### Security checks
+
+Open **Security** and press **Run checks now**. The checks also run every day at 03:30. The page shows each site's HTTPS state, certificate expiry, protections and failing checks, then the server's checks. Next to a failing server check you get a link such as **Open the firewall rules**.
+
+The server checks are:
+
+| Check | What it looks at |
+| --- | --- |
+| Firewall active | UFW is on. It lists Zimam's rules, other rules and the listening TCP ports. |
+| SSH password login off | `sshd -T` says `passwordauthentication no`. |
+| SSH root login restricted | `permitrootlogin` is `no`, `prohibit-password` or `without-password`. |
+| fail2ban running | Warns when fail2ban is installed but not running. |
+| Automatic security updates on | The setting is on and `apt-daily-upgrade.timer` is active. |
+| Cloudflare ranges up to date | Only in Cloudflare mode. Warns after 14 days. |
+| No security updates pending | Counted from the package lists. |
+| No reboot required | Warns when installed updates need a reboot. |
+| Stock www pools removed | No installed PHP version still has the stock `www` pool. |
+| Agent socket permissions | See below. |
+
+The agent socket check fails with a message such as `zimam-agent has members besides zimam: alice.` The group `zimam-agent` must hold only the user `zimam`. The socket must be `root:zimam-agent` with mode `0660`.
+
+The site checks are dotfiles blocked, config matches Zimam's template, no world-writable files, PHP version supported, PHP runs as the site user, home folder permissions, certificate valid and HTTP redirects to HTTPS. A certificate warns 14 days before it ends. A PHP version warns 90 days before its security support ends.
+
 ## What Zimam changes on the server
+
+### Firewall
+
+- Rules go into UFW. Each rule Zimam makes carries the comment `zimam:<name>`, which is how Zimam finds its own rules.
+- Zimam keeps one rule per SSH port, named `ssh-<port>`, and the rules `http` and `https`. The panel can't set, remove or narrow these.
+- Every `ufw` call runs as a dry run first. A rule that UFW refuses changes nothing.
+- Before a change, Zimam saves UFW's files `/etc/ufw/user.rules` and `/etc/ufw/user6.rules`. A revert puts them back and reloads UFW.
+
+### Guarded changes
+
+- A pending change is a file `/var/lib/zimam/changes/<id>.json`, owned by root with mode `0600`.
+- Zimam starts a transient systemd timer, `zimam-revert-<id>`. When it fires, it runs `zimam-agent change revert <id>`.
+- Only one change can wait at a time. A second one is refused until you keep or revert the first.
+- A reboot drops transient timers. The agent reverts overdue changes when it starts, and the maintenance run (every 15 minutes) reverts them too.
+- **Keep** stops the timer and deletes the record.
+
+### SSH
+
+- Zimam writes `/etc/ssh/sshd_config.d/10-zimam.conf`, which sorts before Ubuntu's own drop-ins. It tests the result with `sshd -t` before it reloads SSH.
+- If `ssh.socket` is active (Ubuntu's default) and the ports changed, Zimam reloads systemd and restarts `ssh.socket`. Open sessions survive. Otherwise it reloads `ssh.service`.
+- A revert puts the old file and the old firewall rules back.
+
+### fail2ban
+
+- Zimam installs the `fail2ban` package on first use. It writes `/etc/fail2ban/jail.d/zimam.local` and `/etc/fail2ban/filter.d/zimam-panel.conf`, and nothing else.
+- Addresses `127.0.0.1/8` and `::1` are always in the never-ban list, with your own entries.
+- The panel writes a line to the system journal for each failed sign-in, 2FA code or setup link. The panel jail reads those lines. The site jail reads Nginx's error log and each site's `error.log` under `/var/log/zimam/sites/`.
+- Zimam tests the new files before they stay. The test reloads fail2ban and checks that exactly the enabled jails run.
+
+### Updates
+
+- Automatic security updates use two files: `/etc/apt/apt.conf.d/21zimam-auto-upgrades` and `/etc/apt/apt.conf.d/52zimam-unattended-reboot`. Zimam installs `unattended-upgrades` if it is missing, and enables the timers `apt-daily.timer` and `apt-daily-upgrade.timer`.
+- Zimam reads the settings back with `apt-config dump`. If another apt file overrides them, the change fails and the old files return.
+- **Install updates now** runs `unattended-upgrade` for security updates, or `apt-get upgrade` for all updates. It never runs `dist-upgrade`, so nothing is removed. A changed config file keeps your version.
+- needrestart restarts the services that need it after an upgrade. `/etc/needrestart/conf.d/50-zimam.conf` keeps it away from Zimam's own units, which are those whose names start with `zimam-`.
+- **Reboot now** starts a timer `zimam-reboot` that reboots 15 seconds later. **Schedule reboot** runs `shutdown -r HH:MM`.
+- New installs get automatic security updates turned on. A server installed before keeps the choice its owner made.
 
 ## Limits and defaults
 
+| Setting | Limit or default |
+| --- | --- |
+| Firewall rules | At most 100 rules, at most 20 sources per rule, at most 200 sources in all. |
+| Rule name | 2 to 24 lowercase letters, digits or hyphens, starting with a letter, not ending with a hyphen. Names starting with `ssh-`, and `http` and `https`, are kept by Zimam. |
+| Rule action and protocol | `allow`, `deny` or `limit`. `tcp` or `udp`. |
+| Ports | 1 to 65535. A port range must not run backwards. |
+| Lockout rule | A deny or rate-limit rule for TCP from anywhere can't cover an SSH port, 80 or 443. |
+| Firewall window | 120 seconds to press **Keep**. |
+| SSH window | 300 seconds to press **Keep**. |
+| SSH ports | 1 to 4 different ports. Not 80 or 443. |
+| Tries per connection | 1 to 10. |
+| Seconds to sign in | 10 to 600. |
+| SSH defaults shown | Password login on, root login with a key only, port 22, 6 tries, 120 seconds, until you save your own. |
+| fail2ban failures | 1 to 50. |
+| fail2ban find time | 60 to 86400 seconds (1 to 1440 minutes). |
+| fail2ban ban time | 60 to 2592000 seconds (1 to 43200 minutes). |
+| fail2ban never-ban list | Up to 100 entries. |
+| fail2ban defaults | SSH and panel sign-in: on, 5 failures within 10 minutes, ban for 60 minutes. Sites' password protection: off, 10 failures within 10 minutes, ban for 10 minutes. |
+| Reboot time | HH:MM, 00:00 to 23:59. A scheduled reboot happens the next time that clock time comes round, so within 24 hours. |
+| Update install time limit | 3600 seconds. |
+
+Entries in a list can be an address or a CIDR prefix. A prefix must not have host bits set. Zimam suggests the right prefix when it refuses one. See [Limits](../reference/limits.md) and [Settings](../reference/settings.md) for the rest.
+
 ## What to do when it fails
+
+**You can't open the panel after a change.** Wait for the countdown to end. The server puts the old settings back. A firewall or SSH change reverts by itself. Over SSH you can revert a waiting change at once: see [Undo a change that is waiting](recovery.md#undo-a-change-that-is-waiting).
+
+**"Another change is waiting for confirmation. Keep it or let it revert first."** Open the page again. The countdown window reopens until the change is kept or reverted.
+
+**A firewall change is refused.** The message names the rule. Common causes are a rule that would block an SSH port, 80 or 443 from anywhere, a rule that overlaps another one (same protocol, ports and source), and a rule that would replace a rule Zimam didn't make. Remove that rule outside Zimam first.
+
+**SSH settings are refused or revert.** Zimam tests the file with `sshd -t` and puts the old one back if the test fails. A new port that another program already holds also makes the change fail and revert.
+
+**fail2ban fails to save.** Zimam checks that its panel filter matches a failed sign-in and that exactly the enabled jails run. If either fails, the old files return.
+
+**You banned yourself.** Use another address, or run `sudo fail2ban-client set <jail> unbanip <address>` over SSH. Then add your address to **Never ban**.
+
+**An update install fails.** Open the job from **Jobs** and read its log. apt waits up to 300 seconds for another program that holds the package lock.
+
+**A check fails.** The finding says what is wrong. For `zimam-agent has members besides zimam: alice.`, remove the extra member from the group. A fix from the panel (the link next to the check) opens the right section.
 
 Last checked against v0.7.1.

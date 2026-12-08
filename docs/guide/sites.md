@@ -1,15 +1,133 @@
 # Sites
 
-This page is being written.
-
 ## What it does
+
+A site is a domain served by Nginx from its own folder. Each site runs as its own Linux user, the site user. There are three types:
+
+- **Static**: files served as they are. No PHP.
+- **PHP**: a generic PHP site, on one PHP version.
+- **Laravel**: a PHP site with a shared `.env` and `storage/` folder. See [Laravel sites](laravel.md).
+
+Each site has one primary domain, its own site user, `s_<name>`, and, for PHP and Laravel, its own PHP-FPM pool. One site can't read another site's files.
+
+Zimam tests every Nginx and PHP-FPM change before it goes live. If the test fails, the previous files are put back.
 
 ## Panel steps
 
+### Create a site
+
+Open **Sites** and press **New site**. See [Create your first site](first-site.md) for the walk-through. The form has:
+
+| Field | Rule |
+| --- | --- |
+| **Name** | 2 to 24 lowercase letters, digits and hyphens. It starts with a letter and doesn't end with a hyphen. It can't be changed. |
+| **Domain** | At least two labels, no wildcards, at most 253 characters. International names are converted to ASCII (`xn--`) for you. |
+| **Type** | **PHP**, **Laravel** or **Static**. |
+| **PHP version** | For **PHP** and **Laravel**. Only installed, supported versions are listed. See [PHP versions](php.md). |
+
+### The site page
+
+Open a site from the list. The list shows **Name**, **Domain**, **Type**, **PHP version** and **Status**: **Provisioning**, **Active**, **Failed** or **Deleting**.
+
+The tabs:
+
+| Tab | What it is |
+| --- | --- |
+| **Overview** | **Status**, **Address**, **Type**, **PHP version**, **Certificate**, **Config template version** and, if there is one, **Last error**. |
+| **Jobs** | The jobs that ran for this site, with their logs. |
+| **Security** | Per-site security settings. See below. |
+| **Deployments** | Git deploys, releases and rollback. See [Deploys](deploys.md). |
+| **Environment** | The site's `.env`, shown after you confirm your password. See [Laravel sites](laravel.md). |
+| **Workers** | Queue workers (PHP and Laravel sites only). See [Queue workers](workers.md). |
+| **Schedule** | Cron jobs, and the Laravel scheduler. See [Scheduler](scheduler.md). |
+| **Database** | MySQL databases and the site's database user. See [Databases](databases.md). |
+| **Cache** | The site's Valkey user. See [Cache](cache.md). |
+| **Backups** | Backup plans that include the site. See [Backups](backups.md). |
+| **Logs** | The site's logs. See [Logs](logs.md). |
+
+The buttons at the top of the page:
+
+- **Issue certificate** (or **Retry certificate**): see [Certificates](certificates.md).
+- **Switch PHP version**: for an active PHP or Laravel site. See [PHP versions](php.md).
+- **Retry**: for a failed site. Zimam continues where the last attempt stopped.
+- **Delete**: for an active or failed site. See below.
+
+**Issue certificate**, **Switch PHP version** and **Delete** are disabled while one of the site's jobs is still running. **Retry** is not.
+
+### Security settings
+
+On the **Security** tab, change the settings and press **Save security settings**. Zimam applies them together.
+
+**HTTPS and headers**
+
+- **Redirect HTTP to HTTPS**: on after you issue a certificate. It is disabled until a certificate exists.
+- **HSTS (Strict-Transport-Security)**: **Off**, **1 day**, **30 days** or **1 year**. Browsers remember it for that long, so turning it off later takes as long to wear off. **Include subdomains in HSTS** adds `includeSubDomains`.
+- **Security headers**: `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, a strict referrer policy, and no camera, microphone or location. On by default.
+
+**PHP** (PHP and Laravel sites)
+
+- **Block risky PHP functions**: disables `exec`, `passthru`, `shell_exec`, `system`, `proc_open`, `popen` and `pcntl_exec`. Some Laravel features need `proc_open`.
+- **Keep PHP inside the site's folder**: PHP can open files only in the site's own folder, its temp folder and its logs.
+
+**Who can reach the site**
+
+- **Allow only these addresses**: one address or CIDR range per line, such as `192.0.2.0/24`. When the list isn't empty, everyone else is refused.
+- **Block these addresses**: one per line. They are refused even if the allow list includes them.
+- **Password protection**: visitors sign in with one of the users you add (**Add a user**, **Username**, **Password**). Leave a password empty to keep the current one. Certificate renewals still work.
+
+### Delete a site
+
+Press **Delete** and confirm with your password. The site's files, logs, certificate, PHP pool and user are removed. It can't be undone.
+
+If the site has MySQL databases, tick **Also delete its databases**. Without it, a site that still has databases isn't deleted. If the site has a Valkey user, the user and its keys are removed too, and Valkey must be running for that.
+
 ## What Zimam changes on the server
+
+### Creating a site
+
+| What | Where |
+| --- | --- |
+| User and group | `s_<name>`, with the shell `/usr/sbin/nologin`. The group is the user's own, and `www-data` joins it. The numeric ID comes from the server's user range (`UID_MIN` to `UID_MAX` in `/etc/login.defs`, 1000 to 60000 if unset) and is never given out again after the site is deleted. |
+| Home | `/home/s_<name>`, mode `0750`. |
+| Files | `site/releases/initial/public/` (a placeholder), `site/current` (a link to the live release), `logs/` (`0750`) and `tmp/` (`0700`). A Laravel site also gets `site/shared/`. |
+| Nginx | `/etc/nginx/sites-available/zimam-<name>.conf`, linked from `sites-enabled`, and `/etc/nginx/zimam/<name>/security.conf`. |
+| Nginx logs | `/var/log/zimam/sites/<name>/access.log` and `error.log`, owned by root, mode `0750` for the folder. |
+| PHP-FPM pool | `/etc/php/<v>/fpm/pool.d/zimam-<name>.conf`, for PHP and Laravel sites. |
+| Log rules | `/etc/zimam/logrotate.d/site-<name>.conf`. |
+| State | `/var/lib/zimam/sites/<name>.json`. |
+
+Nginx serves `/home/s_<name>/site/current/public`. It denies dotfiles except `.well-known`, turns directory listings off and refuses symlinks owned by another user. A PHP site tries the requested file, then `index.php`. A static site returns 404 for a missing file.
+
+Until you issue a certificate, the site is served over HTTP only. See [Certificates](certificates.md).
+
+### Deleting a site
+
+In this order: Nginx stops serving the site, its PHP pools go, its worker units and cron file go, its `crontab` and `at` jobs go, every process of its user is killed, its home is emptied, its logs and Nginx folder are removed, its certificate is deleted, then its user, its group and last its state file.
+
+See [Paths](../reference/paths.md).
 
 ## Limits and defaults
 
+- **Names that can't be used:** `zimam`, `panel`, `default` and `acme`.
+- **Domains:** two sites can't share a domain, and a site can't use the panel's domain.
+- **A site's identity is fixed.** Its name, domain and type can't be changed in the panel after it is created. Only its PHP version has an action.
+- **Security defaults for a new site:** security headers on. Everything else is off or empty, until you issue a certificate and the redirect turns on.
+- **Address lists:** at most 100 entries each. A CIDR range can't have host bits set.
+- **Password protection:** at most 20 users. A username is 1 to 32 letters, digits, dots, underscores or hyphens. A password is at most 72 characters and is hashed in the panel with bcrypt. Only hashes reach the agent.
+- **Job limits:** creating, deleting, switching PHP and saving security settings each stop after 5 minutes.
+- **PHP pool:** at most 5 PHP processes per site, started on demand.
+
+See [Limits](../reference/limits.md).
+
 ## What to do when it fails
+
+- **A site is Failed.** Open **Jobs** and read the log, then press **Retry** or **Delete**. A retry continues where the last attempt stopped and redoes nothing that is in place.
+- **Nginx or PHP-FPM refused the config.** The job fails and the previous files are back. The log has the test's output.
+- **PHP isn't installed, or its support has ended.** Install or choose another version under **PHP versions**.
+- **Delete didn't finish.** Press **Delete** again. Each step skips what is already gone.
+- **A button is disabled.** The site has a job that isn't finished, which disables **Issue certificate**, **Switch PHP version** and **Delete**. Wait for it, or cancel it under **Jobs**.
+- **The Security page flags the site.** It runs checks on each site, such as whether its config still matches its template and whether its certificate is valid.
+
+More: [Troubleshooting](troubleshooting.md).
 
 Last checked against v0.7.1.
