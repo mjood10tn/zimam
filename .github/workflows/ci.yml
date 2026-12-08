@@ -108,6 +108,18 @@ jobs:
             bats installer/tests'
       - name: vps.yml's key handoff, key reader and log collection (e2e/vps/tests)
         run: for t in e2e/vps/tests/*.sh; do bash "$t"; done
+  docs:
+    # The tracked public docs (R08-D2 (a)): links, anchors and the leak
+    # guard. The Go half of the docs checks runs in the agent job.
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: docs-check.sh fixture tests, then the docs
+        run: |
+          bash .github/scripts/docs-check-test.sh
+          bash .github/scripts/docs-check.sh
   panel-php:
     # The panel's tests on the lowest PHP it supports (config.platform.php,
     # D7) and the newest one, plus its asset build.
