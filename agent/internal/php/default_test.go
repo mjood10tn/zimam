@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 func alternatives(args ...string) sysexec.Script {

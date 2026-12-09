@@ -3,9 +3,9 @@ package commands
 import (
 	"context"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/jobs"
-	"zimam/agent/internal/sshd"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/jobs"
+	"github.com/mjood10tn/zimam/agent/internal/sshd"
 )
 
 func init() { jobHandlers["ssh.settings"] = sshSettings }

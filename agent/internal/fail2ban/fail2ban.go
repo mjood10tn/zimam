@@ -15,12 +15,12 @@ import (
 	"strings"
 	"time"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/configtx"
-	"zimam/agent/internal/php"
-	"zimam/agent/internal/sysexec"
-	"zimam/agent/internal/systemd"
-	"zimam/agent/internal/templates"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/configtx"
+	"github.com/mjood10tn/zimam/agent/internal/php"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/systemd"
+	"github.com/mjood10tn/zimam/agent/internal/templates"
 )
 
 const (

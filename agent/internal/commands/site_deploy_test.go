@@ -4,10 +4,10 @@ import (
 	"context"
 	"testing"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/commands"
-	"zimam/agent/internal/jobs"
-	"zimam/agent/internal/sites"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/commands"
+	"github.com/mjood10tn/zimam/agent/internal/jobs"
+	"github.com/mjood10tn/zimam/agent/internal/sites"
 )
 
 func TestSiteDeployWired(t *testing.T) {

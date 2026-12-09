@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 const clientPath = "/usr/bin/mysql"

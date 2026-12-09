@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"zimam/agent/internal/release"
+	"github.com/mjood10tn/zimam/agent/internal/release"
 )
 
 // runTool runs the tool's command line in-process.
@@ -378,7 +378,7 @@ func rawKey(t *testing.T, private string) string {
 	return strings.TrimSpace(mustRun(t, "pubkey", "-key", private, "-raw"))
 }
 
-const publicKeyVar = "zimam/agent/internal/release.ReleaseKeys"
+const publicKeyVar = "github.com/mjood10tn/zimam/agent/internal/release.ReleaseKeys"
 
 func TestCheckBinaryFindsE2ETag(t *testing.T) {
 	private, public := keyPair(t)
@@ -399,7 +399,7 @@ func TestCheckBinaryNeedsTheReleaseKey(t *testing.T) {
 	otherPrivate, _ := keyPair(t)
 	for name, binary := range map[string]string{
 		"another key":    buildTiny(t, publicKeyVar, "test:"+rawKey(t, otherPrivate)),
-		"misspelled var": buildTiny(t, "zimam/agent/internal/release.ReleaseKy", "test:"+rawKey(t, private)),
+		"misspelled var": buildTiny(t, "github.com/mjood10tn/zimam/agent/internal/release.ReleaseKy", "test:"+rawKey(t, private)),
 	} {
 		_, stderr, code := runTool(t, "check-binary", "-keys", keysDir(t, public), binary)
 		if code == 0 || !strings.Contains(stderr, "release key") {

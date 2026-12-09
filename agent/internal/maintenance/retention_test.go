@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"zimam/agent/internal/helper"
-	"zimam/agent/internal/paths"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/helper"
+	"github.com/mjood10tn/zimam/agent/internal/paths"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // panelHelper is the panel's storage/logs folder in memory, as the helper

@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/contract"
 )
 
 var certNotAfter = time.Date(2027, 2, 1, 12, 0, 0, 0, time.UTC)

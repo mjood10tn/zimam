@@ -5,7 +5,7 @@ package main
 import (
 	"fmt"
 
-	"zimam/agent/internal/release"
+	"github.com/mjood10tn/zimam/agent/internal/release"
 )
 
 func main() {

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/contract"
 )
 
 func fixture(t *testing.T, name string) []byte {

@@ -5,7 +5,7 @@ package deploy
 import (
 	"testing"
 
-	"zimam/agent/internal/config"
+	"github.com/mjood10tn/zimam/agent/internal/config"
 )
 
 const e2eHostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"

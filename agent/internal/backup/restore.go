@@ -17,12 +17,12 @@ import (
 	"path"
 	"slices"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/helper"
-	"zimam/agent/internal/mysql"
-	"zimam/agent/internal/rclone"
-	"zimam/agent/internal/sites"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/helper"
+	"github.com/mjood10tn/zimam/agent/internal/mysql"
+	"github.com/mjood10tn/zimam/agent/internal/rclone"
+	"github.com/mjood10tn/zimam/agent/internal/sites"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // rcloneCat streams an rclone cat to w; tests replace it.

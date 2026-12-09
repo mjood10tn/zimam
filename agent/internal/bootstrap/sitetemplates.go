@@ -3,8 +3,8 @@ package bootstrap
 import (
 	"context"
 
-	"zimam/agent/internal/sites"
-	"zimam/agent/internal/templates"
+	"github.com/mjood10tn/zimam/agent/internal/sites"
+	"github.com/mjood10tn/zimam/agent/internal/templates"
 )
 
 // securityVersion is templates.SecurityVersion; a variable, so a test can

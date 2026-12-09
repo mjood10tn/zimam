@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"io/fs"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/checks"
-	"zimam/agent/internal/helper"
-	"zimam/agent/internal/jobs"
-	"zimam/agent/internal/sites"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/checks"
+	"github.com/mjood10tn/zimam/agent/internal/helper"
+	"github.com/mjood10tn/zimam/agent/internal/jobs"
+	"github.com/mjood10tn/zimam/agent/internal/sites"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 func init() {

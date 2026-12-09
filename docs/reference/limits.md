@@ -1,0 +1,152 @@
+# Limits
+
+Every limit below is checked by the agent or the panel, and each row names the constant or the file that sets it. Values come from the code at v0.7.1. For the exact rules on each command's parameters, see [Agent commands](commands.md).
+
+## Requests
+
+The panel talks to the agent over a Unix socket.
+
+| Limit | Value | Where it is set |
+| --- | --- | --- |
+| Size of one request line | 1 MiB | `maxLine`, `agent/internal/server/conn.go` |
+| Time to read a request | 10 seconds | `RequestTimeout`, `agent/cmd/zimam-agent/serve.go` |
+| Time for a command that answers directly | 30 seconds | `DirectTimeout`, `agent/cmd/zimam-agent/serve.go` |
+| Time to write a reply | 10 seconds | `writeTimeout`, `agent/internal/server/conn.go` |
+| Connections served at once | 64 | `maxConns`, `agent/internal/server/conn.go` |
+| Job log streams at once | 16 | `maxStreams`, `agent/internal/server/conn.go` |
+
+A caller over the connection or stream limit gets a `busy` error at once. A request with an unknown field, a repeated key or an invalid value is refused.
+
+## Jobs
+
+Each job runs in its own systemd unit with a memory limit and a run-time limit. A job that goes over the memory limit is killed, because swap is off for the unit (`MemorySwapMax=0`). A job that goes over the run-time limit is stopped and recorded as a timeout. The table is `limits` in `agent/internal/jobs/limits.go`.
+
+| Command | Memory (`MemoryMax`) | Run time (`RuntimeMaxSec`, seconds) |
+| --- | --- | --- |
+| `php.install` | 1G | 900 |
+| `php.uninstall` | 1G | 900 |
+| `site.provision` | 512M | 300 |
+| `site.php` | 512M | 300 |
+| `site.security` | 512M | 300 |
+| `site.destroy` | 512M | 300 |
+| `cert.issue` | 512M | 300 |
+| `security.check` | 512M | 600 |
+| `php.default` | 256M | 120 |
+| `logs.policy` | 256M | 120 |
+| `site.repo` | 512M | 600 |
+| `site.deploy` | 2G | 1800 |
+| `site.rollback` | 512M | 300 |
+| `site.env.write` | 256M | 120 |
+| `mysql.install` | 1G | 900 |
+| `db.create` | 256M | 120 |
+| `db.drop` | 256M | 300 |
+| `db.user` | 256M | 120 |
+| `valkey.install` | 512M | 900 |
+| `cache.user` | 256M | 120 |
+| `site.workers` | 256M | 300 |
+| `site.workers.restart` | 128M | 300 |
+| `site.cron` | 128M | 120 |
+| `node.install` | 1G | 900 |
+| `node.uninstall` | 512M | 600 |
+| `backup.destination` | 256M | 300 |
+| `backup.destination.delete` | 128M | 120 |
+| `backup.destination.test` | 256M | 300 |
+| `backup.plan` | 128M | 120 |
+| `backup.plan.delete` | 128M | 120 |
+| `backup.run` | 1G | 21600 |
+| `backup.restore` | 1G | 21600 |
+| `firewall.rules` | 256M | 120 |
+| `ssh.settings` | 256M | 120 |
+| `fail2ban.config` | 512M | 600 |
+| `fail2ban.unban` | 128M | 60 |
+| `cloudflare.mode` | 256M | 120 |
+| `updates.auto` | 512M | 600 |
+| `updates.install` | 2G | 3600 |
+| `system.reboot` | 64M | 60 |
+| `system.reboot.cancel` | 64M | 60 |
+| `zimam.upgrade` | 1G | 1800 |
+| `zimam.rollback` | 1G | 900 |
+| `zimam.refresh_updates` | 128M | 120 |
+| `zimam.auto_patch` | 64M | 60 |
+
+## Sites and deploys
+
+| Limit | Value | Where it is set |
+| --- | --- | --- |
+| Site name | 2 to 24 characters: lowercase letters, digits and hyphens; starts with a letter; does not end with a hyphen | `siteNameRe`, `agent/contract/validate.go` |
+| Reserved site names | `zimam`, `panel`, `default`, `acme` | `reservedSiteNames`, `agent/contract/validate.go` |
+| Domain | At most 253 characters, at least two labels | `Domain.Validate`, `agent/contract/validate.go` |
+| PHP versions | 8.2, 8.3, 8.4, 8.5 | `PHPAllowlist`, `agent/contract/php.go` |
+| Deploy script and `.env` file | 64 KiB each, UTF-8, no NUL | `MaxTextFileBytes`, `agent/contract/deploy.go` |
+| Releases kept per site | 1 to 20, 5 until a deploy says otherwise | `minKeepReleases`, `maxKeepReleases`, `DefaultKeepReleases`, `agent/contract/deploy.go` |
+| One release's export | 1 GiB unpacked, 200,000 files, and a 1 GiB archive from Git | `extractLimits`, `maxArchiveBytes`, `agent/internal/deploy/pipeline.go` |
+| Time to remove a failed release | 5 minutes | `cleanupTimeout`, `agent/internal/deploy/pipeline.go` |
+| Deploys a hook may start for one site | 6 a minute, both hooks together | `HookGate::PER_SITE_PER_MINUTE`, `panel/app/Http/Controllers/Hooks/HookGate.php` |
+| Authenticated hook requests for one site | 60 a minute | `HookGate::AUTHENTICATED_PER_MINUTE` |
+| Failed hook requests from one address for one site name | 30 a minute | `HookGate::FAILURES_PER_MINUTE` |
+| Failed hook requests from one address | 120 a minute | `HookGate::ADDRESS_FAILURES_PER_MINUTE` |
+
+A hook over a limit gets HTTP 429.
+
+## Workers and cron jobs
+
+| Limit | Value | Where it is set |
+| --- | --- | --- |
+| Workers per site | 10 | `maxWorkers`, `agent/contract/workers.go` |
+| Processes per worker | 1 to 10 | `maxWorkerProcesses`, `agent/contract/workers.go` |
+| Queues per worker | 10 | `maxWorkerQueues`, `agent/contract/workers.go` |
+| Memory per worker process | 64 to 4096 MB, 512 by default | `minWorkerMemoryMB`, `maxWorkerMemoryMB`, `DefaultWorkerMemoryMB`, `agent/contract/workers.go` |
+| A custom worker's command | 4096 bytes, one line | `maxOwnerCommandBytes`, `agent/contract/workers.go` |
+| Queue worker `tries` | 1 to 100 | `agent/contract/workers.go` |
+| Queue worker `timeout` | 0 to 86400 seconds | `agent/contract/workers.go` |
+| Queue worker `sleep` | 0 to 60 seconds | `agent/contract/workers.go` |
+| Queue worker `max_time` | 0, or 60 to 86400 seconds | `minMaxTime`, `agent/contract/workers.go` |
+| Queue worker `backoff` | 0 to 3600 seconds | `agent/contract/workers.go` |
+| Cron jobs per site | 50 | `maxCronJobs`, `agent/contract/cron.go` |
+| Length of a cron schedule | 200 characters | `maxCronScheduleLength`, `agent/contract/cronschedule.go` |
+
+## Logs
+
+| Limit | Value | Where it is set |
+| --- | --- | --- |
+| Lines or entries per read | 1 to 1000, 200 by default | `MaxLogLimit`, `DefaultLogLimit`, `agent/contract/logs.go` |
+| Matches one search returns | 2000 | `MaxSearchMatches`, `agent/internal/logs/files.go` |
+| Time for one search | 10 seconds | `searchTimeout`, `agent/internal/logs/files.go` |
+| A line longer than 16 KiB | Cut and marked | `maxLineBytes`, `agent/internal/logs/files.go` |
+| Data read from one compressed archive | 2 GiB after decompression | `maxGzipBytes`, `agent/internal/logs/files.go` |
+| Log retention | 1 to 365 days, 14 by default | `RetentionDays`, `DefaultLogRetentionDays`, `agent/contract/validate.go`, `agent/internal/config/config.go` |
+| Audit log retention | 1 to 3650 days, 365 by default | `AuditRetentionDays`, `DefaultAuditRetentionDays` |
+| Size of one site's logs | 1 to 100 GiB, 5 GiB by default | `minSiteCapBytes`, `maxSiteCapBytes`, `DefaultSiteLogCapBytes` |
+
+## Backups
+
+| Limit | Value | Where it is set |
+| --- | --- | --- |
+| Backups kept (`keep_last`) | 1 to 365 | `maxRetention`, `agent/contract/backup.go` |
+| Daily, weekly and monthly backups kept | 0 to 365 each | `maxRetention`, `agent/contract/backup.go` |
+| Sites in one plan | 50 | `maxPlanSites`, `agent/contract/backup.go` |
+| Databases in one plan | 100 | `maxPlanDatabases`, `agent/contract/backup.go` |
+| Path inside a destination | 128 characters | `maxBackupPathLength`, `agent/contract/backup.go` |
+| Skipped links a restore lists | 100 | `MaxSkippedLinks`, `agent/contract/backup.go` |
+| A backup or restore run | 21600 seconds (6 hours), 1 GiB of memory | `limits`, `agent/internal/jobs/limits.go` |
+
+## Server security
+
+| Limit | Value | Where it is set |
+| --- | --- | --- |
+| Time to confirm a firewall change | 120 seconds | `Window`, `agent/internal/firewall/rules.go` |
+| Time to confirm an SSH change | 300 seconds | `Window`, `agent/internal/sshd/settings.go` |
+| SSH ports | 1 to 4, not 80 or 443 | `maxSSHPorts`, `agent/contract/ssh.go` |
+| Entries in an IP list (panel allowlist, fail2ban ignore list) | 100 | `IpEntry::MAX_ENTRIES`, `panel/app/Support/IpEntry.php` |
+| fail2ban retries | 1 to 50 | `Fail2banJail::MAX_RETRY`, `panel/app/Models/Fail2banJail.php` |
+| fail2ban find time | 60 to 86400 seconds | `Fail2banJail::FIND_TIME` |
+| fail2ban ban time | 60 to 2592000 seconds | `Fail2banJail::BAN_TIME` |
+
+## Sign-in
+
+| Limit | Value | Where it is set |
+| --- | --- | --- |
+| Login and 2FA attempts | 5 a minute for each email and IP address | `rateLimit(5)`, `panel/app/Filament/Pages/Auth/Login.php` |
+| Wrong password confirmations | 5 a minute | `ConfirmsPassword::MAX_ATTEMPTS`, `panel/app/Filament/Actions/ConfirmsPassword.php` |
+
+Last checked against v0.7.1.

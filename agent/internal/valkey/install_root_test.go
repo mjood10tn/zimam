@@ -18,11 +18,11 @@ import (
 	"testing"
 	"time"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/metrics"
-	"zimam/agent/internal/paths"
-	"zimam/agent/internal/services"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/metrics"
+	"github.com/mjood10tn/zimam/agent/internal/paths"
+	"github.com/mjood10tn/zimam/agent/internal/services"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // This test installs Valkey from the archive onto the machine it runs on, so

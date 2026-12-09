@@ -8,8 +8,8 @@ import (
 	"slices"
 	"testing"
 
-	"zimam/agent/internal/php"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/php"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 const (

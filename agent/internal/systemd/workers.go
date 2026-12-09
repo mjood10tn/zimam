@@ -10,9 +10,9 @@ import (
 	"strconv"
 	"strings"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/configtx"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/configtx"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // A site's worker units (R04-D2, ruling R4): one template unit per worker,

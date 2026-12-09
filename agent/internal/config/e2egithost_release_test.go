@@ -6,7 +6,7 @@ import (
 	"errors"
 	"testing"
 
-	"zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/contract"
 )
 
 // A release build refuses an agent.json with e2e_git_host, so a production

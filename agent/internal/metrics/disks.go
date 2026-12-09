@@ -6,7 +6,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/contract"
 )
 
 // Mount is one line of /proc/self/mounts that names a real filesystem.

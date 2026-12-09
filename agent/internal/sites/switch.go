@@ -7,10 +7,10 @@ import (
 	"io/fs"
 	"time"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/configtx"
-	"zimam/agent/internal/php"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/configtx"
+	"github.com/mjood10tn/zimam/agent/internal/php"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // drainWait is how long requests already on the old pool get before its

@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/contract"
 )
 
 // This test creates users and databases in the MySQL of the machine it

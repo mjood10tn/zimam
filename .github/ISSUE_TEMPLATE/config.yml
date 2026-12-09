@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/mjood10tn/zimam/security/advisories/new
+    about: Report security problems privately. Don't open a public issue.
+  - name: Ask a question
+    url: https://github.com/mjood10tn/zimam/discussions
+    about: Ask how to do something or talk about ideas.

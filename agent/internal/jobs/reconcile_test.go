@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/contract"
 )
 
 func TestReconcileOOM(t *testing.T)     { reconcileFailedUnit(t, "oom-kill") }

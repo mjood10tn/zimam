@@ -3,10 +3,10 @@ package commands
 import (
 	"context"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/mysql"
-	"zimam/agent/internal/sites"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/mysql"
+	"github.com/mjood10tn/zimam/agent/internal/sites"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // dbList answers db.list: the databases that site states list, with their

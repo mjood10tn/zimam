@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	"zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/contract"
 )
 
 // Account is a user the helper runs as: zimam or a site user.

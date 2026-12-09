@@ -4,7 +4,7 @@ import (
 	"crypto/sha256"
 	"net/netip"
 
-	"zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/contract"
 )
 
 // PanelVhost fills nginx/panel.conf (§9.3).

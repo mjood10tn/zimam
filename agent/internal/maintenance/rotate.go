@@ -8,7 +8,7 @@ import (
 	"slices"
 	"time"
 
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // perFileBudget is how long logrotate may take over one rules file. A real

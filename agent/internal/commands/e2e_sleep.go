@@ -6,8 +6,8 @@ import (
 	"context"
 	"time"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/jobs"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/jobs"
 )
 
 // e2e.sleep is a job that only sleeps, built into e2e agents alone (D22),

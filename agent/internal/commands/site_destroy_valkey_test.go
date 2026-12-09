@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/sites"
-	"zimam/agent/internal/sysexec"
-	"zimam/agent/internal/valkey"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/sites"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/valkey"
 )
 
 // shopWithCache is a server where Valkey runs and shop and blog both have a

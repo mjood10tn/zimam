@@ -10,11 +10,11 @@ import (
 	"syscall"
 	"time"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/audit"
-	"zimam/agent/internal/bootstrap"
-	"zimam/agent/internal/config"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/audit"
+	"github.com/mjood10tn/zimam/agent/internal/bootstrap"
+	"github.com/mjood10tn/zimam/agent/internal/config"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // panelSetupLink is `zimam-agent panel setup-link` (design §4): the

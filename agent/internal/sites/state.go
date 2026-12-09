@@ -13,8 +13,8 @@ import (
 	"slices"
 	"strings"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/paths"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/paths"
 )
 
 // State is /var/lib/zimam/sites/<name>.json (§9.2 step 7).

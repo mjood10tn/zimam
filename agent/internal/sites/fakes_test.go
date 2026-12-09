@@ -16,11 +16,11 @@ import (
 	"testing"
 	"time"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/config"
-	"zimam/agent/internal/helper"
-	"zimam/agent/internal/paths"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/config"
+	"github.com/mjood10tn/zimam/agent/internal/helper"
+	"github.com/mjood10tn/zimam/agent/internal/paths"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // fakeHelper is the site-user helper with the site's home in memory, so a

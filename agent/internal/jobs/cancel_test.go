@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/contract"
 )
 
 // The runner and Cancel hand over as they do under systemd: Stop sends

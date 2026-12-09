@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"zimam/agent/internal/audit"
-	"zimam/agent/internal/commands"
-	"zimam/agent/internal/server"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/audit"
+	"github.com/mjood10tn/zimam/agent/internal/commands"
+	"github.com/mjood10tn/zimam/agent/internal/server"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // logs.list and logs.read are routine reads, asked every 3 s while a log

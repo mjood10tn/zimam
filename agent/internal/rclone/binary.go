@@ -11,8 +11,8 @@ import (
 	"os"
 	"runtime"
 
-	"zimam/agent/internal/fetch"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/fetch"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // pinVersion is the rclone release the agent uses (Task 1 spike). rclone

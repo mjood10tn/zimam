@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 const (

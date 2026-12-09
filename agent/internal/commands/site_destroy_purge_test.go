@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/sites"
-	"zimam/agent/internal/valkey"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/sites"
+	"github.com/mjood10tn/zimam/agent/internal/valkey"
 )
 
 // With MySQL down, a destroy that has databases to drop must not wipe the

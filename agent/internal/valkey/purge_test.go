@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 func purgeStep(cursor, site, reply string) sysexec.Script {

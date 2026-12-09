@@ -1,0 +1,142 @@
+# Troubleshooting
+
+## What it does
+
+This page helps you find out what went wrong and where to look. Start with the symptom. Each section says which log or page tells you more.
+
+Most actions in Zimam are jobs. The panel sends a job to the agent, the agent runs it in its own systemd unit, and the result comes back to the panel. A job that fails says why. A config file that fails its test is never left in place: Zimam puts the previous files back.
+
+For problems that stop you from signing in, see [Recovery](recovery.md).
+
+## Panel steps
+
+### Read a failed job
+
+1. Open **Jobs**. Each row shows **Command**, **Subject**, **Status**, **Submitted** and **Finished**.
+2. Open the job. **Error** says what went wrong. **Log** shows what the agent did, and updates every 2 seconds while the job runs.
+3. A job's status is **Waiting**, **Queued**, **Running**, **Succeeded**, **Failed** or **Cancelled**.
+4. For a job that hasn't started, **Cancel job** changes nothing on the server. For a running job, it stops the agent where it is. What it already changed stays, and running the same action again continues from there.
+
+### Read the logs
+
+Open **Logs**. These sources help most:
+
+- **Zimam agent and jobs** (the agent's journal);
+- **Panel (Laravel) log**;
+- **Zimam audit log** (every change, as one JSON line each);
+- **Nginx global error log**, and a site's own **Nginx error log** and **PHP error log**.
+
+See [Logs](logs.md).
+
+### Run the security checks
+
+Open **Security** and press **Run checks now**. A check that fails says what is wrong. See [Server security](server-security.md).
+
+## What Zimam changes on the server
+
+Nothing by itself. These are the places that hold the facts when you look:
+
+| What | Where |
+| --- | --- |
+| Agent settings | `/etc/zimam/agent.json` |
+| Agent state: sites, jobs, release record, pending changes | `/var/lib/zimam/` |
+| Audit log | `/var/log/zimam/audit.log` |
+| Job logs | `/var/log/zimam/jobs/<job id>.log` |
+| Site logs | `/var/log/zimam/sites/<site>/` |
+| The agent's socket | `/run/zimam/agent.sock` |
+| Each job's systemd unit | `zimam-job-<job id>` |
+| The panel | `/home/zimam/panel/current` |
+
+The config files Zimam renders carry a comment `Managed by Zimam` that says changes are overwritten. Change them through the panel, not by hand. The check **Config matches Zimam's template** fails when someone changed a site's files.
+
+## Limits and defaults
+
+Each job runs in a systemd unit with a memory limit and a time limit. A job that passes either is stopped. Swap is off for jobs, so one over its memory limit is killed rather than slowed.
+
+| Job | Time limit |
+| --- | --- |
+| Create, change or delete a site, issue a certificate | 300 seconds |
+| Deploy | 1800 seconds (30 minutes) |
+| Install PHP, MySQL, Valkey or Node.js | 900 seconds |
+| Run security checks | 600 seconds |
+| Install OS updates | 3600 seconds |
+| Run or restore a backup | 21600 seconds (6 hours) |
+| Upgrade Zimam | 1800 seconds |
+| Rollback | 900 seconds |
+| Firewall, SSH or Cloudflare change | 120 seconds |
+
+For all of them, see [Limits](../reference/limits.md).
+
+When the agent is busy, the panel retries a job for up to 15 minutes (35 for a deploy). After that it gives up with `Gave up after <minutes> minutes: another job kept the server or this site busy.` Cancel and try again later.
+
+Other limits you may meet:
+
+- Login is throttled to 5 attempts, counted per email address and IP address.
+- After 5 wrong passwords in a password confirmation, every try is refused for the rest of the minute.
+- The agent holds at most 64 connections at once.
+
+## What to do when it fails
+
+### The panel says it can't reach the agent
+
+The banner reads **The panel can't reach the agent.** Your sites keep running. The panel shows what the agent last reported and pauses actions. Over SSH:
+
+```bash
+sudo systemctl status zimam-agent.socket
+sudo journalctl -u zimam-agent.service -n 100
+```
+
+If the units are wrong, `sudo zimam-agent bootstrap --repair` checks them and writes them again. See [Recovery](recovery.md).
+
+### A job is stuck, or the result is unknown
+
+The message "The panel stopped checking this job, so its result is unknown. Check the server over SSH." means the panel gave up following the job. Look at the job's log in `/var/log/zimam/jobs/`, or at **Zimam agent and jobs** under **Logs**.
+
+### You can't sign in
+
+- **Wrong password too often.** Login is throttled. Wait, then try again. Repeated failed sign-ins can ban your address in fail2ban's **Panel sign-in** jail. See [Server security](server-security.md).
+- **Lost your password or 2FA device, or the IP allowlist blocks you.** See [Get a new setup link](recovery.md#get-a-new-setup-link).
+
+### A change reverted by itself
+
+For a firewall, SSH or Cloudflare change you didn't keep, the panel says it was not kept in time and that the server put the previous settings back. Make the change again and press **Keep** before the countdown ends. The windows are in [Server security](server-security.md#limits-and-defaults). To revert a waiting change over SSH, see [Undo a change that is waiting](recovery.md#undo-a-change-that-is-waiting).
+
+### A site doesn't load
+
+1. Open **Sites**, open the site and check its status.
+2. Read the site's **Nginx error log** and **PHP error log** under its **Logs** tab.
+3. Check **Monitoring**. Nginx or the site's `php<version>-fpm` service may not be active.
+4. On the **Security** page, check **Config matches Zimam's template**.
+5. If you set an IP allow list or password protection, a request from outside the list is refused on purpose.
+
+### A certificate fails
+
+See [Certificates](certificates.md), or [Cloudflare](cloudflare.md) if the origin restriction is on.
+
+### The disk is full
+
+See [Monitoring](monitoring.md) and [Logs](logs.md).
+
+### An upgrade failed
+
+See [Upgrades](upgrades.md#what-to-do-when-it-fails).
+
+### An install step failed
+
+See [Install Zimam](install.md#what-to-do-when-it-fails).
+
+### Time looks wrong
+
+The panel shows times in the zone you chose under **Settings**. Cron jobs, the update window and scheduled reboots use the server's own time zone. See [Settings](../reference/settings.md).
+
+## Ask for help
+
+If you are stuck, ask on [GitHub Discussions](https://github.com/mjood10tn/zimam/discussions). For a bug, open an issue at [GitHub Issues](https://github.com/mjood10tn/zimam/issues). Include:
+
+- your Zimam version, from `sudo zimam-agent version`;
+- what you did, and what you expected;
+- the job's error and log, or the lines from **Zimam agent and jobs**.
+
+Remove passwords, tokens, keys and setup links from anything you paste. Don't report a security problem in a public issue. Use the private form at [GitHub security advisories](https://github.com/mjood10tn/zimam/security/advisories/new).
+
+Last checked against v0.7.1.

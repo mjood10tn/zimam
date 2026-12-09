@@ -5,9 +5,9 @@ import (
 	"slices"
 	"testing"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/audit"
-	"zimam/agent/internal/commands"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/audit"
+	"github.com/mjood10tn/zimam/agent/internal/commands"
 )
 
 // knownCodes are the §5.2 error codes.

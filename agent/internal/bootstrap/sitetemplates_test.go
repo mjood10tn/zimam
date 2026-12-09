@@ -7,10 +7,10 @@ import (
 	"strconv"
 	"testing"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/sites"
-	"zimam/agent/internal/sysexec"
-	"zimam/agent/internal/templates"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/sites"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/templates"
 )
 
 // installedWithSites is an installed server with a static site per name, at

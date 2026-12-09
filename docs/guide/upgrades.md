@@ -1,0 +1,192 @@
+# Upgrades
+
+## What it does
+
+Zimam upgrades itself to a newer signed release without you reinstalling the server. Your sites keep serving while it works.
+
+You can upgrade in four ways:
+
+- from the panel's **Updates** page;
+- automatically, for patch releases only, inside a window you set;
+- over SSH with `zimam-agent upgrade <version>`;
+- by running the installer again.
+
+The Updates page, automatic patches and `zimam-agent upgrade` check the release against every rule in [Rules the agent enforces](#rules-the-agent-enforces) before they install anything. An installer re-run checks less, and later: see [Re-run the installer](#re-run-the-installer).
+
+This page is about Zimam's own upgrades. For Ubuntu's packages, see [Server security](server-security.md).
+
+## Panel steps
+
+### Check for a new release
+
+1. Open **Updates**. It shows **Zimam <version> is installed.**, and either **No newer release is out.** or the list under **Available releases**, each with **Release notes**.
+2. Press **Check now** to look for new releases at once. The server also checks once a day.
+3. If the last check failed, the page shows **The last check failed:** and the reason. The list you see is then the last one that was verified.
+
+When a newer release is out, the **Dashboard** shows a card **Zimam <version> is available** with the button **Open Updates**.
+
+### Upgrade
+
+1. Read the release notes.
+2. Press **Upgrade**, pick the **Version** and confirm with your password. Only releases newer than the installed one are offered.
+3. The page shows **Moving to <version>**. The agent and the panel restart. The page says **The panel is restarting. This page reloads when it answers again.**
+4. At the end it shows **Zimam <version> is installed**. If a check after the swap failed, it shows **The move to <version> failed; the previous version is back**.
+
+Only one upgrade or rollback runs at a time.
+
+### Roll back
+
+**Roll back to <version>** appears only when a rollback is possible. It needs your password. It takes the server back to the release the last upgrade replaced. See [Roll back one step](#roll-back-one-step).
+
+### Automatic patch updates
+
+Under **Automatic patch updates**:
+
+1. Turn on **Apply patch releases automatically**.
+2. Set **Window starts at** (HH:MM, in the server's time zone) and **Window length** (hours).
+3. Press **Save**.
+
+Once a day, inside the window, the server upgrades itself to the newest patch of the installed minor release, such as 0.7.1 to 0.7.2. It never moves to a new minor release by itself. The setting is off by default.
+
+### History
+
+**History** lists the last 10 upgrades with the version change, how it started (**from the panel** or **automatic patch**) and the result (**Running**, **Done** or **Failed**). An upgrade you run over SSH doesn't appear here.
+
+## What Zimam changes on the server
+
+### One upgrade, step by step
+
+An upgrade does what an installer repair run does, without SSH. The steps are:
+
+1. **verify.** Checks that the server isn't in the middle of another upgrade, and applies the rules under [Rules the agent enforces](#rules-the-agent-enforces).
+2. **download.** Downloads the release's files into `/var/lib/zimam/downloads/<version>`.
+3. **stage-panel.** Unpacks the new panel next to the live one, in `/home/zimam/panel/releases/<version>`, and runs its database migrations. A migration that runs too long is stopped before anything is swapped.
+4. **stage-agent.** Puts the new agent beside the running one as `/usr/local/sbin/zimam-agent.new` and keeps a copy of the running agent in `/usr/local/lib/zimam/agent/`.
+5. **swap.** Writes the swap into `/var/lib/zimam/release.json` first, then replaces the agent binary, repoints `/home/zimam/panel/current` to the new release, and restarts the agent and the panel.
+6. **repair.** Runs the new agent's `zimam-agent bootstrap --repair`. Units, templates and the log policy converge to the new release.
+7. **health.** The new agent must answer `agent.version` with the new version, the panel must answer `GET /up` with 200 over HTTPS (or HTTP before it has a certificate), and the maintenance service must start. The panel's IP allowlist must include `127.0.0.1`, or the health check fails.
+8. **record.** The new release becomes the installed one. The old one is kept for one rollback, and only that one old agent binary is kept.
+
+A failure in verify, download or stage-panel changes nothing that is live. A failure from stage-agent on swaps the agent and the panel back to the installed release and restarts it.
+
+If the server crashes during the swap, `release.json` still says a swap was pending. The agent puts the installed release back when it starts, and when the maintenance run starts.
+
+The state files are:
+
+| File | Holds |
+| --- | --- |
+| `/var/lib/zimam/release.json` | The installed release, the one kept for a rollback, and the floor. |
+| `/var/lib/zimam/channel.json` | The last verified release channel, when it was fetched, and the last failure. |
+| `/var/lib/zimam/auto-patch.json` | The window of the last automatic patch, and its result. |
+
+### Automatic patches
+
+The maintenance run (every 15 minutes) does this:
+
+- It settles the last automatic patch. If that patch failed, Zimam turns automatic patches off and logs why.
+- Inside the window, once per window, it refreshes the channel and starts an upgrade to the newest patch of the installed minor. The upgrade runs as a normal `zimam.upgrade` job, audited as `cli:root`.
+- Outside the window, it refreshes the channel once a day.
+
+A window may run past midnight. A busy server or a failed channel refresh leaves the window unused, so the next run inside it tries again.
+
+### `zimam-agent upgrade`
+
+Run it as root:
+
+```bash
+sudo zimam-agent upgrade 0.7.2
+```
+
+It takes one argument, a version such as `0.7.2` with no `v`. It prints its progress to standard error and, when it finishes, `Zimam <version> is installed (was <version>).` It is audited as `cli:root`. See [Command line](../reference/cli.md).
+
+### Roll back one step
+
+Roll back from the panel (**Roll back to <version>**) or over SSH:
+
+```bash
+sudo zimam-agent rollback
+```
+
+A rollback takes the agent and the panel back to the release the last upgrade replaced. It uses the kept agent binary and the kept panel release, then runs that release's `bootstrap --repair` and the same health check.
+
+- **One step only.** After a rollback, the kept copies are deleted, so there is nothing to roll back to.
+- **Within a minor release only.** The panel's database stays as it is. A kept release from an older minor can't run on the migrated database, so the rollback isn't offered. The page then says the release is kept but from an older minor release.
+- A rollback is refused while an upgrade was interrupted, when no earlier release is kept, and when the kept agent or panel release is missing.
+- The floor stays where it was. A rollback is the one way to go below it. After it, the next upgrade may go to the floor release or newer.
+- A failure after the swap puts the newer release back.
+
+### Re-run the installer
+
+You can run the install command again, with the same `--panel-domain` as before. See [Run the installer](install.md#run-the-installer). It repairs what is missing and installs the release it downloads, which is the latest unless you name one with `--version <x.y.z>`.
+
+Before it replaces the agent, the installer checks the manifest's signature and expiry, the agent's SHA-256 and the floor. It does not check the signed channel, and it accepts the version that is already installed, so a repair works. It checks `min_upgrade_from` later, in the `panel-release` step, after the agent binary has been replaced.
+
+- The installer never moves a server to an older release than the newest one it has run. It stops and says why.
+- It keeps your sites and settings. The panel's domain can't change.
+- It doesn't keep a copy of the old agent, so you can't roll back after a re-run. Use the **Updates** page or `zimam-agent upgrade` if you want that option.
+
+### v0.6 servers
+
+Releases up to v0.6.0 have no Updates page, no `upgrade` subcommand and no release record, so they can't upgrade themselves. To move a v0.6 server to the latest release, run the latest installer again, with the same `--panel-domain`. See [Run the installer](install.md#run-the-installer).
+
+A server from before v0.7.0 has no `release.json`. The installer starts a record for it with the release it installs, so there is no `min_upgrade_from` to compare with. Later upgrades work from the panel.
+
+The upgrade re-renders every site's config files, because the site templates changed for security in v0.7.0:
+
+- PHP only runs for files that exist and end in `.php`.
+- PHP-FPM pool sockets are owned by root. A site's own cron jobs and workers can no longer talk FastCGI to the pool. Use the PHP CLI instead.
+- HSTS and the password-protection login are served over HTTPS only. A password-protected site with a certificate also redirects HTTP to HTTPS.
+- A site's `security.conf` is `0640` with owner `root` and group `www-data`.
+
+A site whose new files fail their test keeps its old files and tries again at the next repair.
+
+## Limits and defaults
+
+| Setting | Value |
+| --- | --- |
+| Automatic patches | Off by default. |
+| Window start | 03:00 (HH:MM, 00:00 to 23:59) in the server's time zone. |
+| Window length | 2 hours by default, 1 to 12 hours. |
+| Patches per window | At most one, and one a day. |
+| Release check | Once a day, or when you press **Check now**. |
+| Upgrade job time limit | 1800 seconds (30 minutes). |
+| Rollback job time limit | 900 seconds (15 minutes). |
+| Panel migrations | Stopped after 15 minutes. |
+| Health check wait | 90 seconds. |
+| Panel tarball | At most 256 MiB. |
+| Manifest, channel and signature | At most 1 MiB each. |
+| Rollback | One step, within the minor release. |
+| History on the page | The last 10 upgrades. |
+
+### Rules the agent enforces
+
+The Updates page, automatic patches and `zimam-agent upgrade` apply all of these. An installer re-run applies only some (see [Re-run the installer](#re-run-the-installer)).
+
+- The release must be newer than the installed one. An upgrade only moves forward.
+- The release must be listed in the signed release channel, and its manifest must be signed by a release key the agent carries. Every file must match its SHA-256 in the signed manifest. See [Verify the install](../security/verify-install.md) and [Release signing keys](../security/keys.md).
+- The release must not be older than the floor, the newest release the server has run.
+- The installed release must meet the manifest's `min_upgrade_from`, the oldest release that may upgrade straight to it. If it doesn't, the upgrade is refused with `release <version> needs <version> or newer installed first; this server runs <version>`. Upgrade in steps then, first to a release that meets the minimum. The release notes say what a release needs.
+- The panel must answer from the server itself, so its IP allowlist, if you set one, must include `127.0.0.1`.
+- A development build of the agent carries no release keys and can't verify a release.
+
+## What to do when it fails
+
+**The page shows "The move to <version> failed; the previous version is back".** The server is back on the old release. Open the job under **Jobs** and read its log. The error names the step that failed, such as `upgrade step health: ...`.
+
+**"release <version> is already installed" or "is older than the installed".** Pick a newer release.
+
+**"release <version> isn't in the signed channel".** Press **Check now**, or wait for the next check. Make sure the server can reach the release server.
+
+**"an earlier upgrade to <version> was interrupted".** The agent puts the installed release back on its next start. Wait for it, or restart the agent, then try again.
+
+**The signature of the channel isn't valid.** If the release key rotated, the message tells you to upgrade first to the release that introduced the new key: `sudo zimam-agent upgrade <version>`. Its release notes name it.
+
+**An automatic patch failed.** Zimam undid it and turned automatic patches off. Fix the cause, then turn them on again.
+
+**The move fails at the health step and the panel has an IP allowlist.** Check that the allowlist under **Settings** includes `127.0.0.1`. Add it, then upgrade again. See [Server security](server-security.md#panel-ip-allowlist).
+
+**Something looks wrong after an upgrade.** Run `sudo zimam-agent bootstrap --repair` to bring the server back in line with its settings. See [Recovery](recovery.md). If the problem started with the new release, roll back.
+
+**You can't reach the panel after an upgrade.** Over SSH, run `sudo zimam-agent rollback`, or `sudo zimam-agent bootstrap --repair`. See [Recovery](recovery.md) and [Troubleshooting](troubleshooting.md).
+
+Last checked against v0.7.1.

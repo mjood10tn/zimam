@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // Journal is the directory where Apply keeps a record of each change while

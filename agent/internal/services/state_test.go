@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"zimam/agent/internal/paths"
+	"github.com/mjood10tn/zimam/agent/internal/paths"
 )
 
 func TestLoadWithoutFileIsNothingInstalled(t *testing.T) {

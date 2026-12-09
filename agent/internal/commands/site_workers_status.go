@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"io/fs"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/siteprocs"
-	"zimam/agent/internal/sites"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/siteprocs"
+	"github.com/mjood10tn/zimam/agent/internal/sites"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // siteWorkersStatus answers site.workers.status: each worker of the site's

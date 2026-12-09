@@ -41,9 +41,9 @@ import (
 	"strings"
 	"time"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/release"
-	"zimam/agent/internal/templates"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/release"
+	"github.com/mjood10tn/zimam/agent/internal/templates"
 )
 
 type command struct {

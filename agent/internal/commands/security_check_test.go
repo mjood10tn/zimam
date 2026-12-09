@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/commands"
-	"zimam/agent/internal/jobs"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/commands"
+	"github.com/mjood10tn/zimam/agent/internal/jobs"
 )
 
 // security.check is an audited job (§5.3): the job system writes its

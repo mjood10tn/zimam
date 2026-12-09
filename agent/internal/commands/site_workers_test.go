@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/commands"
-	"zimam/agent/internal/sites"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/commands"
+	"github.com/mjood10tn/zimam/agent/internal/sites"
 )
 
 func TestSiteWorkersWired(t *testing.T) {

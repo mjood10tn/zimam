@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 func TestGranteeStatementsGolden(t *testing.T) {

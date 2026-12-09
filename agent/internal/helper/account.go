@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/contract"
 )
 
 // LookupAccount returns the account the helper may run as: zimam, or

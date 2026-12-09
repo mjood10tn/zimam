@@ -5,12 +5,12 @@ import (
 	"context"
 	"os"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/configtx"
-	"zimam/agent/internal/firewall"
-	"zimam/agent/internal/nginx"
-	"zimam/agent/internal/sysexec"
-	"zimam/agent/internal/templates"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/configtx"
+	"github.com/mjood10tn/zimam/agent/internal/firewall"
+	"github.com/mjood10tn/zimam/agent/internal/nginx"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/templates"
 )
 
 // Mode turns Cloudflare mode on or off. The realip file is a plain tested

@@ -3,9 +3,9 @@ package commands
 import (
 	"context"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/jobs"
-	"zimam/agent/internal/osupdates"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/jobs"
+	"github.com/mjood10tn/zimam/agent/internal/osupdates"
 )
 
 // The OS update commands (R06-D12..D16).

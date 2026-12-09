@@ -11,7 +11,7 @@ import (
 	"strings"
 	"text/template"
 
-	"zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/contract"
 )
 
 var funcs = template.FuncMap{

@@ -6,8 +6,8 @@ import (
 	"context"
 	"runtime"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/jobs"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/jobs"
 )
 
 // e2e.memhog is a job that touches 512 MiB under a 64M MemoryMax, built

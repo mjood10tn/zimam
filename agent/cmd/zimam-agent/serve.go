@@ -13,12 +13,12 @@ import (
 	"syscall"
 	"time"
 
-	"zimam/agent/internal/audit"
-	"zimam/agent/internal/changes"
-	"zimam/agent/internal/commands"
-	"zimam/agent/internal/config"
-	"zimam/agent/internal/server"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/audit"
+	"github.com/mjood10tn/zimam/agent/internal/changes"
+	"github.com/mjood10tn/zimam/agent/internal/commands"
+	"github.com/mjood10tn/zimam/agent/internal/config"
+	"github.com/mjood10tn/zimam/agent/internal/server"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // serve is `zimam-agent serve`. systemd starts it through

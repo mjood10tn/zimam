@@ -8,7 +8,7 @@ import (
 	"log"
 	"time"
 
-	"zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/contract"
 )
 
 // neverStartedAfter is how long a queued job may wait for its unit before

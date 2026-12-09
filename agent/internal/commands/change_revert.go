@@ -7,9 +7,9 @@ import (
 	"os"
 	"time"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/changes"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/changes"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // changeRevert undoes a guarded change at once, when the owner presses

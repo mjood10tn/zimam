@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"zimam/agent/internal/release"
+	"github.com/mjood10tn/zimam/agent/internal/release"
 )
 
 // keysDir makes a key directory like release/keys whose active set is the

@@ -11,7 +11,7 @@ import (
 	"slices"
 	"time"
 
-	"zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/contract"
 )
 
 var (

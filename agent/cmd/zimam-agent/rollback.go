@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"io"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/upgrade"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/upgrade"
 )
 
 // runRollback is `zimam-agent rollback`: the zimam.rollback job's code, run

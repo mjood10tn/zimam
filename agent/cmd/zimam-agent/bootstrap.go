@@ -13,12 +13,12 @@ import (
 	"syscall"
 	"time"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/audit"
-	"zimam/agent/internal/bootstrap"
-	"zimam/agent/internal/helper"
-	"zimam/agent/internal/release"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/audit"
+	"github.com/mjood10tn/zimam/agent/internal/bootstrap"
+	"github.com/mjood10tn/zimam/agent/internal/helper"
+	"github.com/mjood10tn/zimam/agent/internal/release"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 const bootstrapUsage = "usage: zimam-agent bootstrap --panel-domain <fqdn> [--email <address>] [--php <x.y>] [--version <x.y.z>] [--acme-server <url>] [--acme-ca-bundle <path>] [--yes]\n" +

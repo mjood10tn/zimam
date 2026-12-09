@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/contract"
 )
 
 type loginParams struct {

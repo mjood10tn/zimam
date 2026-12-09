@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"zimam/agent/internal/paths"
+	"github.com/mjood10tn/zimam/agent/internal/paths"
 )
 
 // A real ssh-ed25519 public key (GitHub's), as an e2e Git host's would be.

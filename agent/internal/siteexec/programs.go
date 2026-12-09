@@ -1,8 +1,8 @@
 package siteexec
 
 import (
-	"zimam/agent/contract"
-	"zimam/agent/internal/helper"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/helper"
 )
 
 // Program is one of the fixed programs the helper runs as a site user

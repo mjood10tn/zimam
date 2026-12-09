@@ -14,7 +14,7 @@ import (
 	"syscall"
 	"time"
 
-	"zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/contract"
 )
 
 // Limits on what one operation reads, writes or returns (§5.6).

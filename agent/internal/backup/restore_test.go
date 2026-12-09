@@ -17,10 +17,10 @@ import (
 	"testing"
 	"time"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/helper"
-	"zimam/agent/internal/services"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/helper"
+	"github.com/mjood10tn/zimam/agent/internal/services"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 const restoreID = contract.BackupID("20261122T033000Z")

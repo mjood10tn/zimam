@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/audit"
-	"zimam/agent/internal/commands"
-	"zimam/agent/internal/server"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/audit"
+	"github.com/mjood10tn/zimam/agent/internal/commands"
+	"github.com/mjood10tn/zimam/agent/internal/server"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // metricsDeps is a server whose /proc files hold one line each, enough

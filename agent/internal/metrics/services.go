@@ -6,10 +6,10 @@ import (
 	"os"
 	"strings"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/php"
-	"zimam/agent/internal/services"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/php"
+	"github.com/mjood10tn/zimam/agent/internal/services"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 const systemctl = "/usr/bin/systemctl"

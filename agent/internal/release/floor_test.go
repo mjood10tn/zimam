@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"zimam/agent/internal/paths"
+	"github.com/mjood10tn/zimam/agent/internal/paths"
 )
 
 func stateAt(installed, floor string) State {

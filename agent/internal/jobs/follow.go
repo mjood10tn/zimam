@@ -11,7 +11,7 @@ import (
 	"os"
 	"time"
 
-	"zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/contract"
 )
 
 // followPoll is how often Follow checks the job's log and state (§5.7).

@@ -10,8 +10,8 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // procFiles places the captured /proc files where Paths finds them.

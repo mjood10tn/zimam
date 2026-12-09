@@ -5,12 +5,12 @@ import (
 	"errors"
 	"fmt"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/backup"
-	"zimam/agent/internal/jobs"
-	"zimam/agent/internal/mysql"
-	"zimam/agent/internal/sites"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/backup"
+	"github.com/mjood10tn/zimam/agent/internal/jobs"
+	"github.com/mjood10tn/zimam/agent/internal/mysql"
+	"github.com/mjood10tn/zimam/agent/internal/sites"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 func init() {

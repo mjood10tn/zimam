@@ -16,8 +16,8 @@ import (
 	"syscall"
 	"time"
 
-	"zimam/agent/internal/config"
-	"zimam/agent/internal/paths"
+	"github.com/mjood10tn/zimam/agent/internal/config"
+	"github.com/mjood10tn/zimam/agent/internal/paths"
 )
 
 // baseEnv is the whole environment of every command, before Cmd.Env.

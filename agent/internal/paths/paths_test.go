@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/contract"
 )
 
 // production is every method's path with Root "", for site "shop", PHP 8.4,

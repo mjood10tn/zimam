@@ -5,7 +5,7 @@ import (
 	"io"
 	"runtime"
 
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // Run runs the pinned rclone, its hash checked first, with args after

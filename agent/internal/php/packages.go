@@ -6,7 +6,7 @@ package php
 import (
 	"slices"
 
-	"zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/contract"
 )
 
 // opcacheSeparate are the versions whose OPcache is a package of its own.

@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 const updateAlternatives = "/usr/bin/update-alternatives"

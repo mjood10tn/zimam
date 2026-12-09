@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/contract"
 )
 
 const draft2020 = "https://json-schema.org/draft/2020-12/schema"

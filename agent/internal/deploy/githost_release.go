@@ -2,7 +2,7 @@
 
 package deploy
 
-import "zimam/agent/internal/config"
+import "github.com/mjood10tn/zimam/agent/internal/config"
 
 // gitSSHCommand is the SSH command git fetches with. A release build always
 // reaches GitHub; config refuses e2e_git_host there.

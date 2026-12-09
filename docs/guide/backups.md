@@ -1,0 +1,206 @@
+# Backups
+
+Zimam backs up sites' files, MySQL databases and the panel's own database to storage off your server. It encrypts every backup on the server before it leaves.
+
+> **What was tested.** In Zimam's test harness, backups were tested against an S3-compatible server and an OpenSSH server. They have not yet been tested against a provider's own S3 service. Providers differ in small ways. Before you rely on a destination, press **Test** on it, run a plan once, and restore from that run.
+
+## What it does
+
+A backup has three parts:
+
+- A **destination** is where backups go: S3-compatible storage, or an SFTP server. Each destination has its own encryption keys.
+- A **plan** says what to back up, when, and how many backups to keep. A plan uses one destination.
+- A **run** is one backup made by a plan, on its schedule or when you press **Run now**.
+
+A backup counts only when every step succeeded. A run that fails deletes what it uploaded.
+
+### What a backup holds
+
+| Part | Contents |
+|---|---|
+| `db-<name>` | One MySQL database, dumped with `mysqldump` as a single consistent snapshot, with its routines, events and triggers, and compressed |
+| `files-<site>` | The site's `shared` folder (which holds its `.env`) and its live release, as a compressed archive |
+| `panel` | A copy of the panel's own database: settings and history |
+
+A files part does not hold the site's logs or its older releases. It does not hold the site's databases: pick those on the plan.
+
+A run uploads the databases first, then the sites' files, then the panel, and last a small `manifest.json` that lists every part. A backup without its manifest is incomplete and is never offered for restore.
+
+Everything, including file names and folder names, is encrypted with rclone's `crypt` before it is uploaded.
+
+## Panel steps
+
+Open **Backups** in the panel menu. The page has three sections: **Destinations**, **Plans** and **Runs**.
+
+### Add a destination
+
+1. In **Destinations**, press **Add destination**.
+2. Fill in the **Name**, then pick the **Type**: **S3-compatible** or **SFTP**.
+3. Fill in the fields for the type (see the table under [Limits and defaults](#limits-and-defaults)). For **S3-compatible**, create the bucket at your provider first. Zimam does not try to create it.
+4. For **SFTP**, **Folder** and **Host key fingerprint** are optional.
+5. Copy the **Encryption password** and the **Encryption salt** shown in the dialog. Store them somewhere off this server.
+6. Type the last 6 characters of the password into **Last 6 characters of the password**. This shows that you stored the keys.
+7. Press **Add destination**.
+
+The panel makes the keys and shows them only now. The panel does not keep them. **Without these keys, no backup can be read.** If the server is lost and you have no copy of the keys, the backups are useless.
+
+The new row shows **Not tested yet**. Press **Test**. Zimam writes a small file to the destination, lists it and deletes it. The row then shows **Tested** with the time.
+
+For **SFTP**, Zimam makes an SSH key for the destination. The row's details say "Add this key to the SFTP login's authorized_keys:" followed by the public key. Add it to that file on the SFTP server, then press **Test**. If you gave no host key fingerprint, the first test that passes trusts the key the server shows and pins it. A pinned key is trusted as it is: if the server's key changes later, **Test** fails.
+
+A destination can be **Saving**, **Ready**, **Failed** or **Deleting**. A **Failed** one that never got saved shows a **Dismiss** button.
+
+### Show the keys again
+
+Press **Show keys again** on a destination, confirm with your panel password, and copy the keys. The panel shows them once more and records the read in the audit log. Press **I have stored them** when done.
+
+### Delete a destination
+
+Press **Delete** on a destination and confirm with your panel password. Zimam removes the destination's settings and keys from the server. The backups already on it stay there. A destination that a plan uses cannot be deleted: delete or change the plan first.
+
+### Create a plan
+
+1. In **Plans**, press **Create plan**. You need a ready destination first.
+2. Fill in the form:
+   - **Name** and **Destination**.
+   - **Sites' files**: each site's shared files and live release.
+   - **Databases**: the MySQL databases to dump.
+   - **Also back up the panel's database**.
+   - **How often**, with the **Time** and, for a week, the **Day**.
+   - **Keep the last**, and the optional daily, weekly and monthly keeps.
+3. Press **Save plan**.
+
+A plan must back up at least one site, database or the panel's database. The rules and defaults are in the table under [Limits and defaults](#limits-and-defaults).
+
+Press **Run now** to start a run at once. **Edit** changes a plan. **Delete** stops it; its backups stay on the destination.
+
+### Read the runs
+
+The **Runs** table shows each run's **Plan**, **Status**, **Size** and **Started** time. The status is **Running**, **Succeeded** or **Failed**. A run says whether it was started **On schedule** or **Started here**. Press **Log** to read the end of the run's log.
+
+### Restore
+
+On a run that succeeded, press **Restore**:
+
+1. Under **What to restore**, pick **Database *name*** or **Files of *site***.
+2. For a database, type the **New database** name. Zimam adds the site's prefix, as on the [Databases](databases.md) page. The backup is restored into this new database.
+3. For files, the page tells you where they go: `/home/s_<site>/restores/<backup>/`. Move what you need from there. Zimam never restores over the live site.
+4. Press **Restore**.
+
+To replace an existing database, press **Restore over…**. Pick the part and the **Database to replace**, confirm with your panel password, and press **Replace the database**. Everything in that database is replaced. This cannot be undone.
+
+Follow a restore on the site's **Backups** tab. It lists the plans that include the site, their runs, and its recent restores. The panel's own database cannot be restored from the panel in this version.
+
+## What Zimam changes on the server
+
+| What | Where |
+|---|---|
+| rclone, pinned to version 1.76.0 | `/usr/local/lib/zimam/rclone/rclone-1.76.0` |
+| Destinations and their secrets | `/etc/zimam/backup/rclone.conf` |
+| A destination's SFTP key and pinned host key | `/etc/zimam/backup/<destination>.key`, `.key.pub`, `.known_hosts` |
+| Destinations and plans (no secrets) | `/var/lib/zimam/backups/destinations.json` and `plans.json` |
+| A run's record | `/var/lib/zimam/backups/<plan>/runs/<backup>.json` |
+| A run's log | `/var/log/zimam/backups/<plan>/<backup>.log` |
+| A plan's timer and service | `/etc/systemd/system/zimam-backup-<plan>.timer` and `.service` |
+
+`/etc/zimam/backup` is readable by root only, because it holds every destination's secrets.
+
+Zimam downloads rclone the first time it runs it. It checks the download against SHA-256 values built into the agent and keeps the binary. The server needs to reach `downloads.rclone.org` once.
+
+Each destination becomes two rclone remotes in `rclone.conf`: one for the S3 or SFTP storage, and an encrypting `crypt` remote on top. The S3 remote uses the provider setting "Other" and does not check or create the bucket. The SFTP remote needs only the SFTP service on the server, not a shell.
+
+Backups sit on the destination as `<folder>/<plan>/<backup>/`, with one object per part, all encrypted. The backup's name is its start time in UTC, such as `20270115T020000Z`.
+
+### The schedule
+
+Each plan has a systemd timer. It runs `/usr/local/sbin/zimam-agent backup run <plan>`. See [Command line](../reference/cli.md).
+
+- The time is in the server's time zone.
+- `Persistent=true`: a run missed while the server was off happens when it comes back.
+- `RandomizedDelaySec=300`: each run starts up to 5 minutes late.
+- An hourly plan runs at the start of each hour.
+- A run that starts while another run of the same plan is going is skipped.
+
+The run's service has `MemoryMax=1G`, `TimeoutStartSec=6h`, `Nice=10` and idle I/O priority, so a backup does not slow your sites. The backup streams to the destination, so memory stays flat however big the backup is.
+
+### Retention
+
+After a successful run, Zimam deletes the backups the plan no longer keeps. It keeps:
+
+- the newest **Keep the last** backups;
+- the newest backup of each of the last *n* days, *n* weeks and *n* months, as you set them, counting only days, weeks and months that have a backup.
+
+Days, weeks (ISO weeks) and months are in UTC. Zimam also deletes incomplete backups older than a day. If pruning fails, the backup is still whole, the error is only logged, and the next run tries again.
+
+When you delete a site, it is removed from the plans, and its backups stay. When you delete a database, it is removed from the plans.
+
+## Limits and defaults
+
+See also [Limits](../reference/limits.md) and [Paths](../reference/paths.md).
+
+**Names**
+
+- A destination or plan **Name** is 2 to 24 lowercase letters, digits or hyphens. It starts with a letter and does not end with a hyphen. You cannot change it later.
+
+**Destination fields**
+
+| Field | Rule |
+|---|---|
+| **Endpoint** | `https://` and a lowercase host name, with an optional port, and nothing else |
+| **Region** | 1 to 32 lowercase letters, digits or hyphens |
+| **Bucket** | 3 to 63 lowercase letters, digits, dots and hyphens, by S3's naming rules; not shaped like an IP address |
+| **Folder in the bucket**, **Folder** | at most 128 characters: lowercase folder names (letters, digits, `_` and `-`) joined by single slashes, no dots; optional |
+| **Access key ID**, **Secret access key** | 1 to 256 letters, digits or `/ + = _ . -` |
+| **Host** | a lowercase host name, or an IP address in its usual written form; at most 253 characters |
+| **Port** | 1 to 65535. The form starts at 22. |
+| **User** | up to 32 lowercase letters, digits, underscores or hyphens, starting with a letter or underscore |
+| **Host key fingerprint** | the `SHA256:` form that `ssh-keygen -l` prints; optional |
+
+**Plans**
+
+| Setting | Rule or default |
+|---|---|
+| Sites per plan | at most 50 |
+| Databases per plan | at most 100 |
+| **Keep the last** | 1 to 365. The form starts at 7. |
+| Daily, weekly and monthly keeps | 0 to 365. They start at 0. |
+| **Time** | 24-hour `HH:MM`. The form starts at `02:00`. |
+| **Day** | Monday to Sunday. The form starts at Sunday. |
+
+**Runs and restores**
+
+- A run may take up to 6 hours. A restore may take up to 6 hours.
+- A files restore refuses an archive of more than 1 TiB or 10 million entries.
+- The **Log** button shows the last 64 KiB of the run's log.
+- Zimam checks each part against the manifest's hash before it writes anything on a restore.
+
+## What to do when it fails
+
+**Test fails.**
+The row's details show the error. Check the endpoint, region, bucket and keys for S3. For SFTP, check the host and port, the user, and that the public key is in the login's `authorized_keys`. If the SFTP server's host key changed, **Test** fails on purpose, to guard against a server in the middle. This version of the panel cannot edit a destination, so it has no button to pin a new key.
+
+**A destination shows Failed.**
+The save did not finish, and nothing was left on the server. Press **Dismiss** and add it again.
+
+**A run fails.**
+Open its **Log** and read the end. The run's error is also in the **Runs** table. The failed backup's files are deleted from the destination. If Zimam could not delete them, retention deletes them a day later. See [Troubleshooting](troubleshooting.md).
+
+**"This plan is already running."**
+A run of that plan is going, from the timer or from **Run now**. Wait for it to finish.
+
+**"... has nothing left to back up."**
+Every site and database of the plan was deleted, and the panel's database is not in it. Edit the plan.
+
+**A run says "the run stopped before it finished".**
+The server stopped, or the run was killed. Zimam marked the run failed the next time the plan ran.
+
+**A restore is refused.**
+The message says why. Common cases: the target database name already exists; the files folder `~/restores/<backup>` is already in the site's home, so move or delete it first; the site has a job that is not finished; the part's site no longer exists.
+
+**You lost the encryption keys.**
+Without the keys, nobody can read those backups, Zimam included. While the server still has the destination, press **Show keys again** and store the keys safely. If both the keys and the server are gone, the backups cannot be recovered.
+
+**You want to know when a backup fails.**
+Add a channel for the **Backups** event: see [Notifications](notifications.md).
+
+Last checked against v0.7.1.

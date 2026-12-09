@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/helper"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/helper"
 )
 
 // site.env.read and site.env.write (R02-D10), through the helper as the

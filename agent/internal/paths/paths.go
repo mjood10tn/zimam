@@ -6,7 +6,7 @@ package paths
 import (
 	"path/filepath"
 
-	"zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/contract"
 )
 
 // Paths turns every §5.9 path into a method. Root is "" in production and

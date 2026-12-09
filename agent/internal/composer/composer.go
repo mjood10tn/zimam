@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"os"
 
-	"zimam/agent/internal/fetch"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/fetch"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // maxPharBytes caps the download: 2.11.2 is 3.8 MB.

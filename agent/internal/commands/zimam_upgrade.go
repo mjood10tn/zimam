@@ -3,12 +3,12 @@ package commands
 import (
 	"context"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/config"
-	"zimam/agent/internal/jobs"
-	"zimam/agent/internal/release"
-	"zimam/agent/internal/sysexec"
-	"zimam/agent/internal/upgrade"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/config"
+	"github.com/mjood10tn/zimam/agent/internal/jobs"
+	"github.com/mjood10tn/zimam/agent/internal/release"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/upgrade"
 )
 
 // zimam.upgrade (R07-D7) and zimam.rollback (R07-D9): the job unit runs this binary throughout, so

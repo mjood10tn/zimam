@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"zimam/agent/internal/paths"
-	"zimam/agent/internal/release"
+	"github.com/mjood10tn/zimam/agent/internal/paths"
+	"github.com/mjood10tn/zimam/agent/internal/release"
 )
 
 // version prints the agent's release; --at-least lets the installer refuse

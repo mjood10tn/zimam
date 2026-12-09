@@ -218,7 +218,7 @@ These are planned but not in v0.7.1:
 
 | Path | Contents |
 | --- | --- |
-| `agent/` | The Go agent (`module zimam/agent`). It uses only the standard library and `golang.org/x/sys`. |
+| `agent/` | The Go agent (`module github.com/mjood10tn/zimam/agent`). It uses only the standard library and `golang.org/x/sys`. |
 | `contract/` | JSON Schemas for the agent's commands, generated from its Go types. CI fails when they drift. |
 | `panel/` | The Laravel 13 + Filament 5 panel, on SQLite. |
 | `installer/` | `install.sh` and its tests. |
@@ -273,6 +273,8 @@ cd panel && php artisan test
 
 Every pull request must pass the `agent`, `contract`, `configcheck`, `panel`, `installer` and `e2e` checks.
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to contribute.
+
 ## License
 
-The license hasn't been chosen yet. Until one is added, all rights are reserved.
+Zimam is licensed under Apache-2.0. See [LICENSE](LICENSE).

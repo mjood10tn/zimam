@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/audit"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/audit"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // Cancel stops a queued or running job's unit, which ends everything in its

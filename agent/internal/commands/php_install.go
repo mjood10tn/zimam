@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"time"
 
-	"zimam/agent/contract"
-	"zimam/agent/internal/jobs"
-	"zimam/agent/internal/php"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/jobs"
+	"github.com/mjood10tn/zimam/agent/internal/php"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // jobPrechecks build the prechecks of the job commands that have one, from

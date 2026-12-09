@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"zimam/agent/internal/node"
-	"zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/node"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // nodeKeys serves NodeSource's key at its URL and counts the downloads.
