@@ -143,6 +143,22 @@ setup() {
 	[ "$status" -eq 0 ]
 }
 
+# R08-D4: the release is verified before any package is installed, so a
+# server without a tool the check needs is told which one.
+@test "preflight names a missing openssl or python3 instead of reporting a bad signature" {
+	mkdir "$T/sys"
+	ln -s /usr/bin/* "$T/sys/"
+	for tool in openssl python3; do
+		mv "$T/sys/$tool" "$T/hidden"
+		installer 'PATH=$STUBS:$T/sys; preflight'
+		mv "$T/hidden" "$T/sys/$tool"
+		[ "$status" -eq 1 ]
+		[[ $output == *"The installer needs $tool to verify the release"*"apt-get install $tool"* ]]
+		[[ $output != *signature* ]]
+		[ ! -e "$T/etc-zimam/installer.state" ]
+	done
+}
+
 @test "a missing ACME CA bundle fails" {
 	installer 'ACME_CA_BUNDLE=$T/none.pem; preflight'
 	[ "$status" -eq 1 ]

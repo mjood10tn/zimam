@@ -10,7 +10,7 @@ Zimam splits a server into parts that trust each other as little as they can. Th
 | Panel | `zimam` | The web interface (Laravel and Filament, on SQLite). It has no sudo. It can only ask the agent. |
 | Site user | `s_<name>`, one per site | Runs the site's PHP, its deploys, queue workers and cron jobs. |
 | Helper (`zimam-agent as-user`) | the site user | Does every file operation inside a site's home, and runs every program a deploy runs. |
-| Installer (`install.sh`) | root | Checks the server, installs the agent from a verified release, then hands over to `zimam-agent bootstrap`. |
+| Installer (`install.sh`) | root | Checks the server, verifies the release (from v0.8.0, before it installs any package), installs the agent from it, then hands over to `zimam-agent bootstrap`. |
 
 ## Trust boundaries
 

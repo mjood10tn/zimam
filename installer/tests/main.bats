@@ -22,9 +22,9 @@ setup() {
 	done
 	# Like the real ones, these talk on stdout, which must not reach the
 	# installer's stdout.
-	stub apt-get 'printf "%s\n" "$*" >>"$T/apt-get.log"; echo "Reading package lists..."'
-	stub ufw 'printf "%s\n" "$*" >>"$T/ufw.log"; echo "Rules updated"'
-	stub useradd 'printf "%s\n" "$*" >>"$T/useradd.log"; mkdir -p "$T/home/zimam"'
+	stub apt-get 'printf "%s\n" "$*" >>"$T/apt-get.log"; echo apt-get >>"$T/calls.log"; echo "Reading package lists..."'
+	stub ufw 'printf "%s\n" "$*" >>"$T/ufw.log"; echo ufw >>"$T/calls.log"; echo "Rules updated"'
+	stub useradd 'printf "%s\n" "$*" >>"$T/useradd.log"; echo useradd >>"$T/calls.log"; mkdir -p "$T/home/zimam"'
 	stub id '[[ $1 == -u ]] && echo 0 || exit 1'
 	# install -o root -g root -m 0755 <source> <target>
 	stub install 'cp "${@: -2:1}" "${@: -1}" && chmod 0755 "${@: -1}"'
@@ -36,6 +36,7 @@ setup() {
 	esac
 done
 printf "%s\n" "$url" >>"$T/curl.log"
+echo curl >>"$T/calls.log"
 cp "$T/release/${url##*/}" "$out"'
 	release 1.2.3 0
 }
@@ -44,8 +45,10 @@ cp "$T/release/${url##*/}" "$out"'
 # with $2. Its version --at-least compares with sort -V, which is enough
 # for these versions; the real agent compares in Go. VERSION_EXIT makes it
 # fail the way a binary that can't run does, and FLOOR gives the server a
-# floor in release.json (R07-D5) that the real agent reads.
+# floor in release.json (R07-D5) that the real agent reads. The manifest
+# expires at $3, in 30 days by default, kept in EXPIRES.
 release() {
+	EXPIRES=${3:-$(date -u -d '30 days' +%Y-%m-%dT%H:%M:%SZ)}
 	mkdir -p "$T/release"
 	cat >"$T/release/zimam-agent-linux-amd64" <<EOF
 #!/usr/bin/env bash
@@ -67,7 +70,7 @@ EOF
 	local sum
 	sum=$(sha256sum "$T/release/zimam-agent-linux-amd64" | cut -d' ' -f1)
 	printf '{"version": "%s", "protocol": 1, "min_agent_version": "%s", "panel_php_min": "8.3", "expires": "%s", "artifacts": {"zimam-agent-linux-amd64": "sha256:%s"}}\n' \
-		"$1" "$1" "$(date -u -d '30 days' +%Y-%m-%dT%H:%M:%SZ)" "$sum" >"$T/release/manifest.json"
+		"$1" "$1" "$EXPIRES" "$sum" >"$T/release/manifest.json"
 	openssl pkeyutl -sign -inkey "$KEYS/key.pem" -rawin -in "$T/release/manifest.json" -out "$T/release/manifest.json.sig"
 }
 
@@ -147,16 +150,18 @@ installed() {
 
 # R07-D5: after a rollback the installed agent is below the floor, the
 # newest release the server ever ran; a repair run with a release between
-# them is refused too, with the agent's reason.
-@test "repair refuses a release below the floor" {
+# them is refused too, with the agent's reason, before the server changes
+# (R08-D4).
+@test "a release below the floor is refused before any change" {
 	installed 1.2.0
 	export FLOOR=1.3.0
 	install_sh --panel-domain panel.example.com
 	[ "$status" -eq 1 ]
 	[[ $stderr == *"can't move to release 1.2.3: zimam-agent 1.2.3 is older than 1.3.0, the newest release this server has run."* ]]
+	[[ $stderr != *"Release 1.2.3, signed by"* ]]
+	nothing_changed
 	run ! grep -q bootstrap "$T/agent.log"
 	[ "$("$T/zimam-agent" version)" = 1.2.0 ]
-	[ ! -e "$T/zimam-agent.zimam-new" ]
 }
 
 @test "a repair run with the same or a newer release goes ahead" {
@@ -171,6 +176,44 @@ installed() {
 		grep -qx "version --at-least $v" "$T/agent.log"
 		cmp "$T/zimam-agent" "$T/release/zimam-agent-linux-amd64"
 	done
+}
+
+# Packages may wait minutes for the dpkg lock: an upgrade from the panel
+# that finishes meanwhile is compared again, not moved back (D25).
+@test "an agent upgraded while the installer runs is not moved back" {
+	installed 1.3.0
+	mv "$T/zimam-agent" "$T/newer"
+	installed 1.2.0
+	stub apt-get 'cp "$T/newer" "$T/zimam-agent"'
+	install_sh --panel-domain panel.example.com
+	[ "$status" -eq 1 ]
+	[[ $stderr == *"can't move to release 1.2.3: zimam-agent 1.2.3 is older than 1.3.0."* ]]
+	[ "$("$T/zimam-agent" version)" = 1.3.0 ]
+	[ ! -e "$T/zimam-agent.zimam-new" ]
+	run ! grep -q bootstrap "$T/agent.log"
+}
+
+# By the second comparison packages and users exist, so the message must
+# not say that nothing changed.
+@test "an agent that can't run at the second comparison isn't installed" {
+	installed 1.2.0
+	stub apt-get 'printf "#!/usr/bin/env bash\nexit 2\n" >"$T/zimam-agent.zimam-new"'
+	install_sh --panel-domain panel.example.com
+	[ "$status" -eq 1 ]
+	[[ $stderr == *"couldn't run the downloaded agent to compare versions (exit 2). The installed agent was not replaced."* ]]
+	[[ $stderr != *"Nothing was changed."* ]]
+	[ "$("$T/zimam-agent" version)" = 1.2.0 ]
+	[ ! -e "$T/zimam-agent.zimam-new" ]
+}
+
+@test "a run that stops after the comparison leaves no compared agent behind" {
+	installed 1.2.0
+	stub apt-get 'exit 1'
+	install_sh --panel-domain panel.example.com
+	[ "$status" -ne 0 ]
+	grep -qx "version --at-least 1.2.0" "$T/agent.log"
+	[ ! -e "$T/zimam-agent.zimam-new" ]
+	[ "$("$T/zimam-agent" version)" = 1.2.0 ]
 }
 
 @test "an installed agent without the version subcommand doesn't block a repair" {
@@ -225,4 +268,65 @@ installed() {
 	[ "$status" -eq 1 ]
 	[ ! -e "$T/apt-get.log" ]
 	[ ! -e "$T/curl.log" ]
+}
+
+# R08-D4: the release is downloaded and verified, and its version checked,
+# before the installer changes the server.
+
+# nothing_changed: no package, user, group or firewall rule, no unit and no
+# agent left half-installed.
+nothing_changed() {
+	local log
+	for log in apt-get groupadd useradd usermod ufw; do
+		[ ! -e "$T/$log.log" ]
+	done
+	[ ! -e "$T/units/zimam-agent.socket" ]
+	[ ! -e "$T/zimam-agent.zimam-new" ]
+}
+
+@test "install verifies the release before installing packages, users or firewall rules" {
+	stub openssl "echo openssl >>\"\$T/calls.log\"; exec $(command -v openssl) \"\$@\""
+	install_sh --panel-domain panel.example.com
+	[ "$status" -eq 0 ]
+	[ "$(grep -vx systemctl "$T/calls.log" | uniq | paste -sd ' ')" = "curl openssl apt-get groupadd useradd usermod ufw" ]
+}
+
+@test "a tampered agent binary is never executed" {
+	installed 1.0.0
+	printf '\n' >>"$T/release/zimam-agent-linux-amd64"
+	install_sh --panel-domain panel.example.com
+	[ "$status" -eq 1 ]
+	[[ $stderr == *"The agent binary doesn't match the signed manifest."* ]]
+	[ ! -e "$T/agent.log" ]
+	nothing_changed
+	[ "$("$T/zimam-agent" version)" = 1.0.0 ]
+}
+
+@test "install prints the verified release, key and expiry before any change" {
+	install_sh --panel-domain panel.example.com
+	[ "$status" -eq 0 ]
+	banner=$(grep -nxF "==> Release 1.2.3, signed by dev, valid until $EXPIRES" <<<"$stderr" | cut -d: -f1)
+	packages=$(grep -n "^==> Installing nginx" <<<"$stderr" | cut -d: -f1)
+	[ -n "$banner" ]
+	[ "$banner" -lt "$packages" ]
+}
+
+@test "a bad manifest signature installs nothing" {
+	sed -i 's/"protocol": 1/"protocol": 2/' "$T/release/manifest.json"
+	install_sh --panel-domain panel.example.com
+	[ "$status" -eq 1 ]
+	[[ $stderr == *"The release manifest's signature is not valid."* ]]
+	nothing_changed
+	[ ! -e "$T/zimam-agent" ]
+	[ ! -e "$T/agent.log" ]
+}
+
+@test "an expired manifest changes nothing" {
+	release 1.2.3 0 "$(date -u -d '1 day ago' +%Y-%m-%dT%H:%M:%SZ)"
+	install_sh --panel-domain panel.example.com
+	[ "$status" -eq 1 ]
+	[[ $stderr == *"The release manifest expired on $EXPIRES."* ]]
+	nothing_changed
+	[ ! -e "$T/zimam-agent" ]
+	[ ! -e "$T/agent.log" ]
 }
