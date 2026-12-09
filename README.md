@@ -142,11 +142,13 @@ On the server, as root:
 curl -fsSL https://github.com/mjood10tn/zimam/releases/latest/download/install.sh | sudo bash -s -- --panel-domain panel.example.com
 ```
 
+To check the installer and the release before you run anything, see [Verify the install](docs/security/verify-install.md).
+
 The installer:
 1. Checks the server.
-2. Installs Nginx, Certbot and UFW.
-3. Creates the `zimam` user.
-4. Downloads the agent and checks its signature.
+2. Downloads the agent and checks its signature, then prints the release, key and expiry it verified. No package, user or firewall rule has changed yet. (From v0.8.0; older installers install their packages and the `zimam` user first.)
+3. Installs Nginx, Certbot and UFW.
+4. Creates the `zimam` user.
 5. Opens the firewall for SSH, HTTP and HTTPS.
 6. Sets up PHP, the panel and its HTTPS certificate.
 

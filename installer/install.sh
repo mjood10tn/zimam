@@ -41,6 +41,8 @@ YES=0
 ARCH=
 SSH_PORTS=()
 RELEASE_VERSION=
+RELEASE_KEY_ID=
+RELEASE_EXPIRES=
 BOOTSTRAP_ARGS=()
 SETUP_LINK=
 WORK_DIR=
@@ -140,6 +142,7 @@ preflight() {
 	check_os
 	check_arch
 	check_root
+	check_tools
 	check_clean
 	check_memory
 	check_disk
@@ -186,6 +189,16 @@ check_arch() {
 
 check_root() {
 	[[ $(id -u) == 0 ]] || die "Run the installer as root, for example with sudo."
+}
+
+# check_tools finds the commands step 2 needs before any package is
+# installed, so a missing one is named, not read as a bad signature.
+check_tools() {
+	local tool
+	for tool in curl openssl python3 sha256sum; do
+		command -v "$tool" >/dev/null ||
+			die "The installer needs $tool to verify the release, and this server doesn't have it. Install it with apt-get install ${tool/sha256sum/coreutils}, then run the installer again."
+	done
 }
 
 # check_clean refuses a server that already runs a web server, PHP or a
@@ -256,32 +269,8 @@ write_state() {
 	mv -f "$CONFIG_DIR/installer.state.tmp" "$CONFIG_DIR/installer.state"
 }
 
-# Step 2: packages from Ubuntu.
-
-install_packages() {
-	log "Installing nginx, certbot, ufw, cron, curl, ca-certificates and openssl"
-	# On a server that has just booted, cloud-init or unattended-upgrades may
-	# hold the dpkg lock for a few minutes: wait for it, as the agent does.
-	DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 update -q
-	DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -q nginx certbot ufw cron curl ca-certificates openssl
-}
-
-# Step 3: the accounts (§4, §5.1). Only zimam is in zimam-agent; www-data
-# joins zimam to serve the panel's public files.
-
-create_accounts() {
-	log "Creating the zimam user"
-	getent group zimam-agent >/dev/null || groupadd --system zimam-agent
-	if ! id zimam >/dev/null 2>&1; then
-		useradd --system --create-home --home-dir "$ZIMAM_HOME" --shell /usr/sbin/nologin --user-group --groups zimam-agent zimam
-	fi
-	# Converge a user from an earlier run: these groups only, so no sudo.
-	usermod --groups zimam-agent --shell /usr/sbin/nologin zimam
-	chmod 0750 "$ZIMAM_HOME"
-	usermod --append --groups zimam www-data
-}
-
-# Step 4: the agent, from a verified release.
+# Step 2: the release, downloaded and verified before the server changes
+# (R08-D4). Only a verified agent is ever run.
 
 release_url() {
 	if [[ -n $VERSION ]]; then
@@ -322,11 +311,13 @@ verify_release() {
 		die "The release manifest doesn't list zimam-agent-linux-$arch."
 	got="sha256:$(sha256sum "$dir/zimam-agent-linux-$arch" | cut -d' ' -f1)"
 	[[ $got == "$want" ]] || die "The agent binary doesn't match the signed manifest."
+	RELEASE_KEY_ID=$signer
+	RELEASE_EXPIRES=$expires
 }
 
-# manifest_field reads one value with Python's JSON parser. certbot,
-# installed in step 2, depends on python3 (Task 1). -I ignores the
-# environment and the current directory.
+# manifest_field reads one value with Python's JSON parser; preflight checks
+# that python3 is there. -I ignores the environment and the current
+# directory.
 manifest_field() {
 	python3 -I - "$@" <<'PY'
 import json, sys
@@ -362,7 +353,7 @@ else:
 PY
 }
 
-install_agent() {
+check_release() {
 	local url
 	url=$(release_url)
 	log "Downloading the release from $url"
@@ -375,29 +366,67 @@ install_agent() {
 		die "The release manifest names the version $RELEASE_VERSION."
 	[[ -z $VERSION || $RELEASE_VERSION == "$VERSION" ]] ||
 		die "The manifest at $url is for release $RELEASE_VERSION, not $VERSION."
-	log "Installing zimam-agent $RELEASE_VERSION"
 	install -o root -g root -m 0755 "$WORK_DIR/zimam-agent-linux-$ARCH" "$AGENT_BIN.zimam-new"
-	# A repair run never moves the server to an older release. The new
-	# agent, verified above, compares the versions in Go, run from where
-	# it's installed: a hardened /tmp may be mounted noexec. It also checks
-	# the floor in release.json, the newest release the server ever ran
-	# (R07-D5), and says why it refuses. An agent too old to report its
-	# version can't be compared, and is replaced.
-	local installed reason code=0
+	compare_installed "Nothing was changed."
+	log "Release $RELEASE_VERSION, signed by $RELEASE_KEY_ID, valid until $RELEASE_EXPIRES"
+}
+
+# A repair run never moves the server to an older release. The new agent,
+# verified in step 2, compares the versions in Go, run from where it's
+# installed: a hardened /tmp may be mounted noexec. It also checks the
+# floor in release.json, the newest release the server ever ran (R07-D5),
+# and says why it refuses. An agent too old to report its version can't be
+# compared, and is replaced. $1 ends the message when the agent can't run.
+compare_installed() {
+	local outcome=$1 installed reason code=0
 	if [[ -x $AGENT_BIN ]] && installed=$("$AGENT_BIN" version 2>/dev/null) &&
 		[[ $installed =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
 		reason=$("$AGENT_BIN.zimam-new" version --at-least "$installed" 2>&1 >/dev/null) || code=$?
 		if ((code != 0)); then
 			rm -f "$AGENT_BIN.zimam-new"
 			((code == 1)) ||
-				die "The installer couldn't run the downloaded agent to compare versions (exit $code). Nothing was changed."
+				die "The installer couldn't run the downloaded agent to compare versions (exit $code). $outcome"
 			die "This server can't move to release $RELEASE_VERSION: ${reason%%$'\n'*}. Run the installer with --version $installed or newer to repair it."
 		fi
 	fi
+}
+
+# Step 3: packages from Ubuntu.
+
+install_packages() {
+	log "Installing nginx, certbot, ufw, cron, curl, ca-certificates and openssl"
+	# On a server that has just booted, cloud-init or unattended-upgrades may
+	# hold the dpkg lock for a few minutes: wait for it, as the agent does.
+	DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 update -q
+	DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -q nginx certbot ufw cron curl ca-certificates openssl
+}
+
+# Step 4: the accounts (§4, §5.1). Only zimam is in zimam-agent; www-data
+# joins zimam to serve the panel's public files.
+
+create_accounts() {
+	log "Creating the zimam user"
+	getent group zimam-agent >/dev/null || groupadd --system zimam-agent
+	if ! id zimam >/dev/null 2>&1; then
+		useradd --system --create-home --home-dir "$ZIMAM_HOME" --shell /usr/sbin/nologin --user-group --groups zimam-agent zimam
+	fi
+	# Converge a user from an earlier run: these groups only, so no sudo.
+	usermod --groups zimam-agent --shell /usr/sbin/nologin zimam
+	chmod 0750 "$ZIMAM_HOME"
+	usermod --append --groups zimam www-data
+}
+
+# Step 5: the agent that step 2 verified and compared.
+
+install_agent() {
+	log "Installing zimam-agent $RELEASE_VERSION"
+	# An upgrade from the panel may have finished while packages waited for
+	# the dpkg lock: compare again, right before the move.
+	compare_installed "The installed agent was not replaced."
 	mv -f "$AGENT_BIN.zimam-new" "$AGENT_BIN"
 }
 
-# Step 5: the agent's socket and service (§5.1).
+# Step 6: the agent's socket and service (§5.1).
 
 socket_unit() {
 	cat <<'EOF'
@@ -452,7 +481,7 @@ write_units() {
 	systemctl try-restart zimam-agent.service
 }
 
-# Step 6: the firewall.
+# Step 7: the firewall.
 
 configure_firewall() {
 	local port
@@ -469,7 +498,7 @@ configure_firewall() {
 	fi
 }
 
-# Step 7: bootstrap, from the release just verified.
+# Step 8: bootstrap, from the release just verified.
 
 bootstrap_args() {
 	BOOTSTRAP_ARGS=(--panel-domain "$PANEL_DOMAIN" --version "$RELEASE_VERSION")
@@ -490,10 +519,12 @@ run_bootstrap() {
 main() {
 	parse_args "$@"
 	WORK_DIR=$(mktemp -d)
-	trap 'rm -rf "$WORK_DIR"' EXIT
+	# A run that stops before step 5 leaves no compared agent behind.
+	trap 'rm -rf "$WORK_DIR"; rm -f "$AGENT_BIN.zimam-new"' EXIT
 	trap 'printf "Error: the installer stopped at line %s: %s\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
 	{
 		preflight
+		check_release
 		install_packages
 		create_accounts
 		install_agent

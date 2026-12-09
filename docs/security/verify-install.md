@@ -109,14 +109,23 @@ fi
 
 Change `panel.example.com` to your panel's domain, and add the other flags you need from [Install Zimam](../guide/install.md#options).
 
-`--version` makes the installer download that release, not whatever is latest by then. The installer then does its own checks on the release before it installs the agent:
+`--version` makes the installer download that release, not whatever is latest by then. From v0.8.0, after it checks the server and before it installs any package, the installer does its own checks on the release:
 
 - the manifest's signature, with the release keys built into `install.sh`;
 - that the manifest names the key that signed it;
 - that the manifest hasn't expired;
 - the agent binary's SHA-256 against the manifest;
-- that the manifest's version is the one you asked for.
+- that the manifest's version is the one you asked for;
+- on a server that already runs Zimam, that the release isn't older than the installed one, or than the newest one the server has run.
 
-If any check fails, it stops with an `Error:` line and doesn't install the agent. By then it has already installed its packages from Ubuntu (Nginx, Certbot, UFW and the others) and created the `zimam` user.
+For the version comparison it puts the verified agent at `/usr/local/sbin/zimam-agent.zimam-new` and runs it. If any check fails, it stops with an `Error:` line and removes that file. It has installed no package, created no user and changed no firewall rule. If all pass, it prints the release it verified:
+
+```
+==> Release <version>, signed by <key id>, valid until <expiry>
+```
+
+The version and key should be the ones you checked above. Only then does it install its packages from Ubuntu (Nginx, Certbot, UFW and the others), create the `zimam` user and set up the firewall.
+
+The installer of v0.7.1 and older makes the same checks, but only after it has installed its packages from Ubuntu and created the `zimam` user, and it prints no such line.
 
 Last checked against v0.7.1.

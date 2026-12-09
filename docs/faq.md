@@ -10,7 +10,7 @@
 - Root access over SSH.
 - A domain name for the panel, with its DNS already pointing at the server. Ports 80 and 443 must be reachable from the internet, because Let's Encrypt checks the domain over port 80.
 
-Before it changes anything, the installer checks the OS, architecture, root access, that the server is clean, RAM, disk space and SSH ports. It does not check DNS or ports 80 and 443 first. Let's Encrypt tests them when the panel's certificate is requested, and that step fails if they are wrong. See [Install Zimam](guide/install.md).
+Before it changes anything, the installer checks the OS, architecture, root access, that the server is clean, RAM, disk space and SSH ports. From v0.8.0 it also checks the tools it needs to verify the release (`curl`, `openssl`, `python3`, `sha256sum`), then downloads and verifies the release, still before it installs any package. It does not check DNS or ports 80 and 443 first. Let's Encrypt tests them when the panel's certificate is requested, and that step fails if they are wrong. See [Install Zimam](guide/install.md).
 
 ### Can I install it on a server that already runs something?
 
@@ -34,7 +34,7 @@ Run `sudo zimam-agent panel setup-link` over SSH. See [Get a new setup link](gui
 
 ### How do I know the installer is genuine?
 
-The installer checks the release manifest's signature and the agent's SHA-256 before it runs anything it downloaded. You can check the installer and the release yourself first. See [Verify the install](security/verify-install.md).
+The installer checks the release manifest's signature and the agent's SHA-256 before it runs anything it downloaded and, from v0.8.0, before it installs any package. You can check the installer and the release yourself first. See [Verify the install](security/verify-install.md).
 
 ### Is there an uninstall?
 

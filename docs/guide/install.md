@@ -2,7 +2,7 @@
 
 ## What it does
 
-The installer turns a clean Ubuntu 26.04 server into a working Zimam server. You run one command as root. It installs Nginx, Certbot and UFW, creates the `zimam` user, downloads the agent and checks its signature, sets up PHP and the panel with its own HTTPS certificate, and prints a one-time setup link.
+The installer turns a clean Ubuntu 26.04 server into a working Zimam server. You run one command as root. It checks the server, downloads the agent and checks its signature, installs Nginx, Certbot and UFW, creates the `zimam` user, sets up PHP and the panel with its own HTTPS certificate, and prints a one-time setup link.
 
 To check the installer and the release before you run anything, use the [verify-first install](../security/verify-install.md).
 
@@ -50,6 +50,16 @@ Progress goes to the terminal. The last line is the setup link:
 ```
 https://panel.example.com/setup/<token>
 ```
+
+### What the installer verifies first
+
+From v0.8.0, after it checks the server, the installer downloads the release's signed manifest and the agent. It checks the manifest's signature, that it names the key that signed it, that it hasn't expired, and the agent's SHA-256. It checks that the release is the one `--version` asks for. On a server that already runs Zimam, it also checks that the release isn't older than the one installed, or than the newest one the server has run. Then it prints what it verified:
+
+```
+==> Release <version>, signed by <key id>, valid until <expiry>
+```
+
+Before this line, the installer has written only two files: its marker, `/etc/zimam/installer.state`, and the verified agent at `/usr/local/sbin/zimam-agent.zimam-new`, which it runs for the version comparison. It has installed no package, created no user and changed no firewall rule. If a check fails, the installer stops with the reason, removes the staged agent, and this line never prints. The installer needs `curl`, `openssl`, `python3` and `sha256sum` for these checks, and stops with a message naming any that is missing. The installer of v0.7.1 and older makes these checks only after it has installed its packages and created the `zimam` user, and prints no such line.
 
 ### Options
 
@@ -165,6 +175,7 @@ Fix the cause, then run the same install command again. Finished steps are skipp
 | `Zimam supports only Ubuntu 26.04` | Use a clean Ubuntu 26.04 server. |
 | `Zimam supports amd64 or arm64 servers` | Use an amd64 or arm64 server. |
 | `Run the installer as root` | Run it with `sudo`. |
+| `The installer needs … to verify the release` | Install the package the message names, then run the installer again. |
 | `This server isn't clean` | Use a fresh server. The message names the package. |
 | `This server already has a user zimam` | Use a fresh server, or rename that user. |
 | `Zimam needs at least 2 GiB of RAM` | Add memory. |

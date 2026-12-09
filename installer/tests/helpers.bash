@@ -26,6 +26,8 @@ setup_installer() {
 	stub df 'printf "         Avail\n%s\n" $((100 * 1024 ** 3))'
 	stub sshd 'printf "port 22\naddressfamily any\n"'
 	stub systemctl 'exit 0'
+	# Preflight checks that curl exists; main.bats serves the downloads.
+	stub curl 'exit 1'
 }
 
 # stub writes a command that runs body, first on PATH.
@@ -34,9 +36,10 @@ stub() {
 	chmod +x "$STUBS/$1"
 }
 
-# stub_log writes a command that appends its arguments to $T/<name>.log.
+# stub_log writes a command that appends its arguments to $T/<name>.log,
+# and its name to $T/calls.log, which keeps the order of the calls.
 stub_log() {
-	stub "$1" "printf '%s\n' \"\$*\" >>\"\$T/$1.log\""
+	stub "$1" "printf '%s\n' \"\$*\" >>\"\$T/$1.log\"; echo $1 >>\"\$T/calls.log\""
 }
 
 os_release() {
