@@ -1,9 +1,98 @@
 # Settings
 
-This page is being written.
+Every setting you can change in the panel, with its range and its default. A default is what the panel shows until you save a change; the panel never writes a default back on its own.
 
 ## Panel settings
 
+### Settings page
+
+| Setting | Range | Default | Notes |
+| --- | --- | --- | --- |
+| Log retention | 1 to 365 days | 14 | Sent to the agent, which applies it to Zimam's logs. |
+| Audit log retention | 1 to 3650 days | 365 | The audit log has its own retention. |
+| Site log cap | 1 to 100 GiB | 5 GiB | The most one site's logs may take. |
+| Display time zone | Any time zone the server's PHP knows | UTC | Changes only how the panel shows times. The panel keeps storing UTC. |
+| Panel IP allowlist | Up to 100 addresses or CIDR ranges, one per line | Empty (every address may reach the panel) | Saving a change asks for your password. If the list leaves out your own address, the panel asks you to confirm. Include `127.0.0.1`: `zimam-agent panel setup-link` and the upgrade health check request the panel from the server itself. |
+
+The three log settings are one request to the agent. The time zone and the allowlist are kept in the panel only.
+
+### Notifications
+
+The SMTP server that email notifications use. It is empty until you set it.
+
+| Setting | Range | Default |
+| --- | --- | --- |
+| Host | Up to 253 characters | None |
+| Port | 1 to 65535 | 587 |
+| Security | `starttls` or `tls` | `starttls` |
+| Username | Up to 254 characters | None |
+| Password | Up to 254 characters. Kept encrypted. | None |
+| From address | A valid email address, up to 254 characters | None |
+
+### Updates
+
+| Setting | Range | Default |
+| --- | --- | --- |
+| Automatic patch updates | On or off | Off |
+| Window start | `HH:MM`, 24-hour, in the server's time zone | `03:00` |
+| Window length | 1 to 12 hours | 2 |
+
 ## Server settings
+
+### SSH
+
+Until you keep a change, the form shows Ubuntu's defaults, with root login by key only.
+
+| Setting | Range | Default |
+| --- | --- | --- |
+| Password login | On or off | On |
+| Root login | `prohibit-password` or `no` | `prohibit-password` |
+| Ports | 1 to 4 distinct ports, each 1 to 65535, not 80 or 443 | 22 |
+| Maximum authentication tries | 1 to 10 | 6 |
+| Login grace time | 10 to 600 seconds | 120 |
+
+### fail2ban
+
+Each jail has its own settings. The ban and find times are shown in minutes.
+
+| Jail | Enabled | Retries | Find time | Ban time |
+| --- | --- | --- | --- | --- |
+| `sshd` | On | 5 | 10 minutes | 60 minutes |
+| `zimam-panel` | On | 5 | 10 minutes | 60 minutes |
+| `zimam-site-auth` | Off | 10 | 10 minutes | 10 minutes |
+
+| Setting | Range |
+| --- | --- |
+| Retries | 1 to 50 |
+| Find time | 1 to 1440 minutes (60 to 86400 seconds) |
+| Ban time | 1 to 43200 minutes (60 to 2592000 seconds) |
+| Addresses no jail bans | Up to 100 addresses or CIDR ranges, one per line. The form offers your own address until you save. |
+
+### Cloudflare mode
+
+| Setting | Default |
+| --- | --- |
+| Cloudflare mode | Off |
+| Restrict the origin to Cloudflare | Off. It counts only while Cloudflare mode is on. |
+
+### Operating system updates
+
+| Setting | Range | Default |
+| --- | --- | --- |
+| Automatic updates | On or off | Off |
+| Automatic reboot | On or off | Off |
+| Reboot time | `HH:MM`, 24-hour, in the server's time zone | `03:30` |
+
+## Site settings
+
+| Setting | Range | Default |
+| --- | --- | --- |
+| Releases to keep | 1 to 20 | 5 |
+| Queue worker processes | 1 to 10 | 1 |
+| Queue worker memory | 64 to 4096 MB | 512 |
+| Queue connection | 1 to 32 characters: lowercase letters, digits, `_` and `-` | `default` |
+| Backup plan: backups to keep | 1 to 365 | 7 |
+
+The [limits page](limits.md) lists the other bounds, and [Agent commands](commands.md) lists the schema rules for each command (the agent also applies checks a schema cannot express, such as the ban on SSH ports 80 and 443).
 
 Last checked against v0.7.1.

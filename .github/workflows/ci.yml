@@ -89,6 +89,8 @@ jobs:
             echo "$untracked"
             exit 1
           fi
+      - name: commands.md matches the registry
+        run: go run ./tools/docgen && git diff --exit-code -- ../docs/reference/commands.md
   installer:
     # install.sh (design §4) on the Ubuntu it targets: ShellCheck, then the
     # bats tests (D11), both from Ubuntu 26.04's own packages.
