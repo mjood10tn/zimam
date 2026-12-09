@@ -1,11 +1,169 @@
 # Security model
 
-This page is being written.
+Zimam splits a server into parts that trust each other as little as they can. This page says where the boundaries are, what an attacker who gets past one of them can and can't do, which risks are accepted, and every connection Zimam makes from your server.
 
-## Who can do what
+## Who runs what
 
-## Outbound connections
+| Part | Runs as | What it does |
+| --- | --- | --- |
+| Agent (`zimam-agent serve`) | root | The only part with root. It answers a fixed list of commands on a Unix socket, and keeps its state in files under `/var/lib/zimam/`. |
+| Panel | `zimam` | The web interface (Laravel and Filament, on SQLite). It has no sudo. It can only ask the agent. |
+| Site user | `s_<name>`, one per site | Runs the site's PHP, its deploys, queue workers and cron jobs. |
+| Helper (`zimam-agent as-user`) | the site user | Does every file operation inside a site's home, and runs every program a deploy runs. |
+| Installer (`install.sh`) | root | Checks the server, installs the agent from a verified release, then hands over to `zimam-agent bootstrap`. |
 
-## What Zimam stores
+## Trust boundaries
+
+### The agent's socket
+
+- The agent listens on `/run/zimam/agent.sock`, owned by `root:zimam-agent` with mode `0660`. Only the `zimam` user is in the `zimam-agent` group.
+- On each connection the agent reads the caller's user id from the kernel (`SO_PEERCRED`). It accepts only root and `zimam`, and answers nobody else.
+
+### A fixed list of commands
+
+- The panel can ask only for the commands in the agent's list, such as `site.provision` or `cert.issue`. Each command has typed parameters. See [Agent commands](../reference/commands.md).
+- Requests are decoded strictly. Unknown fields, duplicate keys, oversized requests and invalid values are refused, and the refusal is written to the audit log.
+- The panel never sends configuration text, shell commands for root, or package names. The agent builds every file, rule and statement itself from validated fields.
+- Every command that changes the server is written to `/var/log/zimam/audit.log` (mode `0600`). Parameters marked secret are removed first.
+
+### The helper
+
+- The agent never opens a file inside a site's home (`/home/s_<name>`) or the panel's home (`/home/zimam`) as root. The helper does it, running as the user who owns that home.
+- The helper is confined to that home: it opens paths through Go's `os.Root`, so a symlink or `..` can't lead out of it.
+- Root never runs a site's code. Git, Composer and the deploy script run as the site user, through the helper.
+
+### Files root reads
+
+- Every configuration file Zimam writes for root or a root service (Nginx, PHP-FPM, systemd units, cron files, APT sources, sshd, fail2ban and others) is rendered by the agent from its own templates.
+- Each change is staged and tested first, for example with `nginx -t` or `php-fpm -t`. If the test fails, the old files are put back.
+- The commands of queue workers and cron jobs live in scripts inside the site's home, which only the site user runs. Root-owned unit files and cron lines name only those scripts.
+
+### Jobs in their own units
+
+- Every job command runs in its own transient systemd unit, with a memory limit and a time limit. Reads, and three quick commands that change state (`job.cancel`, `change.confirm` and `change.revert`), run inside the agent.
+- Jobs on the same subject, such as one site, never run at the same time.
+
+### Secrets
+
+- Secrets never go into command-line arguments, which every local user can read. They go through standard input or root-only files.
+- The audit log and the panel's record of agent calls remove secret parameters.
+- MySQL and Valkey passwords are made in the panel, shown once, and never stored or queued. A site's `.env` is read from the server when you open it, and the panel doesn't keep it.
+- Backup credentials and encryption keys are kept only in the root-only `/etc/zimam/backup/rclone.conf`.
+- The panel keeps notification tokens, webhook URLs, the SMTP password and each site's webhook secret encrypted with its app key. It keeps only a SHA-256 hash of the deploy token and of setup tokens.
+
+### Panel sign-in
+
+- The admin account is created through a one-time setup link that lasts 60 minutes. The panel stores only its hash.
+- Two-factor authentication is required. Sign-in is throttled.
+- An optional IP allowlist covers every panel page. Only the deploy hooks under `/hooks/` are outside it, because GitHub must reach them.
+- The deploy hooks need either GitHub's HMAC-SHA256 signature or the deploy URL's token. They are throttled.
+
+### Sites from each other
+
+- Each site has its own Linux user, PHP-FPM pool, temporary folder and PHP sessions. Its home has mode `0750` and belongs to the site user.
+- Queue workers run as the site user in a systemd sandbox: the system is read-only, `/tmp` is private, and every other home is hidden. Cron jobs run as the site user through cron, without that sandbox.
+- In MySQL, each site's user has grants only on its own `s_<site>_*` databases and no global privileges. MySQL listens on 127.0.0.1 only, with `local_infile` off.
+- In Valkey, the `default` user is off. Each site's user reaches only its own `s_<site>:` keys and channels. Valkey listens on 127.0.0.1 and ::1 only.
+- Only root may use `crontab` and `at`.
+
+### Releases
+
+- The installer and the agent install only a release whose manifest is signed by a release key they carry, and they check every downloaded file's SHA-256 against it. See [Release signing keys](keys.md).
+- An upgrade never goes to a release older than the newest one the server has run, except the one rollback step the owner asks for.
+
+## What an attacker can do
+
+### A compromised panel
+
+Someone who controls the panel, or code running as the `zimam` user, holds every site's data. Through the agent alone they can:
+
+- read any site's `.env`, including its database and Valkey passwords;
+- run any shell text as any site's user, by deploying with a deploy script of their choice;
+- point backups at a destination of their own, and read the backup encryption keys;
+- change firewall, SSH and fail2ban settings within the fields the agent accepts, and confirm those changes themselves;
+- upgrade to a newer signed release, or roll back one step.
+
+They can't:
+
+- become root, or run anything as root that isn't one of the agent's commands;
+- send configuration text, package names, APT sources or commands for root;
+- remove Zimam's own SSH, HTTP and HTTPS firewall rules, or set `PermitRootLogin yes`;
+- install a release that isn't signed, or go back further than one step.
+
+The panel asks for your password again before destructive actions. That check is in the panel, not in the agent, so it doesn't stop a compromised panel.
+
+### A compromised site
+
+Code that runs as a site's user, such as a hacked PHP application, a worker or a cron job, can do anything that user can do in its own home, its own databases and its own Valkey keys. It can't:
+
+- read another site's home, or reach another site's databases or Valkey keys;
+- connect to the agent's socket;
+- change a file that root reads, or make root run its code;
+- use `crontab` or `at`.
+
+It can see the names of other sites' Valkey keys (not their values). It can use the server's CPU, memory and disk: there is no per-site disk quota.
+
+### A malicious deploy script or dependency
+
+A deploy script, a Composer package or anything else a deploy runs, runs as the site's user, inside the job's unit, with a fixed set of environment variables. It can do whatever that site's code can do. It can't reach root or another site.
+
+That includes reading the site's secrets: its `.env` with the database and Valkey passwords, and the deploy key's private half in `~/.ssh/zimam_deploy`. Outgoing traffic isn't filtered, so it can send them anywhere. Give the deploy key read-only access to the repository, so a stolen key can't push code.
+
+### A compromised backup destination
+
+Every backup is encrypted by rclone `crypt` before it leaves the server, file names and folder names included. The keys are only on the server, in the root-only `rclone.conf`, and wherever you saved them. Whoever controls the destination can:
+
+- see how many backups there are, their sizes and when they were written;
+- delete them or refuse to return them, so that a restore fails.
+
+They can't read the data. A part changed on the destination fails its SHA-256 check when you restore it. An SFTP destination's host key is pinned when you test it, and an S3 endpoint must use `https`.
+
+### A webhook sender
+
+Someone who has a site's deploy URL can start deploys of the head of the site's configured branch, at most 6 a minute. Someone who has its webhook secret can do the same with a signed push, while auto-deploy is on.
+
+A signed push names a commit. The agent deploys it only if the branch contains it and it isn't older than the live commit. The live commit itself is deployed again. Nobody who sends a hook can choose the branch, the deploy script or the commands. Without the secret or the token, requests are refused and throttled.
+
+GitHub's signature has no nonce or timestamp, so a signed push someone captured stays valid. Once a push has started a deploy, the panel refuses the same signed body, or the same delivery id, as a duplicate for at least 24 hours. After that, a replay is accepted again: it can deploy that push's commit once more, if it isn't older than the live commit.
+
+## Accepted risks
+
+- **The panel holds every site.** A compromised panel reaches every site's files, code and secrets (see above). Two-factor authentication, sign-in throttling and the optional IP allowlist are what protect the sites.
+- **`install.sh` is not signed itself.** The install command pipes it from GitHub into `bash`. Everything it downloads after that is checked. To check `install.sh` first, see [Verify the install](verify-install.md).
+- **Release keys can't be revoked online.** A server trusts its release keys until it is upgraded or reinstalled. See [If a key is compromised](keys.md#if-a-key-is-compromised).
+- **Sites share one Valkey.** Each site can see the names of other sites' keys. One Valkey per site is needed before you host sites of different owners.
+- **The deploy URL is logged.** The deploy URL, token included, is written to Nginx's default access log, which only root and the `adm` group can read.
+- **The SMTP host is checked, then resolved again.** The panel refuses a link-local SMTP host when you save it and before each send, but the mailer looks the name up again, so a DNS change between the two isn't caught.
+- **No per-site quotas.** A site can fill the disk or use the CPU and memory other sites need. Queue workers have a memory limit, and each PHP-FPM pool runs at most 5 processes.
+- **Outgoing traffic is not filtered.** Zimam's firewall rules cover incoming traffic only. Site code, deploy scripts, workers and cron jobs can connect anywhere.
+
+More: [Known issues](../known-issues.md).
+
+## What leaves your server
+
+Zimam has no telemetry. It sends no usage data, crash reports or analytics, and the panel loads no fonts, scripts or images from other sites. These are all the connections Zimam's own code makes:
+
+| Destination | When | What for |
+| --- | --- | --- |
+| `github.com`, which sends downloads on to `release-assets.githubusercontent.com` | Install, repair, upgrades, and once a day for the release list | `install.sh`, the manifest, the agent, the panel and the signed `channel.json` |
+| `github.com` over SSH (port 22) | Each deploy | Fetching the site's repository with its deploy key. GitHub's host keys are pinned. |
+| Let's Encrypt (`acme-v02.api.letsencrypt.org`), or the ACME server given with `--acme-server` | Each certificate, and each renewal by Certbot's timer | Certificates for the panel and for sites |
+| Ubuntu's archive, as set in the server's APT sources | Each `apt-get update` (see below), each package Zimam installs from Ubuntu (MySQL, Valkey, fail2ban, Git and others), and, while they are on, the daily automatic security updates | Ubuntu's packages |
+| `packages.sury.org` | Each `apt-get update`, each PHP install or update, and a weekly download of its key | PHP packages. Its key's fingerprint is pinned. |
+| `deb.nodesource.com` | Only after you install Node.js: each `apt-get update`, each Node.js install or update, and a weekly download of its key | Node.js packages. Its key's fingerprint is pinned. |
+| `getcomposer.org` | A deploy that runs Composer, when the pinned version isn't on the server yet | Composer 2.11.2, checked against a pinned SHA-256 |
+| The package sources in the site's `composer.json` (Packagist and GitHub by default) | Each deploy that runs Composer | The site's dependencies, fetched by Composer as the site user |
+| `downloads.rclone.org` | The first backup command that needs rclone | rclone 1.76.0, checked against pinned SHA-256 values |
+| `www.cloudflare.com` | Only in Cloudflare mode, weekly | Cloudflare's address ranges |
+| Your backup destinations | Backups, tests and restores | Encrypted backups, to the S3 endpoint or SFTP server you added |
+| `api.telegram.org`, `hooks.slack.com`, `discord.com` or `discordapp.com`, or your SMTP server | When a notification is sent | Notifications to the channels you added |
+
+`apt-get update` asks every APT source on the server for its package lists, so Ubuntu's archive, sury and, once Node.js is installed, NodeSource are asked together. It runs during the install, before each package Zimam installs, when you install updates from the panel, after each weekly key download, and once a day while automatic security updates are on, which is the default on a new install.
+
+DNS lookups go to the server's own resolver. Services that come with Ubuntu, such as time sync, keep their own defaults. Your site code, deploy scripts, workers and cron jobs make whatever connections you write.
+
+## Reporting a vulnerability
+
+Don't report a security problem in a public issue. Follow the [security policy](https://github.com/mjood10tn/zimam/blob/master/SECURITY.md) to report it privately on GitHub.
 
 Last checked against v0.7.1.
