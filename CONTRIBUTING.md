@@ -44,7 +44,7 @@ End-to-end runs install Zimam in an LXD container or on a real server. See [e2e/
 
 - Use [Conventional Commits](https://www.conventionalcommits.org/) with a scope, for example `fix(panel): show the right backup size`.
 - Keep a pull request to one change, and say what it does and why.
-- A pull request needs the required checks green: `agent`, `contract`, `configcheck`, `panel`, `installer` and `e2e`.
+- A pull request needs the required checks green: `agent`, `contract`, `configcheck`, `panel`, `installer`, `e2e`, `deps` and `docs`.
 - Add or update tests and docs with the change.
 
 ## Security issues

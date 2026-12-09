@@ -273,7 +273,7 @@ cd panel && php artisan test
 
 ### Checks
 
-Every pull request must pass the `agent`, `contract`, `configcheck`, `panel`, `installer` and `e2e` checks.
+Every pull request must pass the `agent`, `contract`, `configcheck`, `panel`, `installer`, `e2e`, `deps` and `docs` checks.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for how to contribute.
 
