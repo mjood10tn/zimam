@@ -49,7 +49,7 @@ End-to-end runs install Zimam in an LXD container or on a real server. See [e2e/
 
 ## Security issues
 
-Don't open an issue for a vulnerability. Report it privately at <https://github.com/mjood10tn/zimam/security/advisories/new>.
+Don't open an issue for a vulnerability. Report it privately. See [SECURITY.md](SECURITY.md).
 
 ## License
 

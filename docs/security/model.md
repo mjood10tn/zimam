@@ -164,6 +164,6 @@ DNS lookups go to the server's own resolver. Services that come with Ubuntu, suc
 
 ## Reporting a vulnerability
 
-Don't report a security problem in a public issue. Follow the [security policy](https://github.com/mjood10tn/zimam/blob/master/SECURITY.md) to report it privately on GitHub.
+Don't report a security problem in a public issue. Follow the [security policy](../../SECURITY.md) to report it privately on GitHub.
 
 Last checked against v0.7.1.
