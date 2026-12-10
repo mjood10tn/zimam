@@ -137,6 +137,6 @@ If you are stuck, ask on [GitHub Discussions](https://github.com/mjood10tn/zimam
 - what you did, and what you expected;
 - the job's error and log, or the lines from **Zimam agent and jobs**.
 
-Remove passwords, tokens, keys and setup links from anything you paste. Don't report a security problem in a public issue. Use the private form at [GitHub security advisories](https://github.com/mjood10tn/zimam/security/advisories/new).
+Remove passwords, tokens, keys and setup links from anything you paste. Don't report a security problem in a public issue. Follow the [security policy](../../SECURITY.md), or use the [private report form](https://github.com/mjood10tn/zimam/security/advisories/new).
 
 Last checked against v0.7.1.

@@ -113,7 +113,7 @@ See [Ask for help](guide/troubleshooting.md#ask-for-help).
 
 ### How do I report a security problem?
 
-Privately, not in a public issue. See [Ask for help](guide/troubleshooting.md#ask-for-help).
+Privately, not in a public issue. Follow the [security policy](../SECURITY.md).
 
 ### Can I help?
 

@@ -196,7 +196,7 @@ Zimam is built on the assumption that the web panel is the part most likely to b
 - **Signed upgrades only.** An upgrade, whether from the panel, over SSH or by automatic patch, checks the release against a signed channel index, the release keys the agent carries and the oldest release the server may move from, and checks every file's SHA-256 before it installs anything.
 - **Tested on every change.** Each commit runs the agent's golden-file and fuzz tests, then a full end-to-end install on Ubuntu 26.04. That run includes a suite of root-escalation probes, which must all be refused and must leave the system unchanged. Before each release the same suite runs on real amd64 and arm64 servers.
 
-Found a security issue? Please report it privately through [GitHub's security advisories](https://github.com/mjood10tn/zimam/security/advisories/new), not in a public issue.
+Found a security issue? Please report it privately, not in a public issue. See the [security policy](SECURITY.md).
 
 ## Not yet
 
@@ -273,7 +273,7 @@ cd panel && php artisan test
 
 ### Checks
 
-Every pull request must pass the `agent`, `contract`, `configcheck`, `panel`, `installer` and `e2e` checks.
+Every pull request must pass the `agent`, `contract`, `configcheck`, `panel`, `installer`, `e2e`, `deps` and `docs` checks.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for how to contribute.
 
