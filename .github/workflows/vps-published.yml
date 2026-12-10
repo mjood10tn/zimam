@@ -1,0 +1,170 @@
+name: vps-published
+
+# Installs a published release on a real server by the command the README
+# gives (R08-D10): curl -fsSL .../releases/download/<tag>/install.sh | bash,
+# or .../releases/latest/download/install.sh. One fresh Hetzner Cloud server
+# per architecture, Let's Encrypt staging, UFW on, names from sslip.io, as
+# in vps.yml. It runs only when started by hand, and it checks what
+# e2e/scripts/install-published.sh checks: the release's assets verify, the
+# banner (from 0.8.0), zimam-agent version, /up over HTTPS, setup with 2FA
+# and a static site. HCLOUD_TOKEN reaches only the create and delete jobs,
+# which check the repository out fresh, set nothing up and run no package
+# code. The test job makes its own SSH key pair before any package code runs
+# and hands create only the public key; create hands back only the server's
+# addresses and host keys (OQ16, e2e/vps/handoff.sh). The repository is
+# public, so no artifact holds a private key, a Playwright trace or a setup
+# link, and the logs are kept a day (R08-D11, OQ17). See e2e/vps/README.md.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release tag, such as v0.8.0-rc.1, or latest
+        type: string
+        required: true
+      version:
+        description: The version it must install, such as 0.8.0. Required for latest, which is only ever a full release (run an rc by its tag); for a tag it must be the tag's version
+        type: string
+        required: false
+        default: ''
+      keep_server:
+        description: Leave the servers for the sweep instead of deleting them (to test vps-sweep.yml)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  # SHA-256 of https://letsencrypt.org/certs/staging/letsencrypt-stg-root-x1.pem
+  # and -x2.pem, checked on 2026-11-08; the test clients trust only these.
+  STAGING_ROOT_SHA256: |
+    3a5e1171e5f5c2d41522d438f225602e4236a68fb29c32399a95921a4ae80e73
+    497c36c1b50c0daff30870d5908c9b97af29223d5510c5e6c24957d0cc502fb8
+
+jobs:
+  create:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    runs-on: ubuntu-26.04
+    # handoff.sh waits up to 20 minutes for the test job's key, then create.sh
+    # up to about 18 (SSH 5, sslip.io 8, the API and the roots).
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    env:
+      E2E_GOARCH: ${{ matrix.arch }}
+      E2E_VPS_TAG: ${{ github.run_id }}-${{ github.run_attempt }}-published-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: work directory
+        run: echo "E2E_WORK=$RUNNER_TEMP/zimam-e2e" >>"$GITHUB_ENV"
+      - name: wait for the test job's public key
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash e2e/vps/handoff.sh "vps-pubkey-$E2E_VPS_TAG" "$E2E_WORK/pubkey.zip"
+      - name: create the server with that key, wait for SSH and sslip.io
+        env:
+          HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
+          VPS_OWNER_SSH_PUBKEY: ${{ inputs.keep_server && vars.VPS_OWNER_SSH_PUBKEY || '' }}
+        run: bash e2e/vps/create.sh "$E2E_WORK/pubkey.zip"
+      # The server's addresses and host keys, for the test job; nothing in
+      # it opens the server.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vps-server-${{ env.E2E_VPS_TAG }}
+          path: ${{ runner.temp }}/zimam-e2e/access/
+          retention-days: 1
+          if-no-files-found: error
+
+  # Runs beside create, not after it: the two hand each other the key and
+  # the server through handoff.sh.
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    env:
+      E2E_GOARCH: ${{ matrix.arch }}
+      E2E_VPS_TAG: ${{ github.run_id }}-${{ github.run_attempt }}-published-${{ matrix.arch }}
+    steps:
+      # This job's own key pair for the server, made before any package code
+      # runs here. Only the public key leaves the runner, for create (OQ16).
+      - name: work directory and this job's SSH key
+        run: |
+          echo "E2E_WORK=$RUNNER_TEMP/zimam-e2e" >>"$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/zimam-e2e/ssh"
+          ssh-keygen -q -t ed25519 -N '' -C '' -f "$RUNNER_TEMP/zimam-e2e/ssh/id_ed25519"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vps-pubkey-${{ env.E2E_VPS_TAG }}
+          path: ${{ runner.temp }}/zimam-e2e/ssh/id_ed25519.pub
+          retention-days: 1
+          if-no-files-found: error
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: wait for the server create makes with that key
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash e2e/vps/handoff.sh "vps-server-$E2E_VPS_TAG" "$E2E_WORK/server.zip"
+      - name: reach the server create made
+        run: bash e2e/vps/attach.sh >>"$GITHUB_ENV"
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: agent/go.sum
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: e2e/browser/package-lock.json
+      # The inputs reach the script as environment variables only; the
+      # script checks their form.
+      - name: install the published release by its documented command, and check it
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          E2E_EXPECT_VERSION: ${{ inputs.version }}
+        run: bash e2e/scripts/install-published.sh "$RELEASE_TAG"
+      - name: collect logs
+        if: failure()
+        run: bash e2e/scripts/collect-logs.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: vps-published-logs-${{ matrix.arch }}
+          path: ${{ runner.temp }}/zimam-e2e/logs
+          retention-days: 1
+
+  # Runs whatever create and test did, failed or cancelled included, so a
+  # half-created server goes too; keep_server leaves them for vps-sweep.yml.
+  delete:
+    needs: [create, test]
+    if: always() && !inputs.keep_server
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      E2E_VPS_TAG: ${{ github.run_id }}-${{ github.run_attempt }}-published-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: delete the server
+        env:
+          HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
+        run: bash e2e/vps/destroy.sh

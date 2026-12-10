@@ -110,6 +110,10 @@ jobs:
             bats installer/tests'
       - name: vps.yml's key handoff, key reader and log collection (e2e/vps/tests)
         run: for t in e2e/vps/tests/*.sh; do bash "$t"; done
+      - name: workflow guard (R08-D11), its fixture tests, then .github/workflows
+        run: |
+          bash .github/scripts/workflow-guard-test.sh
+          bash .github/scripts/workflow-guard.sh
   docs:
     # The tracked public docs (R08-D2 (a)): links, anchors and the leak
     # guard. The Go half of the docs checks runs in the agent job.

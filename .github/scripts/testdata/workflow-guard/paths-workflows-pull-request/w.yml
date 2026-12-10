@@ -1,0 +1,9 @@
+name: fixture
+on:
+  pull_request:
+    paths: ['.github/workflows/**']
+jobs:
+  j:
+    runs-on: ubuntu-26.04
+    steps:
+      - run: echo hi

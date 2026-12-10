@@ -50,6 +50,17 @@ The server's root login takes the key its `vps` job made, plus the owner's key b
 
 `VPS_OWNER_SSH_PUBKEY` (optional) is a repository variable, not a secret: your own SSH public key. When it is set and a run is started with **keep_server**, `hcloud.py` adds it to the servers through cloud-init (`ssh_authorized_keys`), so you can log in as root until the sweep deletes them. It is never a Hetzner SSH key: parallel `create` jobs would collide on its fingerprint, and `destroy.sh` and `sweep.sh` delete every key labelled `zimam-vps`.
 
+## A published release
+
+`.github/workflows/vps-published.yml` installs a release that is already on GitHub, by the command the README gives, on one fresh server per architecture. It runs only when started by hand (Actions → vps-published → Run workflow), and it costs the same as a `vps.yml` run with no upgrades. Inputs:
+- `tag`: a release tag such as `v0.8.0-rc.1`, or `latest`. `latest` only resolves to a full release, never a pre-release, so run an rc by its tag.
+- `version`: the version it must install, such as `0.8.0`. Required for `latest`. For a tag it must be that tag's version, or left empty.
+- `keep_server`: as in `vps.yml`.
+
+Three jobs: `create` and `test` for each architecture, and `delete`. They work as in `vps.yml`: `test` makes its own SSH key and hands `create` only the public key, `create` hands back the server's addresses and host keys, only `create` and `delete` see `HCLOUD_TOKEN`, and `delete` runs whatever happened. The servers are labelled `zimam-vps=<run>-<attempt>-published-<arch>`, so `vps-sweep.yml` deletes any that a dead run leaves. The test names are under sslip.io, and the installer runs against Let's Encrypt staging with UFW on.
+
+The `test` job runs `e2e/scripts/install-published.sh` (`e2e/README.md`, "A published release") against the server, with the tag and the version as environment variables. A failed run uploads `vps-published-logs-<arch>`, kept a day, with no Playwright traces and no setup links, as for `vps.yml`. The job log never shows a setup link either: the script never prints the installer's stdout, which holds it (only its last line, token hidden, if the installer fails), and prints its stderr, banner included, with any token hidden.
+
 ## Tests
 
 `tests/handoff.sh` (against a stub API), `tests/pubkey.sh` (the key reader) and `tests/collect-logs.sh` (the logs on a VPS and in LXD) need no server. `ci.yml`'s `installer` job runs them in one step.

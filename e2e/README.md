@@ -164,6 +164,34 @@ On an Ubuntu host with LXD, or one where `snap install lxd` works (a VM is fine)
 
 A second run on a host that already runs one shares nothing with it when these are set (`scripts/common.sh`; the defaults are what CI uses): `E2E_WORK`, `E2E_CONTAINER`, `E2E_PORT` (the release server), `E2E_PEBBLE_PORT`, `E2E_PEBBLE_MGMT_PORT`, `E2E_DNS_PORT` and `E2E_CHALL_PORT` (Pebble and challtestsrv), `E2E_UNIT` (the host units are `$E2E_UNIT-pebble`, `-challtestsrv` and `-www`), `E2E_PROFILE` (the LXD profile `up.sh` writes and `down.sh` deletes, unless it is the default `zimam-e2e`) and `E2E_NSS_NICK` (the name Chromium's NSS database keeps the run's root under).
 
+## A published release
+
+`scripts/install-published.sh <tag|latest>` installs a release that is already on GitHub, by the command the README gives. It does not build or serve anything, so it skips `build.sh` and `serve-release.sh`. Run `up.sh` first, and `down.sh` after.
+
+```bash
+scripts/install-published.sh v0.7.1
+E2E_EXPECT_VERSION=0.8.0 scripts/install-published.sh latest
+```
+
+- A tag runs `curl -fsSL https://github.com/mjood10tn/zimam/releases/download/<tag>/install.sh | bash -s -- --version <version> …`.
+- `latest` runs `…/releases/latest/download/install.sh` with no `--version`. `E2E_EXPECT_VERSION` is then required: it is the version the run must end up with.
+- With no flags it uses the same ones as `install.sh` above (Pebble in LXD, Let's Encrypt staging on a VPS). Flags you give (`--acme-server`, `--acme-ca-bundle`, `--skip-firewall`) replace all of those, so give every one you need. In LXD, `--skip-firewall` alone drops Pebble.
+- `latest` means the newest full release. A pre-release such as `v0.8.0-rc.1` is installed by its tag.
+- In LXD it refuses the defaults that name `zimam-e2e`. Set `E2E_CONTAINER`, `E2E_WORK`, `E2E_UNIT`, `E2E_PROFILE` and `E2E_NSS_NICK` (the name of the run's root in Chromium's shared NSS database), and the ports (`scripts/common.sh`), so it shares nothing with a run that exists.
+
+It checks, in order:
+1. The release's assets verify. It downloads every file the manifest lists, plus the manifest, the channel and their signatures, and runs `release verify -keys release/keys` on the folder (`$E2E_WORK/published`).
+2. The installer exits 0 and its last line is a setup link. Its output goes to `install.out`, `install.err` and `install.status`, as `install.sh` leaves them, so `browser.sh` and `collect-logs.sh` work unchanged. `install.out` holds the setup link and is never printed, except its last line, with the token hidden, when the installer fails. `install.err`, which holds the banner, is printed whole with any setup link hidden.
+3. From 0.8.0, `install.err` has the line `==> Release <version>, signed by zimam-2027, valid until <expiry>`. Older releases print no banner, so none is required.
+4. `zimam-agent version` reports the version.
+5. Setup and 2FA pass in Chromium (`--project setup`).
+6. `https://panel.<domain>/up` answers 200 over HTTPS.
+7. A static site, `up-static`, provisioned through `probeclient`, answers 200.
+
+The server runs the published release's panel and agent, while the browser specs and `probeclient` come from the tree you run this in. A spec that changed since the release can fail on that difference.
+
+`.github/workflows/vps-published.yml` runs the same script on real servers (`vps/README.md`).
+
 ## What it relies on
 
 - Pebble v2.10.1 and `pebble-challtestsrv`, pinned by SHA-256 in `up.sh`. Pebble's API certificate comes from a CA made on each run; its issuing root changes on every start, so `browser.sh` fetches it each time.
