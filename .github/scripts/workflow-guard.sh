@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # workflow-guard.sh keeps secrets away from untrusted triggers (R08-D11).
-# A workflow that runs on pull_request, pull_request_target, workflow_run or
-# issue_comment runs code a stranger can influence, so it must hold no secret.
+# A workflow that an outsider can start, by a pull request, an issue, a
+# discussion, a fork, a star or a wiki edit, must hold no secret. EVENTS below
+# lists those events; workflow_run is one because it can follow such a run.
 # Every *.yml and *.yaml in the directory (default .github/workflows) is
 # checked, and a file fails if its top-level `on` block has an untrusted
 # trigger and the file also holds a secret.
@@ -9,7 +10,7 @@
 # Untrusted trigger, read from the `on` block only (the column-0 key on, "on",
 # 'on' or true, up to the next top-level mapping key; nothing in it is cut, so
 # comments and quoted text count too):
-#   - one of the four events, as a whole word, in any YAML spelling;
+#   - one of EVENTS, as a whole word, in any YAML spelling;
 #   - a YAML alias (*name) or a merge key (<<:), which hide the events;
 #   - a backslash, which can spell an event by escapes.
 # A file with no top-level `on` fails.
@@ -38,7 +39,8 @@
 set -Eeuo pipefail
 
 dir=${1:-.github/workflows}
-EVENTS=(pull_request pull_request_target workflow_run issue_comment)
+EVENTS=(pull_request pull_request_target pull_request_review pull_request_review_comment
+	workflow_run issue_comment issues discussion discussion_comment fork watch gollum)
 q="[\"']"
 # The top-level key of the `on` block: on, "on", 'on', or true (YAML 1.1).
 ON_KEY="^(${q}on${q}|on|true)[[:space:]]*:"
