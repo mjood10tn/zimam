@@ -53,6 +53,16 @@ fails pull-request-target-only "'pull_request_target' trigger"
 fails quoted-on "'pull_request' trigger"
 fails no-on "no top-level 'on'"
 
+# Every untrusted event, each put into the scalar-issue-comment fixture.
+mkdir "$t/event"
+for ev in pull_request pull_request_target pull_request_review pull_request_review_comment \
+	workflow_run issue_comment issues discussion discussion_comment fork watch gollum; do
+	sed "s/^on: issue_comment\$/on: $ev/" "$data/scalar-issue-comment/w.yml" >"$t/event/w.yml"
+	if run "$t/event"; then fail "event $ev: expected a failure"; fi
+	grep -qF -- "'$ev' trigger" "$out" || fail "event $ev: no message naming it"
+	printf 'ok    event %s\n' "$ev"
+done
+
 # Other ways to hold a secret.
 fails secret-in-comment 'secrets.X'
 fails secrets-star 'secrets.*'
