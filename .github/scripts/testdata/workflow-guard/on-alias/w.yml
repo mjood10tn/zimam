@@ -1,0 +1,11 @@
+name: fixture
+events: &ev
+  pull_request:
+on: *ev
+jobs:
+  j:
+    runs-on: ubuntu-26.04
+    steps:
+      - run: echo "$K"
+        env:
+          K: ${{ secrets.DEPLOY_KEY }}

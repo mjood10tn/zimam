@@ -1,0 +1,8 @@
+name: fixture
+on:
+  pull_request:
+jobs:
+  call:
+    uses: owner/repo/x.yml@v1
+    secrets:
+      inherit

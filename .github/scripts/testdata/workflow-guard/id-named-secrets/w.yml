@@ -1,0 +1,15 @@
+name: fixture
+on: pull_request
+jobs:
+  j:
+    runs-on: ubuntu-26.04
+    steps:
+      - id: secrets
+        run: echo "x=1" >>"$GITHUB_OUTPUT"
+      - id: no-secrets
+        run: echo "x=1" >>"$GITHUB_OUTPUT"
+      - run: echo "$A $B $C"
+        env:
+          A: ${{ steps.secrets.outputs.x }}
+          B: ${{ steps.secrets['outputs'].x }}
+          C: ${{ steps.no-secrets.outputs.x }}

@@ -1,0 +1,7 @@
+name: fixture
+on:
+  pull_request:
+jobs:
+  call:
+    uses: ./.github/workflows/vps.yml
+    secrets: inherit

@@ -1,0 +1,13 @@
+name: fixture
+on:
+  push:
+  workflow_dispatch:
+  schedule:
+    - cron: '*/5 * * * *'
+jobs:
+  j:
+    runs-on: ubuntu-26.04
+    steps:
+      - run: echo "$K"
+        env:
+          K: ${{ secrets.DEPLOY_KEY }}

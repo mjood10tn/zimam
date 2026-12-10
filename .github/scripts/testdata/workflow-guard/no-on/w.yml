@@ -1,0 +1,6 @@
+name: fixture
+jobs:
+  j:
+    runs-on: ubuntu-26.04
+    steps:
+      - run: echo hi
