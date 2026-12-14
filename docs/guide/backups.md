@@ -89,6 +89,8 @@ On a run that succeeded, press **Restore**:
 
 To replace an existing database, press **Restore over…**. Pick the part and the **Database to replace**, confirm with your panel password, and press **Replace the database**. Everything in that database is replaced. This cannot be undone.
 
+A database backup that holds views, triggers, stored routines or events doesn't restore. A restore into a new database then leaves nothing behind, but a restore over an existing database may leave it partly replaced, so restore into a new name first.
+
 Follow a restore on the site's **Backups** tab. It lists the plans that include the site, their runs, and its recent restores. The panel's own database cannot be restored from the panel in this version.
 
 ## What Zimam changes on the server

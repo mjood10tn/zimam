@@ -149,7 +149,7 @@ func dbCreate(ctx context.Context, j *jobs.Context, p contract.Params) (any, err
 		}
 		return fmt.Errorf("%w. %s", cause, extra)
 	}
-	if err := clearStaleGrants(ctx, d, db); err != nil {
+	if err := clearStaleGrants(ctx, d, params.Site, db); err != nil {
 		if created {
 			return nil, undo(err, false)
 		}
