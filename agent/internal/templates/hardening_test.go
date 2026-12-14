@@ -85,11 +85,14 @@ func TestHSTSAndBasicAuthOnlyOverHTTPS(t *testing.T) {
 }
 
 // sury's own packages other than php* (libgd3, libpcre3 and the like) never
-// replace Ubuntu's: they get priority 100, under the default 500.
+// replace Ubuntu's: they get priority 100, under the default 500. The one
+// exception is the libpcre2 family, which sury's PHP needs newer than
+// Ubuntu's: priority 600, above 500.
 func TestSuryPinNarrowed(t *testing.T) {
 	pin := renderS(t, "apt/zimam-sury.pref", SuryRepo{URL: "https://packages.sury.org/php/", Host: "packages.sury.org"})
 	for _, stanza := range []string{
 		"Package: php*\nPin: origin \"packages.sury.org\"\nPin-Priority: 900\n",
+		"Package: libpcre2-*\nPin: origin \"packages.sury.org\"\nPin-Priority: 600\n",
 		"Package: *\nPin: origin \"packages.sury.org\"\nPin-Priority: 100\n",
 	} {
 		if !strings.Contains(pin, stanza) {
