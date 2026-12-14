@@ -118,6 +118,7 @@ has_steps() {
 
 # 1. The previous release.
 E2E_DIST=$prev/dist bash "$E2E_ROOT/e2e/scripts/serve-release.sh"
+pin_old_sury
 bash "$E2E_ROOT/e2e/scripts/install.sh" || die "FAIL previous: the installer for $old exited $(cat "$E2E_WORK/install.status")"
 last=$(tail -n 1 "$E2E_WORK/install.out")
 [[ $last =~ $E2E_SETUP_LINK ]] || die "FAIL previous: the installer's last line isn't a setup link: $(hide_setup_links "$last")"

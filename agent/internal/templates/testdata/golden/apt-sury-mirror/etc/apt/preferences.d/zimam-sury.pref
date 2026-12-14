@@ -4,6 +4,16 @@ Package: php*
 Pin: origin "mirror.example.com"
 Pin-Priority: 900
 
+# The one exception: sury's PHP builds need a newer libpcre2 than Ubuntu
+# ships (php8.5-cli wants libpcre2-8-0 >= 10.47, Ubuntu 26.04 has 10.46).
+# Priority 600 beats Ubuntu's 500, so apt takes sury's copy. The whole
+# libpcre2 family is named because its packages must stay at one version.
+# Its fixes then come from sury, not Ubuntu: "All updates" installs them,
+# Ubuntu's automatic security updates don't.
+Package: libpcre2-*
+Pin: origin "mirror.example.com"
+Pin-Priority: 600
+
 # sury's other packages (libgd3, libpcre3, ...) never replace Ubuntu's.
 Package: *
 Pin: origin "mirror.example.com"
