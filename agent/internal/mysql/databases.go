@@ -147,16 +147,27 @@ func DatabaseObjects(name contract.DatabaseName) Statement {
 // ObjectCount is how many tables, views, routines and events the database
 // holds; 0 for an empty database and for one that doesn't exist.
 func ObjectCount(ctx context.Context, d sysexec.Deps, name contract.DatabaseName) (int64, error) {
-	rows, err := Exec(ctx, d, DatabaseObjects(name))
+	return count(ctx, d, DatabaseObjects(name))
+}
+
+// RestoreUserObjectCount is how many views, routines, triggers and events
+// in the database the site's restore account defined.
+func RestoreUserObjectCount(ctx context.Context, d sysexec.Deps, site contract.SiteName, name contract.DatabaseName) (int64, error) {
+	return count(ctx, d, RestoreUserObjects(site, name))
+}
+
+// count runs a statement that selects one number.
+func count(ctx context.Context, d sysexec.Deps, st Statement) (int64, error) {
+	rows, err := Exec(ctx, d, st)
 	if err != nil {
 		return 0, err
 	}
 	if len(rows) != 1 || len(rows[0]) != 1 {
-		return 0, fmt.Errorf("MySQL answered %v to the query for a database's objects", rows)
+		return 0, fmt.Errorf("MySQL answered %v to the query to %s", rows, st.kind)
 	}
 	n, err := strconv.ParseInt(rows[0][0], 10, 64)
 	if err != nil || n < 0 {
-		return 0, fmt.Errorf("MySQL answered %q to the query for a database's objects", rows[0][0])
+		return 0, fmt.Errorf("MySQL answered %q to the query to %s", rows[0][0], st.kind)
 	}
 	return n, nil
 }

@@ -69,6 +69,31 @@ func TestTakeoverRevokesAnotherSitesLeftoverGrant(t *testing.T) {
 	}
 }
 
+// The site's own restore account, left with a grant by a restore stopped
+// before its cleanup, is dropped and the create goes on. Another site's
+// restore account is a foreign grant.
+func TestCreateDropsTheSitesLeftoverRestoreAccount(t *testing.T) {
+	e := takeoverEnv(t, batchRow("zimam_r_blog", "localhost", `s\_blog\_a`)+batchRowOfKind("routine", "zimam_r_blog", "localhost", "s_blog_a"))
+	e.answer("", "") // the restore account's drop
+	e.answer("", "") // the grantee query again: nobody
+	e.answer("", "") // the site's own grant
+	if _, err := e.job(t, "db.create", create("blog", "s_blog_a")); err != nil {
+		t.Fatal(err)
+	}
+	got := e.sql()
+	prefixes(t, got, "CREATE DATABASE", "SELECT (SELECT COUNT(*)", "SET SESSION sql_mode", "DROP USER IF EXISTS", "SET SESSION sql_mode", "GRANT ALL PRIVILEGES ON `s")
+	if got[3] != "DROP USER IF EXISTS 'zimam_r_blog'@'localhost';" {
+		t.Errorf("drop = %s", got[3])
+	}
+
+	e = takeoverEnv(t, batchRow("zimam_r_shop", "localhost", `s\_blog\_a`))
+	e.answer("", "")
+	_, err := e.job(t, "db.create", create("blog", "s_blog_a"))
+	if ae := wantCode(t, err, contract.ErrConflict); !strings.Contains(ae.Message, "zimam_r_shop") {
+		t.Errorf("message %q", ae.Message)
+	}
+}
+
 // A grant written with the name as it is has a row the escaped REVOKE would
 // not match, so it is revoked as written.
 func TestTakeoverRevokesAGrantWrittenWithTheNameAsItIs(t *testing.T) {

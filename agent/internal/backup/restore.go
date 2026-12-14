@@ -250,23 +250,29 @@ func fetch(ctx context.Context, d sysexec.Deps, dest contract.DestinationID, pla
 	return f, done, nil
 }
 
-// restoreDatabase pipes the dump into mysql as root. A new database is
-// made first and dropped again when the restore fails; an existing one is
-// left as MySQL leaves it.
+// restoreDatabase loads the dump into the database as the site's restore
+// account (loadDump). A new database is made first and dropped again when
+// the restore fails; an existing one is left as MySQL leaves it. A restore
+// account an earlier restore left is dropped before the create, whose
+// grant check would refuse a database it holds a grant on.
 func restoreDatabase(ctx context.Context, d sysexec.Deps, env RestoreEnv, spool io.Reader, p *contract.BackupRestoreParams) error {
+	if _, err := mysql.Exec(ctx, d, mysql.DropRestoreUser(p.Site)); mysql.IsDown(err) {
+		return conflict("MySQL isn't running. Start it and try again.")
+	} else if err != nil {
+		return err
+	}
 	if !p.Overwrite {
 		if err := env.Create(ctx, p.Database); err != nil {
 			return err
 		}
 	}
-	zr, err := gzip.NewReader(spool)
-	if err == nil {
-		d.Logf("Restoring %s into %s", p.Part, p.Database)
-		_, err = d.Run.Run(ctx, sysexec.Cmd{Path: mysqlPath, Args: []string{"--protocol=socket", "--user=root", string(p.Database)}, Stdin: zr})
-	}
+	loaded, err := loadDump(ctx, d, spool, p)
 	if err == nil {
 		d.Logf("Restored %s into %s", p.Part, p.Database)
 		return nil
+	}
+	if p.Overwrite && loaded {
+		return fmt.Errorf("restored %s into %s, but %w", p.Part, p.Database, err)
 	}
 	if p.Overwrite {
 		return fmt.Errorf("restoring into %s failed; it may hold part of the backup: %w", p.Database, err)
@@ -277,7 +283,70 @@ func restoreDatabase(ctx context.Context, d sysexec.Deps, env RestoreEnv, spool 
 		return fmt.Errorf("restoring into %s failed: %w; dropping it again failed too, drop it with db.drop: %v", p.Database, err, derr)
 	}
 	d.Logf("Dropped the new database %s again", p.Database)
-	return fmt.Errorf("restoring into %s failed, and the new database was dropped: %w", p.Database, err)
+	return fmt.Errorf("restoring into %s failed, and the new database was dropped, so nothing was kept: %w", p.Database, err)
+}
+
+// restoreClientArgs run the client as the site's restore account with its
+// own commands off, so the dump is read as SQL only: --binary-mode keeps
+// only DELIMITER and \C (mysqldump's routines and triggers need DELIMITER),
+// --commands=OFF and --system-command=OFF turn client commands and \! off
+// as well, and --local-infile=0 refuses LOAD DATA LOCAL.
+func restoreClientArgs(site contract.SiteName, db contract.DatabaseName) []string {
+	return []string{"--protocol=socket", "--user=" + mysql.RestoreUser(site), "--binary-mode", "--commands=OFF",
+		"--system-command=OFF", "--local-infile=0", string(db)}
+}
+
+// loadDump pipes the dump into the client as the site's restore account,
+// which holds privileges on the one database only and is dropped again
+// afterwards, whatever happened. loaded reports that the client ran the
+// whole dump; an error with it is about what the database holds.
+func loadDump(ctx context.Context, d sysexec.Deps, spool io.Reader, p *contract.BackupRestoreParams) (loaded bool, err error) {
+	defer func() {
+		uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+		defer cancel()
+		if _, err := mysql.Exec(uctx, d, mysql.DropRestoreUser(p.Site)); err != nil {
+			d.Logf("Could not drop the restore account %s (only root can log in as it); site %s's next restore or destroy drops it: %v", mysql.RestoreUser(p.Site), p.Site, err)
+		}
+	}()
+	if _, err := mysql.Exec(ctx, d, mysql.CreateRestoreUser(p.Site), mysql.GrantRestore(p.Site, p.Database)); err != nil {
+		return false, err
+	}
+	zr, err := gzip.NewReader(spool)
+	if err != nil {
+		return false, err
+	}
+	d.Logf("Restoring %s into %s as %s, an account limited to that database", p.Part, p.Database, mysql.RestoreUser(p.Site))
+	_, err = d.Run.Run(ctx, sysexec.Cmd{Path: mysqlPath, Args: restoreClientArgs(p.Site, p.Database), Stdin: zr})
+	var exit *sysexec.ExitError
+	if errors.As(err, &exit) && bytes.Contains(exit.Stderr, []byte("SET_ANY_DEFINER")) {
+		err = fmt.Errorf("the backup holds views, triggers, routines or events defined by another MySQL account, which a restore doesn't recreate: %w", err)
+	}
+	loaded = err == nil
+	if !loaded && !p.Overwrite {
+		return false, err // the new database is dropped with whatever it holds
+	}
+	// Objects defined by the restore account stop working once it is
+	// dropped. An overwritten database stays, so they are counted after a
+	// failed load too, even when the job was stopped.
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+	defer cancel()
+	n, cerr := mysql.RestoreUserObjectCount(cctx, d, p.Site, p.Database)
+	switch {
+	case cerr != nil && err != nil:
+		return loaded, fmt.Errorf("%w; counting what the restore account defined in it failed too: %v", err, cerr)
+	case cerr != nil:
+		return loaded, cerr
+	case n == 0:
+		return loaded, err
+	}
+	held := fmt.Sprintf("the database holds %d views, triggers, routines or events defined by the restore account, which stop working once it is dropped", n)
+	if p.Overwrite {
+		held += "; drop them, or drop the database"
+	}
+	if err != nil {
+		return loaded, fmt.Errorf("%w; %s", err, held)
+	}
+	return loaded, errors.New(held)
 }
 
 // restoreFiles extracts the archive into folder through the helper, as

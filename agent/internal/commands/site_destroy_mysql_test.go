@@ -89,6 +89,7 @@ func TestDestroyDropsDatabasesWhenAsked(t *testing.T) {
 		"REVOKE IF EXISTS ALL PRIVILEGES ON `s" + `\_shop\_b` + "`.* FROM " + both + " IGNORE UNKNOWN USER;",
 		"DROP DATABASE IF EXISTS `s_shop_b`;",
 		"DROP USER IF EXISTS " + both + ";",
+		dropRestoreShop,
 	})
 	if stateExists(e, "shop") {
 		t.Error("the state file is left")
@@ -101,7 +102,7 @@ func TestDestroyDropsUser(t *testing.T) {
 	if _, err := e.job(t, "site.destroy", destroyParams(false)); err != nil {
 		t.Fatal(err)
 	}
-	equalSQL(t, e.sql(), []string{"DROP USER IF EXISTS " + both + ";"})
+	equalSQL(t, e.sql(), []string{"DROP USER IF EXISTS " + both + ";", dropRestoreShop})
 	if stateExists(e, "shop") {
 		t.Error("the state file is left")
 	}
@@ -121,7 +122,7 @@ func TestDestroyTidiesTheAccountsOfASiteWithNothingListed(t *testing.T) {
 		if _, err := e.job(t, "site.destroy", destroyParams(true)); err != nil {
 			t.Fatal(err)
 		}
-		equalSQL(t, e.sql(), []string{"DROP USER IF EXISTS " + both + ";"})
+		equalSQL(t, e.sql(), []string{"DROP USER IF EXISTS " + both + ";", dropRestoreShop})
 		if stateExists(e, "shop") {
 			t.Error("the state file is left")
 		}
@@ -178,6 +179,7 @@ func TestDestroyDropsTheUserEvenWhenTheStateHasNone(t *testing.T) {
 		"REVOKE IF EXISTS ALL PRIVILEGES ON `s" + `\_shop\_a` + "`.* FROM " + both + " IGNORE UNKNOWN USER;",
 		"DROP DATABASE IF EXISTS `s_shop_a`;",
 		"DROP USER IF EXISTS " + both + ";",
+		dropRestoreShop,
 	})
 }
 
@@ -273,3 +275,7 @@ func TestDestroyFailureMidwayKeepsAWorkingSite(t *testing.T) {
 		t.Error("the state file is left")
 	}
 }
+
+// dropRestoreShop drops shop's restore account, which a restore stopped
+// before its cleanup leaves; the destroy drops it with the site's accounts.
+const dropRestoreShop = "DROP USER IF EXISTS 'zimam_r_shop'@'localhost';"

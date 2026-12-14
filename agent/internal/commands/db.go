@@ -112,8 +112,12 @@ func siteAccount(g mysql.Grantee) (contract.SiteName, bool) {
 //     (Zimam makes none, so one was made by hand and is never removed on
 //     its own): a conflict, and nothing is changed for it.
 //
+// The creating site's restore account, which a backup.restore stopped
+// before its cleanup leaves, is dropped with all it holds; the site's jobs
+// run one at a time, so no restore is using it.
+//
 // The query is asked again after the revokes, and anything left refuses.
-func clearStaleGrants(ctx context.Context, d sysexec.Deps, db contract.DatabaseName) error {
+func clearStaleGrants(ctx context.Context, d sysexec.Deps, owner contract.SiteName, db contract.DatabaseName) error {
 	grantees, err := mysql.Grantees(ctx, d, db)
 	if err != nil {
 		return dbError(err)
@@ -124,7 +128,12 @@ func clearStaleGrants(ctx context.Context, d sysexec.Deps, db contract.DatabaseN
 		escaped bool
 	}
 	var todo []leftover
+	restoreUser := false
 	for _, g := range grantees {
+		if g.User == mysql.RestoreUser(owner) && g.Host == "localhost" {
+			restoreUser = true
+			continue
+		}
 		site, ok := siteAccount(g)
 		if !ok || g.Kind != mysql.PrivDatabase || (g.Pattern != escaped && g.Pattern != string(db)) {
 			return foreignGrant(db, g)
@@ -134,8 +143,14 @@ func clearStaleGrants(ctx context.Context, d sysexec.Deps, db contract.DatabaseN
 			todo = append(todo, l)
 		}
 	}
-	if len(todo) == 0 {
+	if len(todo) == 0 && !restoreUser {
 		return nil
+	}
+	if restoreUser {
+		d.Logf("Dropping site %s's restore account %s, which an earlier restore left", owner, mysql.RestoreUser(owner))
+		if _, err := mysql.Exec(ctx, d, mysql.DropRestoreUser(owner)); err != nil {
+			return dbError(err)
+		}
 	}
 	for _, l := range todo {
 		d.Logf("Revoking the grant on %s that site %s's user was left with", db, l.site)
