@@ -41,7 +41,7 @@ Open the site, press **Switch PHP version**, pick a version and press **Switch**
 | --- | --- |
 | `/etc/apt/keyrings/zimam-sury.gpg` | The repository's key. Zimam checks its fingerprint before it writes it. |
 | `/etc/apt/sources.list.d/zimam-sury.sources` | The repository (`https://packages.sury.org/php/`). |
-| `/etc/apt/preferences.d/zimam-sury.pref` | Pins every `php*` package to sury, never to Ubuntu. |
+| `/etc/apt/preferences.d/zimam-sury.pref` | Pins every `php*` package to sury, never to Ubuntu. The one other thing it takes from sury is the `libpcre2` libraries, which sury's PHP needs newer than Ubuntu's. |
 
 ### The packages
 
