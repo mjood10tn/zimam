@@ -107,8 +107,9 @@ func checkSiteDestroy(d sysexec.Deps, p contract.SiteDestroyParams) (sites.State
 // state file), and the rest are dropped when the command runs again. Once
 // the site's own files are gone nothing could tell what MySQL still held.
 // MySQL steps: for each database, revoke and drop it (as db.drop does),
-// then drop the user's two accounts, which removes every privilege row they
-// hold, so a site made later with the same name starts with none. The
+// then drop the user's two accounts and the site's restore account (left
+// by a restore stopped before its cleanup), which removes every privilege
+// row they hold, so a site made later with the same name starts with none. The
 // accounts are dropped whenever MySQL is installed, even for a site whose
 // state lists neither databases nor a user; then a failure is only logged.
 func destroySite(ctx context.Context, j *jobs.Context, p contract.Params) (any, error) {
@@ -147,7 +148,7 @@ func destroySite(ctx context.Context, j *jobs.Context, p contract.Params) (any, 
 				return nil, err
 			}
 		}
-		if _, err := mysql.Exec(ctx, d, mysql.DropUser(params.Name)); err != nil {
+		if _, err := mysql.Exec(ctx, d, mysql.DropUser(params.Name), mysql.DropRestoreUser(params.Name)); err != nil {
 			return nil, dbError(err)
 		}
 		d.Logf("Dropped the MySQL user of site %s", params.Name)
@@ -158,7 +159,7 @@ func destroySite(ctx context.Context, j *jobs.Context, p contract.Params) (any, 
 			}
 		}
 	case tidyMySQL:
-		if _, err := mysql.Exec(ctx, d, mysql.DropUser(params.Name)); err != nil {
+		if _, err := mysql.Exec(ctx, d, mysql.DropUser(params.Name), mysql.DropRestoreUser(params.Name)); err != nil {
 			d.Logf("Could not check the MySQL user of site %s, which the site's state doesn't list: %v", params.Name, err)
 		}
 	}

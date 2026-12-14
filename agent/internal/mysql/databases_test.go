@@ -70,3 +70,17 @@ func TestObjectCount(t *testing.T) {
 		t.Errorf("a bad name reached the client: %v", err)
 	}
 }
+
+// Only objects the restore account defined in the one database count.
+func TestRestoreUserObjectCount(t *testing.T) {
+	run := sysexec.NewFakeRunner(sysexec.Script{Path: clientPath, Args: clientArgs, Result: sysexec.Result{Stdout: []byte("2\n")}})
+	if n, err := RestoreUserObjectCount(context.Background(), sysexec.Deps{Run: run}, "shop", "s_shop_a"); err != nil || n != 2 {
+		t.Fatalf("RestoreUserObjectCount = %d, %v", n, err)
+	}
+	sql := string(run.Calls()[0].Stdin)
+	for _, table := range []string{"views WHERE table_schema", "routines WHERE routine_schema", "triggers WHERE trigger_schema", "events WHERE event_schema"} {
+		if want := "information_schema." + table + " = 's_shop_a' AND definer = 'zimam_r_shop@localhost'"; !strings.Contains(sql, want) {
+			t.Errorf("SQL lacks %q:\n%s", want, sql)
+		}
+	}
+}
