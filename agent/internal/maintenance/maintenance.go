@@ -24,6 +24,7 @@ import (
 	"github.com/mjood10tn/zimam/agent/internal/configtx"
 	"github.com/mjood10tn/zimam/agent/internal/node"
 	"github.com/mjood10tn/zimam/agent/internal/php"
+	"github.com/mjood10tn/zimam/agent/internal/sites"
 	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
@@ -195,6 +196,9 @@ func Run(ctx context.Context, d sysexec.Deps, j Jobs, homes Homes, w interface{ 
 	if err != nil {
 		errs = append(errs, fmt.Errorf("refreshing Cloudflare's ranges: %w", err))
 	}
+	// Best effort: a site made before this agent kept the jail's logs in step,
+	// or whose add failed, is picked up here. A failure is only logged.
+	sites.SyncFail2banLogs(runCtx, d, "")
 	// Last: an automatic patch's job restarts the agent; it runs in its own
 	// unit and audits itself, so it isn't one of this run's changes.
 	if releases != nil {
