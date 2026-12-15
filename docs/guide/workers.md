@@ -28,7 +28,7 @@ Open the site, then its **Workers** tab.
    - **Queues**: comma-separated, highest priority first. Leave it empty to use the connection's own queue.
    - **Tries**, **Timeout (seconds)**, **Sleep when idle (seconds)**, **Restart after (seconds)** and **Backoff (seconds)**. Leave a field empty to keep Laravel's default.
 4. For a **Custom command**, set the **Command**. It is one line, and it runs as the site user from `~/site/current`. For example `php artisan horizon`.
-5. Press **Save**.
+5. Enter your panel password and press **Save**.
 
 Saving sends the site's whole list of workers to the server at once. The row first shows **Applying…**, then the state of each process.
 
@@ -45,7 +45,7 @@ A row can also show **Applying…**, **Removing…** or **Not applied** (the las
 
 ### Change, restart and delete
 
-- **Edit** changes a worker. You cannot change its name.
+- **Add** and **Edit** ask for your panel password, because a worker's command runs as the site's user and can read the site's `.env`. You cannot change a worker's name.
 - **Restart** restarts one worker. **Restart all** restarts every worker of the site. Each process gets the stop signal, may finish its current job, and starts again with the site's current code and `.env`.
 - **Delete** asks for your panel password. Its processes stop, each after its current job, and Zimam removes the worker's unit and script.
 

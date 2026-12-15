@@ -42,7 +42,7 @@ final class ScheduleTabTest extends DatabasesTestCase
     /** @return array<string, mixed> the Add form */
     private static function form(array $over = []): array
     {
-        return array_replace(['job_id' => 'report', 'schedule' => '0 3 * * mon', 'command' => 'php artisan report', 'enabled' => true], $over);
+        return array_replace(['current_password' => self::PASSWORD, 'job_id' => 'report', 'schedule' => '0 3 * * mon', 'command' => 'php artisan report', 'enabled' => true], $over);
     }
 
     public function testSchedulerToggleSubmits(): void
@@ -120,6 +120,27 @@ final class ScheduleTabTest extends DatabasesTestCase
 
         $this->trackToTheEnd(AgentJob::sole());
         $this->assertSame([SiteCronJob::ACTIVE], $site->cronJobs()->distinct()->pluck('status')->all());
+    }
+
+    /** A cron command runs as the site user and can read its .env, so adding and editing ask for the password. */
+    public function testAddAndEditNeedThePassword(): void
+    {
+        $site = $this->site();
+        $report = $this->job($site, 'report');
+
+        foreach ([['current_password' => 'not the password'], ['current_password' => '']] as $wrong) {
+            $this->tab($site)->callAction('add', self::form(['job_id' => 'extra', ...$wrong]))->assertHasActionErrors(['current_password']);
+            $this->tab($site)->callTableAction('edit', $report, self::form(['schedule' => '*/10 * * * *', ...$wrong]))->assertHasTableActionErrors(['current_password']);
+        }
+
+        $this->assertSame([], $this->submitted('site.cron'));
+        $this->assertSame(0, AgentJob::count());
+        $this->assertSame(['report'], $site->cronJobs()->pluck('job_id')->all());
+        $this->assertSame('*/5 * * * *', $report->refresh()->schedule);
+
+        $this->tab($site)->callTableAction('edit', $report, self::form(['schedule' => '*/10 * * * *']))->assertHasNoTableActionErrors();
+        $this->assertSame('*/10 * * * *', $report->refresh()->schedule);
+        $this->assertStringNotContainsString(self::PASSWORD, json_encode([$this->submitted('site.cron'), AgentJob::sole()->getAttributes()]));
     }
 
     public function testEditAndDeleteSubmitWholeList(): void

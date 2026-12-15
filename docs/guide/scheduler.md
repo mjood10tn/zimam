@@ -25,7 +25,7 @@ Press **Turn on** or **Turn off** in the **Laravel scheduler** section. The sect
    - **Schedule**: five fields (minute, hour, day of month, month, weekday), or `@hourly`, `@daily`, `@weekly`, `@monthly` or `@yearly`. For example `0 3 * * mon` runs at 03:00 on Mondays.
    - **Command**: one line, run as the site user from `~/site/current`. For example `php artisan reports:send`.
    - **Enabled**: switch it off to pause the job without deleting it.
-3. Press **Save**.
+3. Enter your panel password and press **Save**.
 
 Saving sends the site's whole list to the server at once. The row first shows **Applying…**.
 
@@ -35,7 +35,7 @@ The table has the columns **Job**, **Schedule**, **Next runs (*zone*)** and the 
 
 ### Change and delete
 
-- **Edit** changes a job. You cannot change its name.
+- **Add** and **Edit** ask for your panel password, because a job's command runs as the site's user and can read the site's `.env`. You cannot change a job's name.
 - **Delete** asks for your panel password. The job stops being scheduled and its script is removed. A run that is already going finishes.
 
 ## What Zimam changes on the server

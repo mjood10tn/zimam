@@ -11,9 +11,9 @@ use Illuminate\Support\Facades\RateLimiter;
 use SensitiveParameter;
 
 /**
- * Makes an action ask for the current password before it runs (§7.2), for
- * deleting a site or uninstalling a PHP version. It sets the action's form:
- * any $fields the action needs, then the password.
+ * Makes an action ask for the current password before it runs (§7.2): a
+ * destructive one, or one that saves a command the server runs. It sets the
+ * action's form: any $fields the action needs, then the password.
  */
 final class ConfirmsPassword
 {
