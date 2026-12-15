@@ -198,7 +198,7 @@ func fetchRanges(ctx context.Context, d sysexec.Deps, cur Ranges) (Ranges, error
 
 func fetchList(ctx context.Context, d sysexec.Deps, url string, v6 bool, cur []netip.Prefix) ([]netip.Prefix, error) {
 	var body strings.Builder
-	if _, err := fetch.Download(ctx, fetch.HTTPSOnly(d.HTTPClient()), url, &body, maxBody); err != nil {
+	if _, err := fetch.Download(ctx, d.HTTPClient(), url, &body, maxBody); err != nil {
 		return nil, err
 	}
 	out, err := parseList(body.String(), v6)

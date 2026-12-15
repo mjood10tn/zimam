@@ -17,7 +17,8 @@ import (
 )
 
 // HTTPSOnly is c with redirects allowed only to https URLs; c's own
-// redirect policy still applies on top.
+// redirect policy still applies on top. sysexec.Deps.HTTPClient applies it
+// to every download.
 func HTTPSOnly(c *http.Client) *http.Client {
 	copied := *c
 	next := c.CheckRedirect
