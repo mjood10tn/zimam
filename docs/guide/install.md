@@ -149,7 +149,7 @@ UFW allows the SSH port or ports the installer finds (from `sshd -T` and `ssh.so
 
 ### Automatic security updates
 
-On a new install, Zimam turns on Ubuntu's automatic security updates. A repair or a later run leaves your choice as it is. See [Server security](server-security.md).
+On a new install, Zimam turns on Ubuntu's automatic security updates. A repair or a later run of a finished install leaves your choice as it is. If the first install failed before the panel was installed, running it again turns them on. See [Server security](server-security.md).
 
 ## Limits and defaults
 

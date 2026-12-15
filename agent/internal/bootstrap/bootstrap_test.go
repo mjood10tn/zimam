@@ -711,6 +711,74 @@ func TestRepairLeavesAutoUpdatesAsTheyAre(t *testing.T) {
 	}
 }
 
+// A first install that stops before the panel exists is still a new
+// install: its re-run turns automatic updates on.
+func TestResumedFirstInstallTurnsAutoUpdatesOn(t *testing.T) {
+	for _, tc := range []struct {
+		name, step string
+		breakIt    func(t *testing.T, w *world) (undo func())
+	}{
+		{"directories", "directories", func(t *testing.T, w *world) func() {
+			if err := os.Symlink(t.TempDir(), w.p.ACMEWebroot()); err != nil {
+				t.Fatal(err)
+			}
+			return func() {
+				if err := os.Remove(w.p.ACMEWebroot()); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}},
+		{"automatic-updates", "automatic-updates", func(t *testing.T, w *world) func() {
+			w.sys.fail = func(c sysexec.Cmd) error {
+				if c.Path == "/usr/bin/apt-get" && slices.Contains(c.Args, "unattended-upgrades") {
+					return &sysexec.ExitError{Path: c.Path, Code: 100, Stderr: []byte("E: Unable to locate package")}
+				}
+				return nil
+			}
+			return func() { w.sys.fail = nil }
+		}},
+		{"timers", "automatic-updates", func(t *testing.T, w *world) func() {
+			w.sys.fail = func(c sysexec.Cmd) error {
+				if c.Path == "/usr/bin/systemctl" && slices.Contains(c.Args, "apt-daily.timer") {
+					return &sysexec.ExitError{Path: c.Path, Code: 1, Stderr: []byte("Failed to enable unit")}
+				}
+				return nil
+			}
+			return func() { w.sys.fail = nil }
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t)
+			undo := tc.breakIt(t, w)
+			_, err := w.b.Run(context.Background(), opts())
+			var se *StepError
+			if !errors.As(err, &se) || se.Step != tc.step {
+				t.Fatalf("first run: %v, want a failure at %s", err, tc.step)
+			}
+			if _, err := os.Stat(w.p.AgentConfig()); err != nil {
+				t.Fatalf("the first run left no agent.json: %v", err)
+			}
+			undo()
+			entries := len(w.auditEntries())
+			ran := len(w.sys.commands())
+			w.mustRun(opts())
+			if !slices.Contains(w.auditedSteps(entries), "automatic-updates") {
+				t.Error("the second run didn't turn automatic updates on")
+			}
+			if _, err := os.Stat(w.p.AptAutoUpgrades()); err != nil {
+				t.Errorf("21zimam-auto-upgrades is missing: %v", err)
+			}
+			enabled := false
+			for _, c := range w.sys.commands()[ran:] {
+				enabled = enabled || argv(c) == "/usr/bin/systemctl enable --now apt-daily.timer apt-daily-upgrade.timer"
+			}
+			if !enabled {
+				t.Error("the second run didn't enable apt's timers")
+			}
+		})
+	}
+}
+
 // R07-D5, D16: bootstrap records the installed release, its manifest's hash
 // and the panel's version in release.json, root 0600.
 func TestBootstrapRecordsPanelVersion(t *testing.T) {
