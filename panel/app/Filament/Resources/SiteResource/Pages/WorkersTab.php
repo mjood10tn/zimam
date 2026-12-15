@@ -256,6 +256,9 @@ class WorkersTab extends Component implements HasActions, HasSchemas, HasTable
                         $fail($error);
                     }
                 }),
+            // Asked on every add and edit: the command runs as the site user,
+            // who can read the site's .env.
+            ConfirmsPassword::field()->required(),
         ];
     }
 

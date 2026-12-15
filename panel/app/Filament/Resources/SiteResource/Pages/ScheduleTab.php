@@ -173,6 +173,9 @@ class ScheduleTab extends Component implements HasActions, HasSchemas, HasTable
             Toggle::make('enabled')
                 ->label(__('zimam.schedule.fields.enabled'))
                 ->default(true),
+            // Asked on every add and edit: the command runs as the site user,
+            // who can read the site's .env.
+            ConfirmsPassword::field()->required(),
         ];
     }
 

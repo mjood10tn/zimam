@@ -60,12 +60,12 @@ test('v0.4.0: a worker, a cron job and the scheduler from a site\'s tabs, and No
 
   await test.step('a custom worker, added from the Workers tab, runs', async () => {
     await openTab(page, url, 'Workers');
-    await page.getByRole('button', { name: 'Add worker', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Add a worker' });
-    await dialog.getByRole('textbox', { name: /^Name/ }).fill('sleeper');
-    await dialog.getByText('Custom command', { exact: true }).click();
-    await dialog.getByRole('textbox', { name: /^Command/ }).fill('sleep 3600');
-    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    // Adding asks for the password, like deleting does.
+    await confirm(page, page.getByRole('button', { name: 'Add worker', exact: true }), 'Add a worker', 'Save', 'mountAction', async (dialog) => {
+      await dialog.getByRole('textbox', { name: /^Name/ }).fill('sleeper');
+      await dialog.getByText('Custom command', { exact: true }).click();
+      await dialog.getByRole('textbox', { name: /^Command/ }).fill('sleep 3600');
+    });
     await expect(page.getByText(`Saving the workers of ${site}`)).toBeVisible();
     await untilTab(page, url, 'Workers', /Process 1: running/, /Not applied|failed/, 5 * minutes);
     await expect(page.getByText('Custom · sleep 3600')).toBeVisible();
@@ -74,12 +74,11 @@ test('v0.4.0: a worker, a cron job and the scheduler from a site\'s tabs, and No
 
   await test.step('a cron job, added from the Schedule tab, shows its next runs; the scheduler turns on', async () => {
     await openTab(page, url, 'Schedule');
-    await page.getByRole('button', { name: 'Add cron job', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Add a cron job' });
-    await dialog.getByRole('textbox', { name: /^Name/ }).fill('weekly');
-    await dialog.getByRole('textbox', { name: /^Schedule/ }).fill('0 3 * * mon');
-    await dialog.getByRole('textbox', { name: /^Command/ }).fill('php artisan reports:send');
-    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await confirm(page, page.getByRole('button', { name: 'Add cron job', exact: true }), 'Add a cron job', 'Save', 'mountAction', async (dialog) => {
+      await dialog.getByRole('textbox', { name: /^Name/ }).fill('weekly');
+      await dialog.getByRole('textbox', { name: /^Schedule/ }).fill('0 3 * * mon');
+      await dialog.getByRole('textbox', { name: /^Command/ }).fill('php artisan reports:send');
+    });
     await expect(page.getByText(`Saving the cron jobs of ${site}`)).toBeVisible();
     await untilTab(page, url, 'Schedule', /weekly[\s\S]*Mon \d{1,2} \w{3} \d{4}, 03:00/, /Not applied/, 5 * minutes);
     await expect(page.getByText('0 3 * * mon', { exact: true })).toBeVisible();

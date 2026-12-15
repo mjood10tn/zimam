@@ -47,10 +47,11 @@ final class WorkersTabTest extends DatabasesTestCase
         ], $attributes));
     }
 
-    /** @return array<string, mixed> the Add form for a Laravel queue worker */
+    /** @return array<string, mixed> the Add form for a Laravel queue worker, with the password it asks for */
     private static function queueForm(array $over = []): array
     {
         return array_replace([
+            'current_password' => self::PASSWORD,
             'worker_id' => 'queue',
             'kind' => SiteWorker::LARAVEL_QUEUE,
             'processes' => 2,
@@ -88,6 +89,27 @@ final class WorkersTabTest extends DatabasesTestCase
         $this->trackToTheEnd(AgentJob::sole());
 
         $this->assertSame([SiteWorker::ACTIVE], $site->workers()->distinct()->pluck('status')->all());
+    }
+
+    /** A worker's command runs as the site user and can read its .env, so adding and editing ask for the password. */
+    public function testAddAndEditNeedThePassword(): void
+    {
+        $site = $this->site();
+        $queue = $this->worker($site, 'queue');
+
+        foreach ([['current_password' => 'not the password'], ['current_password' => '']] as $wrong) {
+            $this->tab($site)->callAction('add', self::queueForm(['worker_id' => 'extra', ...$wrong]))->assertHasActionErrors(['current_password']);
+            $this->tab($site)->callTableAction('edit', $queue, self::queueForm(['processes' => 4, ...$wrong]))->assertHasTableActionErrors(['current_password']);
+        }
+
+        $this->assertSame([], $this->submitted('site.workers'));
+        $this->assertSame(0, AgentJob::count());
+        $this->assertSame(['queue'], $site->workers()->pluck('worker_id')->all());
+        $this->assertSame(1, $queue->refresh()->processes);
+
+        $this->tab($site)->callTableAction('edit', $queue, self::queueForm(['processes' => 4]))->assertHasNoTableActionErrors();
+        $this->assertSame(4, $queue->refresh()->processes);
+        $this->assertStringNotContainsString(self::PASSWORD, json_encode([$this->submitted('site.workers'), AgentJob::sole()->getAttributes()]));
     }
 
     public function testEditAndDeleteSubmitWholeList(): void
@@ -149,7 +171,7 @@ final class WorkersTabTest extends DatabasesTestCase
 
         foreach (["php artisan horizon\nrm -rf ~", "php artisan horizon\r", "a\0b", '', str_repeat('é', 2049)] as $command) {
             $this->tab($site)
-                ->callAction('add', ['worker_id' => 'horizon', 'kind' => SiteWorker::CUSTOM, 'processes' => 1, 'memory_mb' => 512, 'command' => $command])
+                ->callAction('add', ['current_password' => self::PASSWORD, 'worker_id' => 'horizon', 'kind' => SiteWorker::CUSTOM, 'processes' => 1, 'memory_mb' => 512, 'command' => $command])
                 ->assertHasActionErrors(['command']);
         }
 
