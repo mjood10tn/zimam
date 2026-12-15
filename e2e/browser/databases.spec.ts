@@ -125,7 +125,8 @@ async function deploy(page: Page, url: string, site: string, first: boolean): Pr
     await openTab(page, url, 'Deployments');
     await page.getByRole('textbox', { name: /^GitHub repository/ }).fill('zimam-e2e/laravel-app');
     await page.getByRole('textbox', { name: /^Branch/ }).fill('main');
-    await page.getByRole('button', { name: 'Connect repository', exact: true }).click();
+    // Every submit of the repository form asks for the password.
+    await confirm(page, page.getByRole('button', { name: 'Connect repository', exact: true }), 'Save the repository?', 'Connect repository', 'connect');
     await expect(page.locator('pre').filter({ hasText: /^ssh-ed25519 [A-Za-z0-9+/]+=*$/ })).toBeVisible({ timeout: 10 * minutes });
     scenario(script, 'authorize', site);
   }

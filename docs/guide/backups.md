@@ -40,7 +40,8 @@ Open **Backups** in the panel menu. The page has three sections: **Destinations*
 4. For **SFTP**, **Folder** and **Host key fingerprint** are optional.
 5. Copy the **Encryption password** and the **Encryption salt** shown in the dialog. Store them somewhere off this server.
 6. Type the last 6 characters of the password into **Last 6 characters of the password**. This shows that you stored the keys.
-7. Press **Add destination**.
+7. Enter your panel password under **Current password**. A backup of a site's files holds its `.env`, so adding a destination asks for it.
+8. Press **Add destination**.
 
 The panel makes the keys and shows them only now. The panel does not keep them. **Without these keys, no backup can be read.** If the server is lost and you have no copy of the keys, the backups are useless.
 

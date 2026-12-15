@@ -21,7 +21,7 @@ final class RepositoryTest extends DeploymentsTestCase
 
         Livewire::test(DeploymentsTab::class, ['site' => $site])
             ->fillForm(['repository' => 'octo/shop', 'branch' => 'main'], 'repositoryForm')
-            ->call('connect')
+            ->callAction('confirmRepository', ['current_password' => self::PASSWORD])
             ->assertHasNoFormErrors([], 'repositoryForm')
             ->assertNotified(__('zimam.deployments.repository.submitted', ['name' => 'shop']));
 
@@ -41,6 +41,45 @@ final class RepositoryTest extends DeploymentsTestCase
         $this->assertTrue($repository->run_composer);
     }
 
+    /**
+     * The repository's code runs beside the site's .env, so every submit of
+     * the form asks for the password: the first connect, a new repository or
+     * branch, and a new key. Calling connect() alone submits nothing.
+     */
+    public function testEveryRepositorySubmitNeedsThePassword(): void
+    {
+        $site = $this->site();
+        $tab = fn () => Livewire::test(DeploymentsTab::class, ['site' => $site->fresh()])
+            ->fillForm(['repository' => 'octo/shop', 'branch' => 'main'], 'repositoryForm');
+
+        $tab()->call('connect')->assertActionMounted('confirmRepository');
+        foreach (['not the password', ''] as $wrong) {
+            $tab()->callAction('confirmRepository', ['current_password' => $wrong])->assertHasActionErrors(['current_password']);
+        }
+        $this->assertSame([], $this->submitted('site.repo'));
+        $this->assertSame(0, AgentJob::count());
+        $this->assertSame(0, SiteRepository::count());
+
+        $tab()->callAction('confirmRepository', ['current_password' => self::PASSWORD])->assertHasNoActionErrors();
+        $this->assertSame(1, AgentJob::count());
+        $this->assertStringNotContainsString(self::PASSWORD, json_encode([$this->submitted('site.repo'), AgentJob::sole()->getAttributes(), SiteRepository::sole()->getAttributes()]));
+        $this->trackToTheEnd(AgentJob::sole());
+
+        // Connected now: a changed repository or branch, and a new key, ask too.
+        $change = fn (array $form) => Livewire::test(DeploymentsTab::class, ['site' => $site->fresh()])->fillForm($form, 'repositoryForm');
+        foreach ([['repository' => 'octo/store'], ['branch' => 'dev'], ['rotate_key' => true]] as $form) {
+            foreach (['not the password', ''] as $wrong) {
+                $change($form)->callAction('confirmRepository', ['current_password' => $wrong])->assertHasActionErrors(['current_password']);
+            }
+            $change($form)->call('connect')->assertActionMounted('confirmRepository');
+        }
+        $this->assertCount(1, $this->submitted('site.repo'));
+        $this->assertSame(1, AgentJob::count());
+
+        $change(['rotate_key' => true])->callAction('confirmRepository', ['current_password' => self::PASSWORD])->assertHasNoActionErrors();
+        $this->assertCount(2, $this->submitted('site.repo'));
+    }
+
     /** A new key is asked for only when the owner says so (R02-D4). */
     public function testReconnectCanRotateKey(): void
     {
@@ -50,7 +89,7 @@ final class RepositoryTest extends DeploymentsTestCase
         Livewire::test(DeploymentsTab::class, ['site' => $site])
             ->assertFormSet(['repository' => 'octo/shop', 'branch' => 'main'], 'repositoryForm')
             ->fillForm(['repository' => 'octo/store', 'branch' => 'release/2.x', 'rotate_key' => true], 'repositoryForm')
-            ->call('connect')
+            ->callAction('confirmRepository', ['current_password' => self::PASSWORD])
             ->assertHasNoFormErrors([], 'repositoryForm');
 
         $this->assertSame([['name' => 'shop', 'repository' => 'octo/store', 'branch' => 'release/2.x', 'rotate_key' => true]], $this->submitted('site.repo'));
@@ -66,7 +105,7 @@ final class RepositoryTest extends DeploymentsTestCase
         $site = $this->site();
         $tab = Livewire::test(DeploymentsTab::class, ['site' => $site])
             ->fillForm(['repository' => 'octo/shop', 'branch' => 'main'], 'repositoryForm')
-            ->call('connect');
+            ->callAction('confirmRepository', ['current_password' => self::PASSWORD]);
 
         Livewire::test(DeploymentsTab::class, ['site' => $site->fresh()])
             ->assertSee(__('zimam.deployments.key.pending'))
@@ -92,7 +131,7 @@ final class RepositoryTest extends DeploymentsTestCase
         $this->agent->scriptJob('site.repo', ['running', 'failed'], message: 'apt-get failed');
         Livewire::test(DeploymentsTab::class, ['site' => $site])
             ->fillForm(['repository' => 'octo/shop', 'branch' => 'main'], 'repositoryForm')
-            ->call('connect');
+            ->callAction('confirmRepository', ['current_password' => self::PASSWORD]);
 
         $this->trackToTheEnd(AgentJob::sole());
 
@@ -108,7 +147,7 @@ final class RepositoryTest extends DeploymentsTestCase
 
         Livewire::test(DeploymentsTab::class, ['site' => $site])
             ->fillForm(['repository' => 'octo/shop', 'branch' => 'main'], 'repositoryForm')
-            ->call('connect')
+            ->callAction('confirmRepository', ['current_password' => self::PASSWORD])
             ->assertHasFormErrors(['branch'], 'repositoryForm');
 
         $this->assertSame(0, SiteRepository::count());
@@ -141,7 +180,7 @@ final class RepositoryTest extends DeploymentsTestCase
         $site = $this->site();
         $tab = Livewire::test(DeploymentsTab::class, ['site' => $site])
             ->fillForm(['repository' => 'octo/shop', 'branch' => 'main'], 'repositoryForm')
-            ->call('connect');
+            ->callAction('confirmRepository', ['current_password' => self::PASSWORD]);
 
         $repository = SiteRepository::sole();
         $secret = $repository->webhook_secret;
@@ -197,7 +236,7 @@ final class RepositoryTest extends DeploymentsTestCase
         $site = $this->site();
         $tab = Livewire::test(DeploymentsTab::class, ['site' => $site])
             ->fillForm(['repository' => 'octo/shop', 'branch' => 'main'], 'repositoryForm')
-            ->call('connect');
+            ->callAction('confirmRepository', ['current_password' => self::PASSWORD]);
         $old = self::shownToken($tab);
         $this->assertTrue(SiteRepository::sole()->matchesDeployToken($old));
         $this->assertShownOnlyOnce($tab, $old);

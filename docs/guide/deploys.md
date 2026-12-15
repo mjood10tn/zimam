@@ -19,12 +19,12 @@ Open the site and select the **Deployments** tab.
 ### Connect a repository
 
 1. Under **Repository**, enter **GitHub repository** as `owner/name` and **Branch**.
-2. Press **Connect repository**.
+2. Press **Connect repository** and confirm with your password. The repository's code runs as the site user and can read its `.env`.
 3. Under **Deploy key**, copy the key. Open the repository's deploy keys on GitHub (**Settings**, then **Deploy keys**), add the key and leave write access off.
 
 The key's private half never leaves the site's home folder. GitHub lets one key serve only one repository, so each site has its own.
 
-To change the repository or branch, edit the fields and press **Save repository**. To replace the key, turn on **Make a new deploy key** and save. The old key stops working, so add the new one to the repository before the next deploy.
+To change the repository or branch, edit the fields, press **Save repository** and confirm with your password. To replace the key, turn on **Make a new deploy key**, save and confirm with your password. The old key stops working, so add the new one to the repository before the next deploy.
 
 ### Deploy now
 

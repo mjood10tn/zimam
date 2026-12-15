@@ -57,7 +57,8 @@ test('v0.2.0: a Laravel site deploys, rolls back, and deploys on a webhook and i
     await openTab(page, url, 'Deployments');
     await page.getByRole('textbox', { name: /^GitHub repository/ }).fill('zimam-e2e/laravel-app');
     await page.getByRole('textbox', { name: /^Branch/ }).fill('main');
-    await page.getByRole('button', { name: 'Connect repository', exact: true }).click();
+    // Every submit of the repository form asks for the password.
+    await confirm(page, page.getByRole('button', { name: 'Connect repository', exact: true }), 'Save the repository?', 'Connect repository', 'connect');
     await expect(secretCode(page)).toHaveText(/^[0-9a-f]{64}$/);
     await expect(deployUrlCode(page)).toHaveText(new RegExp(`^${panel.replace(/\./g, '\\.')}/hooks/deploy/${site}/[0-9a-f]{64}$`));
     secret = (await secretCode(page).innerText()).trim();
