@@ -758,3 +758,55 @@ func TestRunRunsTheReleaseStep(t *testing.T) {
 		t.Errorf("calls %d, err %v", calls, err)
 	}
 }
+
+// A site made before the agent kept the jail's logs in step (or whose add
+// failed) is picked up by the next run, and the run itself doesn't fail or
+// become an audited change for it.
+func TestMaintenanceAddsASiteLogTheJailLacks(t *testing.T) {
+	e := newEnv(t)
+	p := e.d.Paths
+	for path, mode := range map[string]os.FileMode{p.Fail2banClient(): 0o755, p.SiteErrorLog("shop"): 0o644} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := sites.Save(p, sites.State{Name: "shop", Domain: "shop.example.com", Type: contract.SiteStatic, TemplateVersion: 1, Security: sites.DefaultSecurity()}); err != nil {
+		t.Fatal(err)
+	}
+	const f2b = "/usr/bin/fail2ban-client"
+	e.run.Add(sysexec.Script{Path: "/usr/bin/systemctl", Args: []string{"is-active", "--quiet", "fail2ban.service"}})
+	e.run.Add(sysexec.Script{Path: f2b, Args: []string{"status"}, Result: sysexec.Result{Stdout: []byte("`- Jail list:\tsshd, zimam-site-auth\n")}})
+	e.run.Add(sysexec.Script{Path: f2b, Args: []string{"get", "zimam-site-auth", "logpath"}, Result: sysexec.Result{Stdout: []byte("`- /var/log/nginx/error.log\n")}})
+	add := sysexec.Script{Path: f2b, Args: []string{"set", "zimam-site-auth", "addlogpath", p.SiteErrorLog("shop"), "tail"}}
+	e.run.Add(add)
+	e.run.Add(sysexec.Script{Path: f2b, Args: []string{"set", "zimam-site-auth", "idle", "off"}})
+	if err := e.maintain(); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if !slices.Contains(e.commandLines(), add.Path+" "+strings.Join(add.Args, " ")) {
+		t.Errorf("maintenance didn't add shop's log to the jail:\n%s", strings.Join(e.commandLines(), "\n"))
+	}
+	if n := len(auditEntries(t, p)); n != 0 {
+		t.Errorf("%d audit entries, want none for a jail sync", n)
+	}
+}
+
+// A failed sync is logged, never a failed run.
+func TestMaintenanceIgnoresAFailedJailSync(t *testing.T) {
+	e := newEnv(t)
+	p := e.d.Paths
+	if err := os.MkdirAll(filepath.Dir(p.Fail2banClient()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p.Fail2banClient(), nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e.run.Add(sysexec.Script{Path: "/usr/bin/systemctl", Args: []string{"is-active", "--quiet", "fail2ban.service"}})
+	e.run.Add(sysexec.Script{Path: "/usr/bin/fail2ban-client", Args: []string{"status"}, Result: sysexec.Result{ExitCode: 1}})
+	if err := e.maintain(); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+}

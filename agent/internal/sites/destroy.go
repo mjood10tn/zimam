@@ -159,6 +159,12 @@ func Destroy(ctx context.Context, d sysexec.Deps, h Helper, lookup Lookup, name 
 			return contract.SiteNameResult{}, err
 		}
 	}
+	// Now the log is gone, the jail drops it. Not before: until the state
+	// file goes, another job's sync still lists this site and would add the
+	// log again, while it exists. With the file gone nobody adds it, and
+	// while the jail still lists it a sync keeps it, so every order ends with
+	// it dropped (see fail2ban.SyncSiteLogs).
+	SyncFail2banLogs(ctx, d, name)
 	// From the site's log rules to its state file, the logrotate lock is
 	// held: a policy job that ran in between would find the state file and
 	// write the rules again, naming a user about to be deleted, and

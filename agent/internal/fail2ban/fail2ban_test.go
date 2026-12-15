@@ -3,6 +3,7 @@ package fail2ban
 import (
 	"context"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -39,7 +40,7 @@ func status(jails string) sysexec.Script {
 func newEnv(t *testing.T, scripts ...sysexec.Script) (sysexec.Deps, *sysexec.FakeRunner) {
 	t.Helper()
 	p := paths.Paths{Root: t.TempDir()}
-	for _, dir := range []string{filepath.Dir(p.Fail2banJails()), filepath.Dir(p.Fail2banPanelFilter()), filepath.Dir(p.Fail2banClient())} {
+	for _, dir := range []string{p.LocksDir(), filepath.Dir(p.Fail2banJails()), filepath.Dir(p.Fail2banPanelFilter()), filepath.Dir(p.Fail2banClient())} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -220,5 +221,274 @@ func TestUnban(t *testing.T) {
 	run.Add(out(call(client, "set", "sshd", "unbanip", "192.0.2.99"), "0\n"))
 	if ok, err := Unban(context.Background(), d, "sshd", "192.0.2.99"); err != nil || ok {
 		t.Errorf("Unban of an address that wasn't banned = %v, %v", ok, err)
+	}
+}
+
+// logpath is what fail2ban-client prints for a jail's monitored files.
+func logpath(files ...string) string {
+	s := "Current monitored log file(s):\n"
+	for i, f := range files {
+		mark := "|-"
+		if i == len(files)-1 {
+			mark = "`-"
+		}
+		s += mark + " " + f + "\n"
+	}
+	return s
+}
+
+func isActive() sysexec.Script { return call(systemctl, "is-active", "--quiet", unit) }
+
+const nginxLog = "/var/log/nginx/error.log"
+
+// syncEnv is a server whose jail list and monitored files are as given.
+// Every program a sync may run is scripted to succeed, so the calls show
+// what it did. onDisk are the sites whose error log exists.
+func syncEnv(t *testing.T, jails string, onDisk []string, monitored func(sysexec.Deps) []string, first ...func(sysexec.Deps) sysexec.Script) (sysexec.Deps, *sysexec.FakeRunner) {
+	t.Helper()
+	d, run := newEnv(t, isActive(), status(jails))
+	for _, name := range onDisk {
+		logFile := d.Paths.SiteErrorLog(contract.SiteName(name))
+		if err := os.MkdirAll(filepath.Dir(logFile), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(logFile, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run.Add(out(call(client, "get", siteAuthJail, "logpath"), logpath(monitored(d)...)))
+	for _, s := range first {
+		run.Add(s(d))
+	}
+	anySet(run)
+	return d, run
+}
+
+// anySet lets every "set" succeed, after any scripted before it.
+func anySet(run *sysexec.FakeRunner) {
+	run.Add(sysexec.Script{Path: client, Args: []string{"set"}, AnyArgs: true})
+}
+
+func nginxOnly(sysexec.Deps) []string { return []string{nginxLog} }
+
+func sites(names ...string) func() ([]contract.SiteName, error) {
+	return func() ([]contract.SiteName, error) {
+		var out []contract.SiteName
+		for _, n := range names {
+			out = append(out, contract.SiteName(n))
+		}
+		return out, nil
+	}
+}
+
+func argv(run *sysexec.FakeRunner) []string {
+	var all []string
+	for _, c := range run.Calls() {
+		all = append(all, strings.Join(append([]string{c.Path}, c.Args...), " "))
+	}
+	return all
+}
+
+func wantCalls(t *testing.T, run *sysexec.FakeRunner, want ...string) {
+	t.Helper()
+	if got := argv(run); !slices.Equal(got, want) {
+		t.Errorf("ran\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+var (
+	activeCall = systemctl + " is-active --quiet " + unit
+	statusCall = client + " status"
+	pathsCall  = client + " get " + siteAuthJail + " logpath"
+	idleCall   = client + " set " + siteAuthJail + " idle off"
+)
+
+func TestSyncAddsTheLogsOfSitesThatHaveOne(t *testing.T) {
+	// shop has a log nginx made; blog is watched already; draft has no log yet.
+	d, run := syncEnv(t, "sshd, zimam-site-auth", []string{"shop", "blog"}, func(d sysexec.Deps) []string {
+		return []string{nginxLog, d.Paths.SiteErrorLog("blog")}
+	})
+	if err := SyncSiteLogs(context.Background(), d, sites("blog", "draft", "shop")); err != nil {
+		t.Fatal(err)
+	}
+	wantCalls(t, run, activeCall, statusCall, pathsCall,
+		client+" set "+siteAuthJail+" addlogpath "+d.Paths.SiteErrorLog("shop")+" tail", idleCall)
+}
+
+// A log whose site is gone is dropped from the jail: fail2ban's polling
+// backend counts every check of a missing file as an error, and the errors
+// of several files can put the jail idle. Only <sites dir>/<name>/error.log
+// is a site's.
+func TestSyncRemovesTheLogsOfSitesThatAreGone(t *testing.T) {
+	d, run := syncEnv(t, siteAuthJail, []string{"shop"}, func(d sysexec.Deps) []string {
+		return []string{nginxLog, "/var/log/other/error.log", d.Paths.SitesLogDir() + "/old/access.log",
+			d.Paths.SiteErrorLog("shop"), d.Paths.SiteErrorLog("gone"), d.Paths.SiteErrorLog("gone2")}
+	})
+	if err := SyncSiteLogs(context.Background(), d, sites("shop")); err != nil {
+		t.Fatal(err)
+	}
+	wantCalls(t, run, activeCall, statusCall, pathsCall,
+		client+" set "+siteAuthJail+" dellogpath "+d.Paths.SiteErrorLog("gone"),
+		client+" set "+siteAuthJail+" dellogpath "+d.Paths.SiteErrorLog("gone2"), idleCall)
+}
+
+func TestSyncLeavesTheJailAloneWhenItIsInSync(t *testing.T) {
+	d, run := syncEnv(t, siteAuthJail, []string{"shop"}, func(d sysexec.Deps) []string {
+		return []string{nginxLog, d.Paths.SiteErrorLog("shop")}
+	})
+	if err := SyncSiteLogs(context.Background(), d, sites("shop")); err != nil {
+		t.Fatal(err)
+	}
+	// Every sync clears an idle jail, which only a reload or this clears.
+	wantCalls(t, run, activeCall, statusCall, pathsCall, idleCall)
+}
+
+func TestSyncDoesNothingWithoutAJailToChange(t *testing.T) {
+	stopped := isActive()
+	stopped.Result.ExitCode = 3
+	for name, tc := range map[string]struct {
+		missing bool
+		scripts []sysexec.Script
+		want    []string
+	}{
+		"not installed": {missing: true},
+		"not running":   {scripts: []sysexec.Script{stopped}, want: []string{activeCall}},
+		"jail off":      {scripts: []sysexec.Script{isActive(), status("sshd, zimam-panel")}, want: []string{activeCall, statusCall}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, run := newEnv(t, tc.scripts...)
+			if tc.missing {
+				if err := os.Remove(d.Paths.Fail2banClient()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			listed := false
+			if err := SyncSiteLogs(context.Background(), d, func() ([]contract.SiteName, error) { listed = true; return nil, nil }); err != nil {
+				t.Fatal(err)
+			}
+			wantCalls(t, run, tc.want...)
+			if listed && tc.missing {
+				t.Error("listed the sites although fail2ban isn't there")
+			}
+		})
+	}
+}
+
+// Every change is tried, and every failure is returned.
+func TestSyncReportsFailedChanges(t *testing.T) {
+	d, run := syncEnv(t, siteAuthJail, []string{"shop"}, func(d sysexec.Deps) []string {
+		return []string{nginxLog, d.Paths.SiteErrorLog("gone")}
+	}, func(d sysexec.Deps) sysexec.Script {
+		s := call(client, "set", siteAuthJail, "dellogpath", d.Paths.SiteErrorLog("gone"))
+		s.Result.ExitCode = 255
+		return s
+	})
+	if err := SyncSiteLogs(context.Background(), d, sites("shop")); err == nil {
+		t.Fatal("a failed dellogpath was swallowed")
+	}
+	if n := len(run.Calls()); n != 6 {
+		t.Errorf("ran %d programs, want the removal, the add and idle off all tried:\n%s", n, strings.Join(argv(run), "\n"))
+	}
+}
+
+func TestSyncChangesNothingWhenTheSiteListFails(t *testing.T) {
+	d, run := syncEnv(t, siteAuthJail, []string{"shop"}, func(d sysexec.Deps) []string {
+		return []string{nginxLog, d.Paths.SiteErrorLog("gone")}
+	})
+	if err := SyncSiteLogs(context.Background(), d, func() ([]contract.SiteName, error) { return nil, os.ErrPermission }); err == nil {
+		t.Fatal("a failed site list was swallowed")
+	}
+	wantCalls(t, run, activeCall, statusCall, pathsCall)
+}
+
+// The list is read while the reload lock is held, so a site saved before
+// another sync ran is in it; fail2ban.config holds the lock for its reload
+// (which reads the glob), so a log is added before it or after it.
+func TestSyncWaitsForTheReloadLock(t *testing.T) {
+	d, run := syncEnv(t, siteAuthJail, []string{"shop"}, nginxOnly)
+	unlock, err := sysexec.Lock(context.Background(), d.Paths.ReloadLock())
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := false
+	list := func() ([]contract.SiteName, error) { listed = true; return []contract.SiteName{"shop"}, nil }
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if err := SyncSiteLogs(ctx, d, list); err == nil {
+		t.Error("SyncSiteLogs ran while the reload lock was held")
+	}
+	if n := len(run.Calls()); n != 0 || listed {
+		t.Errorf("ran %d programs, listed %v, while the lock was held", n, listed)
+	}
+	unlock()
+	if err := SyncSiteLogs(context.Background(), d, list); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// probe records, for each fail2ban call, whether the reload lock was held
+// and whether the call had a time limit of its own.
+type probe struct {
+	sysexec.Runner
+	lock  string
+	held  map[string]bool
+	limit map[string]time.Duration
+}
+
+func (r *probe) Run(ctx context.Context, c sysexec.Cmd) (sysexec.Result, error) {
+	unlock, free, err := sysexec.TryLock(r.lock)
+	if err == nil && free {
+		unlock()
+	}
+	key := path.Base(c.Path) + " " + strings.Join(c.Args, " ")
+	r.held[key] = !free
+	if dl, ok := ctx.Deadline(); ok {
+		r.limit[key] = time.Until(dl)
+	}
+	return r.Runner.Run(ctx, c)
+}
+
+// A hung fail2ban-client must not hold the reload lock, and so every Nginx
+// and PHP-FPM reload, for the job's whole time limit.
+func TestConfigureTestsAndReloadsUnderTheReloadLockWithTimeouts(t *testing.T) {
+	d, run := newEnv(t)
+	for _, s := range []sysexec.Script{
+		call(systemctl, "enable", "--now", unit), matched(d.Paths, "1"),
+		call(client, "-t"), call(client, "reload"), status("sshd, zimam-panel"),
+		isActive(), call(client, "get", "sshd", "banip", "--with-time"), call(client, "get", "zimam-panel", "banip", "--with-time"),
+	} {
+		run.Add(s)
+	}
+	pr := &probe{Runner: run, lock: d.Paths.ReloadLock(), held: map[string]bool{}, limit: map[string]time.Duration{}}
+	d.Run = pr
+	if _, err := Configure(context.Background(), d, params()); err != nil {
+		t.Fatal(err)
+	}
+	// 30 s for the reload; 10 s for every other call, so the lock is held
+	// for less than logrotate's 120 s wait even when each one hangs.
+	for key, limit := range map[string]time.Duration{
+		"fail2ban-client -t": 10 * time.Second, "fail2ban-client status": 10 * time.Second,
+		"fail2ban-regex " + sampleLine + " " + d.Paths.Fail2banPanelFilter(): 10 * time.Second,
+		"fail2ban-client reload": 30 * time.Second,
+	} {
+		if l := pr.limit[key]; l <= limit-time.Second || l > limit {
+			t.Errorf("%q had a time limit of %v, want %v", key, l, limit)
+		}
+	}
+	for _, key := range []string{"fail2ban-client -t", "fail2ban-client reload"} {
+		if !pr.held[key] {
+			t.Errorf("the reload lock was free during %q", key)
+		}
+	}
+}
+
+func TestSyncReportsAFailedIdleOff(t *testing.T) {
+	d, _ := syncEnv(t, siteAuthJail, nil, func(d sysexec.Deps) []string { return []string{nginxLog} }, func(sysexec.Deps) sysexec.Script {
+		s := call(client, "set", siteAuthJail, "idle", "off")
+		s.Result.ExitCode = 255
+		return s
+	})
+	if err := SyncSiteLogs(context.Background(), d, sites()); err == nil {
+		t.Fatal("a failed idle off was swallowed")
 	}
 }

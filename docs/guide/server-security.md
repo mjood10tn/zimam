@@ -57,11 +57,13 @@ If you change the ports, connect on a new port before you press **Keep**. The fi
 3. For each jail, set **On**, **Failures before a ban**, **Within minutes** and **Ban for minutes**. The jails are:
    - **SSH** (`sshd`);
    - **Panel sign-in** (`zimam-panel`);
-   - **Sites' password protection** (`zimam-site-auth`).
+   - **Sites’ password protection** (`zimam-site-auth`).
 4. Put your own address in **Never ban**, one address or CIDR prefix per line. The page shows your current address.
 5. Press **Save fail2ban settings**.
 
 The **Banned now** list shows banned addresses. Press **Unban** on a row to lift a ban.
+
+The **Sites’ password protection** jail reads each site's Nginx error log. Zimam adds a new site's log when it creates the site and drops a destroyed site's log, without restarting fail2ban or lifting any ban. Its regular maintenance run adds any log that was missed.
 
 ### Panel IP allowlist
 
