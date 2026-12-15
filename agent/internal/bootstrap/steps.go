@@ -35,7 +35,9 @@ func (r *run) steps() []Step {
 	return []Step{
 		{"agent-config", r.configDone, r.configApply},
 		{"directories", r.dirsDone, r.dirsApply},
-		// OQ8: on for new installs only; a repair leaves them as they are.
+		// OQ8: on for new installs only, including one resumed after a failure
+		// in step 2 or 3, before the panel exists; a repair of a finished
+		// install leaves them as they are.
 		{"automatic-updates", r.autoDone, r.autoApply},
 		{"sury-repository", r.repoDone, r.repoApply},
 		{"php", r.phpDone, r.phpApply},
@@ -618,13 +620,23 @@ func rendered(path, name string, data any) bool {
 
 // Step 3: automatic security updates (R06-D12, OQ8). They are turned on
 // once, on a new install: a server installed before keeps what its owner
-// chose, and a later run finds the drop-in there.
-func (r *run) autoDone(context.Context) (bool, error) {
-	if !r.fresh {
-		return true, nil
+// chose, and a later run finds the drop-in there. A first install that
+// failed in step 2 or 3 is still a new install, and its re-run isn't fresh;
+// it has no panel/current yet (only step 7 makes it) where every finished
+// server has one. Until the panel exists the step is not done, even with
+// the drop-in there: Auto writes it before it enables apt's timers, so a
+// failure at the timers leaves the drop-in behind. Auto is safe to repeat,
+// and with no panel yet no owner's choice can be lost.
+func (r *run) autoDone(ctx context.Context) (bool, error) {
+	if r.fresh {
+		_, err := os.Stat(r.Deps.Paths.AptAutoUpgrades())
+		return err == nil, nil
 	}
-	_, err := os.Stat(r.Deps.Paths.AptAutoUpgrades())
-	return err == nil, nil
+	_, err := r.Helper.Stat(ctx, r.Zimam, "panel/current")
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return true, err
 }
 
 func (r *run) autoApply(ctx context.Context) error {
