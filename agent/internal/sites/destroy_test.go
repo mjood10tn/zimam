@@ -395,3 +395,43 @@ func TestDestroyKillsForkingProcesses(t *testing.T) {
 		t.Errorf("pkill ran %d times, want 2 (again after the fork): %q", count(got, pkillCmd), got)
 	}
 }
+
+// A destroyed site's log leaves fail2ban's jail once its directory is gone,
+// not before: until the state file goes another job's sync still lists the
+// site and would add a log that still exists. The other sites' logs stay,
+// and a failure of the jail never fails the destroy.
+func TestDestroyDropsTheSiteLogFromTheJail(t *testing.T) {
+	e := provisioned(t)
+	const f2b = "/usr/bin/fail2ban-client"
+	mkdir(t, filepath.Dir(e.p.Fail2banClient()))
+	writeFile(t, e.p.Fail2banClient(), "")
+	other := e.p.SiteErrorLog("other")
+	writeFile(t, e.p.SiteState("other"), `{"name":"other","domain":"other.example.com","type":"static","template_version":1}`)
+	n := len(e.run.Calls())
+	e.run.Add(sysexec.Script{Path: "/usr/bin/systemctl", Args: []string{"is-active", "--quiet", "fail2ban.service"}})
+	e.run.Add(sysexec.Script{Path: f2b, Args: []string{"status"}, Result: sysexec.Result{Stdout: []byte("`- Jail list:\tzimam-site-auth\n")}})
+	e.run.Add(sysexec.Script{Path: f2b, Args: []string{"get", "zimam-site-auth", "logpath"}, Result: sysexec.Result{Stdout: []byte(
+		"|- /var/log/nginx/error.log\n|- " + e.p.SiteErrorLog("shop") + "\n`- " + other + "\n")}})
+	dirThere := true
+	e.onRun[systemctl+" is-active --quiet fail2ban.service"] = func() { dirThere = exists(e.p.SiteLogDir("shop")) }
+	del := f2b + " set zimam-site-auth dellogpath " + e.p.SiteErrorLog("shop")
+	e.run.Add(sysexec.Script{Path: f2b, Args: []string{"set", "zimam-site-auth", "dellogpath", e.p.SiteErrorLog("shop")}, Result: sysexec.Result{ExitCode: 1}})
+	if _, err := e.destroy(); err != nil {
+		t.Fatalf("Destroy failed because the jail change did: %v", err)
+	}
+	got := e.callsSince(n)
+	if !slices.Contains(got, del) {
+		t.Errorf("shop's log stayed in the jail:\n%s", strings.Join(got, "\n"))
+	}
+	for _, c := range got {
+		if strings.Contains(c, "dellogpath "+other) {
+			t.Errorf("another site's log was dropped: %s", c)
+		}
+	}
+	if exists(e.p.SiteLogDir("shop")) {
+		t.Error("the log directory is left")
+	}
+	if dirThere {
+		t.Error("the jail was changed before the log directory was deleted")
+	}
+}

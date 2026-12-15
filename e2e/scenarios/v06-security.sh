@@ -9,7 +9,10 @@
 #      system.reboot.cancel removes it;
 #   4. fail2ban: every jail on; five failed panel sign-ins from a TEST-NET
 #      address (journal lines as the panel writes them) ban it in the
-#      zimam-panel jail; fail2ban.unban lifts the ban;
+#      zimam-panel jail; fail2ban.unban lifts the ban; a site made now, with
+#      password protection, bans an address after 12 failed sign-ins in
+#      zimam-site-auth after two other new sites were destroyed (their logs
+#      leave the jail), and an earlier ban in that jail stays;
 #   5. Cloudflare mode: zimam-realip.conf passes nginx -t; a request with a
 #      forged CF-Connecting-IP from an address outside Cloudflare's ranges
 #      is logged with its real peer; off removes the file;
@@ -90,6 +93,50 @@ pass "six failed panel sign-ins ban $banned in zimam-panel"
 job fail2ban.unban "{\"jail\":\"zimam-panel\",\"address\":\"$banned\"}" | py 'import json, sys; assert json.load(sys.stdin)["unbanned"]' || die "FAIL fail2ban.unban unbanned nothing"
 [[ " $(bans) " != *" $banned "* ]] || die "FAIL $banned is still banned"
 pass "fail2ban.unban lifts the ban"
+
+# Sites made after the jail loaded are watched at once, a destroyed site's
+# log leaves the jail, and bans from before stay. The jail's logpath glob is
+# read only when it loads, so without the agent's sync a new site's
+# failures would never count; and fail2ban's polling backend counts every
+# check of a deleted watched log as an error, so two destroyed sites with no
+# log traffic put the jail idle (it reads no log until a reload).
+earlier=192.0.2.78
+site=f2bauth
+gone1=f2bgone1
+gone2=f2bgone2
+in_c fail2ban-client set zimam-site-auth banip "$earlier" >/dev/null
+site_bans() { data fail2ban.status '{}' | py 'import json, sys; print(" ".join(b["address"] for j in json.load(sys.stdin)["jails"] if j["name"] == "zimam-site-auth" for b in j["banned"]))'; }
+[[ " $(site_bans) " == *" $earlier "* ]] || die "FAIL $earlier isn't banned in zimam-site-auth: $(site_bans)"
+for name in "$site" "$gone1" "$gone2"; do
+	job site.provision "{\"name\":\"$name\",\"domain\":\"$name.$E2E_DOMAIN\",\"type\":\"static\"}" >/dev/null
+done
+watched=$(in_c fail2ban-client get zimam-site-auth logpath)
+for name in "$site" "$gone1" "$gone2"; do
+	[[ $watched == *"/sites/$name/error.log"* ]] || die "FAIL the jail doesn't watch $name's log: $watched"
+done
+hash=$(php -r 'echo password_hash("not-guessed", PASSWORD_BCRYPT, ["cost" => 10]);')
+job site.security "{\"name\":\"$site\",\"force_https\":false,\"hsts\":{\"max_age\":null,\"include_subdomains\":false},\"headers_preset\":false,\"block_risky_functions\":false,\"restrict_to_site_folder\":false,\"ip_allow\":[],\"ip_deny\":[],\"password_protection\":{\"enabled\":true,\"users\":[{\"username\":\"e2e\",\"password_hash\":\"$hash\"}]}}" >/dev/null
+# Two watched sites destroyed one after the other; the jail must stop watching their logs.
+job site.destroy "{\"name\":\"$gone1\"}" >/dev/null
+job site.destroy "{\"name\":\"$gone2\"}" >/dev/null
+watched=$(in_c fail2ban-client get zimam-site-auth logpath)
+[[ $watched != *"/sites/$gone1/"* && $watched != *"/sites/$gone2/"* ]] || die "FAIL a destroyed site's log is still in the jail: $watched"
+# Not banned yet, so a rerun can't pass on an old ban.
+job fail2ban.unban "{\"jail\":\"zimam-site-auth\",\"address\":\"$CLIENT\"}" >/dev/null
+for _ in $(seq 12); do
+	curl -s -o /dev/null --max-time 5 -u e2e:wrong -H "Host: $site.$E2E_DOMAIN" "http://$CIP/" || true
+done
+end=$((SECONDS + 60))
+until [[ " $(site_bans) " == *" $CLIENT "* ]]; do
+	((SECONDS < end)) || die "FAIL $CLIENT isn't banned after 12 failed sign-ins to $site: $(site_bans)"
+	sleep 3
+done
+[[ " $(site_bans) " == *" $earlier "* ]] || die "FAIL the earlier ban of $earlier is gone: $(site_bans)"
+pass "12 failed sign-ins to the new site $site ban $CLIENT in zimam-site-auth after two sites were destroyed, and the earlier ban stays"
+for addr in "$CLIENT" "$earlier"; do
+	job fail2ban.unban "{\"jail\":\"zimam-site-auth\",\"address\":\"$addr\"}" >/dev/null
+done
+job site.destroy "{\"name\":\"$site\"}" >/dev/null
 
 # 5. Cloudflare mode.
 job cloudflare.mode '{"enabled":true,"restrict_origin":false}' >/dev/null
