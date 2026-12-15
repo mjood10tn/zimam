@@ -68,6 +68,8 @@ class AdminPanelProvider extends PanelProvider
             ->renderHook(PanelsRenderHook::CONTENT_START, fn (): string => app(AgentHealth::class)->isReachable()
                 ? ''
                 : view('filament.agent-banner', ['since' => app(AgentHealth::class)->lastAnswer()])->render())
+            // A beta label and a link to the known issues, on every page (R08-D9).
+            ->renderHook(PanelsRenderHook::FOOTER, fn (): string => view('filament.beta-footer')->render())
             ->middleware([
                 NoStorePanelPages::class,
                 EncryptCookies::class,

@@ -7,6 +7,12 @@
 return [
     'brand' => 'Zimam',
 
+    // The footer on every page: Zimam is a public beta (R08-D9).
+    'beta' => [
+        'label' => 'Beta',
+        'known_issues' => 'Known issues',
+    ],
+
     'setup' => [
         'create' => [
             'title' => 'Set up Zimam',

@@ -289,6 +289,44 @@
     white-space: nowrap;
 }
 
+/* The beta footer: quiet ink, a text link as DESIGN.md draws it. */
+.zimam-beta-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 8px;
+    /* The box of .fi-main on every page but the dashboard, which sets its own: centred, 1280px at most, 16px of padding (32px from 1024px). */
+    width: 100%;
+    max-width: 1280px;
+    margin-inline: auto;
+    padding: 0 16px 24px;
+    color: var(--z-ink-3);
+    font-size: 0.9375rem;
+
+    & strong {
+        color: var(--z-ink);
+    }
+
+    & a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        color: var(--z-ink);
+        text-decoration: underline;
+        text-decoration-thickness: 1px;
+        text-underline-offset: 3px;
+    }
+
+    @media (min-width: 1024px) {
+        padding-inline: 32px;
+    }
+}
+
+/* Under the form on the sign-in and setup pages. */
+.fi-simple-layout .zimam-beta-footer {
+    justify-content: center;
+}
+
 @media (min-width: 1024px) {
     .fi-topbar {
         padding-inline-start: 24px;

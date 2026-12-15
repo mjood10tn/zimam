@@ -18,7 +18,7 @@
 ---
 
 > [!WARNING]
-> **Zimam is early software.** v0.7.2 is the current release. It covers install, sites, PHP versions, certificates, monitoring, security settings and logs, Git deploys and Laravel sites, MySQL and Valkey, queue workers, the scheduler and cron jobs, Node.js, encrypted backups and notifications, firewall, SSH, fail2ban and Cloudflare settings, OS updates, and upgrades of Zimam from the panel. Many features a production panel needs are still missing (see [Not yet](#not-yet)). Try it on a fresh server you can throw away, not on one that matters.
+> **Zimam is early software, in a public beta.** [Known issues](docs/known-issues.md) lists what to expect. v0.7.2 is the current release. It covers install, sites, PHP versions, certificates, monitoring, security settings and logs, Git deploys and Laravel sites, MySQL and Valkey, queue workers, the scheduler and cron jobs, Node.js, encrypted backups and notifications, firewall, SSH, fail2ban and Cloudflare settings, OS updates, and upgrades of Zimam from the panel. Many features a production panel needs are still missing (see [Not yet](#not-yet)). Try it on a fresh server you can throw away, not on one that matters.
 
 ## What is Zimam?
 
