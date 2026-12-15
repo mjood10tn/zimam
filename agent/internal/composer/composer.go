@@ -56,7 +56,7 @@ func ensure(ctx context.Context, d sysexec.Deps, p release) (string, error) {
 		return "", err
 	}
 	defer os.Remove(tmp.Name()) // fails harmlessly once renamed
-	sum, err := fetch.Download(ctx, fetch.HTTPSOnly(d.HTTPClient()), p.url, tmp, maxPharBytes)
+	sum, err := fetch.Download(ctx, d.HTTPClient(), p.url, tmp, maxPharBytes)
 	if err == nil {
 		err = tmp.Sync()
 	}

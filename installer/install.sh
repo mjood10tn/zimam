@@ -281,7 +281,7 @@ release_url() {
 }
 
 fetch() {
-	curl -fsSL --retry 3 -o "$2" "$1" || die "Couldn't download $1."
+	curl -fsSL --retry 3 --proto-redir '=https' -o "$2" "$1" || die "Couldn't download $1."
 }
 
 # Verify the manifest's signature over its exact bytes with each key of the

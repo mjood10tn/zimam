@@ -69,6 +69,7 @@ Zimam splits a server into parts that trust each other as little as they can. Th
 ### Releases
 
 - The installer and the agent install only a release whose manifest is signed by a release key they carry, and they check every downloaded file's SHA-256 against it. See [Release signing keys](keys.md).
+- Downloads by the installer and the agent never follow a redirect to plain `http`. A redirect must lead to an `https` address, or the download fails.
 - An upgrade never goes to a release older than the newest one the server has run, except the one rollback step the owner asks for.
 
 ## What an attacker can do

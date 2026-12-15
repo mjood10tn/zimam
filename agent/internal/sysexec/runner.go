@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/mjood10tn/zimam/agent/internal/config"
+	"github.com/mjood10tn/zimam/agent/internal/fetch"
 	"github.com/mjood10tn/zimam/agent/internal/paths"
 )
 
@@ -208,10 +209,11 @@ func (d Deps) DNSResolver() Resolver {
 // covers the whole request, body included.
 var defaultHTTP = &http.Client{Timeout: 5 * time.Minute}
 
-// HTTPClient returns the client downloads use.
+// HTTPClient returns the client downloads use. A redirect may only lead to
+// an https URL; the first request goes to whatever URL the caller gives.
 func (d Deps) HTTPClient() *http.Client {
 	if d.HTTP != nil {
-		return d.HTTP
+		return fetch.HTTPSOnly(d.HTTP)
 	}
-	return defaultHTTP
+	return fetch.HTTPSOnly(defaultHTTP)
 }
