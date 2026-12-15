@@ -56,7 +56,14 @@ Press **Show keys again** on a destination, confirm with your panel password, an
 
 ### Delete a destination
 
-Press **Delete** on a destination and confirm with your panel password. Zimam removes the destination's settings and keys from the server. The backups already on it stay there. A destination that a plan uses cannot be deleted: delete or change the plan first.
+Press **Delete** on a destination and confirm with your panel password. Zimam removes the destination's settings and keys from the server. The backups already on it stay there.
+
+Deleting a destination loses its encryption keys. A destination you add later gets new keys, and there is no field for the old ones, so the panel can't restore the old backups through it. Only someone who holds the old keys can read them. A destination can't be edited, so this is also the only way to change its settings or to pin a new SFTP host key. To replace a destination safely:
+
+1. Press **Show keys again** on it, confirm with your panel password, and store the keys somewhere off the server.
+2. For a changed SFTP host key, make sure the new key is genuine. Ask whoever runs the SFTP server for its host key fingerprint, and give it in **Host key fingerprint** when you add the destination again.
+3. A destination that a plan uses can't be deleted. Delete those plans, or edit each one to use another destination.
+4. Delete the destination, add it again, and create the plans again.
 
 ### Create a plan
 
@@ -179,7 +186,7 @@ See also [Limits](../reference/limits.md) and [Paths](../reference/paths.md).
 ## What to do when it fails
 
 **Test fails.**
-The row's details show the error. Check the endpoint, region, bucket and keys for S3. For SFTP, check the host and port, the user, and that the public key is in the login's `authorized_keys`. If the SFTP server's host key changed, **Test** fails on purpose, to guard against a server in the middle. This version of the panel cannot edit a destination, so it has no button to pin a new key.
+The row's details show the error. Check the endpoint, region, bucket and keys for S3. For SFTP, check the host and port, the user, and that the public key is in the login's `authorized_keys`. If the SFTP server's host key changed, **Test** fails on purpose, to guard against a server in the middle. This version of the panel cannot edit a destination, so it has no button to pin a new key. Replacing a destination loses its keys: read [Delete a destination](#delete-a-destination) first.
 
 **A destination shows Failed.**
 The save did not finish, and nothing was left on the server. Press **Dismiss** and add it again.
