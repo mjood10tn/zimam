@@ -280,3 +280,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for how to contribute.
 ## License
 
 Zimam is licensed under Apache-2.0. See [LICENSE](LICENSE).
+
+The copyright notices and license texts that a release has to pass on are in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES): for the agent binaries (Go), Filament, the front-end libraries bundled in the Filament and Livewire files, and the Inter and Atkinson Hyperlegible fonts. Each release carries it, with LICENSE, at the root of its panel tarball. The other packages in the panel keep their own license files inside the tarball, under `vendor/`.

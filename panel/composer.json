@@ -3,6 +3,7 @@
     "name": "zimam/panel",
     "type": "project",
     "description": "Zimam's control panel: Laravel 13 and Filament 5 on SQLite.",
+    "license": "Apache-2.0",
     "require": {
         "php": "^8.3",
         "filament/filament": "~5.11",

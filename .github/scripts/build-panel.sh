@@ -39,6 +39,12 @@ mkdir "$panel"
 # Only committed files, so a local .env, database or node_modules can
 # never reach the tarball.
 git -C "$root" archive --format=tar HEAD:panel | tar -x -C "$panel"
+# The notices a release must carry (Apache-2.0 section 4, and the licenses of
+# what it bundles) live once, at the repository root.
+notices=(LICENSE THIRD_PARTY_NOTICES)
+for f in "${notices[@]}"; do
+	git -C "$root" show "HEAD:$f" >"$panel/$f"
+done
 (
 	cd "$panel"
 	composer install --no-dev --classmap-authoritative --no-interaction --no-progress --prefer-dist
@@ -56,3 +62,8 @@ tar --create --format=gnu --no-recursion --verbatim-files-from --hard-dereferenc
 	--owner=0 --group=0 --numeric-owner --mtime="@$epoch" --mode='u+rwX,go+rX,go-w' \
 	-C "$panel" -T "$work/panel-files" | gzip -9 -n >"$out/$tarball"
 ls -l "$out/$tarball"
+# A release without its notices must not ship.
+tar -tzf "$out/$tarball" >"$work/tarball-files"
+for f in "${notices[@]}"; do
+	grep -qx "$f" "$work/tarball-files" || die "$tarball has no $f"
+done
