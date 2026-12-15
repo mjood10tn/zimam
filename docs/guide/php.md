@@ -100,4 +100,4 @@ See [Limits](../reference/limits.md).
 - **A site's switch didn't finish.** Switch it to the same version again. Until it finishes, the site keeps its old version.
 - **The sury repository can't be reached.** The server must reach `packages.sury.org` over HTTPS. Check DNS, the outgoing firewall and any proxy.
 
-Last checked against v0.7.1.
+Last checked against v0.8.0.

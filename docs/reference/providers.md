@@ -4,7 +4,7 @@ Zimam installs on a server you rent or run yourself. Today it is tested on one p
 
 ## Supported providers
 
-**Hetzner Cloud** is the tested provider. The `vps.yml` workflow runs the end-to-end suite on a fresh Hetzner Cloud server of type `cx` (amd64) and of type `cax` (arm64). The upgrade jobs run on amd64 only. The upgrade scenario includes a panel rollback. The suite does not run backups there (a server has no destination to back up to), and automatic patches are tested only in a container, not on a Hetzner server. <!-- RUN-ID: add the vps.yml run id at the release gate -->
+**Hetzner Cloud** is the tested provider. The `vps.yml` workflow runs the end-to-end suite on a fresh Hetzner Cloud server of type `cx` (amd64) and of type `cax` (arm64). The upgrade jobs run on amd64 only. The upgrade scenario includes a panel rollback. The suite does not run backups there (a server has no destination to back up to), and automatic patches are tested only in a container, not on a Hetzner server.
 
 Every other provider is not tested. It may well work. If you try one, tell us in [Discussions](https://github.com/mjood10tn/zimam/discussions), with what worked and what did not.
 
@@ -20,4 +20,4 @@ On any provider you need:
 - **A public IPv4 address.**
 - **DNS for the panel name** that points at the server before you run the installer.
 
-Last checked against v0.7.1.
+Last checked against v0.8.0.

@@ -1,6 +1,6 @@
 # Zimam documentation
 
-Zimam is a self-hosted server control panel for Ubuntu 26.04 LTS. These pages are being written for the v0.8.0 public beta.
+Zimam is a self-hosted server control panel for Ubuntu 26.04 LTS. These pages cover Zimam v0.8.0, the first public beta.
 
 ## Guide
 
@@ -47,4 +47,4 @@ Zimam is a self-hosted server control panel for Ubuntu 26.04 LTS. These pages ar
 - [FAQ](faq.md)
 - [Known issues](known-issues.md)
 
-Last checked against v0.7.1.
+Last checked against v0.8.0.

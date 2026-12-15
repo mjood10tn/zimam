@@ -64,7 +64,7 @@ The server gets the CA in `/usr/local/share/ca-certificates/` and the S3 name in
 This tree's `build.sh` then builds the current release.
 - `E2E_RELEASE_KEY` points it at `release-previous/keys/release-key`, so one key signs both releases.
 - v0.1.0's `build.sh` reads no key variable and always makes its own key. That is why the key passes from the old build to the new one, not the other way.
-- `e2e.yml` and `vps.yml` run it across a key change instead (`E2E_PREVIOUS_ROTATE=1` and `build-next.sh`, below), as v0.7.1 changes the real key. Without the variable, both builds are as described here; `upgrade.sh` runs either way, and a previous tag before v0.7.0 needs the plain form.
+- `e2e.yml` and `vps.yml` run it across a key change instead (`E2E_PREVIOUS_ROTATE=1` and `build-next.sh`, below), as v0.7.1 did with the real key. Without the variable, both builds are as described here; `upgrade.sh` runs either way, and a previous tag before v0.7.0 needs the plain form.
 
 The installer refuses to move a server to an older release (D25), in SemVer order, where a pre-release sorts before its release. So the two builds carry explicit versions:
 - the previous release is built as the tag's version (`v0.1.0` gives `0.1.0`);
@@ -99,12 +99,12 @@ The scenario:
 
 ## Upgrade from the previous release across a key change
 
-v0.7.1 moves the real release key from `dev` to `zimam-2027` (R07-D4, R071-D5): v0.7.0 is signed by `dev` and carries both, v0.7.1 is signed by `zimam-2027` and carries it alone. The upgrade runs across the same change with throwaway keys, from the real previous tag's code:
+v0.7.1 moved the real release key from `dev` to `zimam-2027` (R07-D4, R071-D5): v0.7.0 is signed by `dev` and carries both, v0.7.1 is signed by `zimam-2027` and carries it alone. The release keys have not changed since, but the upgrade still runs across a change like it, with throwaway keys, from the real previous tag's code; the tables take `v0.7.1` as the previous tag:
 
 | Release | Built by | Signed by | Agents and `install.sh` carry | `min_upgrade_from` |
 | --- | --- | --- | --- | --- |
-| previous (`v0.7.0` gives `0.7.0`) | the tag's own `build.sh`, then the tag's `build-release.sh` again from that build's panel | `e2e` | `{e2e, e2e-next}` | the tag's: none |
-| this tree (`0.7.1-e2e`) | `build-next.sh`: this tree's `build.sh`, extending the previous release's channel | `e2e-next` | `{e2e-next}` | `release/min-upgrade-from`'s line |
+| previous (`v0.7.1` gives `0.7.1`) | the tag's own `build.sh`, then the tag's `build-release.sh` again from that build's panel | `e2e` | `{e2e, e2e-next}` | the tag's: none |
+| this tree (`0.7.2-e2e`) | `build-next.sh`: this tree's `build.sh`, extending the previous release's channel | `e2e-next` | `{e2e-next}` | `release/min-upgrade-from`'s line |
 
 `build-previous.sh` with `E2E_PREVIOUS_ROTATE=1` (a tag from v0.7.0 on) makes `e2e-next` and leaves in `release-previous/keys/`:
 - `next-key`, `e2e-next`'s private key (0600);
@@ -169,7 +169,7 @@ A second run on a host that already runs one shares nothing with it when these a
 `scripts/install-published.sh <tag|latest>` installs a release that is already on GitHub, by the command the README gives. It does not build or serve anything, so it skips `build.sh` and `serve-release.sh`. Run `up.sh` first, and `down.sh` after.
 
 ```bash
-scripts/install-published.sh v0.7.1
+scripts/install-published.sh v0.8.0
 E2E_EXPECT_VERSION=0.8.0 scripts/install-published.sh latest
 ```
 

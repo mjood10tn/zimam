@@ -94,10 +94,10 @@ A window may run past midnight. A busy server or a failed channel refresh leaves
 Run it as root:
 
 ```bash
-sudo zimam-agent upgrade 0.7.2
+sudo zimam-agent upgrade 0.8.0
 ```
 
-It takes one argument, a version such as `0.7.2` with no `v`. It prints its progress to standard error and, when it finishes, `Zimam <version> is installed (was <version>).` It is audited as `cli:root`. See [Command line](../reference/cli.md).
+It takes one argument, a version such as `0.8.0` with no `v`. It prints its progress to standard error and, when it finishes, `Zimam <version> is installed (was <version>).` It is audited as `cli:root`. See [Command line](../reference/cli.md).
 
 ### Roll back one step
 
@@ -119,7 +119,7 @@ A rollback takes the agent and the panel back to the release the last upgrade re
 
 You can run the install command again, with the same `--panel-domain` as before. See [Run the installer](install.md#run-the-installer). It repairs what is missing and installs the release it downloads, which is the latest unless you name one with `--version <x.y.z>`.
 
-From v0.8.0, before it installs any package, the installer checks the manifest's signature and expiry, the agent's SHA-256 and the floor, and prints the release it verified. It checks the floor again right before it replaces the agent. The installer of v0.7.1 and older makes these checks right before it replaces the agent, after its packages, and prints no such line. It does not check the signed channel, and it accepts the version that is already installed, so a repair works. It checks `min_upgrade_from` later, in the `panel-release` step, after the agent binary has been replaced.
+From v0.8.0, before it installs any package, the installer checks the manifest's signature and expiry, the agent's SHA-256 and the floor, and prints the release it verified. It checks the floor again right before it replaces the agent. The installer of v0.7.2 and older makes these checks right before it replaces the agent, after its packages, and prints no such line. It does not check the signed channel, and it accepts the version that is already installed, so a repair works. It checks `min_upgrade_from` later, in the `panel-release` step, after the agent binary has been replaced.
 
 - The installer never moves a server to an older release than the newest one it has run. It stops and says why.
 - It keeps your sites and settings. The panel's domain can't change.
@@ -189,4 +189,4 @@ The Updates page, automatic patches and `zimam-agent upgrade` apply all of these
 
 **You can't reach the panel after an upgrade.** Over SSH, run `sudo zimam-agent rollback`, or `sudo zimam-agent bootstrap --repair`. See [Recovery](recovery.md) and [Troubleshooting](troubleshooting.md).
 
-Last checked against v0.7.1.
+Last checked against v0.8.0.
