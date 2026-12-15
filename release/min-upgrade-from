@@ -3,4 +3,4 @@
 # build-release.sh as MIN_UPGRADE_FROM, the manifest carries it as
 # min_upgrade_from, and an agent below it refuses the upgrade. It must be
 # below the release's own version.
-0.7.0
+0.7.1
