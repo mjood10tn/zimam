@@ -3,6 +3,8 @@ package upgrade
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"slices"
 	"strings"
@@ -320,4 +322,24 @@ func TestUpgradeAcrossKeyRotation(t *testing.T) {
 	if res.From != from || res.To != to {
 		t.Errorf("result %+v", res)
 	}
+}
+
+// A release server may not send the agent on to plain http.
+func TestDownloadRefusesHTTPRedirect(t *testing.T) {
+	w := newWorld(t)
+	plainHits := 0
+	plain := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) { plainHits++ }))
+	t.Cleanup(plain.Close)
+	srv := httptest.NewTLSServer(http.RedirectHandler(plain.URL, http.StatusFound))
+	t.Cleanup(srv.Close)
+	w.d.HTTP = srv.Client()
+	w.d.BaseURL = srv.URL
+	_, err := w.upgrade()
+	if err == nil || !strings.Contains(err.Error(), "not https") {
+		t.Fatalf("err = %v, want a refused redirect", err)
+	}
+	if plainHits != 0 {
+		t.Errorf("the http server was asked %d times", plainHits)
+	}
+	w.unchanged()
 }

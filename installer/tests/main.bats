@@ -29,7 +29,8 @@ setup() {
 	# install -o root -g root -m 0755 <source> <target>
 	stub install 'cp "${@: -2:1}" "${@: -1}" && chmod 0755 "${@: -1}"'
 	# curl ... -o <file> <url>: serves $T/release by file name.
-	stub curl 'while (($#)); do
+	stub curl 'printf "%s\n" "$*" >>"$T/curl.args"
+while (($#)); do
 	case $1 in
 	-o) out=$2; shift 2 ;;
 	*) url=$1; shift ;;
@@ -94,6 +95,13 @@ install_sh() {
 	grep -qx "https://releases.example.com/zimam/latest/download/zimam-agent-linux-amd64" "$T/curl.log"
 	cmp "$T/zimam-agent" "$T/release/zimam-agent-linux-amd64"
 	[ "$(cat "$T/agent.log")" = "bootstrap --panel-domain panel.example.com --version 1.2.3 --email admin@example.com" ]
+}
+
+@test "every download refuses a redirect to http" {
+	install_sh --panel-domain panel.example.com
+	[ "$status" -eq 0 ]
+	[ -s "$T/curl.args" ]
+	[ "$(grep -vc -e "--proto-redir =https" "$T/curl.args")" = 0 ]
 }
 
 @test "--version downloads that release" {

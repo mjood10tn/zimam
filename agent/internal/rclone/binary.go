@@ -111,7 +111,7 @@ func ensure(ctx context.Context, d sysexec.Deps, r release) (string, error) {
 		return "", err
 	}
 	defer os.Remove(archive.Name())
-	sum, err := fetch.Download(ctx, fetch.HTTPSOnly(d.HTTPClient()), r.url, archive, maxZipBytes)
+	sum, err := fetch.Download(ctx, d.HTTPClient(), r.url, archive, maxZipBytes)
 	if cerr := archive.Close(); err == nil {
 		err = cerr
 	}
