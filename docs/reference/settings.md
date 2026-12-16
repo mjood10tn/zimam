@@ -1,6 +1,6 @@
 # Settings
 
-Every setting you can change in the panel, with its range and its default. A default is what the panel shows until you save a change; the panel never writes a default back on its own.
+The main settings you can change in the panel, with their ranges and defaults. The guide pages cover the rest. A default is what the panel shows until you save a change; the panel never writes a default back on its own.
 
 ## Panel settings
 
@@ -8,11 +8,11 @@ Every setting you can change in the panel, with its range and its default. A def
 
 | Setting | Range | Default | Notes |
 | --- | --- | --- | --- |
-| Log retention | 1 to 365 days | 14 | Sent to the agent, which applies it to Zimam's logs. |
-| Audit log retention | 1 to 3650 days | 365 | The audit log has its own retention. |
-| Site log cap | 1 to 100 GiB | 5 GiB | The most one site's logs may take. |
-| Display time zone | Any time zone the server's PHP knows | UTC | Changes only how the panel shows times. The panel keeps storing UTC. |
-| Panel IP allowlist | Up to 100 addresses or CIDR ranges, one per line | Empty (every address may reach the panel) | Saving a change asks for your password. If the list leaves out your own address, the panel asks you to confirm. Include `127.0.0.1`: `zimam-agent panel setup-link` and the upgrade health check request the panel from the server itself. |
+| Keep logs for | 1 to 365 days | 14 | Sent to the agent, which applies it to Zimam's logs. It also sets how long backup runs stay. A backup whose run is gone can't be restored from the panel. See [Backups](../guide/backups.md#retention). |
+| Keep the audit log for | 1 to 3650 days | 365 | The audit log has its own retention. |
+| Logs per site, at most | 1 to 100 GiB | 5 GiB | The most one site's logs may take. |
+| Time zone | Any time zone the server's PHP knows | UTC | Changes only how the panel shows times. The panel keeps storing UTC. |
+| Allow the panel only from these addresses | Up to 100 addresses or CIDR ranges, one per line | Empty (every address may reach the panel) | Saving a change asks for your password. If the list leaves out your own address, the panel asks you to confirm. Include `127.0.0.1`: `zimam-agent panel setup-link` and the upgrade health check request the panel from the server itself. |
 
 The three log settings are one request to the agent. The time zone and the allowlist are kept in the panel only.
 
@@ -79,7 +79,7 @@ Each jail has its own settings. The ban and find times are shown in minutes.
 
 | Setting | Range | Default |
 | --- | --- | --- |
-| Automatic updates | On or off | Off |
+| Automatic updates | On or off | On after a new install |
 | Automatic reboot | On or off | Off |
 | Reboot time | `HH:MM`, 24-hour, in the server's time zone | `03:30` |
 
@@ -87,11 +87,13 @@ Each jail has its own settings. The ban and find times are shown in minutes.
 
 | Setting | Range | Default |
 | --- | --- | --- |
-| Releases to keep | 1 to 20 | 5 |
+| Releases kept | 1 to 20 | 5 |
 | Queue worker processes | 1 to 10 | 1 |
 | Queue worker memory | 64 to 4096 MB | 512 |
 | Queue connection | 1 to 32 characters: lowercase letters, digits, `_` and `-` | `default` |
 | Backup plan: backups to keep | 1 to 365 | 7 |
+
+A standard Laravel app has no queue connection named `default`. Change it to the one your app uses. See [Queue workers](../guide/workers.md).
 
 The [limits page](limits.md) lists the other bounds, and [Agent commands](commands.md) lists the schema rules for each command (the agent also applies checks a schema cannot express, such as the ban on SSH ports 80 and 443).
 

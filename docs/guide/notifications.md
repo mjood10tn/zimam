@@ -41,7 +41,7 @@ A private address, such as a relay on your own network, is fine. A link-local ad
 5. Leave **On** switched on. Switch it off to keep the channel but stop messages.
 6. Press **Add channel**, then **Send test** on its row.
 
-The table shows each channel's **Name**, **Events** and **State** (**On** or **Off**). If the last send failed, the state also shows "Last send failed:" and the reason.
+The table shows each channel's **Name**, **Events** and **State** (**On** or **Off**). If the last send failed, the state also shows "Last send failed:" and the reason. On an email channel it stays until you press **Send test**, even if later emails arrive.
 
 ### Test, edit and delete
 
@@ -56,11 +56,11 @@ The table shows each channel's **Name**, **Events** and **State** (**On** or **O
 | **Monitoring warnings** | A disk, memory or service warning starts. See [Monitoring](monitoring.md#warnings). |
 | **Crash-looping workers** | A queue worker keeps restarting or has stopped. See [Monitoring](monitoring.md#warnings) and [Queue workers](workers.md). |
 | **Agent unreachable** | The panel cannot reach the agent. A second message says when it answers again. |
-| **Failed jobs** | Any job fails, except a backup run or a certificate request, which have their own events. A cancelled job sends nothing. |
+| **Failed jobs** | Any job fails, except a deploy, a backup run or a certificate request, which have their own events. A cancelled job sends nothing. |
 | **Deploys** | A deploy succeeds or fails. See [Deploys](deploys.md). |
 | **Backups** | A backup run succeeds or fails. See [Backups](backups.md). |
 | **Certificate problems** | A certificate request fails, or a site's certificate fails its security check. See [Certificates](certificates.md). |
-| **Failed security checks** | A security check fails for a site, other than the certificate check. See [Server security](server-security.md). |
+| **Failed security checks** | A security check fails for a site or the server, other than the certificate check. See [Server security](server-security.md). |
 
 ## What Zimam changes on the server
 

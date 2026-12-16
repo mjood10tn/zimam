@@ -29,7 +29,7 @@ php artisan route:cache
 php artisan view:cache
 ```
 
-Press **Use the Laravel preset** under **Deploy settings** to put it back after you changed the script. The script runs as the site user, in the new release, with the site's PHP version as `php`. If your app builds assets, install Node.js and add `npm ci && npm run build` to the script. See [Node.js](node.md).
+To put it back after you changed the script, press **Use the Laravel preset** under **Deploy settings**, then save the settings. The script runs as the site user, in the new release, with the site's PHP version as `php`. If your app builds assets, install Node.js and add `npm ci && npm run build` to the script. See [Node.js](node.md).
 
 Your repository must have a `public/` folder, as Laravel does. A deploy without one is refused.
 

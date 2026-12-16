@@ -10,10 +10,10 @@ Agent work happens on Linux. On Windows, use WSL with Ubuntu 26.04 and Go 1.27.
 cd agent && test -z "$(gofmt -l .)" && go vet ./... && go test ./...
 ```
 
-If you change a command in `agent/contract`, refresh the schema and commit the result:
+If you change a command in `agent/contract`, refresh the schemas and the command reference, and commit the result:
 
 ```bash
-cd agent && go generate ./contract
+cd agent && go generate ./contract && go run ./tools/docgen
 ```
 
 If you change a template, rewrite the golden files and review the diff:

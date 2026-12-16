@@ -80,7 +80,7 @@ Deleting a destination loses its encryption keys. A destination you add later ge
 
 A plan must back up at least one site, database or the panel's database. The rules and defaults are in the table under [Limits and defaults](#limits-and-defaults).
 
-Press **Run now** to start a run at once. **Edit** changes a plan. **Delete** stops it; its backups stay on the destination.
+Press **Run now** to start a run at once. **Edit** changes a plan. **Delete** asks for your panel password and stops the plan. Its backups stay on the destination, but the panel can't restore them afterwards. Restore what you need first.
 
 ### Read the runs
 
@@ -92,7 +92,7 @@ On a run that succeeded, press **Restore**:
 
 1. Under **What to restore**, pick **Database *name*** or **Files of *site***.
 2. For a database, type the **New database** name. Zimam adds the site's prefix, as on the [Databases](databases.md) page. The backup is restored into this new database.
-3. For files, the page tells you where they go: `/home/s_<site>/restores/<backup>/`. Move what you need from there. Zimam never restores over the live site.
+3. For files, the page tells you where they go: `/home/s_<site>/restores/<backup>/`. Move what you need from there. Zimam never restores over the live site. Links that point outside that folder, such as Laravel's `public/storage`, are left out, and the site's **Backups** tab lists them.
 4. Press **Restore**.
 
 To replace an existing database, press **Restore over…**. Pick the part and the **Database to replace**, confirm with your panel password, and press **Replace the database**. Everything in that database is replaced. This cannot be undone.
@@ -143,6 +143,8 @@ After a successful run, Zimam deletes the backups the plan no longer keeps. It k
 - the newest backup of each of the last *n* days, *n* weeks and *n* months, as you set them, counting only days, weeks and months that have a backup.
 
 Days, weeks (ISO weeks) and months are in UTC. Zimam also deletes incomplete backups older than a day. If pruning fails, the backup is still whole, the error is only logged, and the next run tries again.
+
+The **Runs** table and the run logs follow **Keep logs for** under **Settings** (14 days by default), not the plan. When a run is older than that, its row goes, and the panel can't restore that backup any more, even if it is still on the destination. If your plan keeps older backups, set **Keep logs for** to at least the age in days of the oldest one (365 at most). A row that is already gone doesn't come back.
 
 When you delete a site, it is removed from the plans, and its backups stay. When you delete a database, it is removed from the plans.
 

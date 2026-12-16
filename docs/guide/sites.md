@@ -73,13 +73,13 @@ On the **Security** tab, change the settings and press **Save security settings*
 
 - **Allow only these addresses**: one address or CIDR range per line, such as `192.0.2.0/24`. When the list isn't empty, everyone else is refused.
 - **Block these addresses**: one per line. They are refused even if the allow list includes them.
-- **Password protection**: visitors sign in with one of the users you add (**Add a user**, **Username**, **Password**). Leave a password empty to keep the current one. Certificate renewals still work.
+- **Password protection**: visitors sign in with one of the users you add (**Add a user**, **Username**, **Password**). Leave a password empty to keep the current one. Certificate renewals still work. If the site has a certificate, HTTP always redirects to HTTPS while this is on, so the passwords never cross plain HTTP.
 
 ### Delete a site
 
 Press **Delete** and confirm with your password. The site's files, logs, certificate, PHP pool and user are removed. It can't be undone.
 
-If the site has MySQL databases, tick **Also delete its databases**. Without it, a site that still has databases isn't deleted. If the site has a Valkey user, the user and its keys are removed too, and Valkey must be running for that.
+If the site has MySQL databases, tick **Also delete its databases**. Without it, a site that still has databases isn't deleted. If the site has a Valkey user, the user and its keys are removed too, and Valkey must be running for that. MySQL must be running if the site has databases or a MySQL user.
 
 ## What Zimam changes on the server
 
@@ -102,7 +102,9 @@ Until you issue a certificate, the site is served over HTTP only. See [Certifica
 
 ### Deleting a site
 
-In this order: Nginx stops serving the site, its PHP pools go, its worker units and cron file go, its `crontab` and `at` jobs go, every process of its user is killed, its home is emptied, its logs and Nginx folder are removed, its certificate is deleted, then its user, its group and last its state file.
+First the site's Valkey user and its keys go, then its MySQL databases and user, and the site leaves every backup plan (its backups stay). If one of these steps fails, the site keeps serving, but what was already deleted stays deleted.
+
+Then, in this order: Nginx stops serving the site, its PHP pools go, its worker units and cron file go, its `crontab` and `at` jobs go, every process of its user is killed, its home is emptied, its logs and Nginx folder are removed, its certificate is deleted, then its user, its group and last its state file.
 
 See [Paths](../reference/paths.md).
 

@@ -24,7 +24,7 @@ Open the site, then its **Workers** tab.
    - **Processes**: how many copies run side by side.
    - **Memory per process (MiB)**: a process over it is stopped and started again.
 3. For a **Laravel queue**, set also:
-   - **Connection**: a connection from the site's `config/queue.php`.
+   - **Connection**: a connection from the site's `config/queue.php`, such as `database` or `redis`. The form starts with `default`, which a standard Laravel app doesn't have. Change it to the connection your app uses (`QUEUE_CONNECTION` in its `.env`).
    - **Queues**: comma-separated, highest priority first. Leave it empty to use the connection's own queue.
    - **Tries**, **Timeout (seconds)**, **Sleep when idle (seconds)**, **Restart after (seconds)** and **Backoff (seconds)**. Leave a field empty to keep Laravel's default.
 4. For a **Custom command**, set the **Command**. It is one line, and it runs as the site user from `~/site/current`. For example `php artisan horizon`.
@@ -117,6 +117,9 @@ It keeps stopping. Read the site's **Queue workers journal** under **Logs**. Com
 
 **A process shows "failed, systemd stopped restarting it".**
 Fix the cause, then press **Restart** on the worker. Zimam clears the failed state before it restarts the process.
+
+**The journal says "The [default] queue connection has not been configured."**
+Press **Edit** on the worker and set **Connection** to one from the site's `config/queue.php`, such as `database` or `redis`.
 
 **Monitoring warns about a crash-looping worker.**
 The warning thresholds are in [Monitoring](monitoring.md#warnings). The **Crash-looping workers** notification event reports it: see [Notifications](notifications.md).

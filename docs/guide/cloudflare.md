@@ -15,7 +15,7 @@ Zimam doesn't set up your Cloudflare account, your DNS records or your proxy set
 1. Open **Server security**, then the **Cloudflare** section.
 2. Turn on **Cloudflare mode**.
 3. Press **Save Cloudflare settings** and confirm with your password. Cloudflare mode changes no site. Nginx starts reading the visitor address that Cloudflare sends.
-4. Check the line **Ranges** under the form. It tells you when Zimam last fetched Cloudflare's ranges.
+4. Open **Security** and press **Run checks now**. The line **Ranges** under the Cloudflare form then shows the date of the ranges in use, as of the last check.
 
 To close the ports to everyone else:
 
@@ -44,7 +44,7 @@ To turn the mode off, switch **Cloudflare mode** off and save. If the origin res
 - A fetched list is refused if it has fewer than half the ranges in use. The ranges in use stay.
 - A failed download is logged and recorded, and Zimam tries again at the next weekly refresh.
 - The built-in list is dated 2026-11-24. It is in use until the first successful fetch.
-- The security check **Cloudflare ranges up to date** warns when the ranges are more than 14 days old.
+- The security check **Cloudflare ranges up to date** warns when the ranges are more than 14 days old. Right after you turn the mode on, it can warn about the built-in list. The next maintenance run, within 15 minutes, fetches a new one. Then run the checks again.
 
 ## What to do when it fails
 

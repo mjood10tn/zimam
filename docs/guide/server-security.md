@@ -14,7 +14,7 @@ A change that could cut off your own access is a guarded change. Zimam applies i
 
 The **Security** page is separate. It runs checks on the server and on each site and shows what fails. See [Security checks](#security-checks).
 
-Every change here asks for your password.
+Every change here asks for your password, except **Save automatic updates**, **Cancel reboot** and **Unban**.
 
 ## Panel steps
 
@@ -38,7 +38,7 @@ If UFW is off, the page says so, and no rule is in force. The installer turns UF
 
 ### SSH
 
-1. Open the **SSH** section. It shows the settings Zimam last applied. Until your first save it shows built-in defaults (port 22, password login on), not what `sshd` uses now. Before you save for the first time, set **Ports** to the port your server really uses, or the save switches SSH to the port the form shows.
+1. Open the **SSH** section. It shows the settings Zimam last applied. Until your first save it shows built-in defaults (port 22, password login on), not what `sshd` uses now. Before you save for the first time, set every field to what your server really uses, above all **Ports** and **Allow password login**. The save applies every value the form shows.
 2. Change any of:
    - **Allow password login**: off means keys only. Make sure your key works first.
    - **Root login**: **Not allowed** or **With a key only**. `yes` is never offered.
@@ -82,7 +82,7 @@ The **Updates** section is for operating system packages. Zimam's own upgrades a
 
 ### Security checks
 
-Open **Security** and press **Run checks now**. The checks also run every day at 03:30. The page shows each site's HTTPS state, certificate expiry, protections and failing checks, then the server's checks. Next to a failing server check you get a link such as **Open the firewall rules**.
+Open **Security** and press **Run checks now**. The checks also run every day at 03:30 UTC. The page shows each site's HTTPS state, certificate expiry, protections and failing checks, then the server's checks. Next to a failing server check you get a link such as **Open the firewall rules**.
 
 The server checks are:
 
@@ -181,7 +181,7 @@ Entries in a list can be an address or a CIDR prefix. A prefix must not have hos
 
 **You banned yourself.** Use another address, or run `sudo fail2ban-client set <jail> unbanip <address>` over SSH. Then add your address to **Never ban**.
 
-**An update install fails.** Open the job from **Jobs** and read its log. apt waits up to 300 seconds for another program that holds the package lock.
+**An update install fails.** Open the job from **Jobs** and read its log. apt waits up to 300 seconds for another program that holds the package lock. If the log says "another security update is still running after 5m0s", wait for that update to finish and press **Install updates now** again.
 
 **A check fails.** The finding says what is wrong. For `zimam-agent has members besides zimam: alice.`, remove the extra member from the group. A fix from the panel (the link next to the check) opens the right section.
 

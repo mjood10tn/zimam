@@ -56,7 +56,7 @@ For what saving the `.env` does to the site's workers and its cached config, see
 | Valkey's data | `/var/lib/valkey` |
 | Valkey's log | `/var/log/valkey/valkey-server.log` |
 
-The folder `/etc/zimam/valkey` is owned by `root:valkey` and the files in it are readable by root and the `valkey` group only. The files begin with "Managed by Zimam. Changes here are overwritten." Do not edit them.
+The folder `/etc/zimam/valkey` is owned by `root:valkey`. In it, `valkey.conf` and `users.acl` are readable by root and the `valkey` group only, and `admin.pass` by root only. Zimam writes all of them. Do not edit them.
 
 Zimam's config sets:
 

@@ -77,7 +77,7 @@ The first deploy that runs Composer downloads Composer 2.11.2 from `getcomposer.
 
 ### The steps of a deploy
 
-All of these run as the site user.
+Every program from the repository, and every change in the site's home, runs as the site user.
 
 1. Fetch the branch into `repo.git`.
 2. Pick the commit: the branch's head, or the commit a push named. A named commit must be on the branch, and it must not be older than the live release's commit. A push that waited while a newer one deployed is refused. To go back, roll back.

@@ -63,7 +63,7 @@ It has two parts:
 - Zimam keeps the last 5 releases by default (1 to 20). You can roll back to any kept release.
 - Deploy from the panel, on push through a GitHub webhook (signed with HMAC-SHA256 and filtered by branch), or by calling the site's secret deploy URL. A newer deploy replaces older ones still waiting.
 - Laravel sites share one `.env` and one `storage/` folder across releases, and start with a ready-made deploy script. Their Laravel log shows in the log viewer.
-- An Environment tab edits the site's `.env`, behind a password confirmation. Changing the deploy script also asks for the password.
+- An Environment tab edits the site's `.env`, behind a password confirmation. Connecting or changing the repository, changing the deploy script, and adding or editing a worker or a cron job also ask for the password.
 
 **Monitoring and checks**
 - Live CPU, memory, swap, disk, load and network figures, and a sample every minute kept for 7 days.

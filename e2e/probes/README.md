@@ -1,7 +1,8 @@
 # Root-escalation probes
 
 The probes for design §14.4 and done-when 12. `run-all.sh` runs every one
-of them in one pass, as the e2e workflow's probe step, after the milestone
+of them but `upgrade.sh` in one pass, as the probe step of `e2e.yml` and
+`vps.yml` (where `backups.sh` and `restore-dump.sh` skip: a VPS has no S3 sink), after the milestone
 2 and 3 scenarios, v0.2.0's v02-deploy, v0.3.0's v03-databases, v0.4.0's v04-workers and v0.5.0's v05-backups (it needs
 the site users `s_php84` and `s_php85`, php84's log archive, the Git host,
 the Laravel site `laravel` with the webhook secret the browser kept, and

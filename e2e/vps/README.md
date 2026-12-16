@@ -1,6 +1,7 @@
 # The real-server run
 
-`.github/workflows/vps.yml` runs every e2e scenario and probe from `e2e.yml`
+`.github/workflows/vps.yml` runs the e2e scenarios and probes from `e2e.yml`,
+except those under "What isn't covered",
 against fresh Hetzner Cloud servers, one amd64 (`cx`) and one arm64
 (`cax`), instead of an LXD container (design §14.3, D2). Each server is
 installed from an e2e release with `curl | bash`, against Let's Encrypt
@@ -44,7 +45,7 @@ The repository is public, and any signed-in GitHub user can download a run's art
 
 ## Secrets and access
 
-`HCLOUD_TOKEN`: a Read & Write token for the Hetzner Cloud project. It reaches only the two jobs `create` and `delete`, neither of which runs package code: each checks the repository out fresh, sets nothing up, and runs only `create.sh` or `destroy.sh` with `hcloud.py`. The `vps` job, which runs Composer and npm code, never sees it.
+`HCLOUD_TOKEN`: a Read & Write token for the Hetzner Cloud project. It reaches only the jobs that create and delete servers (`create*` and `delete`, here and in `vps-published.yml`) and `vps-sweep.yml`, none of which runs package code: each checks the repository out fresh, sets nothing up, and runs only `handoff.sh`, `create.sh`, `destroy.sh` or `sweep.sh`, with `hcloud.py`. The `vps` job, which runs Composer and npm code, never sees it.
 
 The server's root login takes the key its `vps` job made, plus the owner's key below when that is set. The private key never leaves that job's runner, and no artifact holds anything that opens the server.
 
@@ -70,4 +71,6 @@ The `test` job runs `e2e/scripts/install-published.sh` (`e2e/README.md`, "A publ
 - **Outside IPv6.** GitHub's runners have no IPv6, so traffic from outside the server over IPv6 isn't checked. A v6 firewall rule that drops outside traffic would pass.
 - **IPv6 validation.** sslip.io names have only an A record, so Let's Encrypt validates over IPv4.
 - **A real domain** is one variable away: set `E2E_DOMAIN` to a zone whose records point at the server.
-- **Backups and notifications (v0.5.0).** The sinks (`e2e/sinks`: S3, SFTP and SMTP) run only in LXD, so `v05-backups.sh`, the `v05-backups` spec and `probes/backups.sh` skip on a VPS with that reason, and `audit.sh` asks for no backup command. Real S3 and SFTP over the internet are left to the owner's own check before a release.
+- **Automatic patches and the upgrade's refusal probes (v0.7.0).** `v07-upgrade.sh` and `probes/upgrade.sh` run only in LXD.
+- **The Server security page in the browser (v0.6.0).** The `v06-security` spec runs only in LXD; `v06-security.sh` runs on both.
+- **Backups and notifications (v0.5.0).** The sinks (`e2e/sinks`: S3, SFTP and SMTP) run only in LXD, so `v05-backups.sh`, the `v05-backups` spec, `probes/backups.sh` and `probes/restore-dump.sh` skip on a VPS with that reason, and `audit.sh` asks for no backup command. Real S3 and SFTP over the internet are left to the owner's own check before a release.

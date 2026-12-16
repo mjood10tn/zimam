@@ -14,7 +14,7 @@ Before it changes anything, the installer checks the OS, architecture, root acce
 
 ### Can I install it on a server that already runs something?
 
-No. The installer refuses a server that already has Nginx, Apache, PHP, MySQL or MariaDB installed, or a user named `zimam`. It says: "This server isn't clean". Use a fresh server.
+No. The installer refuses a server that already has Nginx, Apache, PHP, MySQL or MariaDB installed, or a user named `zimam`. It says "This server isn't clean" or "This server already has a user zimam". Use a fresh server.
 
 ### Can I use another Ubuntu version, or Debian?
 

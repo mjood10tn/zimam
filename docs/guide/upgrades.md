@@ -123,7 +123,7 @@ From v0.8.0, before it installs any package, the installer checks the manifest's
 
 - The installer never moves a server to an older release than the newest one it has run. It stops and says why.
 - It keeps your sites and settings. The panel's domain can't change.
-- It doesn't keep a copy of the old agent, so you can't roll back after a re-run. Use the **Updates** page or `zimam-agent upgrade` if you want that option.
+- When it installs a newer release, it doesn't keep a copy of the old agent, so you can't roll back after it. Use the **Updates** page or `zimam-agent upgrade` if you want that option.
 
 ### v0.6 servers
 
@@ -171,11 +171,11 @@ The Updates page, automatic patches and `zimam-agent upgrade` apply all of these
 
 ## What to do when it fails
 
-**The page shows "The move to <version> failed; the previous version is back".** The server is back on the old release. Open the job under **Jobs** and read its log. The error names the step that failed, such as `upgrade step health: ...`.
+**The page shows "The move to <version> failed; the previous version is back".** The server is back on the old release. Open the job under **Jobs** and read its log. The error names the step that failed, such as `upgrade step health: ...`. After an upgrade from v0.7.x to v0.8.0, the page can show this although the upgrade worked. Wait a few minutes, then run `sudo cat /var/lib/zimam/release.json`. If `installed` says 0.8.0 and there is no `pending`, the upgrade worked. If `pending` is there, it is still running or was interrupted, so don't start another one yet.
 
 **"release <version> is already installed" or "is older than the installed".** Pick a newer release.
 
-**"release <version> isn't in the signed channel".** Press **Check now**, or wait for the next check. Make sure the server can reach the release server.
+**"release <version> isn't in the signed channel".** Check the version number. The upgrade downloads the newest channel itself, so this release isn't in it. Pick a version that the **Updates** page offers.
 
 **"an earlier upgrade to <version> was interrupted".** The agent puts the installed release back on its next start. Wait for it, or restart the agent, then try again.
 

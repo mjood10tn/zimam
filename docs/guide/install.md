@@ -191,6 +191,7 @@ When bootstrap stops, it prints the step that failed and what to check:
 | --- | --- |
 | `agent-config` | The installer's flags. A release that fails verification was changed in transit or has expired. |
 | `directories` | A path that root doesn't own or that is a symlink. Move it away. |
+| `automatic-updates` | This step prints no hint, so read its error. If another `apt.conf.d` file overrides Zimam's, remove that setting from `/etc/apt/apt.conf.d`. If a timer failed, run `systemctl status apt-daily.timer apt-daily-upgrade.timer`. If a package install failed, run `apt-get update`. |
 | `sury-repository` | That the server reaches `packages.sury.org` over HTTPS (DNS, outgoing firewall, proxy). |
 | `php` | Run `apt-get update` to see why `apt-get` could not install PHP. |
 | `nginx` | Nginx rejected the configuration and the old files were put back. Run `nginx -t`. |

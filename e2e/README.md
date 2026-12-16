@@ -15,6 +15,7 @@ The end-to-end harness (design §14.2): a release built with the `e2e` tag and a
 | The contract suite against the real agent, as `zimam` | `scenarios/m1-contract.sh` | container |
 | The root-only Go tests | `scenarios/m1-roottests.sh` | container |
 | Done-when 3 to 7 in Chromium: install PHP 8.4, create `static`, `php84` and `php85`, issue their certificates, switch `php84` to 8.5 and back under a request loop, make 8.4 the default. The specs call `scenarios/m2-*.sh` for the checks from outside the browser | `scripts/browser.sh --project m2-default` | host |
+| Monitoring, `php84`'s security settings and the log settings, in Chromium. The specs call `scenarios/m3-*.sh` for the checks from outside the browser | `scripts/browser.sh --project m3-settings` | host |
 | The Git host that plays GitHub (below): a second container, `$E2E_CONTAINER-git`, holding `zimam-e2e/laravel-app`; the server's `agent.json` gets `e2e_git_host` | `githost/githost.sh up` | host |
 | v0.2.0 done-when 1 to 8 in Chromium: a Laravel site connects the repository (the webhook secret and the deploy URL shown once, kept through polls, replaced by Regenerate, gone after a reload), deploys with Composer and the Laravel preset, has its `.env` edited (a refused save keeps the text), deploys again under a request loop, keeps its release through a failing script, rolls back, and deploys on a signed webhook and on its deploy URL; its Laravel log shows the app's line. The spec calls `scenarios/v02-deploy.sh` for the checks from outside the browser | `scripts/browser.sh --project v02-deploy` | host |
 | v0.3.0 in Chromium: two Laravel sites, `alpha` and `beta`; MySQL and Valkey installed from the panel; a database each (and a second one for `alpha`, dropped again); each site's MySQL user and Valkey user, shown once, written to `.env` (the site picks `CACHE_STORE` and `QUEUE_CONNECTION` itself); the fixture app deployed, writing its own row and cache key and running a queue job through Valkey; `alpha`'s passwords rotated, which closes its queue worker, and a redeploy; `beta` deleted, first without its databases (refused) and then with them, then `alpha`. The spec calls `scenarios/v03-databases.sh` for the checks from outside the browser, among them one before-and-after file snapshot: only what installing MySQL and Valkey changes may differ | `scripts/browser.sh --project v03-databases` | host |
@@ -23,9 +24,9 @@ The end-to-end harness (design §14.2): a release built with the `e2e` tag and a
 | v0.5.0's sinks: a third container, `$E2E_CONTAINER-sinks`, that plays S3 (`rclone serve s3` over HTTPS, the rclone release the agent pins), SFTP (OpenSSH, user `sftpbackup`) and an SMTP server (`sinks/smtp-sink.py`); the server trusts its CA and resolves `s3-sink.zimam.test` to it. LXD only | `sinks/sinks.sh up` | host |
 | v0.5.0: an S3 and an SFTP destination, tested (the SFTP host key pinned, the keys read back); a plan with a Laravel site's files, its 200,000-row database and the panel's database runs; nothing on the S3 sink is readable (no name, row, SQL or SQLite text); the database restores into a new one with the same row count and the files into `~/restores/<backup>/` with the same hash; a run whose `mysqldump` is killed fails and leaves no backup; `keep_last 2` keeps two; the plan's timer runs it, audited as `cli:root`; the SFTP plan runs; a test disk past 85% mails a warning through the SMTP sink, and its clear. Skipped on a VPS | `scenarios/v05-backups.sh` | host |
 | v0.5.0 in Chromium: a destination added with its keys shown once and sent after their last 6 characters are typed back, tested, its keys shown again behind the password, deleted; screenshots of the Backups and Notifications pages | `scripts/browser.sh --project v05-backups` | host |
-| v0.6.0: automatic security updates off (the `automatic_security_updates` check warns) and on again (it passes, and `apt-config` reads the drop-ins); Install updates now (security) reports what it upgraded and the security updates left; a reboot 30 minutes ahead shows in `system.status` and is cancelled; fail2ban bans a TEST-NET address after six failed panel sign-ins and `fail2ban.unban` lifts it; Cloudflare mode passes `nginx -t` and a forged `CF-Connecting-IP` from outside Cloudflare keeps the real peer in the access log. Where UFW is active (VPS), also a kept firewall rule for 8181, a rule nobody kept gone after 120 s, and SSH moved to 22 and 2223 and kept after a login on 2223 | `scenarios/v06-security.sh` | host |
+| v0.6.0: automatic security updates off (the `automatic_security_updates` check warns) and on again (it passes, and `apt-config` reads the drop-ins); Install updates now (security) reports what it upgraded and the security updates left; a reboot 30 minutes ahead shows in `system.status` and is cancelled; fail2ban bans a TEST-NET address after six failed panel sign-ins and `fail2ban.unban` lifts it; the sites' jail watches a new site at once and drops a destroyed one, with earlier bans kept; Cloudflare mode passes `nginx -t` and a forged `CF-Connecting-IP` from outside Cloudflare keeps the real peer in the access log. Where UFW is active (VPS), also a kept firewall rule for 8181, a rule nobody kept gone after 120 s, and SSH moved to 22 and 2223 and kept after a login on 2223 | `scenarios/v06-security.sh` | host |
 | v0.6.0 in Chromium: the Server security page with its locked firewall rules and every section, a reboot scheduled and cancelled, screenshots at 400 and 1280 px | `scripts/browser.sh --project v06-security` | host |
-| The caller (`nobody`, `s_php84`), protocol, validation, log and job-limit (`e2e.memhog` ends `oom-kill`) probes between two file snapshots, then the `site.destroy` symlink, deploy (`probes/deploy.sh`), database and cache (`probes/databases.sh`), workers (`probes/workers.sh`), backups (`probes/backups.sh`), and maintenance (planted links, a 1 KiB cap) probes | `probes/run-all.sh` | container |
+| The caller (`nobody`, `s_php84`), protocol, validation, log and job-limit (`e2e.memhog` ends `oom-kill`) probes between two file snapshots, then the `site.destroy` symlink, deploy (`probes/deploy.sh`), database and cache (`probes/databases.sh`), workers (`probes/workers.sh`), backups (`probes/backups.sh`), database restores (`probes/restore-dump.sh`), server security (`probes/server-security.sh`), and maintenance (planted links, a 1 KiB cap) probes | `probes/run-all.sh` | container |
 | Done-when 11: the audit log, for every command so far | `scenarios/audit.sh` | host |
 | Running the installer again repairs, after `zimam-agent version --at-least` (D25) | `scenarios/m1-repair.sh` | host |
 | The main run's container goes; the upgrade gets its own work directory and container | `scripts/down.sh` | host |
@@ -49,14 +50,14 @@ v0.5.0's backups need somewhere to go and its notifications someone to tell. `si
 - **SFTP:** OpenSSH with a user `sftpbackup` (Ubuntu already has a system user `backup`); `sinks.sh authorize <key>` installs the agent's public key, as the owner would.
 - **SMTP:** `smtp-sink.py`, standard-library Python on port 2525, without STARTTLS or a password, so the panel sends to it as to a relay on a private address (R05-D11). `sinks.sh mail` prints what it took.
 
-The server gets the CA in `/usr/local/share/ca-certificates/` and the S3 name in `/etc/hosts`, before the probes' first snapshot. The sinks' settings are in `$E2E_WORK/sinks/sinks.env` (0600). A VPS has no LXD on the runner, so `vps.yml` skips the backup scenario, the spec and `probes/backups.sh` with that reason, and `audit.sh` asks for no backup command there.
+The server gets the CA in `/usr/local/share/ca-certificates/` and the S3 name in `/etc/hosts`, before the probes' first snapshot. The sinks' settings are in `$E2E_WORK/sinks/sinks.env` (0600). A VPS has no LXD on the runner, so `vps.yml` skips the backup scenario, the spec, `probes/backups.sh` and `probes/restore-dump.sh` with that reason, and `audit.sh` asks for no backup command there.
 
 ## The upgrade
 
 `scenarios/upgrade.sh` checks that a server installed from the previous release takes this tree's release when the installer runs again (design §4, D25). It runs in a fresh container, after the main scenarios. In `e2e.yml` that is the same job: the main run's container goes first, and the steps after it use `E2E_WORK=$RUNNER_TEMP/zimam-upgrade` and `E2E_CONTAINER=zimam-upgrade`. `vps.yml` runs it on a fresh amd64 server of its own, in the `upgrade` job.
 
 `build-previous.sh` builds the previous release with that release's own `e2e/scripts/build.sh`, unchanged, since this tree's script may rely on files the old tree lacks.
-- The previous release is the newest tag before `HEAD`, from `git describe --tags --abbrev=0 HEAD^`, so the checkout needs its tags (`fetch-depth: 0`).
+- The previous release is the newest tag before `HEAD`, from `git describe --tags --abbrev=0 HEAD^`, so the checkout needs its tags (`fetch-depth: 0`). Only tags in `HEAD`'s own history count: one on another branch, as v0.7.2 is, is never picked.
 - The tag is checked out with `git worktree add` into `$E2E_WORK/tree-previous`. The worktree is removed when the build ends, whatever the outcome.
 - The old `build.sh` runs with `E2E_WORK=$E2E_WORK/release-previous`, where `build-previous.sh` copies `state.env` first. Its release, contract copy, binaries and throwaway key land there.
 - `build-previous.sh` also writes `release-previous/next-version`, the version for this tree's build.
@@ -92,19 +93,22 @@ The scenario:
    - both sites answer 200 with their placeholder;
    - `/admin/login` answers 200;
    - `zimam-agent maintenance` exits 0;
-   - both sites' state files keep `template_version: 1` and have no `repository`, `releases` or `keep_releases` (R02-D9);
-   - both vhosts, `up-php`'s FPM pool and both sites' logrotate rules have the same SHA-256 as before the upgrade;
+   - both sites' state files keep the `template_version` they had or, if it was below this release's security template version, record the current one after a re-render; they have no `repository`, `releases` or `keep_releases` (R02-D9);
+   - both vhosts, `up-php`'s FPM pool and both sites' logrotate rules have the same SHA-256 as before the upgrade, except the files a re-render changes;
+   - the upgrade installs neither MySQL nor Valkey;
+   - cron runs, and `/etc/cron.allow` and `/etc/at.allow` name only root;
+   - a new site, `up-new`, can be provisioned and answers 200;
    - the audit log has the cli:root `bootstrap` entries of both installer runs.
 5. Serves the previous release again and runs its installer. This is the `refuses a downgrade` case: the installer must exit non-zero with D25's message, the new agent must stay, and the audit log must not grow.
 
 ## Upgrade from the previous release across a key change
 
-v0.7.1 moved the real release key from `dev` to `zimam-2027` (R07-D4, R071-D5): v0.7.0 is signed by `dev` and carries both, v0.7.1 is signed by `zimam-2027` and carries it alone. The release keys have not changed since, but the upgrade still runs across a change like it, with throwaway keys, from the real previous tag's code; the tables take `v0.7.1` as the previous tag:
+v0.7.1 moved the real release key from `dev` to `zimam-2027` (R07-D4, R071-D5): v0.7.0 is signed by `dev` and carries both, v0.7.1 is signed by `zimam-2027` and carries it alone. The release keys have not changed since, but the upgrade still runs across a change like it, with throwaway keys, from the real previous tag's code; the table takes `v0.8.0` as the previous tag:
 
 | Release | Built by | Signed by | Agents and `install.sh` carry | `min_upgrade_from` |
 | --- | --- | --- | --- | --- |
-| previous (`v0.7.1` gives `0.7.1`) | the tag's own `build.sh`, then the tag's `build-release.sh` again from that build's panel | `e2e` | `{e2e, e2e-next}` | the tag's: none |
-| this tree (`0.7.2-e2e`) | `build-next.sh`: this tree's `build.sh`, extending the previous release's channel | `e2e-next` | `{e2e-next}` | `release/min-upgrade-from`'s line |
+| previous (`v0.8.0` gives `0.8.0`) | the tag's own `build.sh`, then the tag's `build-release.sh` again from that build's panel | `e2e` | `{e2e, e2e-next}` | the tag's: none |
+| this tree (`0.8.1-e2e`) | `build-next.sh`: this tree's `build.sh`, extending the previous release's channel | `e2e-next` | `{e2e-next}` | `release/min-upgrade-from`'s line |
 
 `build-previous.sh` with `E2E_PREVIOUS_ROTATE=1` (a tag from v0.7.0 on) makes `e2e-next` and leaves in `release-previous/keys/`:
 - `next-key`, `e2e-next`'s private key (0600);

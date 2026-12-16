@@ -75,7 +75,7 @@ The journal sources read these units: `ssh.service` and `ssh.socket`; `nginx.ser
 - The maintenance run (every 15 minutes) starts logrotate for each rules file, and enforces the rest:
   - It deletes site log archives older than the retention. logrotate alone would never age out the archives of an idle site.
   - It enforces the per-site cap. It deletes the oldest archives first, while the site's logs (Nginx plus its own) pass the cap. Nginx's archives for the site go only when they alone pass the cap. Only archives are deleted, never a live log.
-  - It deletes job logs and job records older than the retention.
+  - It deletes job logs, job records, and backup run logs and records older than the retention.
 
 ## Limits and defaults
 
@@ -85,12 +85,12 @@ The journal sources read these units: `ssh.service` and `ssh.socket`; `nginx.ser
 | **Keep the audit log for** | 365 days | 1 to 3650 days |
 | **Logs per site, at most** | 5 GiB | 1 to 100 GiB |
 
-- The retention for logs covers sites' logs, the journal, the panel's log and job logs. The audit log has its own retention.
+- The retention for logs covers sites' logs, the journal, the panel's log, job logs and backup runs. A backup whose run is gone can't be restored from the panel. See [Backups](backups.md#retention). The audit log has its own retention.
 - Rotation size: 200 MB per file.
 - A read returns 200 lines by default, and 1,000 at most.
 - A line longer than 16 KiB is cut and marked.
 - A search text is at most 200 characters, with no control characters.
-- A search stops at 2,000 matches or after 10 seconds, and says why. A search in a site's PHP, Laravel or cron log also stops after 1 MiB of matching text. A journal search looks through the newest 20,000 entries.
+- A search stops at 2,000 matches or after 10 seconds, and says why. A search in a site's PHP, Laravel or cron log also stops after 1 MiB of matching text. A search in the panel's own log looks through the first 16 MiB of the file. A journal search looks through the newest 20,000 entries.
 - The agent holds at most 64 connections at once.
 
 ## What to do when it fails

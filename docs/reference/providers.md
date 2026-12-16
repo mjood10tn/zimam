@@ -6,6 +6,8 @@ Zimam installs on a server you rent or run yourself. Today it is tested on one p
 
 **Hetzner Cloud** is the tested provider. The `vps.yml` workflow runs the end-to-end suite on a fresh Hetzner Cloud server of type `cx` (amd64) and of type `cax` (arm64). The upgrade jobs run on amd64 only. The upgrade scenario includes a panel rollback. The suite does not run backups there (a server has no destination to back up to), and automatic patches are tested only in a container, not on a Hetzner server.
 
+v0.8.0 passed on both on 2026-12-16, in [release run 49825897733](https://github.com/mjood10tn/zimam/actions/runs/49825897733). Its upgrade jobs started from v0.7.1.
+
 Every other provider is not tested. It may well work. If you try one, tell us in [Discussions](https://github.com/mjood10tn/zimam/discussions), with what worked and what did not.
 
 ## Supported images
