@@ -149,6 +149,9 @@ func (s *Server) serveConn(ctx context.Context, c net.Conn, busy bool) {
 		s.streams.Add(-1)
 		reply = s.reject(cl, contract.ErrBusy, fmt.Sprintf("The agent is following %d jobs; try again shortly", maxStreams), nil)
 	}
+	if reply == nil {
+		return // the agent is stopping
+	}
 	c.SetWriteDeadline(time.Now().Add(writeTimeout))
 	if err := writeLine(c, reply); err != nil {
 		log.Printf("writing the reply: %v", err)

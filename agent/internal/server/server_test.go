@@ -83,6 +83,7 @@ func testHandlers(t testing.TB) commands.Handlers {
 type testServer struct {
 	sock  string
 	paths paths.Paths
+	stop  context.CancelFunc // what SIGTERM does to serve
 }
 
 // startServer serves a socket under a temporary root until the test ends.
@@ -121,7 +122,7 @@ func startServer(t testing.TB, opts ...func(*Server)) *testServer {
 			t.Errorf("Serve returned %v", err)
 		}
 	})
-	return &testServer{sock: sock, paths: p}
+	return &testServer{sock: sock, paths: p, stop: cancel}
 }
 
 // exchange sends in on a new connection, half-closes it, and returns what
@@ -346,6 +347,44 @@ func TestValidationErrorShape(t *testing.T) {
 func TestDirectCommandTimeout(t *testing.T) {
 	srv := startServer(t, func(s *Server) { s.DirectTimeout = 100 * time.Millisecond })
 	expectError(t, srv, request("test.block", `{"name":"shop"}`), contract.ErrInternal)
+}
+
+// A job.status that the agent's stop interrupts gets no reply, so the panel
+// asks the next agent instead of recording a failure. Other commands still
+// get their error: without a reply the panel would submit a job again, or
+// report the agent unreachable.
+func TestStopDuringCommand(t *testing.T) {
+	for _, tc := range []struct {
+		command, params string
+		wantError       bool
+	}{
+		{command: "job.status", params: `{"job":"` + testID + `"}`},
+		{command: "system.metrics", params: `{}`, wantError: true},
+		{command: "php.install", params: `{"version":"8.4"}`, wantError: true},
+	} {
+		t.Run(tc.command, func(t *testing.T) {
+			started := make(chan struct{})
+			srv := startServer(t, func(s *Server) {
+				s.Handlers[tc.command] = func(ctx context.Context, _ contract.Params) (any, error) {
+					close(started)
+					<-ctx.Done()
+					return nil, ctx.Err()
+				}
+			})
+			go func() {
+				<-started
+				srv.stop()
+			}()
+			out := exchange(t, srv.sock, request(tc.command, tc.params))
+			if tc.wantError {
+				if e := errorReply(t, out); e.Code != contract.ErrInternal {
+					t.Errorf("code = %s, want internal", e.Code)
+				}
+			} else if len(out) != 0 {
+				t.Errorf("reply = %s, want none", out)
+			}
+		})
+	}
 }
 
 func TestOneRequestPerConnection(t *testing.T) {
