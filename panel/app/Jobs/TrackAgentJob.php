@@ -35,8 +35,9 @@ final class TrackAgentJob implements ShouldQueue
             return;
         } catch (AgentException $e) {
             // An upgrade restarts the agent: a reply cut short without an
-            // error code is the restart, not the job's end (Task 1's spike).
-            if ($e->agentCode() === null && in_array($this->agentJob->command, self::RESTARTING, true)) {
+            // error code, or `internal` from the agent as it stops, is the
+            // restart, not the job's end (Task 1's spike).
+            if (in_array($e->agentCode(), [null, 'internal'], true) && in_array($this->agentJob->command, self::RESTARTING, true)) {
                 $this->release(3);
 
                 return;
