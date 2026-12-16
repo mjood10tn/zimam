@@ -137,7 +137,7 @@ The site checks are dotfiles blocked, config matches Zimam's template, no world-
 
 - Automatic security updates use two files: `/etc/apt/apt.conf.d/21zimam-auto-upgrades` and `/etc/apt/apt.conf.d/52zimam-unattended-reboot`. Zimam installs `unattended-upgrades` if it is missing, and enables the timers `apt-daily.timer` and `apt-daily-upgrade.timer`.
 - Zimam reads the settings back with `apt-config dump`. If another apt file overrides them, the change fails and the old files return.
-- **Install updates now** runs `unattended-upgrade` for security updates, or `apt-get upgrade` for all updates. It never runs `dist-upgrade`, so nothing is removed. A changed config file keeps your version.
+- **Install updates now** runs `unattended-upgrade` for security updates, or `apt-get upgrade` for all updates. If Ubuntu is already installing security updates, it waits up to 5 minutes for them. It never runs `dist-upgrade`, so nothing is removed. A changed config file keeps your version.
 - needrestart restarts the services that need it after an upgrade. `/etc/needrestart/conf.d/50-zimam.conf` keeps it away from Zimam's own units, which are those whose names start with `zimam-`.
 - **Reboot now** starts a timer `zimam-reboot` that reboots 15 seconds later. **Schedule reboot** runs `shutdown -r HH:MM`.
 - New installs get automatic security updates turned on. A server installed before keeps the choice its owner made.

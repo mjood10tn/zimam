@@ -2,6 +2,7 @@ package osupdates
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -183,6 +184,84 @@ func TestInstallSecurityRunsUnattendedUpgrade(t *testing.T) {
 		if (c.Path == aptGet || c.Path == unattendedUpgrade) && !slices.Contains(c.Env, "DEBIAN_FRONTEND=noninteractive") {
 			t.Errorf("%s %v ran without DEBIAN_FRONTEND=noninteractive", c.Path, c.Args)
 		}
+	}
+}
+
+// setLockWait shortens the wait for a package lock for one test.
+func setLockWait(t *testing.T, wait, retry time.Duration) {
+	t.Helper()
+	oldWait, oldRetry := lockWait, lockRetry
+	lockWait, lockRetry = wait, retry
+	t.Cleanup(func() { lockWait, lockRetry = oldWait, oldRetry })
+}
+
+// failedUpgrade is an unattended-upgrade run that prints out and exits 1.
+func failedUpgrade(out string) sysexec.Script {
+	return sysexec.Script{Path: unattendedUpgrade, Args: []string{"--verbose"}, Result: sysexec.Result{ExitCode: 1, Stdout: []byte(out)}}
+}
+
+const lockedOut = "Lock file is already taken, exiting\n"
+
+func countUpgrades(e env) (n int) {
+	for _, c := range e.run.Calls() {
+		if c.Path == unattendedUpgrade {
+			n++
+		}
+	}
+	return n
+}
+
+func TestInstallSecurityWaitsForTakenLock(t *testing.T) {
+	setLockWait(t, 50*time.Millisecond, 10*time.Millisecond)
+	// Scripts for one command answer in order: two locked runs, then the real one.
+	e := newEnv(t, slices.Insert(installScripts("security", ""), 2, failedUpgrade(lockedOut), failedUpgrade(lockedOut))...)
+	touch(t, e.d.Paths.AptCheck())
+	if _, err := Install(context.Background(), e.d, "security"); err != nil {
+		t.Fatal(err)
+	}
+	if n := countUpgrades(e); n != 3 {
+		t.Errorf("unattended-upgrade ran %d times, want 3", n)
+	}
+}
+
+func TestInstallSecurityGivesUpWhenLockStaysTaken(t *testing.T) {
+	setLockWait(t, 50*time.Millisecond, 10*time.Millisecond)
+	e := newEnv(t, append(installScripts("security", "")[:2], failedUpgrade(lockedOut))...)
+	_, err := Install(context.Background(), e.d, "security")
+	if err == nil || !strings.Contains(err.Error(), "another security update is still running") {
+		t.Fatalf("err = %v", err)
+	}
+	if n := countUpgrades(e); n != 6 {
+		t.Errorf("unattended-upgrade ran %d times, want 6", n)
+	}
+}
+
+func TestInstallSecurityDoesNotRetryOtherFailures(t *testing.T) {
+	setLockWait(t, 50*time.Millisecond, 10*time.Millisecond)
+	e := newEnv(t, append(installScripts("security", "")[:2], failedUpgrade("Lock could not be acquired (another package manager running?)\n"))...)
+	if _, err := Install(context.Background(), e.d, "security"); err == nil {
+		t.Fatal("want an error")
+	}
+	if n := countUpgrades(e); n != 1 {
+		t.Errorf("unattended-upgrade ran %d times, want 1", n)
+	}
+}
+
+func TestInstallSecurityLockWaitStopsOnCancel(t *testing.T) {
+	setLockWait(t, time.Hour, time.Hour)
+	e := newEnv(t, append(installScripts("security", "")[:2], failedUpgrade(lockedOut))...)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	e.d.Logf = func(f string, _ ...any) {
+		if strings.HasPrefix(f, "Another security update") {
+			cancel()
+		}
+	}
+	if _, err := Install(ctx, e.d, "security"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	if n := countUpgrades(e); n != 1 {
+		t.Errorf("unattended-upgrade ran %d times, want 1", n)
 	}
 }
 
