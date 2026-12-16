@@ -1,6 +1,6 @@
 # Limits
 
-Every limit below is checked by the agent or the panel, and each row names the constant or the file that sets it. Values come from the code at v0.7.1. For the exact rules on each command's parameters, see [Agent commands](commands.md).
+Every limit below is checked by the agent or the panel, and each row names the constant or the file that sets it. Values come from the code at v0.8.0. For the exact rules on each command's parameters, see [Agent commands](commands.md).
 
 ## Requests
 
@@ -149,4 +149,4 @@ A hook over a limit gets HTTP 429.
 | Login and 2FA attempts | 5 a minute for each email and IP address | `rateLimit(5)`, `panel/app/Filament/Pages/Auth/Login.php` |
 | Wrong password confirmations | 5 a minute | `ConfirmsPassword::MAX_ATTEMPTS`, `panel/app/Filament/Actions/ConfirmsPassword.php` |
 
-Last checked against v0.7.1.
+Last checked against v0.8.0.

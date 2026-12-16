@@ -107,4 +107,4 @@ The journal sources read these units: `ssh.service` and `ssh.socket`; `nginx.ser
 
 **The agent can't be reached.** The log pages need the agent, except the panel's own log. See [The panel says it can't reach the agent](troubleshooting.md#the-panel-says-it-cant-reach-the-agent).
 
-Last checked against v0.7.1.
+Last checked against v0.8.0.

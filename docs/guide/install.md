@@ -59,7 +59,7 @@ From v0.8.0, after it checks the server, the installer downloads the release's s
 ==> Release <version>, signed by <key id>, valid until <expiry>
 ```
 
-Before this line, the installer has written only two files: its marker, `/etc/zimam/installer.state`, and the verified agent at `/usr/local/sbin/zimam-agent.zimam-new`, which it runs for the version comparison. It has installed no package, created no user and changed no firewall rule. If a check fails, the installer stops with the reason, removes the staged agent, and this line never prints. The installer needs `curl`, `openssl`, `python3` and `sha256sum` for these checks, and stops with a message naming any that is missing. The installer of v0.7.1 and older makes these checks only after it has installed its packages and created the `zimam` user, and prints no such line.
+Before this line, the installer has written only two files: its marker, `/etc/zimam/installer.state`, and the verified agent at `/usr/local/sbin/zimam-agent.zimam-new`, which it runs for the version comparison. It has installed no package, created no user and changed no firewall rule. If a check fails, the installer stops with the reason, removes the staged agent, and this line never prints. The installer needs `curl`, `openssl`, `python3` and `sha256sum` for these checks, and stops with a message naming any that is missing. The installer of v0.7.2 and older makes these checks only after it has installed its packages and created the `zimam` user, and prints no such line.
 
 ### Options
 
@@ -203,4 +203,4 @@ When bootstrap stops, it prints the step that failed and what to check:
 
 More: [Troubleshooting](troubleshooting.md), [Command line](../reference/cli.md).
 
-Last checked against v0.7.1.
+Last checked against v0.8.0.

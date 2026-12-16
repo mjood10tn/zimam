@@ -58,4 +58,4 @@ To turn the mode off, switch **Cloudflare mode** off and save. If the origin res
 
 **Saving fails.** Another guarded change may be waiting. Keep or revert it first. A config that fails `nginx -t` is not applied, and the old files stay.
 
-Last checked against v0.7.1.
+Last checked against v0.8.0.

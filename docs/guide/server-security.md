@@ -185,4 +185,4 @@ Entries in a list can be an address or a CIDR prefix. A prefix must not have hos
 
 **A check fails.** The finding says what is wrong. For `zimam-agent has members besides zimam: alice.`, remove the extra member from the group. A fix from the panel (the link next to the check) opens the right section.
 
-Last checked against v0.7.1.
+Last checked against v0.8.0.

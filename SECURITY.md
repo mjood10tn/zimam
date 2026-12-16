@@ -6,7 +6,7 @@ During the beta, only the latest minor release gets security fixes.
 
 | Version | Supported |
 | --- | --- |
-| 0.7.x | Yes |
+| 0.8.x | Yes |
 | Older | No |
 
 If you run an older release, upgrade. See [Upgrades](docs/guide/upgrades.md).
@@ -40,7 +40,7 @@ We publish each fixed vulnerability as a GitHub security advisory that names the
 
 ## Fixes
 
-A fix ships as a patch release of the supported minor release, for example 0.7.2.
+A fix ships as a patch release of the supported minor release, for example 0.8.1.
 
 - Servers with [automatic patch updates](docs/guide/upgrades.md#automatic-patch-updates) turned on get it inside their update window.
 - Other servers upgrade from the panel's **Updates** page, or with `sudo zimam-agent upgrade <version>`.

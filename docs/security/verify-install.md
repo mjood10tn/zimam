@@ -32,7 +32,7 @@ rm -rf ~/zimam-verify && mkdir ~/zimam-verify && cd ~/zimam-verify &&
 
 It must end with `Downloaded into` and the folder's path.
 
-To check one release instead of the latest, set `base` to `https://github.com/mjood10tn/zimam/releases/download/v<version>`, for example `.../download/v0.7.1`. This works for v0.7.1 and later. Older releases are signed by the retired `dev` key, and v0.6.x and older manifests have no `key_id`. See [Release signing keys](keys.md).
+To check one release instead of the latest, set `base` to `https://github.com/mjood10tn/zimam/releases/download/v<version>`, for example `.../download/v0.8.0`. This works for v0.7.1 and later. Older releases are signed by the retired `dev` key, and v0.6.x and older manifests have no `key_id`. See [Release signing keys](keys.md).
 
 Check the key's fingerprint against the one on [Release signing keys](keys.md):
 
@@ -126,6 +126,6 @@ For the version comparison it puts the verified agent at `/usr/local/sbin/zimam-
 
 The version and key should be the ones you checked above. Only then does it install its packages from Ubuntu (Nginx, Certbot, UFW and the others), create the `zimam` user and set up the firewall.
 
-The installer of v0.7.1 and older makes the same checks, but only after it has installed its packages from Ubuntu and created the `zimam` user, and it prints no such line.
+The installer of v0.7.2 and older makes the same checks, but only after it has installed its packages from Ubuntu and created the `zimam` user, and it prints no such line.
 
-Last checked against v0.7.1.
+Last checked against v0.8.0.

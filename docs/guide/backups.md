@@ -99,6 +99,8 @@ To replace an existing database, press **Restore over…**. Pick the part and th
 
 A database backup that holds views, triggers, stored routines or events doesn't restore. A restore into a new database then leaves nothing behind, but a restore over an existing database may leave it partly replaced, so restore into a new name first.
 
+A database restore runs as a temporary MySQL account, `zimam_r_<site>`, that has rights on the target database only. Zimam removes it when the restore ends.
+
 Follow a restore on the site's **Backups** tab. It lists the plans that include the site, their runs, and its recent restores. The panel's own database cannot be restored from the panel in this version.
 
 ## What Zimam changes on the server
@@ -213,4 +215,4 @@ Without the keys, nobody can read those backups, Zimam included. While the serve
 **You want to know when a backup fails.**
 Add a channel for the **Backups** event: see [Notifications](notifications.md).
 
-Last checked against v0.7.1.
+Last checked against v0.8.0.
