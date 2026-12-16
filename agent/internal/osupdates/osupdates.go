@@ -152,7 +152,7 @@ func Install(ctx context.Context, d sysexec.Deps, scope contract.UpdatesScope) (
 		cmd = sysexec.Cmd{Path: unattendedUpgrade, Args: []string{"--verbose"}, Env: php.AptEnv}
 	}
 	d.Logf("Running %s %s", cmd.Path, strings.Join(cmd.Args, " "))
-	out, err := d.Run.Run(ctx, cmd)
+	out, err := runWhenUnlocked(ctx, d, cmd)
 	for line := range strings.Lines(string(out.Stdout)) {
 		d.Logf("%s", strings.TrimRight(line, "\n"))
 	}
@@ -174,6 +174,42 @@ func Install(ctx context.Context, d sysexec.Deps, scope contract.UpdatesScope) (
 	}
 	d.Logf("%d packages upgraded, %d services restarted", len(res.Upgraded), len(res.Restarted))
 	return res, nil
+}
+
+// Variables, so tests can shorten them. unattended-upgrade has no lock
+// timeout of its own, so the wait matches apt-get's (php.AptLockWait).
+var (
+	lockWait  = 300 * time.Second
+	lockRetry = 10 * time.Second
+)
+
+// lockTaken is what unattended-upgrade prints, before it changes anything,
+// when another run of it (apt-daily.service) holds its lock. Its "Lock could
+// not be acquired" isn't here: it also means an interrupted dpkg, which
+// waiting doesn't fix.
+const lockTaken = "Lock file is already taken"
+
+// runWhenUnlocked runs cmd, and runs it again for up to lockWait while
+// another unattended-upgrade holds its lock. The retry sits here, not in the
+// runner, so the job's cancel lock is free between tries.
+func runWhenUnlocked(ctx context.Context, d sysexec.Deps, cmd sysexec.Cmd) (sysexec.Result, error) {
+	for waited := time.Duration(0); ; waited += lockRetry {
+		out, err := d.Run.Run(ctx, cmd)
+		if err == nil || cmd.Path != unattendedUpgrade || !strings.Contains(string(out.Stdout), lockTaken) {
+			return out, err
+		}
+		if waited+lockRetry > lockWait {
+			return out, fmt.Errorf("another security update is still running after %s; try again when it has finished", lockWait)
+		}
+		if waited == 0 {
+			d.Logf("Another security update is running; waiting up to %s for it", lockWait)
+		}
+		select {
+		case <-ctx.Done():
+			return out, ctx.Err()
+		case <-time.After(lockRetry):
+		}
+	}
 }
 
 // writeNeedrestart puts needrestart's Zimam drop-in in place (R06-D13); it
