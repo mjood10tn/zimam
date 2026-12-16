@@ -6,6 +6,8 @@ use App\Actions\SubmitAgentCommand;
 use App\Agent\AgentClient;
 use App\Agent\AgentJobStatus;
 use App\Agent\Commands\E2eSleep;
+use App\Agent\Commands\ZimamRollback;
+use App\Agent\Exceptions\AgentInternal;
 use App\Agent\Exceptions\AgentNotFound;
 use App\Agent\Exceptions\AgentUnavailable;
 use App\Agent\FakeAgentClient;
@@ -114,6 +116,25 @@ final class TrackTest extends TestCase
 
         $this->track($job)->assertReleased(3);
         $this->assertSame(AgentJob::QUEUED, $job->refresh()->status);
+    }
+
+    /** The agent that an upgrade or rollback stops answers the status call it was serving with `internal`. */
+    public function testInternalErrorDuringARollbackReleases(): void
+    {
+        $job = app(SubmitAgentCommand::class)->run(new ZimamRollback);
+        $this->agent->respond('job.status', new AgentInternal('Internal error'));
+
+        $this->track($job)->assertReleased(3);
+        $this->assertSame(AgentJob::QUEUED, $job->refresh()->status);
+    }
+
+    public function testInternalErrorMarksOtherJobsFailed(): void
+    {
+        $job = $this->submit();
+        $this->agent->respond('job.status', new AgentInternal('Internal error'));
+
+        $this->track($job)->assertNotReleased();
+        $this->assertSame(AgentJob::FAILED, $job->refresh()->status);
     }
 
     public function testUnknownJobMarksFailed(): void
