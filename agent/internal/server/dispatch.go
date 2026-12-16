@@ -28,7 +28,8 @@ type call struct {
 }
 
 // dispatch answers the request line of an allowed caller and returns the
-// reply. The checks run in the order of design §5.2.
+// reply, or nil for a job.status that the agent's stop interrupted. The
+// checks run in the order of design §5.2.
 func (s *Server) dispatch(ctx context.Context, cl *call, line []byte) any {
 	var req contract.Request
 	if err := contract.DecodeStrict(line, &req); err != nil {
@@ -66,6 +67,14 @@ func (s *Server) dispatch(ctx context.Context, cl *call, line []byte) any {
 	// Handlers that audit, such as job.cancel's, need the caller.
 	ctx = audit.WithCaller(ctx, audit.Caller{PeerUID: cl.uid, Actor: clip(req.Actor), RequestID: req.ID})
 	v, err := s.run(ctx, h, p)
+	// The agent is stopping (ctx is the server's, not the command's timeout).
+	// `internal` would have the panel record a job that goes on in its own
+	// unit as failed; no reply makes it ask again. Other commands keep their
+	// error: the panel submits a job again when there is no reply, and tells
+	// the owner that the agent is unreachable when system.metrics gets none.
+	if req.Command == "job.status" && ctx.Err() != nil && errors.Is(err, context.Canceled) {
+		return nil
+	}
 	if d.Kind == contract.KindRead && d.Audited {
 		return s.auditedRead(cl, v, err)
 	}
