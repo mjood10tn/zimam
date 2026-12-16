@@ -672,6 +672,8 @@ return [
             'update' => 'Save repository',
             'submitted' => 'Connecting :name to its repository',
             'cancelled' => 'Connecting the repository was cancelled. Save the repository again, without a new key, so this page shows what the server has.',
+            'confirm_heading' => 'Save the repository?',
+            'confirm_description' => 'The repository’s code runs as the site’s user and can read the site’s .env. Confirm with your password.',
         ],
         'key' => [
             'heading' => 'Deploy key',

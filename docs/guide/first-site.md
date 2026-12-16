@@ -47,7 +47,7 @@ Once it is issued, the site redirects HTTP to HTTPS, and Zimam renews the certif
 The site user can't sign in, so content arrives through a Git deploy.
 
 1. Put your files in a `public/` folder in a GitHub repository. For a static site, include `index.html`.
-2. Open the **Deployments** tab, enter **GitHub repository** (`owner/name`) and **Branch**, and press **Connect repository**.
+2. Open the **Deployments** tab, enter **GitHub repository** (`owner/name`) and **Branch**, press **Connect repository** and confirm with your password.
 3. Add the deploy key the tab shows to the repository on GitHub, with write access off.
 4. Press **Deploy now**.
 

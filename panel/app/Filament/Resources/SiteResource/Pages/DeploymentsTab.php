@@ -245,14 +245,44 @@ class DeploymentsTab extends Component implements HasActions, HasSchemas
     }
 
     /**
+     * Checks the repository form, then asks for the password; site.repo is
+     * submitted only by confirmRepository. Every submit asks, a first connect
+     * too: the deploy script, Composer and the build run beside the site's
+     * .env, so a repository and branch are code that can read it.
+     */
+    public function connect(): void
+    {
+        $this->repositoryForm->getState();
+        $this->mountAction('confirmRepository');
+    }
+
+    public function confirmRepositoryAction(): Action
+    {
+        $label = fn (): string => $this->repository() === null ? __('zimam.deployments.repository.connect') : __('zimam.deployments.repository.update');
+
+        return ConfirmsPassword::apply(
+            Action::make('confirmRepository')
+                ->label($label)
+                ->modalHeading(__('zimam.deployments.repository.confirm_heading'))
+                ->modalDescription(__('zimam.deployments.repository.confirm_description'))
+                ->modalSubmitActionLabel($label)
+                ->action(function (): void {
+                    // The form is validated again: the state is the browser's.
+                    $this->submitRepository($this->repositoryForm->getState());
+                }),
+        );
+    }
+
+    /**
      * Submits site.repo. A first connect also makes the repository row with
      * its webhook secret and deploy token, shown now and never again; a
      * refusal removes that row. The repository, branch and key are stored by
      * the outcome.
+     *
+     * @param  array<string, mixed>  $state
      */
-    public function connect(): void
+    private function submitRepository(array $state): void
     {
-        $state = $this->repositoryForm->getState();
         if (! $this->canSubmit()) {
             return;
         }

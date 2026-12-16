@@ -9,7 +9,7 @@
 // e2e/scenarios/v05-backups.sh's. LXD only, like the sinks.
 import { mkdirSync, readFileSync } from 'node:fs';
 import { expect, type Page } from '@playwright/test';
-import { confirm, livewireCall, panel, signInAsAdmin, target, test, untilText, work } from './support.ts';
+import { confirm, livewireCall, loadAdmin, panel, signInAsAdmin, target, test, untilText, work } from './support.ts';
 
 const minutes = 60_000;
 const screens = `${work}/screens`;
@@ -49,6 +49,7 @@ test('v0.5.0: a backup destination with its keys shown once, tested, its keys sh
   const salt = await dialog.locator('#backup-salt-new').inputValue();
   expect(password).toMatch(/^[A-Za-z0-9_-]{43}$/);
   expect(salt).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  await dialog.getByLabel('Current password').fill(loadAdmin().password);
   await dialog.getByRole('textbox', { name: /^Name/ }).fill('panel-s3');
   await dialog.getByRole('textbox', { name: /^Endpoint/ }).fill(s.S3_ENDPOINT);
   await dialog.getByRole('textbox', { name: /^Region/ }).fill('us-east-1');

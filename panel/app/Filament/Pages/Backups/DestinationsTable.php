@@ -102,6 +102,9 @@ class DestinationsTable extends Component implements HasActions, HasSchemas, Has
                                 $fail(__('zimam.backups.destinations.add.check_wrong'));
                             }
                         }),
+                    // Asked on every add: a files backup holds the site's .env,
+                    // and a new destination is a new place to send it.
+                    ConfirmsPassword::field()->required(),
                 ])
                 ->action(fn (array $data) => $this->add($data)),
         );

@@ -42,6 +42,7 @@ final class DestinationsTest extends BackupsTestCase
             'access_key_id' => self::ACCESS_KEY,
             'secret_access_key' => self::SECRET_KEY,
             'check' => $check,
+            'current_password' => self::PASSWORD,
         ];
     }
 
@@ -90,6 +91,29 @@ final class DestinationsTest extends BackupsTestCase
         $this->assertNoTableHolds($keys['password'], $keys['salt'], self::ACCESS_KEY, self::SECRET_KEY);
     }
 
+    /** A files backup holds a site's .env, so a new destination (S3 or SFTP) is added only with the password. */
+    public function testAddDestinationNeedsThePassword(): void
+    {
+        $component = Livewire::test(DestinationsTable::class)->mountAction('add');
+        $keys = $this->keysOf($component);
+        $check = substr($keys['password'], -BackupDestination::CHECK_LENGTH);
+        $sftp = ['key' => 'box', 'type' => BackupDestination::SFTP, 'host' => 'backup.example.com', 'port' => 23, 'user' => 'u123', 'path' => 'zimam', 'check' => $check];
+
+        foreach (['not the password', ''] as $wrong) {
+            foreach ([$this->s3Form($check), $sftp] as $form) {
+                $component->fillForm([...$form, 'current_password' => $wrong])->callMountedAction()->assertHasFormErrors(['current_password']);
+            }
+        }
+        $this->assertSame([], $this->submitted('backup.destination'));
+        $this->assertSame(0, BackupDestination::count());
+        $this->assertSame(0, AgentJob::count());
+
+        $component->fillForm($sftp + ['current_password' => self::PASSWORD])->callMountedAction()->assertHasNoFormErrors();
+        $this->assertSame(1, BackupDestination::count());
+        $this->assertNoTableHolds(self::PASSWORD);
+        $this->assertStringNotContainsString(self::PASSWORD, json_encode([$this->submitted('backup.destination'), AgentJob::sole()->getAttributes()]));
+    }
+
     public function testAddDestinationNeedsKeySaveCheck(): void
     {
         $component = Livewire::test(DestinationsTable::class)->mountAction('add');
@@ -120,7 +144,7 @@ final class DestinationsTest extends BackupsTestCase
         $keys = $this->keysOf($component);
         $component->fillForm([
             'key' => 'box', 'type' => BackupDestination::SFTP, 'host' => 'backup.example.com', 'port' => 23, 'user' => 'u123', 'path' => 'zimam',
-            'check' => substr($keys['password'], -6),
+            'check' => substr($keys['password'], -6), 'current_password' => self::PASSWORD,
         ])->callMountedAction()->assertHasNoFormErrors();
 
         $this->assertSame(['host' => 'backup.example.com', 'port' => 23, 'user' => 'u123', 'path' => 'zimam'], $this->submitted('backup.destination')[0]['sftp']);

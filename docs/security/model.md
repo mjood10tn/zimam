@@ -91,7 +91,7 @@ They can't:
 - remove Zimam's own SSH, HTTP and HTTPS firewall rules, or set `PermitRootLogin yes`;
 - install a release that isn't signed, or go back further than one step.
 
-The panel asks for your password again before destructive actions, before it shows a site's `.env`, and before it saves a changed deploy script, a worker or a cron job. That check is in the panel, not in the agent, so it doesn't stop a compromised panel.
+The panel asks for your password again before destructive actions, before it shows a site's `.env`, before it connects or changes a site's repository, before it adds a backup destination, and before it saves a changed deploy script, a worker or a cron job. That check is in the panel, not in the agent, so it doesn't stop a compromised panel.
 
 ### A compromised site
 
