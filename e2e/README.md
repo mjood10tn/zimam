@@ -48,7 +48,7 @@ The end-to-end harness (design §14.2): a release built with the `e2e` tag and a
 v0.5.0's backups need somewhere to go and its notifications someone to tell. `sinks/sinks.sh up` starts one more LXD container with all three, made on the run and gone with it:
 - **S3:** `rclone serve s3` on port 443 with a certificate from a CA the container makes, the bucket `zimam-e2e` in `/srv/s3`, and a random access key and secret. The binary is the agent's pinned rclone release, its zip checked against the SHA-256 in `agent/internal/rclone/binary.go`, so there is no second pin. (The plan named MinIO; rclone's own S3 server needs no second download to pin.) `sinks.sh s3-files` and `s3-grep <text>` read what landed there.
 - **SFTP:** OpenSSH with a user `sftpbackup` (Ubuntu already has a system user `backup`); `sinks.sh authorize <key>` installs the agent's public key, as the owner would.
-- **SMTP:** `smtp-sink.py`, standard-library Python on port 2525, without STARTTLS or a password, so the panel sends to it as to a relay on a private address (R05-D11). `sinks.sh mail` prints what it took.
+- **SMTP:** `smtp-sink.py`, standard-library Python on port 2525, without STARTTLS or a password, so the panel sends to it with Security set to `none`, as to a relay on a private address (R05-D11). `sinks.sh mail` prints what it took.
 
 The server gets the CA in `/usr/local/share/ca-certificates/` and the S3 name in `/etc/hosts`, before the probes' first snapshot. The sinks' settings are in `$E2E_WORK/sinks/sinks.env` (0600). A VPS has no LXD on the runner, so `vps.yml` skips the backup scenario, the spec, `probes/backups.sh` and `probes/restore-dump.sh` with that reason, and `audit.sh` asks for no backup command there.
 

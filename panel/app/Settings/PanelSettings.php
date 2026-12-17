@@ -84,8 +84,8 @@ class PanelSettings
 
     /**
      * The SMTP server notifications go through (R05-D11): host, port,
-     * security (starttls or tls), username, password and from. Empty until
-     * the owner sets it. The password is stored encrypted.
+     * security (starttls, tls or none), username, password and from. Empty
+     * until the owner sets it. The password is stored encrypted.
      *
      * @return array<string, mixed>
      */

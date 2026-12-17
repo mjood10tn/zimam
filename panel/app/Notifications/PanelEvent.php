@@ -10,7 +10,9 @@ use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
+use Illuminate\Support\Facades\Mail;
 use RuntimeException;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Throwable;
 
 /**
@@ -65,7 +67,9 @@ class PanelEvent extends Notification implements ShouldQueue
 
     /**
      * Mail through the owner's SMTP server, as a mailer made for this send.
-     * The host is checked again here, right before the connection.
+     * The host is checked again here, right before the connection, and the
+     * connection goes to the checked address. Without TLS only to a private
+     * address and without a login, whatever was saved.
      */
     public function toMail(NotificationChannel $notifiable): MailMessage
     {
@@ -73,18 +77,37 @@ class PanelEvent extends Notification implements ShouldQueue
         if (($smtp['host'] ?? '') === '') {
             throw new RuntimeException(__('zimam.notify.smtp.missing'));
         }
-        if (($refusal = app(SmtpHost::class)->refusal($smtp['host'])) !== null) {
-            throw new RuntimeException($refusal);
+        $hosts = app(SmtpHost::class);
+        $address = $hosts->pinned($smtp['host']);
+        $security = $smtp['security'] ?? 'starttls';
+        if ($security === 'none') {
+            if (($refusal = $hosts->noTlsRefusal($address, $smtp['username'] ?? '', $smtp['password'] ?? '')) !== null) {
+                throw new RuntimeException($refusal);
+            }
         }
+        // The queue worker lives on and keeps a mailer it has built, so without
+        // this it would go on using the old settings.
+        Mail::purge('zimam-notify');
         config(['mail.mailers.zimam-notify' => [
             'transport' => 'smtp',
-            'scheme' => ($smtp['security'] ?? 'starttls') === 'tls' ? 'smtps' : 'smtp',
-            'host' => $smtp['host'],
+            'scheme' => $security === 'tls' ? 'smtps' : 'smtp',
+            'host' => str_contains($address, ':') ? "[{$address}]" : $address,
             'port' => (int) $smtp['port'],
             'username' => ($smtp['username'] ?? '') ?: null,
             'password' => ($smtp['password'] ?? '') ?: null,
             'timeout' => 10,
+            'require_tls' => $security !== 'none',
+            'auto_tls' => $security !== 'none',
         ]]);
+        // The certificate must still be for the host the owner typed, not for
+        // the address. PHP wants the name without brackets or a final dot, and
+        // TLS allows only names, no addresses, as the server name it sends.
+        $name = rtrim(trim($smtp['host'], '[]'), '.');
+        $stream = Mail::mailer('zimam-notify')->getSymfonyTransport()->getStream();
+        $stream->setStreamOptions(array_replace_recursive($stream->getStreamOptions(), ['ssl' => [
+            'peer_name' => $name,
+            'SNI_enabled' => filter_var($name, FILTER_VALIDATE_IP) === false,
+        ]]));
 
         return (new MailMessage)
             ->mailer('zimam-notify')
@@ -93,11 +116,35 @@ class PanelEvent extends Notification implements ShouldQueue
             ->line($this->shortBody());
     }
 
+    /** A mail went out: the channel's last error is over. WebhookChannel does this itself. */
+    public function afterSending(NotificationChannel $notifiable, string $channel, mixed $response): void
+    {
+        // No response: nothing was sent, as when the channel has no address.
+        if ($channel === 'mail' && $response !== null) {
+            $notifiable->update(['last_error' => null, 'last_sent_at' => now()]);
+        }
+    }
+
+    /**
+     * Why a send failed, for the owner: Symfony's text for missing TLS doesn't
+     * say which setting to change. When EHLO itself failed, Symfony adds the
+     * server's answer as the previous exception; that is the reason. Without
+     * one, the server answered EHLO and offered no STARTTLS.
+     */
+    public static function reason(Throwable $e): string
+    {
+        if (! $e instanceof TransportExceptionInterface || ! str_contains($e->getMessage(), 'TLS required but neither')) {
+            return $e->getMessage();
+        }
+
+        return $e->getPrevious()?->getMessage() ?? __('zimam.notify.smtp.no_starttls');
+    }
+
     /** The last try failed: the channel shows why. */
     public function failed(Throwable $e): void
     {
         if ($this->channelId !== null) {
-            NotificationChannel::whereKey($this->channelId)->update(['last_error' => mb_substr($e->getMessage(), 0, 1000)]);
+            NotificationChannel::whereKey($this->channelId)->update(['last_error' => mb_substr(self::reason($e), 0, 1000)]);
         }
     }
 }

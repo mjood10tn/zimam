@@ -216,7 +216,7 @@ as_root mount -o loop "$E2E_WORK/fill.img" "$E2E_WORK/fill"
 lxc config device add "$E2E_CONTAINER" e2e-fill disk source="$E2E_WORK/fill" path="$fillmount" >/dev/null
 # shellcheck disable=SC2016 # PHP's variables
 setup='require "vendor/autoload.php"; $app = require "bootstrap/app.php"; $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
-app(App\Settings\PanelSettings::class)->setSmtp(["host" => $argv[1], "port" => 2525, "security" => "starttls", "username" => "", "password" => "", "from" => "zimam@zimam.test"]);
+app(App\Settings\PanelSettings::class)->setSmtp(["host" => $argv[1], "port" => 2525, "security" => "none", "username" => "", "password" => "", "from" => "zimam@zimam.test"]);
 App\Models\NotificationChannel::create(["type" => "email", "name" => "e2e", "settings" => ["to" => "owner@zimam.test"], "events" => ["monitoring"], "enabled" => true]);'
 lxc exec "$E2E_CONTAINER" --cwd /home/zimam/panel/current --env HOME=/home/zimam -- runuser -u zimam -- "$(panel_php)" -r "$setup" -- "$SINK_ADDRESS"
 as_root dd if=/dev/zero of="$E2E_WORK/fill/full" bs=1M count=52 status=none

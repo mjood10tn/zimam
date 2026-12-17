@@ -71,8 +71,8 @@ A plan can include the panel's own database, and the backup is made. The panel h
 
 ### Notifications
 
-**An email channel keeps showing "Last send failed".**
-After one failed email, the message stays in **State** even when later emails arrive. Press **Send test** on the channel to clear it.
+**Email connects only to the first address of the mail server's name, IPv4 before IPv6.**
+The panel doesn't try the other addresses. A server without outgoing IPv4 can't send if its mail host has both IPv4 and IPv6 addresses, because the panel picks the IPv4 one. In **Email server**, type the host's IPv6 address, or use a host name that has only an IPv6 address. The mail server's certificate is checked against what you type, so an IPv6 address works only if the certificate is valid for that address. An IPv6 address that stands only in `/etc/hosts` isn't found, so type the address itself.
 
 ## Beta limits
 

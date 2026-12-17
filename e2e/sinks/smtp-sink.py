@@ -1,7 +1,8 @@
 """A minimal SMTP server for the e2e run: it takes every message and keeps
-it as a file. It offers no STARTTLS and asks no password, so the panel's
-mailer sends in plain text to this private address (R05-D11 allows a
-private relay). Only the standard library: smtpd left Python in 3.12.
+it as a file. It offers no STARTTLS and asks no password, so the scenario
+sets the panel's Security to "none", which is allowed for this private
+address (R05-D11 allows a private relay). Only the standard library:
+smtpd left Python in 3.12.
 
     python3 -I smtp-sink.py <folder> <port>
 """

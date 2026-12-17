@@ -134,7 +134,6 @@ GitHub's signature has no nonce or timestamp, so a signed push someone captured 
 - **Release keys can't be revoked online.** A server trusts its release keys until it is upgraded or reinstalled. See [If a key is compromised](keys.md#if-a-key-is-compromised).
 - **Sites share one Valkey.** Each site can see the names of other sites' keys. One Valkey per site is needed before you host sites of different owners.
 - **The deploy URL can still be in Nginx's error log.** The access log shows `/hooks/deploy/<site>/[redacted]`, so the URL as the panel shows it is masked. The same URL written another way, such as with percent-encoding, is not, but only someone who holds the token can do that. Nginx can't mask the request line in its error log, which holds it after an upstream error. Only root and the `adm` group can read both logs. Access log lines from before the upgrade keep the token until they rotate. If that worries you, make a new deploy URL.
-- **The SMTP host is checked, then resolved again.** The panel refuses a link-local SMTP host when you save it and before each send, but the mailer looks the name up again, so a DNS change between the two isn't caught.
 - **No per-site quotas.** A site can fill the disk or use the CPU and memory other sites need. Queue workers have a memory limit, and each PHP-FPM pool runs at most 5 processes.
 - **Outgoing traffic is not filtered.** Zimam's firewall rules cover incoming traffic only. Site code, deploy scripts, workers and cron jobs can connect anywhere.
 
