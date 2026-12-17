@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the previous release for the upgrade run (scenarios/upgrade.sh):
-# the newest tag before this commit (git describe on HEAD^, so a tagged
-# commit gets the tag before its own), or E2E_PREVIOUS_TAG. The tag is
+# the newest earlier release on any branch (previous-tag.sh: the highest
+# final vX.Y.Z whose commit doesn't contain HEAD, so a tagged commit gets
+# the tag before its own), or E2E_PREVIOUS_TAG. The tag is
 # checked out with git worktree add under $E2E_WORK, and built by that
 # tree's own e2e/scripts/build.sh, unchanged: this tree's may rely on files
 # the old one lacks. It runs with E2E_WORK set to
@@ -19,16 +20,18 @@
 # Writes release-previous/next-version: a version above the previous one
 # for this tree's build, the tag's with the patch number one higher and
 # the pre-release "e2e" (0.1.0 gives 0.1.1-e2e). The worktree is removed
-# afterwards, whatever happens. Needs state.env from up.sh and a clone with
-# its tags (fetch-depth: 0 on GitHub).
+# afterwards, whatever happens. A tag up to v0.7.1 (E2E_PREVIOUS_TAG only)
+# can't install PHP on a fresh server: its sury pin holds back the libpcre2
+# that sury's PHP 8.5 needs, which v0.7.2 and later fixed. Needs state.env
+# from up.sh and a clone with its tags (fetch-depth: 0 on GitHub).
 # shellcheck source=common.sh
 source "$(dirname "$0")/common.sh"
 load_state
 
 tag=${E2E_PREVIOUS_TAG:-}
 if [[ -z $tag ]]; then
-	tag=$(git -C "$E2E_ROOT" describe --tags --abbrev=0 HEAD^ 2>/dev/null) ||
-		die "no tag before HEAD: fetch the tags (fetch-depth: 0), or set E2E_PREVIOUS_TAG"
+	# previous-tag.sh says why on stderr when it finds none.
+	tag=$(bash "$(dirname "$0")/previous-tag.sh") || exit 1
 fi
 git -C "$E2E_ROOT" rev-parse -q --verify "refs/tags/$tag^{commit}" >/dev/null || die "no tag $tag"
 version=${E2E_PREVIOUS_VERSION:-${tag#v}}

@@ -82,17 +82,6 @@ in_c() {
 	lxc exec "$E2E_CONTAINER" -- "$@"
 }
 
-# pin_old_sury lets an older release install PHP on a fresh server: sury's
-# PHP 8.5 now needs sury's newer libpcre2, which the sury pin of releases
-# up to 0.7.1 holds back. This tree's pin takes it (zimam-sury.pref.tmpl).
-# shortcut: only for releases up to 0.7.1, drop when the previous release
-# used by the upgrade scenarios is 0.7.2 or newer.
-pin_old_sury() {
-	in_c mkdir -p /etc/apt/preferences.d
-	printf 'Package: libpcre2-*\nPin: origin "packages.sury.org"\nPin-Priority: 600\n' |
-		in_c tee /etc/apt/preferences.d/zz-e2e-sury-libpcre2.pref >/dev/null
-}
-
 # load_state reads what up.sh found: BRIDGE (this host on the LXD bridge,
 # where the container gets the release) and CIP (the container's address).
 # On a VPS, create.sh writes them: BRIDGE is 127.0.0.1, since the release is
