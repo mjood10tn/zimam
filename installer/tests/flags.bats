@@ -98,3 +98,30 @@ setup() {
 	[ "$output" = "$(printf '%s\n' --panel-domain panel.example.com --version 1.2.3 --yes --email admin@example.com --php 8.4 \
 		--acme-server https://pebble:14000/dir --acme-ca-bundle /root/pebble-ca.pem)" ]
 }
+
+# The versions are PHP_VERSIONS' table; contract.PHPAllowlist's test keeps it
+# the same as the agent's.
+@test "--php must be a supported version, and the message lists the others" {
+	installer 'TODAY=2026-12-31; parse_args "$@"' --panel-domain panel.example.com --php 9.9
+	[ "$status" -eq 2 ]
+	[[ $output == *"--php 9.9 isn't supported: use 8.2, 8.3, 8.4 or 8.5"* ]]
+	installer 'TODAY=2026-12-31; parse_args "$@"' --panel-domain panel.example.com --php 8.1
+	[ "$status" -eq 2 ]
+	[[ $output == *"--php 8.1 isn't supported: use 8.2, 8.3, 8.4 or 8.5"* ]]
+}
+
+@test "a version is supported through its end date and refused from the next day" {
+	installer 'TODAY=2026-12-31; parse_args "$@"; printf %s "$PHP"' --panel-domain panel.example.com --php 8.2
+	[ "$status" -eq 0 ]
+	[ "$output" = 8.2 ]
+	installer 'TODAY=2027-01-01; parse_args "$@"' --panel-domain panel.example.com --php 8.2
+	[ "$status" -eq 2 ]
+	[[ $output == *"--php 8.2 isn't supported: use 8.3, 8.4 or 8.5"* ]]
+}
+
+@test "when every listed version has ended, --php says the installer is too old" {
+	installer 'TODAY=2030-01-01; parse_args "$@"' --panel-domain panel.example.com --php 8.5
+	[ "$status" -eq 2 ]
+	[[ $output == *"This installer is too old: every PHP version it knows has ended. Download the newest installer and run it again."* ]]
+	[[ $output != *"use "* ]]
+}

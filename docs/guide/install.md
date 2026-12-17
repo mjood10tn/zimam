@@ -74,7 +74,7 @@ Before this line, the installer has written only two files: its marker, `/etc/zi
 | `--skip-firewall` | Add the UFW rules but don't turn UFW on. For containers. |
 | `--yes` | Never prompt. The installer asks no questions in this release, with or without it. |
 
-`-h` or `--help` prints the usage text. A flag the installer doesn't know, a missing value or a value of the wrong shape stops it before anything is installed, with exit code 2. A missing `--acme-ca-bundle` file stops it with exit code 1. The installer checks only the shape of `--php`: a version that isn't supported fails later, in the `agent-config` step, after packages are installed.
+`-h` or `--help` prints the usage text. A flag the installer doesn't know, a missing value or a value of the wrong shape stops it before anything is installed, with exit code 2. A missing `--acme-ca-bundle` file stops it with exit code 1. The installer also checks `--php` against the versions that are supported on that day, and names them if yours is not one. A version is supported through its end date, so the installer refuses PHP 8.2 from 2027-01-01.
 
 ### Create the admin account
 

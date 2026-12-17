@@ -8,9 +8,6 @@ Accepted security trade-offs, such as sites sharing one Valkey, are on the [secu
 
 ### Install and upgrades
 
-**`--php` with a version Zimam doesn't support fails late.**
-The installer only checks that the value looks like a version number. A version outside 8.2 to 8.5 fails after the packages and the agent are installed. Run the installer again with a supported version.
-
 **The upgrade from v0.7.x to v0.8.0 can show as failed although it worked.**
 The panel of the old release may record the upgrade as failed if it asks for the job's status while the agent restarts. Wait a few minutes, then run `sudo cat /var/lib/zimam/release.json`. If `installed` says 0.8.0 and there is no `pending`, the upgrade worked. If `pending` is there, it is still running or was interrupted, so don't start another one yet. Upgrades from v0.8.0 on don't have this problem.
 

@@ -29,6 +29,18 @@ MIN_RAM_KB=$((1800 * 1024))
 WARN_RAM_KB=$((3600 * 1024))
 MIN_DISK_BYTES=$((15 * 1024 * 1024 * 1024))
 
+# PHP versions the installer accepts, each with the last day of its security
+# support. agent/contract/php_test.go fails when this differs from
+# contract.PHPAllowlist. A version is supported through its end date.
+PHP_VERSIONS=(
+	"8.2 2026-12-31"
+	"8.3 2027-12-31"
+	"8.4 2028-12-31"
+	"8.5 2029-12-31"
+)
+# TODAY is the date --php is checked against; the tests set it.
+TODAY=
+
 PANEL_DOMAIN=
 EMAIL=
 PHP=
@@ -92,6 +104,24 @@ valid_domain() {
 	[[ ${labels[-1]} =~ ^[a-z]+$ || ${labels[-1]} == xn--* ]]
 }
 
+# check_php_version refuses a --php that isn't in PHP_VERSIONS or whose security
+# support has ended, and names the versions that are still supported. ISO
+# dates compare as strings.
+check_php_version() {
+	local today=${TODAY:-$(date -u +%F)} row ok=() found=0
+	for row in "${PHP_VERSIONS[@]}"; do
+		[[ ${row#* } < $today ]] && continue
+		ok+=("${row%% *}")
+		[[ ${row%% *} == "$PHP" ]] && found=1
+	done
+	((found)) && return
+	((${#ok[@]})) || usage_error "This installer is too old: every PHP version it knows has ended. Download the newest installer and run it again."
+	local list=${ok[*]}
+	list=${list// /, }
+	((${#ok[@]} > 1)) && list=${list%, *}" or "${ok[-1]}
+	usage_error "--php $PHP isn't supported: use $list"
+}
+
 # parse_args reads §4's flags. The values reach bootstrap, which checks them
 # again; these checks catch typing mistakes before anything is installed.
 parse_args() {
@@ -129,6 +159,7 @@ parse_args() {
 	valid_domain "$PANEL_DOMAIN" || usage_error "--panel-domain $PANEL_DOMAIN isn't a domain name"
 	[[ -z $EMAIL || $EMAIL =~ ^[^[:space:]@]+@[^[:space:]@]+$ ]] || usage_error "--email $EMAIL isn't an email address"
 	[[ -z $PHP || $PHP =~ ^[0-9]+\.[0-9]+$ ]] || usage_error "--php $PHP isn't a PHP version such as 8.5"
+	[[ -z $PHP ]] || check_php_version
 	[[ -z $VERSION || $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] ||
 		usage_error "--version $VERSION isn't a release version such as 1.2.3"
 	[[ -z $ACME_SERVER || $ACME_SERVER =~ ^https://[^[:space:]]+$ ]] || usage_error "--acme-server $ACME_SERVER isn't an https URL"
@@ -386,7 +417,7 @@ compare_installed() {
 			rm -f "$AGENT_BIN.zimam-new"
 			((code == 1)) ||
 				die "The installer couldn't run the downloaded agent to compare versions (exit $code). $outcome"
-			die "This server can't move to release $RELEASE_VERSION: ${reason%%$'\n'*}. Run the installer with --version $installed or newer to repair it."
+			die "This server can't move to release $RELEASE_VERSION: ${reason%%$'\n'*}. Run the installer again without --version to get the newest release."
 		fi
 	fi
 }
