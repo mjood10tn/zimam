@@ -113,7 +113,7 @@ The script runs with `bash -eo pipefail`, in the new release's folder, as the si
 | Webhook payload | At most 1 MiB. For a larger push, use **Deploy now** or the deploy URL. |
 | Waiting deploys | A site runs one job at a time. At most one deploy waits. A newer deploy takes the place of an older waiting one, which ends as superseded. |
 
-Deploy-on-push uses `POST /hooks/github/<site>`, signed with HMAC-SHA256, and the deploy URL is `POST /hooks/deploy/<site>/<token>`. A request with a wrong signature or token, or for an unknown site, answers 404. Callers that fail too often are slowed down (see the table above). Hooks are open to every address even if you limit the panel to an IP allowlist.
+Deploy-on-push uses `POST /hooks/github/<site>`, signed with HMAC-SHA256, and the deploy URL is `POST /hooks/deploy/<site>/<token>`. A request with a wrong signature or token, or for an unknown site, answers 404. Callers that fail too often are slowed down (see the table above). Hooks are open to every address even if you limit the panel to an IP allowlist. The access log shows the token as `[redacted]` for the URL as the panel shows it. Lines from before 0.8.1 keep it until the log rotates: to be sure, make a new deploy URL.
 
 See [Limits](../reference/limits.md).
 

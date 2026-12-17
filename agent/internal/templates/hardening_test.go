@@ -1,6 +1,7 @@
 package templates
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -141,6 +142,51 @@ func TestPanelLogRedactsSetupPath(t *testing.T) {
 			if !strings.Contains(s, "access_log /var/log/nginx/access.log zimam_panel;") {
 				t.Errorf("https=%t: server %d logs in the default format:\n%s", https, i+1, s)
 			}
+		}
+	}
+}
+
+// The deploy URL's token never reaches the access log either. The test reads
+// the map's entries out of the rendered vhost and tries them in order, as
+// Nginx does, so it checks the pattern that ships.
+// It runs Go's regexp engine, not Nginx's PCRE, so a pattern must stay within
+// what both support.
+func TestPanelLogRedactsDeployToken(t *testing.T) {
+	vhost := renderS(t, "nginx/panel.conf", PanelVhost{Domain: "panel.example.com"})
+	block := vhost[strings.Index(vhost, "map $request $zimam_panel_request {"):]
+	block = block[:strings.Index(block, "\n}")]
+	type entry struct {
+		re   *regexp.Regexp
+		repl string
+	}
+	var entries []entry
+	for _, m := range regexp.MustCompile(`(?m)^\s*"~(.+)" "(.+)";$`).FindAllStringSubmatch(block, -1) {
+		entries = append(entries, entry{regexp.MustCompile(m[1]), m[2]})
+	}
+	logged := func(line string) string {
+		for _, e := range entries {
+			if m := e.re.FindStringSubmatchIndex(line); m != nil {
+				return string(e.re.ExpandString(nil, e.repl, line, m))
+			}
+		}
+		return line
+	}
+	const tok = "s3cr3tT0ken"
+	for _, c := range []struct{ line, want string }{
+		{"POST /hooks/deploy/laravel/" + tok + " HTTP/2.0", "POST /hooks/deploy/laravel/[redacted] HTTP/2.0"},
+		{"POST /hooks/deploy/laravel/" + tok + "?a=b HTTP/1.1", "POST /hooks/deploy/laravel/[redacted]?a=b HTTP/1.1"},
+		{"POST /hooks/deploy/nosuch/" + tok + " HTTP/2.0", "POST /hooks/deploy/nosuch/[redacted] HTTP/2.0"},
+		{"POST /hooks/deploy/laravel/" + tok + "/more/path HTTP/2.0", "POST /hooks/deploy/laravel/[redacted] HTTP/2.0"},
+		{"POST /hooks/deploy/laravel/ HTTP/2.0", "POST /hooks/deploy/laravel/[redacted] HTTP/2.0"},
+		{"POST //hooks/deploy/laravel/" + tok + " HTTP/2.0", "POST /hooks/deploy/laravel/[redacted] HTTP/2.0"},
+		{"POST /hooks/deploy/laravel/%41%42" + tok + " HTTP/2.0", "POST /hooks/deploy/laravel/[redacted] HTTP/2.0"},
+		{"POST /hooks/deploy/laravel/" + tok, "POST /hooks/deploy/laravel/[redacted]"},
+		{"POST /setup/" + tok + "?x=1 HTTP/2.0", "POST /setup/[redacted]?x=1 HTTP/2.0"},
+		{"GET /admin HTTP/2.0", "GET /admin HTTP/2.0"},
+	} {
+		got := logged(c.line)
+		if got != c.want || strings.Contains(got, tok) {
+			t.Errorf("%q is logged as %q, want %q", c.line, got, c.want)
 		}
 	}
 }
