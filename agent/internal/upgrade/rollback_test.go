@@ -174,6 +174,36 @@ func TestFailedRollbackPutsTheNewerBack(t *testing.T) {
 	}
 }
 
+// A rollback that can't be recorded puts the newer release back too, and a
+// kept binary that can't be deleted doesn't hide the reason.
+func TestRollbackRecordFailurePutsTheNewerBack(t *testing.T) {
+	w := upgraded(t)
+	stuck := w.p.AgentKept("0.6.4")
+	if err := os.MkdirAll(stuck+"/full", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dir, restarts := w.p.StateDir(), 0
+	w.health = func(context.Context, string) error { return os.Rename(dir, dir+".gone") }
+	w.run.seen = func(c sysexec.Cmd) {
+		if c.Args[0] == "restart" {
+			if restarts++; restarts == 2 {
+				os.Rename(dir+".gone", dir)
+			}
+		}
+	}
+	_, err := w.rollback()
+	wantStep(t, err, "record")
+	if strings.Contains(err.Error(), "also failed") || !strings.Contains(w.logs.String(), stuck) {
+		t.Errorf("err = %v; want the stuck file in the log only:\n%s", err, w.logs)
+	}
+	if got := readFile(t, w.p.AgentBinary()); got != "agent "+to || w.current() != "releases/"+to {
+		t.Errorf("the agent is %q and current is %q, want %s live", got, w.current(), to)
+	}
+	if st := w.state(); st.Installed.Version != to || st.Previous == nil || st.Previous.Version != from || st.Pending != nil {
+		t.Errorf("release.json %+v", st)
+	}
+}
+
 // A crash in the middle of a rollback: the next start puts the newer
 // release back, and the older one is still there to roll back to.
 func TestInterruptedRollbackRecovered(t *testing.T) {

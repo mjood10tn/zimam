@@ -65,11 +65,11 @@ An upgrade does what an installer repair run does, without SSH. The steps are:
 5. **swap.** Writes the swap into `/var/lib/zimam/release.json` first, then replaces the agent binary, repoints `/home/zimam/panel/current` to the new release, and restarts the agent and the panel.
 6. **repair.** Runs the new agent's `zimam-agent bootstrap --repair`. Units, templates and the log policy converge to the new release.
 7. **health.** The new agent must answer `agent.version` with the new version, the panel must answer `GET /up` with 200 over HTTPS (or HTTP before it has a certificate), and the maintenance service must start. The panel's IP allowlist must include `127.0.0.1`, or the health check fails.
-8. **record.** The new release becomes the installed one. The old one is kept for one rollback, and only that one old agent binary is kept.
+8. **record.** The new release becomes the installed one. The old one is kept for one rollback, and only that one old agent binary is kept. If an older binary can't be deleted, the upgrade still succeeds and its log names the file.
 
-A failure in verify, download or stage-panel changes nothing that is live. A failure from stage-agent on swaps the agent and the panel back to the installed release and restarts it.
+A failure in verify, download or stage-panel changes nothing that is live. A failure from stage-agent on swaps the agent and the panel back to the installed release and restarts it. That includes a `release.json` that can't be written in the record step, for example because the disk is full.
 
-If the server crashes during the swap, `release.json` still says a swap was pending. The agent puts the installed release back when it starts, and when the maintenance run starts.
+If the server crashes during the swap, or the swap back fails too, `release.json` still says a swap was pending. The agent puts the installed release back when it starts, and when the maintenance run starts.
 
 The state files are:
 
