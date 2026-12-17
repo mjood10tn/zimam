@@ -107,6 +107,65 @@ final class NotificationsTest extends TestCase
         }
     }
 
+    public function testEditReplacesASecretAndABlankOneKeepsIt(): void
+    {
+        // The wrong value is another provider's: the type decides which pattern a URL must match.
+        foreach ([
+            [NotificationChannel::TELEGRAM, 'bot_token', self::TELEGRAM_TOKEN, '987654321:BBHdqTcvCH1vGWJxfSeofSAs0K5PALDsawOTHER', 'not a token'],
+            [NotificationChannel::SLACK, 'webhook_url', self::SLACK, 'https://hooks.slack.com/services/T000/B000/otherSECRET', self::DISCORD],
+            [NotificationChannel::DISCORD, 'webhook_url', self::DISCORD, 'https://discord.com/api/webhooks/654321/otherSECRET', self::SLACK],
+        ] as [$type, $field, $old, $new, $wrong]) {
+            $channel = $this->channel($type);
+            $settings = $channel->settings;
+
+            // The saved secret is in neither the state nor the HTML of the open form.
+            $component = Livewire::test(Notifications::class)->mountTableAction('edit', $channel)->assertFormFieldExists($field);
+            $this->assertEmpty($component->get("mountedActions.0.data.{$field}"));
+            $page = json_encode($component->instance()->all(), JSON_UNESCAPED_SLASHES).$component->html().$component->getMountedActionModalHtml();
+            $this->assertStringNotContainsString($old, $page);
+            $this->assertStringNotContainsString(e($old), $page);
+
+            $component->fillForm(['name' => 'Renamed'])->callMountedAction()->assertHasNoFormErrors();
+            $this->assertSame('Renamed', $channel->refresh()->name);
+            $this->assertSame($settings, $channel->settings);
+
+            Livewire::test(Notifications::class)
+                ->callTableAction('edit', $channel, [$field => $wrong])
+                ->assertHasFormErrors([$field]);
+            $this->assertSame($settings, $channel->refresh()->settings);
+
+            Livewire::test(Notifications::class)->callTableAction('edit', $channel, [$field => $new])->assertHasNoFormErrors();
+            $this->assertSame([$field => $new] + $settings, $channel->refresh()->settings);
+        }
+    }
+
+    /** A pasted secret may bring a space or a newline along, and only spaces is an empty field. */
+    public function testSecretsAreTrimmedAndOnlySpacesAreEmpty(): void
+    {
+        foreach ([
+            [NotificationChannel::TELEGRAM, 'bot_token', self::TELEGRAM_TOKEN, '987654321:BBHdqTcvCH1vGWJxfSeofSAs0K5PALDsawOTHER'],
+            [NotificationChannel::SLACK, 'webhook_url', self::SLACK, 'https://hooks.slack.com/services/T000/B000/otherSECRET'],
+            [NotificationChannel::DISCORD, 'webhook_url', self::DISCORD, 'https://discord.com/api/webhooks/654321/otherSECRET'],
+        ] as [$type, $field, , $new]) {
+            $channel = $this->channel($type);
+            Livewire::test(Notifications::class)->callTableAction('edit', $channel, [$field => " {$new}\n"])->assertHasNoFormErrors();
+            $this->assertSame($new, $channel->refresh()->settings[$field]);
+
+            $add = ['name' => 'Added', 'type' => $type, 'events' => ['monitoring']] + ($type === NotificationChannel::TELEGRAM ? ['chat_id' => '-1001234'] : []);
+            Livewire::test(Notifications::class)->callAction('add', $add + [$field => '   '])->assertHasActionErrors([$field => 'required']);
+            Livewire::test(Notifications::class)->callAction('add', $add + [$field => " {$new}\n"])->assertHasNoActionErrors();
+            $this->assertSame($new, NotificationChannel::latest('id')->first()->settings[$field]);
+        }
+    }
+
+    public function testEditOffersEmailNoSecret(): void
+    {
+        Livewire::test(Notifications::class)
+            ->mountTableAction('edit', $this->channel(NotificationChannel::EMAIL))
+            ->assertFormFieldDoesNotExist('bot_token')
+            ->assertFormFieldDoesNotExist('webhook_url');
+    }
+
     public function testRedirectNotFollowed(): void
     {
         $channel = $this->channel();

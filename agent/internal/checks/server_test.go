@@ -101,6 +101,20 @@ func TestCloudflareRangesFreshCheck(t *testing.T) {
 	wantStatus(t, *cloudflareRanges(e), "cloudflare_ranges_fresh", contract.FindingPass)
 	write(t, e.D.Paths.CloudflareRanges(), `{"v4":["173.245.48.0/20"],"v6":["2400:cb00::/32"],"refreshed_at":"`+testNow.AddDate(0, 0, -15).Format(time.RFC3339)+`"}`)
 	wantStatus(t, *cloudflareRanges(e), "cloudflare_ranges_fresh", contract.FindingWarn)
+	// No fetch was ever tried on this server, so the compiled ranges' age is
+	// no reason to warn.
+	if err := os.Remove(e.D.Paths.CloudflareRanges()); err != nil {
+		t.Fatal(err)
+	}
+	e.D.Now = func() time.Time { return testNow.AddDate(1, 0, 0) }
+	f := *cloudflareRanges(e)
+	wantStatus(t, f, "cloudflare_ranges_fresh", contract.FindingPass)
+	if want := "Using the ranges built into this release (2026-11-24); maintenance fetches new ones."; f.Detail != want {
+		t.Errorf("detail %q, want %q", f.Detail, want)
+	}
+	// It tried and failed.
+	write(t, e.D.Paths.CloudflareRanges(), `{"v4":null,"v6":null,"attempted_at":"`+e.D.Now().Format(time.RFC3339)+`","error":"timeout"}`)
+	wantStatus(t, *cloudflareRanges(e), "cloudflare_ranges_fresh", contract.FindingWarn)
 }
 
 func TestSshChecks(t *testing.T) {

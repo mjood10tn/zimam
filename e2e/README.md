@@ -57,7 +57,12 @@ The server gets the CA in `/usr/local/share/ca-certificates/` and the S3 name in
 `scenarios/upgrade.sh` checks that a server installed from the previous release takes this tree's release when the installer runs again (design §4, D25). It runs in a fresh container, after the main scenarios. In `e2e.yml` that is the same job: the main run's container goes first, and the steps after it use `E2E_WORK=$RUNNER_TEMP/zimam-upgrade` and `E2E_CONTAINER=zimam-upgrade`. `vps.yml` runs it on a fresh amd64 server of its own, in the `upgrade` job.
 
 `build-previous.sh` builds the previous release with that release's own `e2e/scripts/build.sh`, unchanged, since this tree's script may rely on files the old tree lacks.
-- The previous release is the newest tag before `HEAD`, from `git describe --tags --abbrev=0 HEAD^`, so the checkout needs its tags (`fetch-depth: 0`). Only tags in `HEAD`'s own history count: one on another branch, as v0.7.2 is, is never picked.
+- The previous release is the highest final tag (`vX.Y.Z`, no pre-release) whose commit does not contain `HEAD`, on any branch.
+  - `scripts/previous-tag.sh` finds it by version, not by name (v0.10.0 is above v0.9.0). So the checkout needs its tags (`fetch-depth: 0`).
+  - A tag on another branch counts, as v0.7.2 does for v0.8.0's own commit. A tagged commit gets the tag before its own.
+  - A tag on a higher minor line than the highest tag below `HEAD` is a later release on another branch. It is left out.
+  - `scripts/previous-tag.sh [rev]` prints the choice for any commit and builds nothing. With no match it stops with a message.
+  - A tag up to v0.7.1 (only by `E2E_PREVIOUS_TAG`) cannot install PHP on a fresh server. Its sury pin holds back the libpcre2 that sury's PHP 8.5 needs. v0.7.2 and later carry the fix.
 - The tag is checked out with `git worktree add` into `$E2E_WORK/tree-previous`. The worktree is removed when the build ends, whatever the outcome.
 - The old `build.sh` runs with `E2E_WORK=$E2E_WORK/release-previous`, where `build-previous.sh` copies `state.env` first. Its release, contract copy, binaries and throwaway key land there.
 - `build-previous.sh` also writes `release-previous/next-version`, the version for this tree's build.
@@ -75,7 +80,7 @@ The settings:
 
 | Variable | Read by | Default |
 | --- | --- | --- |
-| `E2E_PREVIOUS_TAG` | `build-previous.sh` | `git describe --tags --abbrev=0 HEAD^` |
+| `E2E_PREVIOUS_TAG` | `build-previous.sh` | `scripts/previous-tag.sh`: the highest final tag not containing `HEAD` |
 | `E2E_PREVIOUS_VERSION` | `build-previous.sh`, passed to the old `build.sh` as `E2E_VERSION` | the tag without its `v` |
 | `E2E_RELEASE_KEY` | `build.sh`: sign with this private key instead of a new one | unset: a new throwaway key |
 | `E2E_VERSION` | `build.sh` | `0.0.0-e2e`; set it to `release-previous/next-version` for the upgrade |
@@ -143,7 +148,7 @@ The scenario runs in LXD only: `probes/upgrade.sh` rewrites the served files on 
 4. with `.3` the latest and the panel's HTTPS on 127.0.0.1 blocked (an nftables rule in the container), `zimam-agent upgrade` to `.3` fails at its health step and swaps both back: `.2` runs, `release.json` is unchanged, `/up` answers;
 5. the panel rolls back to `.1` (`--project v07-rollback`); the floor stays `.2`, and `probes/upgrade.sh floor` refuses a signed release between `.1` and `.2`;
 6. on `.1`, `zimam-agent upgrade` refuses `.3` (signed by a key it doesn't carry) and reaches `.2` through `.2`'s own channel, the latest being `e2e-b`'s;
-7. `zimam.auto_patch` turns automatic patches on with a window starting now, and one `zimam-maintenance.service` run moves `.2` to `.3` as `cli:root`;
+7. `zimam.auto_patch` turns automatic patches on with a window starting now, and one `zimam-maintenance.service` run moves `.2` to `.3` as `cli:root`, with a panel IP allowlist of `203.0.113.0/24` set first (no loopback): the health check still passes, and the list is cleared afterwards;
 8. the audit log has the upgrades and the rollback, and both sites still answer.
 
 A site's security template version is the same in all three builds, so step 3 sets `up-php` below it by hand: the repair's re-render is the same code path a release with a newer security version takes. `vps.yml` doesn't run this scenario.

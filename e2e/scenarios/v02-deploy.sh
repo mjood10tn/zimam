@@ -213,6 +213,26 @@ deploy-url)
 	code=$(panel_post "$url")
 	[[ $code == 202 ]] || die "FAIL done-when 5: the deploy URL answered $code: $(cat "$dir/response")"
 	pass "done-when 5: the deploy URL answered 202: $(cat "$dir/response")"
+	# The token stays out of Nginx's access log: the calls above (the
+	# replaced token, the valid one) and these (a made-up token with a query
+	# string, an unknown site) are all in it by now, with [redacted] in the
+	# token's place. The search covers rotated logs and never prints a token.
+	wrong=wrong$RANDOM$RANDOM$RANDOM
+	code=$(panel_post "${url%/*}/$wrong?x=1")
+	[[ $code == 404 ]] || die "FAIL the deploy URL with a wrong token and a query string answered $code"
+	ghost=nosuch-$RANDOM
+	code=$(panel_post "https://$E2E_PANEL/hooks/deploy/$ghost/$wrong")
+	[[ $code == 404 ]] || die "FAIL the deploy URL of an unknown site answered $code"
+	# shellcheck disable=SC2016 # the container's shell expands $f
+	logged=$(in_c bash -c 'for f in /var/log/nginx/access.log*; do zcat -f "$f"; done')
+	for tok in "${url##*/}" "${old##*/}" "$wrong"; do
+		[[ -n $tok ]] || die "FAIL a deploy token is empty"
+		grep -qF -- "$tok" <<<"$logged" && die "FAIL a deploy token is in Nginx's access log (not printed)"
+	done
+	for want in "/hooks/deploy/$site/[redacted] " "/hooks/deploy/$site/[redacted]?x=1 " "/hooks/deploy/$ghost/[redacted] "; do
+		grep -qF -- "$want" <<<"$logged" || die "FAIL the access log has no '$want'"
+	done
+	pass "done-when 5: Nginx's access log holds /hooks/deploy/$site/[redacted] and none of the deploy tokens"
 	;;
 log)
 	word=e2e-$(date +%s)-$RANDOM

@@ -115,7 +115,19 @@ func (r *run) configDone(ctx context.Context) (bool, error) {
 	return done, nil
 }
 
+// configApply settles the config again under the config lock: agent.json has
+// other writers (zimam.auto_patch, maintenance), and what one of them saved
+// since configDone read the file stays. No one holds this lock across a
+// repair, and nothing else is locked while it is held.
 func (r *run) configApply(ctx context.Context) error {
+	unlock, err := sysexec.Lock(ctx, r.Deps.Paths.ConfigLock())
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if done, err := r.configDone(ctx); err != nil || done {
+		return err
+	}
 	return config.Save(r.Deps.Paths, r.cfg)
 }
 

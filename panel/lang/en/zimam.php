@@ -140,11 +140,11 @@ return [
             ],
             'certificate_expiring' => [
                 'title' => '{1} The certificate for :site expires in :days day|[2,*] The certificate for :site expires in :days days',
-                'detail' => 'Certificates renew 30 days before they end, so renewal has been failing. Check that the domain still points at this server and that port 80 is open.',
+                'detail' => 'Certbot renews certificates 30 days before they end by default, so renewal has been failing. Check that the domain still points at this server and that port 80 is open.',
             ],
             'certificate_expired' => [
                 'title' => 'The certificate for :site has expired',
-                'detail' => 'Browsers now refuse the site over HTTPS. Renewal retries twice a day: check that the domain still points at this server and that port 80 is open.',
+                'detail' => 'Browsers now refuse the site over HTTPS. Certbot retries twice a day by default: check that the domain still points at this server and that port 80 is open.',
             ],
         ],
     ],
@@ -472,6 +472,7 @@ return [
         'summary' => [
             'laravel-queue' => 'Laravel queue · :connection · :queues',
             'default_queue' => 'default queue',
+            'default_connection' => 'the app’s default connection',
             'custom' => 'Custom · :command',
         ],
         'processes_value' => '{1} 1 process, :memory MiB|[2,*] :count processes, :memory MiB each',
@@ -526,7 +527,7 @@ return [
             'memory_mb' => 'Memory per process (MiB)',
             'memory_mb_help' => '64 to 4096. A process over it is stopped and started again.',
             'connection' => 'Connection',
-            'connection_help' => 'A connection in the site’s config/queue.php.',
+            'connection_help' => 'Leave empty to use the app’s QUEUE_CONNECTION.',
             'queues' => 'Queues',
             'queues_help' => 'Comma-separated, highest priority first. Empty: the connection’s own queue.',
             'tries' => 'Tries',
@@ -788,7 +789,7 @@ return [
         'certificate' => 'Certificate',
         'expires' => 'Expires :date',
         'failing' => 'Checks',
-        'not_run' => 'Not checked yet. Checks run daily at 03:30, or now with Run checks now.',
+        'not_run' => 'Not checked yet. Checks run daily at 03:30 UTC, or now with Run checks now.',
         'all_pass' => 'Every check passes.',
         'fix' => [
             'firewall' => 'Open the firewall rules',
@@ -854,7 +855,8 @@ return [
             'end' => 'Searched to the end.',
             'matches' => 'Stopped at 2,000 matches. Narrow the search to see the rest.',
             'time' => 'Stopped after 10 seconds. Narrow the search, or choose an archive.',
-            'size' => 'Stopped after 16 MiB of matching text.',
+            'size' => 'Stopped after 1 MiB of matching text.',
+            'newest' => 'Showing only the newest matches. Narrow the search to see the rest.',
         ],
         'priorities' => [
             'all' => 'All',
@@ -1268,6 +1270,19 @@ return [
                 'refused' => 'The destination wasn’t added',
                 'submitted' => 'Adding destination :key',
             ],
+            'edit' => [
+                'label' => 'Edit',
+                'heading' => 'Edit destination :key',
+                'description' => 'The name, the type and the encryption keys stay the same.',
+                'submit' => 'Save',
+                'credential_help' => 'Type it again, even if it hasn’t changed. The panel doesn’t keep it.',
+                'fingerprint_help' => 'While the host and port stay the same, an empty field keeps the key shown in the table, so enter the new fingerprint if the server’s key changed. With a new host or port, enter the new one, or empty the field and the next passed test pins the key the server shows.',
+                'moved' => 'If this is a different place, the backups made so far stay at the old one. The panel can’t restore them, and no longer deletes old ones there, until you change these settings back.',
+                'running' => 'A plan that uses this destination is running or changing. Wait for it to finish.',
+                'refused' => 'The destination wasn’t changed',
+                'submitted' => 'Saving destination :key',
+                'submitted_body' => 'Follow it under Jobs. When it is done, press Test.',
+            ],
             'test' => [
                 'label' => 'Test',
                 'submitted' => 'Testing destination :key',
@@ -1353,7 +1368,7 @@ return [
             'empty' => 'No run yet',
             'log' => 'Log',
             'log_heading' => 'Log of :plan, :backup',
-            'no_log' => 'This run has no log on the server.',
+            'no_log' => 'This run’s log is no longer on the server. The Keep logs for setting decides how long logs are kept.',
             'columns' => [
                 'plan' => 'Plan',
                 'status' => 'Status',
@@ -1363,6 +1378,7 @@ return [
             'trigger' => [
                 'timer' => 'On schedule',
                 'panel' => 'Started here',
+                'unknown' => 'Found on the destination',
             ],
             'status' => [
                 'running' => 'Running',
@@ -1466,7 +1482,9 @@ return [
         ],
         'ssh' => [
             'heading' => 'SSH',
-            'lede' => 'Settings Zimam last applied. Changes revert after 5 minutes unless you keep them.',
+            'lede' => 'Changes revert after 5 minutes unless you keep them.',
+            'unknown_title' => 'These may not be the settings the server uses',
+            'unknown' => "Couldn't read the server's SSH settings. Check every field before saving.",
             'fields' => [
                 'password_auth' => 'Allow password login',
                 'password_auth_help' => 'Off means keys only. Make sure your key works first.',
@@ -1475,6 +1493,7 @@ return [
                     'no' => 'Not allowed',
                     'prohibit-password' => 'With a key only',
                 ],
+                'root_login_unsupported' => 'Warning: the server uses “:value” now, which Zimam doesn’t offer. Choose a setting before you save. If you sign in as root with a password, make sure your key works first.',
                 'ports' => 'Ports',
                 'ports_help' => 'Up to 4, separated by commas.',
                 'max_auth_tries' => 'Tries per connection',
@@ -1740,6 +1759,7 @@ return [
             'chat_id' => 'Chat ID',
             'chat_id_help' => 'A number such as -1001234567890, or @channelname.',
             'webhook_url' => 'Webhook URL',
+            'secret_help' => 'Leave empty to keep the saved one.',
             'webhook_help_slack' => 'An incoming webhook: https://hooks.slack.com/services/…',
             'webhook_help_discord' => 'A channel webhook: https://discord.com/api/webhooks/…',
             'events' => 'Events',

@@ -112,3 +112,26 @@ func TestRerenderFailureRestoresSite(t *testing.T) {
 		t.Error("shop wasn't re-rendered after blog failed")
 	}
 }
+
+// The audit log says which site a repair left on its old files.
+func TestFailedRerenderIsAudited(t *testing.T) {
+	w := installedWithSites(t, 1, "blog", "shop")
+	failed := false
+	w.sys.fail = func(c sysexec.Cmd) error {
+		if c.Path == "/usr/sbin/nginx" && !failed {
+			failed = true // blog's test, the first
+			return &sysexec.ExitError{Path: c.Path, Code: 1, Stderr: []byte("emerg")}
+		}
+		return nil
+	}
+	entries := len(w.auditEntries())
+	if _, err := w.b.Run(context.Background(), Options{Repair: true}); err != nil {
+		t.Fatalf("one site's failure failed the repair: %v", err)
+	}
+	if v := templateVersion(t, w, "shop"); v != templates.Version {
+		t.Errorf("shop's template_version = %d, want %d", v, templates.Version)
+	}
+	if got, want := w.auditedSteps(entries), []string{"site-templates error:internal: not re-rendered: blog"}; !slices.Equal(got, want) {
+		t.Errorf("audited %q, want %q", got, want)
+	}
+}

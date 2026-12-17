@@ -135,7 +135,7 @@ installed() {
 	install_sh --panel-domain panel.example.com
 	[ "$status" -eq 1 ]
 	[[ $stderr == *"can't move to release 1.2.3: zimam-agent 1.2.3 is older than 1.3.0."* ]]
-	[[ $stderr == *"--version 1.3.0"* ]]
+	[[ $stderr == *"Run the installer again without --version to get the newest release."* ]]
 	grep -qx "version --at-least 1.3.0" "$T/agent.log"
 	run ! grep -q bootstrap "$T/agent.log"
 	[ "$("$T/zimam-agent" version)" = 1.3.0 ]
@@ -337,4 +337,21 @@ nothing_changed() {
 	nothing_changed
 	[ ! -e "$T/zimam-agent" ]
 	[ ! -e "$T/agent.log" ]
+}
+
+# After a rollback the floor is above the installed agent. Without --version
+# the installer takes the newest release, which is the way out.
+@test "a rolled-back server gets the way out with the floor" {
+	installed 1.2.0
+	FLOOR=1.3.0 install_sh --panel-domain panel.example.com
+	[ "$status" -eq 1 ]
+	[[ $stderr == *"the newest release this server has run. Run the installer again without --version to get the newest release."* ]]
+	[[ $stderr != *"--version 1.2.0"* ]]
+}
+
+@test "without --version a rolled-back server moves to a release at its floor" {
+	installed 1.2.0
+	FLOOR=1.2.3 install_sh --panel-domain panel.example.com
+	[ "$status" -eq 0 ]
+	cmp "$T/zimam-agent" "$T/release/zimam-agent-linux-amd64"
 }

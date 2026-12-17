@@ -41,11 +41,11 @@ This sets the allowlist to empty before it issues the link. Then everyone can re
 
 - the panel's certificate to exist (`/etc/letsencrypt/live/zimam-panel/cert.pem`);
 - Nginx to serve that certificate, valid now and for the panel's domain;
-- the panel to answer `GET /up` with 200. The check connects from the server itself (`127.0.0.1`), so an allowlist that leaves out `127.0.0.1` fails it.
+- the panel to answer `GET /up` with 200. The check connects from the server itself, and the panel's IP allowlist lets `GET /up` from that address through. A panel on 0.8.0 does not: see below.
 
 If it fails, the command prints `the panel doesn't answer over HTTPS, so a setup link wouldn't open` and the reason, and exits with 1. The allowlist is not cleared then. If the reason says the panel has no certificate yet, run `zimam-agent bootstrap --repair`.
 
-**Locked out by an allowlist that leaves out `127.0.0.1`.** The command above can't pass its check. Run the panel's own command instead. It skips the HTTPS check. The PHP version is the `panel_php` value in `/etc/zimam/agent.json`:
+**Locked out by an allowlist, on a panel running 0.8.0.** Release 0.8.0 applies the allowlist to its own check from `127.0.0.1`, so the command above can't pass it. From 0.8.1 on it can, and you don't need this. On 0.8.0, run the panel's own command instead. It skips the HTTPS check. The PHP version is the `panel_php` value in `/etc/zimam/agent.json`:
 
 ```bash
 sudo grep panel_php /etc/zimam/agent.json
@@ -54,7 +54,7 @@ cd / && sudo env HOME=/home/zimam setsid -w /usr/sbin/runuser -u zimam -- /usr/b
 
 `setsid`, `</dev/null` and `cat -v` keep the panel's code away from your terminal.
 
-For `"panel_php": "8.4"` the PHP program is `/usr/bin/php8.4`. The output is the link and the `Panel IP allowlist:` line. This run writes no audit entry. When you add your addresses again, include `127.0.0.1`.
+For `"panel_php": "8.4"` the PHP program is `/usr/bin/php8.4`. The output is the link and the `Panel IP allowlist:` line. This run writes no audit entry. If the server runs 0.8.0, include `127.0.0.1` when you add your addresses again.
 
 A setup link that is wrong, expired or used answers 404 and counts as a failed sign-in for the fail2ban jail **Panel sign-in**. Don't try a bad link again and again.
 
@@ -75,7 +75,7 @@ ls /var/lib/zimam/changes
 Each file is `<id>.json`. The id is a 26-character ULID. The same command is what the revert timer runs when you don't press **Keep** in time.
 
 - It puts the previous settings back: the old UFW rules files, the old SSH drop-in, or the old web rules.
-- If the id has no record any more (the change was already kept or reverted), there is nothing to do and the command exits with 0.
+- If the id has no record any more (the change was already kept or reverted), there is nothing to do. The command prints `No change <id> is waiting: it was kept, or already reverted.` and exits with 0.
 - If the revert fails, the record stays, and the next maintenance run (every 15 minutes) tries again.
 - The command takes exactly one argument. A wrong id prints `usage: zimam-agent change revert <id>` and exits with 2.
 
@@ -106,7 +106,7 @@ It goes back one step, to the release the last upgrade replaced, and only within
 1. Open the link `sudo zimam-agent panel setup-link` printed.
 2. On **Reset access**, set a new email and a new password (at least 12 characters), then press **Reset access**.
 3. Set up two-factor authentication again when the panel asks.
-4. If you cleared the allowlist, add your addresses again under **Settings**, and include `127.0.0.1`.
+4. If you cleared the allowlist, add your addresses again under **Settings**. If the server runs 0.8.0, include `127.0.0.1`.
 
 Resetting access sets a new email and password, signs out every session, removes the old 2FA secret and recovery codes, and asks for two-factor authentication again.
 
@@ -117,7 +117,7 @@ For a guarded change that is still waiting, the panel shows a dialog with **Keep
 - **Setup link.** A new one-time token in the panel's database. Every unused token is replaced. Only a link to the panel's own domain is printed. With `--clear-ip-allowlist`, the panel's allowlist is emptied first.
 - **Audit log.** Every command on this page except the manual `artisan` run records an entry in `/var/log/zimam/audit.log` as `cli:root`. `bootstrap --repair` records one for each step it runs, and none for a step that is already done. A setup-link entry names the flag and the outcome, never the link.
 - **Revert.** The old UFW rules files, the old SSH drop-in or the old web rules go back, and the record in `/var/lib/zimam/changes` is deleted.
-- **Repair.** The steps, in order, are: the agent config, directories, automatic updates, the sury repository, PHP, Nginx, the panel release, the release record, the panel's site, the panel's certificate, Zimam's systemd units, the log policy and the site templates. On a repair of a finished install, the automatic updates step does nothing (it applies to new installs only), and the setup link is skipped. A first install that failed before the panel was installed counts as a new install when you run it again, so the step turns automatic updates on. It also re-renders any site whose template is older than the last security fix. A site whose new files fail their test keeps its old files. An upgrade runs this command with the new agent. The panel's domain comes from the settings and can't change.
+- **Repair.** The steps, in order, are: the agent config, directories, automatic updates, the sury repository, PHP, Nginx, the panel release, the release record, the panel's site, the panel's certificate, Zimam's systemd units, the log policy and the site templates. On a repair of a finished install, the automatic updates step does nothing (it applies to new installs only), and the setup link is skipped. A first install that failed before the panel was installed counts as a new install when you run it again, so the step turns automatic updates on. It also re-renders any site whose template is older than the last security fix. A site whose new files fail their test keeps its old files: the repair still succeeds, and the step's audit entry says `error:internal` and names the site. An upgrade runs this command with the new agent. The panel's domain comes from the settings and can't change.
 - **Rollback.** The kept agent binary and the kept panel release come back, then that release's repair and health check run. See [Upgrades](upgrades.md).
 
 ## Limits and defaults
@@ -133,7 +133,7 @@ For a guarded change that is still waiting, the panel shows a dialog with **Keep
 
 **You can't open the panel at all.** If the panel's own web page doesn't answer, run `sudo zimam-agent bootstrap --repair`. To check the agent and the panel's services, see [Troubleshooting](troubleshooting.md#the-panel-says-it-cant-reach-the-agent).
 
-**`panel setup-link` says the panel doesn't answer over HTTPS.** Read the reason after the message. Run `sudo zimam-agent bootstrap --repair` first. If the panel's certificate step fails, check that the panel's domain points at this server and that port 80 is open. If the panel has an IP allowlist without `127.0.0.1`, use the manual command under [Get a new setup link](#get-a-new-setup-link).
+**`panel setup-link` says the panel doesn't answer over HTTPS.** Read the reason after the message. Run `sudo zimam-agent bootstrap --repair` first. If the panel's certificate step fails, check that the panel's domain points at this server and that port 80 is open. If the panel runs 0.8.0 and has an IP allowlist without `127.0.0.1`, use the manual command under [Get a new setup link](#get-a-new-setup-link).
 
 **The setup link opens a 404.** It has expired, was used already, or a newer link replaced it. Run the command again.
 
@@ -145,4 +145,4 @@ For a guarded change that is still waiting, the panel shows a dialog with **Keep
 
 **`zimam-agent` says "unknown subcommand".** Check the spelling against the list in [Command line](../reference/cli.md).
 
-Last checked against v0.8.0.
+Last checked against v0.8.1.

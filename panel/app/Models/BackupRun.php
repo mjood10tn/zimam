@@ -23,6 +23,9 @@ class BackupRun extends Model
 
     public const PANEL = 'panel';
 
+    /** A backup found on the destination that has no run record (daily sync). */
+    public const UNKNOWN = 'unknown';
+
     /** R05-D6: the run's UTC start. */
     public const ID_PATTERN = '/^[0-9]{8}T[0-9]{6}Z\z/';
 
@@ -30,6 +33,9 @@ class BackupRun extends Model
 
     /** The panel's own database part, which the agent doesn't restore (OQ8). */
     public const PANEL_PART = 'panel';
+
+    /** The longest a run may take: TimeoutStartSec of its timer's service, and backup.run's limit. */
+    public const MAX_HOURS = 6;
 
     /** The tail of a run's log the panel shows. */
     public const LOG_BYTES = 64 * 1024;

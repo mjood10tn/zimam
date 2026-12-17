@@ -86,7 +86,7 @@ func Run(ctx context.Context, d Deps, to contract.ReleaseVersion) (contract.Upgr
 	for _, s := range []struct {
 		name string
 		f    func(context.Context) error
-	}{{"stage-agent", u.stageAgent}, {"swap", u.swap}, {"repair", u.repair}, {"health", u.health}} {
+	}{{"stage-agent", u.stageAgent}, {"swap", u.swap}, {"repair", u.repair}, {"health", u.health}, {"record", u.record}} {
 		if err := step(s.name, s.f); err != nil {
 			if u.swapped {
 				if berr := u.swapBack(ctx); berr != nil {
@@ -97,9 +97,6 @@ func Run(ctx context.Context, d Deps, to contract.ReleaseVersion) (contract.Upgr
 			u.cleanDownloads()
 			return res, err
 		}
-	}
-	if err := step("record", u.record); err != nil {
-		return res, err
 	}
 	u.cleanDownloads()
 	return res, nil
@@ -187,16 +184,20 @@ func (u *run) health(ctx context.Context) error {
 }
 
 // record makes the new release the installed one, with the old one kept
-// for a rollback, and keeps only that one old agent binary (OQ7).
+// for a rollback, and keeps only that one old agent binary (OQ7). u.st
+// changes once release.json is saved: until then swapBack needs the old
+// release in it.
 func (u *run) record(ctx context.Context) error {
-	from := u.st.Installed.Version
-	u.st.Record(u.m, u.sha)
-	u.st.Pending = nil
-	if err := u.st.Save(u.Paths); err != nil {
+	from, st := u.st.Installed.Version, u.st
+	st.Record(u.m, u.sha)
+	st.Pending = nil
+	if err := st.Save(u.Paths); err != nil {
 		return err
 	}
+	u.st = st
 	u.Logf("Release %s installed; %s is kept for a rollback", u.to, from)
-	return pruneKept(u.Paths, from)
+	pruneKept(u.Deps, from)
+	return nil
 }
 
 func (u *run) cleanDownloads() {

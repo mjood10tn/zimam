@@ -55,7 +55,7 @@ Zimam splits a server into parts that trust each other as little as they can. Th
 
 - The admin account is created through a one-time setup link that lasts 60 minutes. The panel stores only its hash.
 - Two-factor authentication is required. Sign-in is throttled.
-- An optional IP allowlist covers every panel page. Only the deploy hooks under `/hooks/` are outside it, because GitHub must reach them.
+- An optional IP allowlist covers every panel page. Two things are outside it: the deploy hooks under `/hooks/`, because GitHub must reach them, and `GET /up` from the server itself (loopback only), which returns no data and is what the upgrade health check asks.
 - The deploy hooks need either GitHub's HMAC-SHA256 signature or the deploy URL's token. They are throttled.
 
 ### Sites from each other
@@ -91,7 +91,7 @@ They can't:
 - remove Zimam's own SSH, HTTP and HTTPS firewall rules, or set `PermitRootLogin yes`;
 - install a release that isn't signed, or go back further than one step.
 
-The panel asks for your password again before destructive actions, before it shows a site's `.env`, before it connects or changes a site's repository, before it adds a backup destination, and before it saves a changed deploy script, a worker or a cron job. That check is in the panel, not in the agent, so it doesn't stop a compromised panel.
+The panel asks for your password again before destructive actions, before it shows a site's `.env`, before it connects or changes a site's repository, before it adds or edits a backup destination, and before it saves a changed deploy script, a worker or a cron job. That check is in the panel, not in the agent, so it doesn't stop a compromised panel.
 
 ### A compromised site
 
@@ -133,7 +133,7 @@ GitHub's signature has no nonce or timestamp, so a signed push someone captured 
 - **`install.sh` is not signed itself.** The install command pipes it from GitHub into `bash`. Everything it downloads after that is checked. To check `install.sh` first, see [Verify the install](verify-install.md).
 - **Release keys can't be revoked online.** A server trusts its release keys until it is upgraded or reinstalled. See [If a key is compromised](keys.md#if-a-key-is-compromised).
 - **Sites share one Valkey.** Each site can see the names of other sites' keys. One Valkey per site is needed before you host sites of different owners.
-- **The deploy URL is logged.** The deploy URL, token included, is written to Nginx's default access log, which only root and the `adm` group can read.
+- **The deploy URL can still be in Nginx's error log.** The access log shows `/hooks/deploy/<site>/[redacted]`, so the URL as the panel shows it is masked. The same URL written another way, such as with percent-encoding, is not, but only someone who holds the token can do that. Nginx can't mask the request line in its error log, which holds it after an upstream error. Only root and the `adm` group can read both logs. Access log lines from before the upgrade keep the token until they rotate. If that worries you, make a new deploy URL.
 - **The SMTP host is checked, then resolved again.** The panel refuses a link-local SMTP host when you save it and before each send, but the mailer looks the name up again, so a DNS change between the two isn't caught.
 - **No per-site quotas.** A site can fill the disk or use the CPU and memory other sites need. Queue workers have a memory limit, and each PHP-FPM pool runs at most 5 processes.
 - **Outgoing traffic is not filtered.** Zimam's firewall rules cover incoming traffic only. Site code, deploy scripts, workers and cron jobs can connect anywhere.
@@ -167,4 +167,4 @@ DNS lookups go to the server's own resolver. Services that come with Ubuntu, suc
 
 Don't report a security problem in a public issue. Follow the [security policy](../../SECURITY.md) to report it privately on GitHub.
 
-Last checked against v0.8.0.
+Last checked against v0.8.1.

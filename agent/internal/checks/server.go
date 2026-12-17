@@ -94,18 +94,26 @@ func fail2banActive(ctx context.Context, e Env) contract.Finding {
 // warns: two missed weekly refreshes (R06-D10).
 const rangesStaleAfter = 14 * 24 * time.Hour
 
-// cloudflareRanges checks, in Cloudflare mode only, that the ranges Nginx
-// trusts were fetched in the last 14 days; nil outside the mode.
+// cloudflareRanges checks, in Cloudflare mode only, how fresh the ranges
+// Nginx trusts are. It passes while this server has never tried to fetch
+// them, and warns when they are more than 14 days old. Outside the mode it
+// returns nil.
 func cloudflareRanges(e Env) *contract.Finding {
 	const check = "cloudflare_ranges_fresh"
 	if on, err := cloudflare.Enabled(e.D.Paths); err != nil || !on {
 		return nil
 	}
-	_, at, err := cloudflare.Current(e.D.Paths)
+	attempted, err := cloudflare.Attempted(e.D.Paths)
+	var at time.Time
+	if err == nil {
+		_, at, err = cloudflare.Current(e.D.Paths)
+	}
 	var f contract.Finding
 	switch {
 	case err != nil:
 		f = finding(check, contract.FindingInconclusive, "%v", err)
+	case !attempted:
+		f = finding(check, contract.FindingPass, "Using the ranges built into this release (%s); maintenance fetches new ones.", at.Format(time.DateOnly))
 	case e.D.Now().Sub(at) > rangesStaleAfter:
 		f = finding(check, contract.FindingWarn, "Cloudflare's ranges were last fetched on %s. Maintenance refreshes them weekly; check that the server can reach www.cloudflare.com.", at.Format(time.DateOnly))
 	default:

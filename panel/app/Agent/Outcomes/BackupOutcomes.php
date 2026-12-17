@@ -10,6 +10,7 @@ use App\Agent\JobOutcomes;
 use App\Models\AgentJob;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -24,7 +25,22 @@ final class BackupOutcomes
     {
         $outcomes->register('backup.destination', function (AgentJob $job, AgentJobStatus $status): void {
             $row = $job->related;
-            if ($row instanceof BackupDestination) {
+            if ($row instanceof BackupDestination && ! isset($job->params['encryption_password'])) {
+                // An add always sends encryption_password and an edit never
+                // does, so its absence marks an edit. The server keeps the old
+                // settings unless it succeeds, and so does the row. The new
+                // ones haven't been tested.
+                $sent = $job->params[$row->type] ?? [];
+                $row->update($status->status === AgentJob::SUCCEEDED
+                    ? [
+                        'settings' => Arr::except($sent, BackupDestination::NOT_SETTINGS),
+                        'host_key_fingerprint' => $sent['host_key_fingerprint'] ?? null,
+                        'public_key' => $status->result['public_key'] ?? $row->public_key,
+                        'last_tested_at' => null,
+                        'last_error' => null,
+                    ]
+                    : ['last_error' => DatabaseOutcomes::reason($status, 'backups.cancelled')]);
+            } elseif ($row instanceof BackupDestination) {
                 $row->update($status->status === AgentJob::SUCCEEDED
                     ? ['status' => BackupDestination::ACTIVE, 'last_error' => null, 'public_key' => $status->result['public_key'] ?? $row->public_key]
                     : ['status' => BackupDestination::FAILED, 'last_error' => DatabaseOutcomes::reason($status, 'backups.cancelled')]);

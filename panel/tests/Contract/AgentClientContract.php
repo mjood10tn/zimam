@@ -15,6 +15,7 @@ use App\Agent\Commands\SiteRepo;
 use App\Agent\Commands\SiteRollback;
 use App\Agent\Commands\SiteWorkers;
 use App\Agent\Commands\SiteWorkersRestart;
+use App\Agent\Commands\SshStatus;
 use App\Agent\Commands\SystemStatus;
 use App\Agent\Exceptions\AgentBusy;
 use App\Agent\Exceptions\AgentException;
@@ -46,6 +47,18 @@ abstract class AgentClientContract extends TestCase
     public function testVersionHandshake(): void
     {
         $this->assertContains(1, $this->client->call(new AgentVersion)->data['protocols']);
+    }
+
+    /** What the SSH form starts from: every field, whatever sshd's own configuration is. */
+    public function testSshStatusShape(): void
+    {
+        $ssh = $this->client->call(new SshStatus)->data;
+        $this->assertIsBool($ssh['password_auth']);
+        $this->assertIsString($ssh['root_login']);
+        $this->assertNotSame([], $ssh['ports']);
+        $this->assertContainsOnlyInt($ssh['ports']);
+        $this->assertIsInt($ssh['max_auth_tries']);
+        $this->assertIsInt($ssh['login_grace_seconds']);
     }
 
     public function testValidationErrorShape(): void

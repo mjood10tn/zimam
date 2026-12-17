@@ -128,6 +128,31 @@ func Confirm(ctx context.Context, d sysexec.Deps, id contract.ChangeID) error {
 	return nil
 }
 
+// WhileSettled runs f, unless a change of kind k still waits: what's in
+// force then may be taken back, so the answer is busy. The lock makes f
+// wait for a revert under way, and a new change wait for f.
+func WhileSettled(ctx context.Context, d sysexec.Deps, k Kind, f func() error) error {
+	unlock, err := sysexec.Lock(ctx, d.Paths.ChangesLock())
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	ids, err := pending(d.Paths)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		r, err := read(d.Paths, id)
+		if err != nil {
+			return err
+		}
+		if r.Kind == k {
+			return &contract.AgentError{Code: contract.ErrBusy, Message: "A change is waiting for confirmation, so these settings may still change back."}
+		}
+	}
+	return f()
+}
+
 // Revert restores a change's previous state. A change already confirmed or
 // reverted is nothing to do. A failed revert keeps the record, so the next
 // maintenance run tries again: the owner may be locked out until it works.

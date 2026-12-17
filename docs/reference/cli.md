@@ -16,7 +16,7 @@ Exit codes: 0 means success. 2 usually means a usage error, such as an unknown s
 | `zimam-agent hook cert-deployed` | Certbot | Tests and reloads Nginx after a renewal, and records the new expiry. Certbot passes the renewed certificate in `RENEWED_LINEAGE`. |
 | `zimam-agent maintenance` | `zimam-maintenance.timer`, every 15 minutes | The periodic housekeeping run. |
 | `zimam-agent backup run <plan>` | The plan's systemd timer | Runs one backup plan. It skips the run, and exits 0, when that plan is already running. |
-| `zimam-agent change revert <id>` | A guarded change's timer | Puts a firewall, SSH or Cloudflare origin change back when you did not confirm it in time. |
+| `zimam-agent change revert <id>` | A guarded change's timer | Puts a firewall, SSH or Cloudflare origin change back when you did not confirm it in time. When no change with that id is waiting, it prints `No change <id> is waiting: it was kept, or already reverted.` to standard error and exits 0. |
 | `zimam-agent job run <job id>` | A job's own systemd unit | Runs one job. |
 | `zimam-agent as-user` | The agent | The helper that does file work and runs programs as a site user or as `zimam`. It refuses to run as root. |
 | `zimam-agent version` | You, and the installer | Prints the agent's version. |
@@ -64,7 +64,7 @@ The command first checks that the panel answers over HTTPS, because a link to a 
 
 ```bash
 zimam-agent version
-zimam-agent version --at-least 0.8.0
+zimam-agent version --at-least 0.8.1
 ```
 
 | Command and flag | Meaning |
@@ -80,4 +80,4 @@ zimam-agent rollback
 
 `upgrade` takes one argument, a release version. `rollback` takes none. Both run the same code as the panel's Updates page and print progress on standard error.
 
-Last checked against v0.8.0.
+Last checked against v0.8.1.

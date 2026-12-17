@@ -158,6 +158,97 @@ func TestHealthFailureSwapsBothBack(t *testing.T) {
 	}
 }
 
+// unsavable makes release.json impossible to save once the release is
+// healthy, as root too: its directory is gone until back is called. Before
+// that, the repair records the new release, as bootstrap's release-state
+// step does.
+func (w *world) unsavable() (back func()) {
+	w.t.Helper()
+	dir := w.p.StateDir()
+	w.run.seen = func(c sysexec.Cmd) {
+		if c.Path == w.p.AgentBinary() {
+			st := w.state()
+			st.Record(&release.Manifest{Version: to}, "sha256:01")
+			if err := st.Save(w.p); err != nil {
+				w.t.Error(err)
+			}
+		}
+	}
+	w.health = func(context.Context, string) error { return os.Rename(dir, dir+".gone") }
+	return func() {
+		if err := os.Rename(dir+".gone", dir); err != nil {
+			w.t.Error(err)
+		}
+	}
+}
+
+func TestRecordFailureSwapsBack(t *testing.T) {
+	w := newWorld(t)
+	back := w.unsavable()
+	repair, restarts := w.run.seen, 0
+	w.run.seen = func(c sysexec.Cmd) {
+		repair(c)
+		if c.Args[0] == "restart" {
+			if restarts++; restarts == 2 {
+				back() // the swap back can save again
+			}
+		}
+	}
+	_, err := w.upgrade()
+	wantStep(t, err, "record")
+	w.unchanged()
+	if st := w.state(); st.Previous != nil {
+		t.Errorf("previous is %+v after a failed upgrade", st.Previous)
+	}
+	if !strings.Contains(w.logs.String(), "Swapping back to "+from) {
+		t.Errorf("the log doesn't say it swapped back to %s:\n%s", from, w.logs)
+	}
+}
+
+// Neither record nor the swap back could save: the old release is live, and
+// release.json still says pending, so the next start finishes the job.
+func TestRecordAndSwapBackSaveFailure(t *testing.T) {
+	w := newWorld(t)
+	back := w.unsavable()
+	_, err := w.upgrade()
+	wantStep(t, err, "record")
+	if !strings.Contains(err.Error(), "swapping back to "+from+" also failed") {
+		t.Errorf("err = %v, want it to say the swap back failed too", err)
+	}
+	back()
+	if got := readFile(t, w.p.AgentBinary()); got != "agent "+from || w.current() != "releases/"+from {
+		t.Errorf("the agent is %q and current is %q, want %s live", got, w.current(), from)
+	}
+	if st := w.state(); st.Pending == nil || st.Pending.From.Version != from {
+		t.Fatalf("release.json %+v, want the swap still pending", st)
+	}
+	if recovered, err := Recover(context.Background(), w.d); err != nil || !recovered {
+		t.Fatalf("Recover = %v, %v", recovered, err)
+	}
+	// The repair had recorded the new release: nothing of it may stay as the
+	// one to roll back to.
+	if st := w.state(); st.Installed.Version != from || st.Previous != nil || st.Pending != nil {
+		t.Errorf("release.json after Recover %+v", st)
+	}
+}
+
+// An old agent binary that can't be deleted doesn't fail an upgrade that is
+// installed and recorded.
+func TestPruneFailureIsOnlyLogged(t *testing.T) {
+	w := newWorld(t)
+	stuck := w.p.AgentKept("0.6.4")
+	if err := os.MkdirAll(stuck+"/full", 0o700); err != nil { // a directory with something in it
+		t.Fatal(err)
+	}
+	w.mustUpgrade()
+	if st := w.state(); st.Installed.Version != to || st.Pending != nil {
+		t.Errorf("release.json %+v", st)
+	}
+	if !strings.Contains(w.logs.String(), stuck) {
+		t.Errorf("the log doesn't name %s:\n%s", stuck, w.logs)
+	}
+}
+
 // The new agent converges the server: the repair runs the binary now at
 // /usr/local/sbin/zimam-agent, which is the new one.
 func TestRepairRunsWithNewBinary(t *testing.T) {
@@ -254,9 +345,10 @@ func TestBadChannelSignatureRefused(t *testing.T) {
 	w.unchanged()
 }
 
-// Power was lost after the agent was swapped and before the panel was:
-// release.json still says pending. The next start puts 0.7.0 back.
-func TestInterruptedSwapRecoveredOnStart(t *testing.T) {
+// interrupted is a world where power was lost after the agent was swapped
+// and before the panel was: release.json still says pending.
+func interrupted(t *testing.T) *world {
+	t.Helper()
 	w := newWorld(t)
 	if err := os.MkdirAll(w.p.AgentKeepDir(), 0o700); err != nil {
 		t.Fatal(err)
@@ -268,17 +360,147 @@ func TestInterruptedSwapRecoveredOnStart(t *testing.T) {
 	if err := st.Save(w.p); err != nil {
 		t.Fatal(err)
 	}
+	return w
+}
+
+// The next start puts 0.7.0 back.
+func TestInterruptedSwapRecoveredOnStart(t *testing.T) {
+	w := interrupted(t)
 	recovered, err := Recover(context.Background(), w.d)
 	if err != nil || !recovered {
 		t.Fatalf("Recover = %v, %v", recovered, err)
 	}
 	w.unchanged()
-	if n := w.run.ran("/usr/bin/systemctl restart --no-block zimam-agent.service zimam-panel-queue.service"); n != 1 {
+	if n := w.run.ran("/usr/bin/systemctl restart --no-block zimam-agent.service"); n != 1 {
 		t.Errorf("commands %q", w.run.commands())
 	}
 	// Nothing pending: nothing to do.
 	if recovered, err := Recover(context.Background(), w.d); err != nil || recovered {
 		t.Fatalf("second Recover = %v, %v", recovered, err)
+	}
+}
+
+const (
+	reloadPHP    = "/usr/bin/systemctl reload php8.5-fpm"
+	restartQueue = "/usr/bin/systemctl restart --no-block zimam-panel-queue.service"
+	restartAgent = "/usr/bin/systemctl restart --no-block zimam-agent.service"
+)
+
+// Recover's restart stops the agent that runs it, and this systemctl with it,
+// so the agent comes last: by then release.json is saved, the panel's pool is
+// reloaded and the queue worker's restart is queued. Otherwise each start
+// would find the swap pending and restart again.
+func TestRecoverRestartsTheAgentLast(t *testing.T) {
+	w := interrupted(t)
+	ctx, stop := context.WithCancel(context.Background())
+	w.run.seen = func(c sysexec.Cmd) {
+		if c.Args[0] == "restart" && w.state().Pending != nil {
+			t.Errorf("%s runs before release.json is saved", argv(c))
+		}
+	}
+	killed := false
+	w.run.fail = func(ctx context.Context, c sysexec.Cmd) error {
+		if c.Args[0] == "restart" && slices.Contains(c.Args, "zimam-agent.service") && !killed {
+			killed = true
+			stop()
+			return errors.New("signal: terminated")
+		}
+		return ctx.Err()
+	}
+	if recovered, err := Recover(ctx, w.d); err != nil || !recovered {
+		t.Errorf("Recover = %v, %v", recovered, err)
+	}
+	if got, want := w.run.commands(), []string{reloadPHP, restartQueue, restartAgent, restartAgent}; !slices.Equal(got, want) {
+		t.Errorf("commands %q, want %q", got, want)
+	}
+	if st := w.state(); st.Pending != nil {
+		t.Errorf("still pending: %+v", st)
+	}
+}
+
+// A systemctl that hangs can't block Recover: every try, the second ones
+// too, has its own 30 s.
+func TestRecoverBoundsEverySystemctl(t *testing.T) {
+	w := interrupted(t)
+	last := map[string]time.Time{}
+	w.run.fail = func(ctx context.Context, c sysexec.Cmd) error {
+		deadline, ok := ctx.Deadline()
+		if left := time.Until(deadline); !ok || left > 30*time.Second || left < 20*time.Second {
+			t.Errorf("%s: deadline %v in %v, want 30s", argv(c), ok, left)
+		}
+		if !deadline.After(last[argv(c)]) {
+			t.Errorf("%s: the second try shares the first one's deadline", argv(c))
+		}
+		last[argv(c)] = deadline
+		if w.run.ran(argv(c)) == 1 {
+			return context.DeadlineExceeded
+		}
+		return nil
+	}
+	if recovered, err := Recover(context.Background(), w.d); err != nil || !recovered {
+		t.Errorf("Recover = %v, %v", recovered, err)
+	}
+	if got, want := w.run.commands(), []string{reloadPHP, restartQueue, restartQueue, restartAgent, restartAgent}; !slices.Equal(got, want) {
+		t.Errorf("commands %q, want %q", got, want)
+	}
+}
+
+// Maintenance is stopped while it recovers, with the newer agent still
+// running. Before release.json is saved the swap stays pending; after it,
+// the restarts are queued all the same.
+func TestRecoverStoppedHalfway(t *testing.T) {
+	for at, want := range map[string]struct {
+		pending  bool
+		commands []string
+	}{
+		reloadPHP:    {true, []string{reloadPHP}},
+		restartQueue: {false, []string{reloadPHP, restartQueue, restartQueue, restartAgent}},
+	} {
+		t.Run(at, func(t *testing.T) {
+			w := interrupted(t)
+			ctx, stop := context.WithCancel(context.Background())
+			w.run.fail = func(ctx context.Context, c sysexec.Cmd) error {
+				if argv(c) == at && w.run.ran(at) == 1 {
+					stop()
+					return errors.New("signal: terminated")
+				}
+				return ctx.Err()
+			}
+			recovered, err := Recover(ctx, w.d)
+			if recovered == want.pending || (err != nil) != want.pending {
+				t.Errorf("Recover = %v, %v", recovered, err)
+			}
+			if got := w.run.commands(); !slices.Equal(got, want.commands) {
+				t.Errorf("commands %q, want %q", got, want.commands)
+			}
+			if st := w.state(); (st.Pending != nil) != want.pending {
+				t.Errorf("release.json %+v, want pending %v", st, want.pending)
+			}
+		})
+	}
+}
+
+// A unit couldn't be restarted, so it still runs the newer release: the swap
+// stays pending for the next maintenance run. The agent isn't restarted after
+// the queue worker failed: it would find the swap pending and start over.
+func TestRecoverWithoutRestartStaysPending(t *testing.T) {
+	for _, unit := range []string{restartQueue, restartAgent} {
+		w := interrupted(t)
+		w.run.fail = func(_ context.Context, c sysexec.Cmd) error {
+			if argv(c) == unit {
+				return errors.New("systemd doesn't answer")
+			}
+			return nil
+		}
+		if recovered, err := Recover(context.Background(), w.d); err == nil || recovered {
+			t.Errorf("%s fails: Recover = %v, %v, want the failure", unit, recovered, err)
+		}
+		if st := w.state(); st.Pending == nil {
+			t.Errorf("%s fails: the swap isn't pending any more", unit)
+		}
+		if unit == restartQueue && w.run.ran(restartAgent) != 0 {
+			t.Errorf("the agent was restarted: %q", w.run.commands())
+		}
 	}
 }
 

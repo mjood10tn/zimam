@@ -126,6 +126,13 @@ func Current(p paths.Paths) (Ranges, time.Time, error) {
 	return s.Ranges, s.RefreshedAt, nil
 }
 
+// Attempted reports whether maintenance ever tried to fetch the ranges. Until
+// it did, the compiled list's age says nothing about this server.
+func Attempted(p paths.Paths) (bool, error) {
+	s, err := read(p)
+	return !s.AttemptedAt.IsZero() || !s.RefreshedAt.IsZero(), err
+}
+
 // Enabled reports whether Cloudflare mode is on: its realip file exists.
 func Enabled(p paths.Paths) (bool, error) {
 	_, err := os.Stat(p.NginxRealIPConf())

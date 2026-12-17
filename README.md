@@ -18,7 +18,7 @@
 ---
 
 > [!WARNING]
-> **Zimam is early software, in a public beta.** [Known issues](docs/known-issues.md) lists what to expect. v0.8.0 is the current release. It covers install, sites, PHP versions, certificates, monitoring, security settings and logs, Git deploys and Laravel sites, MySQL and Valkey, queue workers, the scheduler and cron jobs, Node.js, encrypted backups and notifications, firewall, SSH, fail2ban and Cloudflare settings, OS updates, and upgrades of Zimam from the panel. Many features a production panel needs are still missing (see [Not yet](#not-yet)). Try it on a fresh server you can throw away, not on one that matters.
+> **Zimam is early software, in a public beta.** [Known issues](docs/known-issues.md) lists what to expect. v0.8.1 is the current release. It covers install, sites, PHP versions, certificates, monitoring, security settings and logs, Git deploys and Laravel sites, MySQL and Valkey, queue workers, the scheduler and cron jobs, Node.js, encrypted backups and notifications, firewall, SSH, fail2ban and Cloudflare settings, OS updates, and upgrades of Zimam from the panel. Many features a production panel needs are still missing (see [Not yet](#not-yet)). Try it on a fresh server you can throw away, not on one that matters.
 
 ## What is Zimam?
 
@@ -99,10 +99,11 @@ It has two parts:
 - A backup counts only when every step succeeded: the database dump is checked to its last line, every program's exit status is checked, and a manifest is written last. A failed run leaves nothing behind.
 - Restore a database into a new database, or over an existing one with your password; restore a site's files into `~/restores/<backup>/` in its home, never over the live site. Each part's checksum is verified before anything is written.
 - SFTP servers get a key pair made on the server, and their host key is pinned on the first test (or the fingerprint you give).
+- Edit a destination's settings, or pin a new SFTP host key, without losing its encryption keys.
 
 **Notifications**
 - Email (through your SMTP server), Telegram, Slack and Discord. Each channel picks its events: monitoring warnings, crash-looping workers, an unreachable agent, failed jobs, deploys, backups, certificate problems and failed security checks.
-- Warnings notify when they start, once a day while they last and when they clear; other events notify once. Each channel has a test button and shows its last error.
+- Warnings notify when they start, once a day while they last and when they clear; other events notify once. Each channel has a test button and shows its last error, and you can replace its bot token or webhook URL.
 - Slack, Discord and Telegram messages go only to those services' own addresses. Tokens, webhook URLs and the SMTP password are encrypted in the panel's database.
 
 **Server security**
@@ -118,7 +119,7 @@ It has two parts:
 - Automatic patch updates, off by default: once a day, inside a window you set (from 03:00 for 2 hours unless you change it), the server moves to the newest patch of its minor version. A failed automatic patch turns them off.
 - After an upgrade the new agent runs `zimam-agent bootstrap --repair`, which brings the server back in line with its settings, and re-renders each site's config files when the release fixes a security issue in their templates. A site whose new files fail their test keeps its old ones.
 - Signed releases: each release's manifest is signed with Ed25519 and lists every file's SHA-256, and the installer and the agent check both before they run anything they downloaded. They carry the release keys named in `release/keys/active` (`zimam-2027` from v0.7.1) and refuse a manifest signed by any other key.
-- A server never moves to a release older than the newest one it has run. A release can also name the oldest release that may upgrade to it (`release/min-upgrade-from`; `0.7.1` for v0.8.0).
+- A server never moves to a release older than the newest one it has run. A release can also name the oldest release that may upgrade to it (`release/min-upgrade-from`; `0.7.1` for v0.8.1).
 
 ### Databases and cache: limits to know
 
@@ -181,8 +182,8 @@ Open the link within 60 minutes, then set your email and password. After your fi
 
 ### Upgrading
 
-- **From v0.7.1 or later:** open the panel's Updates screen and pick the release, or run `sudo zimam-agent upgrade 0.8.0` over SSH.
-- **From v0.7.0:** upgrade to v0.7.2 first, the same way, then to v0.8.0. v0.8.0 accepts upgrades only from v0.7.1 or later.
+- **From v0.7.1 or later:** open the panel's Updates screen and pick the release, or run `sudo zimam-agent upgrade 0.8.1` over SSH.
+- **From v0.7.0:** upgrade to v0.7.2 first, the same way, then to v0.8.1. v0.8.1 accepts upgrades only from v0.7.1 or later.
 - **From v0.6.0 or older:** these releases can't upgrade themselves. Run the install command above again, with the same `--panel-domain`. It moves the server to the latest release and keeps its sites and settings.
 - Upgrading from v0.6.0 or older re-renders every site's config files. PHP-FPM pool sockets are then owned by root, so a site's own cron jobs and workers can no longer talk FastCGI to the pool; use the PHP CLI instead. A password-protected site with a certificate also starts redirecting HTTP to HTTPS.
 
@@ -201,7 +202,7 @@ Found a security issue? Please report it privately, not in a public issue. See t
 
 ## Not yet
 
-These are planned but not in v0.8.0:
+These are planned but not in v0.8.1:
 
 - Restoring the panel's own database from a backup, and backups to Google Drive or Dropbox.
 - Extra domains per site, www redirects, wildcard certificates and DNS-01.

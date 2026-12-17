@@ -25,7 +25,7 @@ type Entry struct {
 	RequestID  string         `json:"request_id,omitempty"`
 	Command    string         `json:"command"`
 	Params     any            `json:"params"`  // always passed through Redact; nil when params didn't decode
-	Outcome    string         `json:"outcome"` // accepted | ok | error:<code>
+	Outcome    string         `json:"outcome"` // accepted | ok | error:<code>, optionally followed by ": <detail>"
 	Job        contract.JobID `json:"job,omitempty"`
 	DurationMS int64          `json:"duration_ms"`
 	Result     any            `json:"result,omitempty"` // an audited read's result, through Redact (R02-D10); nil elsewhere

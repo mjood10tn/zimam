@@ -121,12 +121,17 @@ final class Fail2banAndCloudflareTest extends DeploymentsTestCase
         $this->assertSame(GuardedChange::CLOUDFLARE, $change->kind);
         // In force but not kept: the panel still says unrestricted.
         $this->assertFalse(app(PanelSettings::class)->cloudflare()['restrict_origin']);
+        $form = Livewire::test(CloudflareForm::class);
 
         Livewire::test(GuardedChangeModal::class)
             ->assertSee(__('zimam.server_security.change.heading.cloudflare'))
-            ->callMountedAction();
+            ->callMountedAction()
+            ->assertDispatched('guarded-change-ended', kind: GuardedChange::CLOUDFLARE);
 
         $this->assertTrue(app(PanelSettings::class)->cloudflare()['restrict_origin']);
+        $form->assertSchemaStateSet(['restrict_origin' => false])
+            ->dispatch('guarded-change-ended', kind: GuardedChange::CLOUDFLARE)
+            ->assertSchemaStateSet(['restrict_origin' => true]);
     }
 
     public function testRestrictNeedsCloudflareMode(): void

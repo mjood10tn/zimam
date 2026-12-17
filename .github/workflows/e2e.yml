@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The tags and history, for build-previous.sh's git describe.
+          # The tags and history, for previous-tag.sh (build-previous.sh), which reads the tags.
           fetch-depth: 0
       - name: shellcheck the harness, in ubuntu:26.04
         run: |

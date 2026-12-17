@@ -8,11 +8,11 @@ The main settings you can change in the panel, with their ranges and defaults. T
 
 | Setting | Range | Default | Notes |
 | --- | --- | --- | --- |
-| Keep logs for | 1 to 365 days | 14 | Sent to the agent, which applies it to Zimam's logs. It also sets how long backup runs stay. A backup whose run is gone can't be restored from the panel. See [Backups](../guide/backups.md#retention). |
+| Keep logs for | 1 to 365 days | 14 | Sent to the agent, which applies it to Zimam's logs. It also sets how long a failed backup run stays and how long the log of a backup run stays. A backup that exists on its destination stays in the Runs table whatever its age. See [Backups](../guide/backups.md#retention). |
 | Keep the audit log for | 1 to 3650 days | 365 | The audit log has its own retention. |
 | Logs per site, at most | 1 to 100 GiB | 5 GiB | The most one site's logs may take. |
 | Time zone | Any time zone the server's PHP knows | UTC | Changes only how the panel shows times. The panel keeps storing UTC. |
-| Allow the panel only from these addresses | Up to 100 addresses or CIDR ranges, one per line | Empty (every address may reach the panel) | Saving a change asks for your password. If the list leaves out your own address, the panel asks you to confirm. Include `127.0.0.1`: `zimam-agent panel setup-link` and the upgrade health check request the panel from the server itself. |
+| Allow the panel only from these addresses | Up to 100 addresses or CIDR ranges, one per line | Empty (every address may reach the panel) | Saving a change asks for your password. If the list leaves out your own address, the panel asks you to confirm. From 0.8.1, `GET /up` from the server itself always passes, so `zimam-agent panel setup-link` and the upgrade health check work with any list. Rolling back to 0.8.0 still needs `127.0.0.1` in the list. |
 
 The three log settings are one request to the agent. The time zone and the allowlist are kept in the panel only.
 
@@ -41,7 +41,7 @@ The SMTP server that email notifications use. It is empty until you set it.
 
 ### SSH
 
-Until you keep a change, the form shows Ubuntu's defaults, with root login by key only.
+The form starts from the settings `sshd` uses now. If Zimam can't read them, the form says so and shows the settings you last kept, or the defaults below.
 
 | Setting | Range | Default |
 | --- | --- | --- |
@@ -90,11 +90,11 @@ Each jail has its own settings. The ban and find times are shown in minutes.
 | Releases kept | 1 to 20 | 5 |
 | Queue worker processes | 1 to 10 | 1 |
 | Queue worker memory | 64 to 4096 MB | 512 |
-| Queue connection | 1 to 32 characters: lowercase letters, digits, `_` and `-` | `default` |
+| Queue connection | 1 to 32 characters: lowercase letters, digits, `_` and `-` | empty: the app's own `QUEUE_CONNECTION` |
 | Backup plan: backups to keep | 1 to 365 | 7 |
 
-A standard Laravel app has no queue connection named `default`. Change it to the one your app uses. See [Queue workers](../guide/workers.md).
+Leave the connection empty to use the one in the app's `.env` (`QUEUE_CONNECTION`), or name a connection from its `config/queue.php`, such as `database` or `redis`. A worker saved with `default` by Zimam 0.8.0 keeps it: clear the field and save to fix it. See [Queue workers](../guide/workers.md).
 
 The [limits page](limits.md) lists the other bounds, and [Agent commands](commands.md) lists the schema rules for each command (the agent also applies checks a schema cannot express, such as the ban on SSH ports 80 and 443).
 
-Last checked against v0.8.0.
+Last checked against v0.8.1.

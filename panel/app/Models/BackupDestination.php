@@ -58,6 +58,9 @@ class BackupDestination extends Model
     /** The crypt password and salt: 32 random bytes, base64url without padding. */
     public const SECRET_PATTERN = '/^[A-Za-z0-9_-]{43}\z/';
 
+    /** What backup.destination takes with the settings but the row's settings never hold: secrets, and the fingerprint's own column. */
+    public const NOT_SETTINGS = ['access_key_id', 'secret_access_key', 'host_key_fingerprint'];
+
     /** How many characters of the password the owner retypes before it is sent (R05-D3). */
     public const CHECK_LENGTH = 6;
 
@@ -99,5 +102,17 @@ class BackupDestination extends Model
     public function hasUnfinishedJob(): bool
     {
         return $this->jobs()->whereNotIn('status', AgentJob::FINISHED)->exists();
+    }
+
+    /**
+     * A plan that uses it is running or changing. A run reads the server's
+     * rclone.conf at every step, so new settings in the middle would put a
+     * backup's parts in one place and its manifest in another. A record
+     * still running after the longest run is a dead run's.
+     */
+    public function hasRunningPlan(): bool
+    {
+        return $this->plans()->whereHas('jobs', fn ($q) => $q->whereNotIn('status', AgentJob::FINISHED))->exists()
+            || $this->plans()->whereHas('runs', fn ($q) => $q->where('status', BackupRun::RUNNING)->where('started_at', '>', now()->subHours(BackupRun::MAX_HOURS)))->exists();
     }
 }

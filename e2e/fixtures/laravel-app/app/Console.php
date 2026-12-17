@@ -62,10 +62,14 @@ final class Console
 
                 return 0;
             case 'queue:work':
+                // Laravel's own check: a connection the app doesn't have fails.
+                $connection = array_values(array_filter(array_slice($args, 1), fn (string $a): bool => ! str_starts_with($a, '-')))[0] ?? null;
+                if ($connection !== null && $connection !== 'redis') {
+                    return $this->fail("The [{$connection}] queue connection has not been configured.");
+                }
                 // The Redis queue worker, without Laravel: it runs until stopped, and
-                // ends with the error when Valkey closes its connection. The
-                // connection name and options a Zimam worker passes after the
-                // command are taken and ignored.
+                // ends with the error when Valkey closes its connection. The options
+                // a Zimam worker passes after the command are taken and ignored.
                 try {
                     return (new Services($this->app))->work(in_array('--once', $args, true));
                 } catch (\Throwable $e) {

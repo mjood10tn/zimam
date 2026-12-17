@@ -38,7 +38,9 @@ If UFW is off, the page says so, and no rule is in force. The installer turns UF
 
 ### SSH
 
-1. Open the **SSH** section. It shows the settings Zimam last applied. Until your first save it shows built-in defaults (port 22, password login on), not what `sshd` uses now. Before you save for the first time, set every field to what your server really uses, above all **Ports** and **Allow password login**. The save applies every value the form shows.
+1. Open the **SSH** section. It shows the settings `sshd` uses now, whichever file set them. The save applies every value the form shows.
+   - If the server allows root login in a way Zimam doesn't offer, such as `yes`, **Root login** is empty and you must choose a setting. If you sign in as root with a password, make sure your key works first.
+   - If Zimam can't read the settings, or an SSH change still waits for **Keep**, the section says so and shows the ones you last kept, or built-in defaults. Set every field to what your server really uses before you save, above all **Ports** and **Allow password login**.
 2. Change any of:
    - **Allow password login**: off means keys only. Make sure your key works first.
    - **Root login**: **Not allowed** or **With a key only**. `yes` is never offered.
@@ -69,7 +71,7 @@ The **Sites’ password protection** jail reads each site's Nginx error log. Zim
 
 You can limit who can open the panel under **Settings**, in **Allow the panel only from these addresses**: one address or CIDR range per line. An empty list allows every address, and two-factor sign-in still applies. Changing the list asks for your password.
 
-**Always include `127.0.0.1` in the list.** Zimam's own checks open the panel from the server itself. Without `127.0.0.1`, every upgrade fails its health check and rolls back, and `zimam-agent panel setup-link` fails. Hooks (`/hooks/...`) are open to every address. If the list locks you out, see [Recovery](recovery.md#get-a-new-setup-link).
+Zimam's own checks open the panel from the server itself. From 0.8.1, `GET /up` from the server itself always passes the list, so upgrades and `zimam-agent panel setup-link` work with any list. Rolling back to 0.8.0 still needs `127.0.0.1` in the list, because 0.8.0 checks through it. Hooks (`/hooks/...`) are open to every address. If the list locks you out, see [Recovery](recovery.md#get-a-new-setup-link).
 
 ### Updates
 
@@ -156,7 +158,7 @@ The site checks are dotfiles blocked, config matches Zimam's template, no world-
 | SSH ports | 1 to 4 different ports. Not 80 or 443. |
 | Tries per connection | 1 to 10. |
 | Seconds to sign in | 10 to 600. |
-| SSH defaults shown | Password login on, root login with a key only, port 22, 6 tries, 120 seconds, until you save your own. |
+| SSH defaults shown | Password login on, root login with a key only, port 22, 6 tries, 120 seconds. Only when Zimam can't read `sshd`'s settings and you haven't kept your own. |
 | fail2ban failures | 1 to 50. |
 | fail2ban find time | 60 to 86400 seconds (1 to 1440 minutes). |
 | fail2ban ban time | 60 to 2592000 seconds (1 to 43200 minutes). |
@@ -185,4 +187,4 @@ Entries in a list can be an address or a CIDR prefix. A prefix must not have hos
 
 **A check fails.** The finding says what is wrong. For `zimam-agent has members besides zimam: alice.`, remove the extra member from the group. A fix from the panel (the link next to the check) opens the right section.
 
-Last checked against v0.8.0.
+Last checked against v0.8.1.

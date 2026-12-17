@@ -26,7 +26,7 @@ job() {
 	local id status
 	id=$(submit "$1" "$2") || die "$1 wasn't accepted"
 	status=$(job_end "$id" 900)
-	[[ $status == succeeded* ]] || die "$1 $2 ended $status"
+	job_ok "$status" "$id" "$1 $2 ended $status"
 	echo "$id"
 }
 job php.install '{"version":"8.3"}' >/dev/null
@@ -159,8 +159,8 @@ def count(**want):
     return sum(all(e.get(k) == v for k, v in want.items()) for e in entries)
 
 
-# 55 commands: the 47 of §5.3 and v0.2.0 to v0.5.0, and the eight v0.6.0 ones v06-security.sh runs everywhere (its
-# guarded firewall and SSH changes run only where UFW is active): the jobs are
+# 56 commands: the 47 of §5.3 and v0.2.0 to v0.5.0, the eight v0.6.0 ones v06-security.sh runs everywhere (its
+# guarded firewall and SSH changes run only where UFW is active) and v0.8.1's ssh.status: the jobs are
 # audited at submission and outcome, job.cancel when it acts, the routine
 # reads never, unless refused, and site.env.read, which returns a secret,
 # every time.
@@ -174,9 +174,10 @@ jobs = ["php.install", "php.uninstall", "php.default", "site.provision", "site.p
         "updates.auto", "updates.install", "system.reboot", "system.reboot.cancel", "fail2ban.config", "fail2ban.unban",
         "cloudflare.mode"]
 reads = ["agent.version", "system.status", "system.metrics", "job.status", "job.follow", "logs.list", "logs.read",
-         "site.releases", "db.list", "site.workers.status", "backup.list", "backup.runs", "fail2ban.status"]
+         "site.releases", "db.list", "site.workers.status", "backup.list", "backup.runs", "fail2ban.status",
+         "ssh.status"]
 audited_reads = ["site.env.read", "backup.destination.keys"]
-assert len(jobs) + 1 + len(reads) + len(audited_reads) == 55
+assert len(jobs) + 1 + len(reads) + len(audited_reads) == 56
 backups = sys.argv[4] == "lxd"
 if not backups:
     jobs = [c for c in jobs if not c.startswith("backup.")]

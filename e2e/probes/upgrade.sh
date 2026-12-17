@@ -18,7 +18,10 @@
 #   floor   on a server rolled back to .1, whose floor is .2: a signed
 #           release between the two (0.7.0-e2e.1.1, .1's artifacts, in a
 #           signed channel) is refused as below the floor.
-# Every tampered file is put back afterwards.
+# Every tampered file is put back afterwards, and zimam-maintenance.timer,
+# stopped for the run so a timer run can't change a snapshot between its
+# two halves, is started again when the probe ends, however it ends (unless
+# it was already stopped).
 # shellcheck source=lib.sh
 source "$(dirname "$0")/lib.sh"
 load_state
@@ -32,6 +35,44 @@ v2=0.7.0-e2e.2
 tool=$E2E_WORK/bin/release
 [[ -x $tool ]] || (cd "$E2E_ROOT/agent" && go build -o "$tool" ./tools/release)
 lxc file push -q --mode 0755 "$E2E_ROOT/e2e/scripts/fs-hash.sh" "$E2E_CONTAINER/usr/local/bin/zimam-fs-hash"
+
+# One EXIT trap for the whole probe, since a second trap replaces the first:
+# the case's own undo (put the tampered release server files back, below),
+# then the timer. The timer is only started again when this probe stopped
+# it; a timer that was stopped before stays stopped.
+undo=
+timer_was_active=
+cleanup() {
+	local status=$?
+	trap - EXIT
+	if [[ -n $undo ]]; then
+		"$undo" || {
+			echo "e2e: the probe's undo step failed" >&2
+			((status)) || status=1
+		}
+	fi
+	if [[ -n $timer_was_active ]]; then
+		in_c systemctl start zimam-maintenance.timer || {
+			echo "e2e: zimam-maintenance.timer wasn't started again" >&2
+			((status)) || status=1
+		}
+	fi
+	exit "$status"
+}
+trap cleanup EXIT
+
+# A timer run mustn't change files between a snapshot and its twin. Stop the
+# timer before the first snapshot, then wait (60 s at most) for a run under
+# way: stopping the timer doesn't stop the service it started.
+if in_c systemctl is-active --quiet zimam-maintenance.timer; then timer_was_active=1; fi
+in_c systemctl stop zimam-maintenance.timer
+end=$((SECONDS + 60))
+while :; do
+	state=$(in_c systemctl show -p ActiveState --value zimam-maintenance.service) || die "can't read zimam-maintenance.service's state"
+	[[ $state == @(activating|active|deactivating) ]] || break
+	((SECONDS < end)) || die "zimam-maintenance.service was still running after 60 s"
+	sleep 2
+done
 
 # snapshot prints what a refused upgrade must leave as it was.
 snapshot() {
@@ -116,13 +157,14 @@ signed)
 	}
 	sig=$www/latest/download/channel.json.sig
 	cp "$sig" "$sig.orig"
-	trap 'mv "$sig.orig" "$sig"' EXIT
+	undo_sig() { mv "$sig.orig" "$sig"; }
+	undo=undo_sig
 	cp "$releases/$v1/channel.json.sig" "$sig"
 	before=$(cached)
 	job=$(submit zimam.refresh_updates '{}') && status=$(job_end "$job" 300) || status="not accepted"
 	after=$(cached)
 	mv "$sig.orig" "$sig"
-	trap - EXIT
+	undo=
 	if [[ $status == failed* && $before == "$after" ]]; then
 		pass "a channel with a bad signature: the refresh failed (${status#failed }) and the cached channel stayed"
 	else
@@ -144,11 +186,12 @@ floor)
 	"$tool" sign -key "$keys/a/release-key" "$dir/channel.json" >/dev/null
 	latest=$www/latest/download
 	rm -rf "$latest.orig" && cp -a "$latest" "$latest.orig"
-	trap 'rm -rf "$latest" "$dir" && mv "$latest.orig" "$latest"' EXIT
+	undo_latest() { rm -rf "$latest" "$dir" && mv "$latest.orig" "$latest"; }
+	undo=undo_latest
 	cp "$dir/channel.json" "$dir/channel.json.sig" "$latest/"
 	refused "a release below the floor" "$between" "older than"
 	rm -rf "$latest" "$dir" && mv "$latest.orig" "$latest"
-	trap - EXIT
+	undo=
 	;;
 *)
 	die "usage: probes/upgrade.sh signed|floor"

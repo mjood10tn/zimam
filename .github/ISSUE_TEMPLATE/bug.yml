@@ -7,7 +7,7 @@ body:
     attributes:
       label: Zimam version
       description: Run `zimam-agent version` on the server.
-      placeholder: "0.8.0"
+      placeholder: "0.8.1"
     validations:
       required: true
   - type: input

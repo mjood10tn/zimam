@@ -44,7 +44,7 @@ To turn the mode off, switch **Cloudflare mode** off and save. If the origin res
 - A fetched list is refused if it has fewer than half the ranges in use. The ranges in use stay.
 - A failed download is logged and recorded, and Zimam tries again at the next weekly refresh.
 - The built-in list is dated 2026-11-24. It is in use until the first successful fetch.
-- The security check **Cloudflare ranges up to date** warns when the ranges are more than 14 days old. Right after you turn the mode on, it can warn about the built-in list. The next maintenance run, within 15 minutes, fetches a new one. Then run the checks again.
+- The security check **Cloudflare ranges up to date** warns when the ranges are more than 14 days old. Until the server has tried to fetch the list for the first time, the check passes and says that the built-in list is in use. The first maintenance run with the mode on, within 15 minutes, tries it. If that first fetch fails and the built-in list is more than 14 days old, the check warns.
 
 ## What to do when it fails
 
@@ -58,4 +58,4 @@ To turn the mode off, switch **Cloudflare mode** off and save. If the origin res
 
 **Saving fails.** Another guarded change may be waiting. Keep or revert it first. A config that fails `nginx -t` is not applied, and the old files stay.
 
-Last checked against v0.8.0.
+Last checked against v0.8.1.

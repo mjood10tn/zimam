@@ -18,6 +18,12 @@ func init() {
 		Result:  SSHSettingsResult{},
 		Subject: func(Params) string { return "server" },
 	})
+	Register(Descriptor{
+		Name:   "ssh.status",
+		Kind:   KindRead,
+		Params: func() Params { return &SSHStatusParams{} },
+		Result: SSHStatusResult{},
+	})
 }
 
 const maxSSHPorts = 4
@@ -92,4 +98,20 @@ func (p *SSHSettingsParams) Validate() error {
 type SSHSettingsResult struct {
 	Change   ChangeID  `json:"change"`
 	Deadline time.Time `json:"deadline"`
+}
+
+// SSHStatusParams is ssh.status's empty params.
+type SSHStatusParams struct{}
+
+func (*SSHStatusParams) Validate() error { return nil }
+
+// SSHStatusResult is what sshd uses now, whichever file set it. The values
+// are sshd's own and may lie outside what ssh.settings accepts (root login
+// "yes", say), so they carry none of its limits.
+type SSHStatusResult struct {
+	PasswordAuth      bool      `json:"password_auth"`
+	RootLogin         string    `json:"root_login"`
+	Ports             []TCPPort `json:"ports"`
+	MaxAuthTries      int       `json:"max_auth_tries"`
+	LoginGraceSeconds int       `json:"login_grace_seconds"`
 }

@@ -21,7 +21,8 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // The panel IP allowlist (§7.2) guards every request first, the
         // setup page and Livewire's update requests included; only the
-        // hooks, which authenticate by signature or token, are exempt (OQ2).
+        // hooks, which authenticate by signature or token (OQ2), and GET /up
+        // from loopback, the upgrade health check (v0.8.1 OQ1), are exempt.
         $middleware->prepend(EnforcePanelIpAllowlist::class);
         $middleware->append(ForbidFraming::class);
         // The client's address is the TCP peer as Nginx passes it, rewritten

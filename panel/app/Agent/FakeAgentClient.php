@@ -105,7 +105,7 @@ final class FakeAgentClient implements AgentClient
     /** How many deploys took the branch's head: each gets its own commit. */
     private int $heads = 0;
 
-    /** @var array<string, array{type: string, password: string, salt: string, fingerprint: ?string}> each backup destination, as succeeded backup.destination jobs left it */
+    /** @var array<string, array{type: string, password: string, salt: string, fingerprint: ?string, server?: ?string}> each backup destination, as succeeded backup.destination jobs left it */
     private array $destinations = [];
 
     /** @var array<string, array<string, mixed>> each backup plan's params, as succeeded backup.plan jobs left them */
@@ -126,8 +126,11 @@ final class FakeAgentClient implements AgentClient
         'external' => [],
     ];
 
-    /** @var array<string, array{deadline: CarbonImmutable, rules: list<array<string, mixed>>, restrict: bool}> guarded changes waiting for Keep, with the rules and origin restriction a revert puts back */
+    /** @var array<string, array{command: string, deadline: CarbonImmutable, rules: list<array<string, mixed>>, restrict: bool, ssh: array<string, mixed>}> guarded changes waiting for Keep, with the rules, origin restriction and SSH settings a revert puts back */
     private array $changes = [];
+
+    /** @var array{password_auth: bool, root_login: string, ports: list<int>, max_auth_tries: int, login_grace_seconds: int} sshd's settings as ssh.status answers them */
+    private array $ssh = ['password_auth' => true, 'root_login' => 'prohibit-password', 'ports' => [22], 'max_auth_tries' => 6, 'login_grace_seconds' => 120];
 
     /** @var array{installed: bool, running: bool, jails: list<array{name: string, banned: list<array{address: string, until: string}>}>} fail2ban as fail2ban.status answers it */
     private array $fail2ban = ['installed' => false, 'running' => false, 'jails' => []];
@@ -349,6 +352,24 @@ final class FakeAgentClient implements AgentClient
         return $this;
     }
 
+    /** @param array<string, mixed> $settings sshd's settings on the fake's server, over the ones it has */
+    public function ssh(array $settings): static
+    {
+        $this->ssh = $settings + $this->ssh;
+
+        return $this;
+    }
+
+    /** @return array<string, mixed> sshd's settings; busy while an SSH change waits, as the agent is */
+    private function sshStatus(): array
+    {
+        if (in_array('ssh.settings', array_column($this->changes, 'command'), true)) {
+            throw new AgentBusy('A change is waiting for confirmation, so these settings may still change back.');
+        }
+
+        return $this->ssh;
+    }
+
     /** When system.reboot reboots: 15 s on for "now", else the next HH:MM (the fake's server runs on UTC). */
     private static function rebootAt(string $at): CarbonImmutable
     {
@@ -399,29 +420,33 @@ final class FakeAgentClient implements AgentClient
     }
 
     /** @return array{change: string, deadline: string} a guarded change, recorded with the rules a revert puts back */
-    private function beginChange(int $seconds): array
+    private function beginChange(string $command, int $seconds): array
     {
         $id = strtoupper((string) Str::ulid());
         $deadline = CarbonImmutable::now('UTC')->addSeconds($seconds);
-        $this->changes[$id] = ['deadline' => $deadline, 'rules' => $this->firewall['rules'], 'restrict' => $this->cloudflare['restrict_origin']];
+        $this->changes[$id] = ['command' => $command, 'deadline' => $deadline, 'rules' => $this->firewall['rules'], 'restrict' => $this->cloudflare['restrict_origin'], 'ssh' => $this->ssh];
 
         return ['change' => $id, 'deadline' => self::goTime($deadline)];
     }
 
     /**
-     * change.confirm and change.revert: a change kept, reverted or past its
-     * deadline is not_found, as the agent says.
+     * change.confirm and change.revert: a change kept or reverted is
+     * not_found, as the agent says. So is a Keep past the deadline, though
+     * the change stays in force until its revert: the fake has no timer.
      *
      * @return array{change: string}
      */
     private function endChange(string $id, bool $revert): array
     {
-        if (! isset($this->changes[$id]) || $this->changes[$id]['deadline']->isPast()) {
+        if (! isset($this->changes[$id]) || (! $revert && $this->changes[$id]['deadline']->isPast())) {
             throw new AgentNotFound('This change was already reverted or kept.');
         }
         if ($revert) {
             $this->firewall['rules'] = $this->changes[$id]['rules'];
             $this->cloudflare['restrict_origin'] = $this->changes[$id]['restrict'];
+            if ($this->changes[$id]['command'] === 'ssh.settings') {
+                $this->ssh = $this->changes[$id]['ssh'];
+            }
         }
         unset($this->changes[$id]);
 
@@ -533,6 +558,7 @@ final class FakeAgentClient implements AgentClient
             $command->name() === 'backup.list' => $this->backupList($command->params()['plan']),
             $command->name() === 'firewall.status' => $this->firewall,
             $command->name() === 'fail2ban.status' => $this->fail2ban,
+            $command->name() === 'ssh.status' => $this->sshStatus(),
             $command->name() === 'zimam.updates' => $this->zimam,
             $command->name() === 'change.confirm' => $this->endChange($command->params()['change'], revert: false),
             $command->name() === 'change.revert' => $this->endChange($command->params()['change'], revert: true),
@@ -694,10 +720,10 @@ final class FakeAgentClient implements AgentClient
             'backup.run' => ['plan' => $params['plan'], 'backup' => CarbonImmutable::now('UTC')->format('Ymd\THis\Z'), 'parts' => $this->backupParts($this->plans[$params['plan']])],
             'backup.restore' => $this->restoreResult($params),
             // Guarded changes (R06-D1, OQ2): 120 s for the firewall, 300 s for SSH.
-            'firewall.rules' => $this->beginChange(120),
-            'ssh.settings' => $this->beginChange(300),
+            'firewall.rules' => $this->beginChange('firewall.rules', 120),
+            'ssh.settings' => $this->beginChange('ssh.settings', 300),
             // Only a change to the origin restriction is guarded (R06-D9).
-            'cloudflare.mode' => $params + ($params['restrict_origin'] !== $this->cloudflare['restrict_origin'] ? $this->beginChange(120) : []),
+            'cloudflare.mode' => $params + ($params['restrict_origin'] !== $this->cloudflare['restrict_origin'] ? $this->beginChange('cloudflare.mode', 120) : []),
             'fail2ban.config' => $this->fail2banAfter($params),
             'updates.auto' => ['enabled' => $params['enabled'], 'auto_reboot' => $params['auto_reboot']] + ($params['auto_reboot'] ? ['reboot_time' => $params['reboot_time']] : []),
             'updates.install' => [
@@ -852,6 +878,9 @@ final class FakeAgentClient implements AgentClient
         if ($command === 'firewall.rules') {
             $this->firewall['rules'] = $params['rules'];
         }
+        if ($command === 'ssh.settings') {
+            $this->ssh = $params;
+        }
         if ($command === 'updates.auto' && is_array($result)) {
             $this->systemStatus['auto_updates'] = $result;
         }
@@ -942,7 +971,7 @@ final class FakeAgentClient implements AgentClient
             'node.install' => $this->systemStatus['node'] = ['installed' => true, 'major' => $params['major'], 'version' => $result['version'] ?? $params['major'].'.1.0'] + $this->systemStatus['node'],
             'node.uninstall' => $this->systemStatus['node'] = ['installed' => false, 'available' => $this->systemStatus['node']['available']],
             'cache.user' => $this->cacheUser($params['site']),
-            'backup.destination' => $this->destinations[$params['id']] ??= ['type' => $params['type'], 'password' => $params['encryption_password'], 'salt' => $params['encryption_salt'], 'fingerprint' => $params['sftp']['host_key_fingerprint'] ?? null],
+            'backup.destination' => $this->saveDestination($params),
             'backup.destination.delete' => $this->destinations = array_diff_key($this->destinations, [$params['id'] => true]),
             'backup.destination.test' => $this->destinations[$params['id']]['fingerprint'] = $result['host_key_fingerprint'] ?? null,
             'backup.plan' => $this->plans[$params['id']] = $params,
@@ -981,6 +1010,26 @@ final class FakeAgentClient implements AgentClient
             'backup.plan.delete', 'backup.run', 'backup.restore' => isset($this->plans[$params['plan']]) ? null : throw new AgentNotFound("No backup plan {$params['plan']}."),
             default => null,
         };
+    }
+
+    /**
+     * An edit keeps the keys it has. Its pinned fingerprint stays while the
+     * host and port are unchanged and the edit names none or the same one, as
+     * the agent's SetDestination does; otherwise it takes the one given.
+     *
+     * @param  array<string, mixed>  $params
+     * @return array<string, mixed>
+     */
+    private function saveDestination(array $params): array
+    {
+        $old = $this->destinations[$params['id']] ?? null;
+        $sftp = $params['sftp'] ?? null;
+        $server = $sftp ? $sftp['host'].':'.$sftp['port'] : null;
+        $given = ($sftp['host_key_fingerprint'] ?? '') ?: null;
+        $keeps = $old !== null && $server !== null && ($old['server'] ?? null) === $server && ($given === null || $given === $old['fingerprint']);
+
+        return $this->destinations[$params['id']] = ['fingerprint' => $keeps ? $old['fingerprint'] : $given, 'server' => $server]
+            + ($old ?? ['type' => $params['type'], 'password' => $params['encryption_password'], 'salt' => $params['encryption_salt']]);
     }
 
     /** @return array{id: string, encryption_password: string, encryption_salt: string} backup.destination.keys' data */

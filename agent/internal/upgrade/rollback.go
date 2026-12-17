@@ -29,7 +29,7 @@ func Rollback(ctx context.Context, d Deps) (contract.UpgradeResult, error) {
 	steps := []struct {
 		name string
 		f    func(context.Context) error
-	}{{"verify", r.verify}, {"stage-agent", r.stageAgent}, {"swap", r.swap}, {"repair", r.repair}, {"health", r.health}}
+	}{{"verify", r.verify}, {"stage-agent", r.stageAgent}, {"swap", r.swap}, {"repair", r.repair}, {"health", r.health}, {"record", r.record}}
 	for _, s := range steps {
 		d.Logf("== %s", s.name)
 		if err := s.f(ctx); err != nil {
@@ -44,17 +44,6 @@ func Rollback(ctx context.Context, d Deps) (contract.UpgradeResult, error) {
 			res = contract.UpgradeResult{From: contract.ReleaseVersion(r.newer.Version), To: contract.ReleaseVersion(r.older.Version)}
 		}
 	}
-	d.Logf("== record")
-	r.st.Pending = nil
-	if err := r.st.Save(d.Paths); err != nil {
-		return res, &StepError{Step: "record", Err: err}
-	}
-	// Nothing is left to roll back to (one step only), and the release now
-	// live is the binary in place: the kept copies go.
-	if err := os.RemoveAll(d.Paths.AgentKeepDir()); err != nil {
-		d.Logf("Couldn't remove the kept agents: %v", err)
-	}
-	d.Logf("Rolled back to %s; the next upgrade may go to %s or newer", r.older.Version, r.st.Floor)
 	return res, nil
 }
 
@@ -114,7 +103,10 @@ func (r *rollback) swap(ctx context.Context) error {
 	}
 	r.swapped = true
 	r.Logf("Swapping back to %s", r.older.Version)
-	return putBack(ctx, r.Deps, r.older, false)
+	if err := putBack(ctx, r.Deps, r.older); err != nil {
+		return err
+	}
+	return restart(ctx, r.Deps)
 }
 
 func (r *rollback) repair(ctx context.Context) error {
@@ -130,11 +122,30 @@ func (r *rollback) health(ctx context.Context) error {
 	return check(ctx, r.older.Version)
 }
 
+// record clears the pending swap: the older release stays.
+func (r *rollback) record(ctx context.Context) error {
+	r.st.Pending = nil
+	if err := r.st.Save(r.Paths); err != nil {
+		return err
+	}
+	// Nothing is left to roll back to (one step only), and the release now
+	// live is the binary in place: the kept copies go.
+	if err := os.RemoveAll(r.Paths.AgentKeepDir()); err != nil {
+		r.Logf("Couldn't remove the kept agents: %v", err)
+	}
+	r.Logf("Rolled back to %s; the next upgrade may go to %s or newer", r.older.Version, r.st.Floor)
+	return nil
+}
+
 // putNewerBack undoes a failed rollback: the newer release is live and
-// installed again, with the older one still kept.
+// installed again, with the older one still kept. If it fails, release.json
+// still says pending, and Recover finishes it.
 func (r *rollback) putNewerBack(ctx context.Context) error {
 	r.Logf("Putting %s back", r.newer.Version)
-	if err := putBack(ctx, r.Deps, r.newer, false); err != nil {
+	if err := putBack(ctx, r.Deps, r.newer); err != nil {
+		return err
+	}
+	if err := restart(ctx, r.Deps); err != nil {
 		return err
 	}
 	older := r.older
@@ -142,5 +153,6 @@ func (r *rollback) putNewerBack(ctx context.Context) error {
 	if err := r.st.Save(r.Paths); err != nil {
 		return err
 	}
-	return pruneKept(r.Paths, r.older.Version)
+	pruneKept(r.Deps, r.older.Version)
+	return nil
 }

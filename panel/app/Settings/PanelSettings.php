@@ -109,11 +109,9 @@ class PanelSettings
     }
 
     /**
-     * The SSH settings last kept (R06-D4): what the SSH form shows. Until the
-     * owner keeps a change, Ubuntu's defaults.
-     *
-     * shortcut: these are what the panel last applied, not sshd -T's live
-     * values; read them from the agent once a read command reports them.
+     * The SSH settings last kept (R06-D4): what the SSH form falls back to
+     * when the agent can't report sshd's own (ssh.status). Until the owner
+     * keeps a change, Ubuntu's defaults.
      *
      * @return array{password_auth: bool, root_login: string, ports: list<int>, max_auth_tries: int, login_grace_seconds: int}
      */

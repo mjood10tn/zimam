@@ -3,6 +3,7 @@
 namespace App\Filament\Pages\Backups;
 
 use App\Actions\SubmitAgentCommand;
+use App\Actions\SyncBackupRuns;
 use App\Agent\AgentClient;
 use App\Agent\AgentCommand;
 use App\Agent\AgentHealth;
@@ -23,6 +24,7 @@ use Filament\Actions\Contracts\HasActions;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\View;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
@@ -34,14 +36,16 @@ use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Table;
 use Illuminate\Contracts\View\View as ViewContract;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Js;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 use SensitiveParameter;
 
 /**
  * The Backups page's destinations: add one with its encryption keys shown
- * once (R05-D3), test it, show its keys again, delete it.
+ * once (R05-D3), edit it, test it, show its keys again, delete it.
  *
  * The keys are made when the add dialog opens and kept, while it is open,
  * only sealed with the app key in $sealedKeys: the component's state never
@@ -50,6 +54,9 @@ use SensitiveParameter;
  * characters, and the seal is dropped. "Show keys again" reads them from
  * the agent into this one response's HTML, as RotatesServicePassword does
  * with a new password.
+ *
+ * An edit never carries the keys: the agent keeps the destination's own.
+ * The S3 credentials are typed again, since the panel doesn't have them.
  */
 class DestinationsTable extends Component implements HasActions, HasSchemas, HasTable
 {
@@ -113,9 +120,6 @@ class DestinationsTable extends Component implements HasActions, HasSchemas, Has
     /** @return list<\Filament\Schemas\Components\Component> */
     private static function destinationFields(): array
     {
-        $s3 = fn (Get $get): bool => $get('type') === BackupDestination::S3;
-        $sftp = fn (Get $get): bool => $get('type') === BackupDestination::SFTP;
-
         return [
             TextInput::make('key')
                 ->label(__('zimam.backups.destinations.fields.key'))
@@ -130,6 +134,21 @@ class DestinationsTable extends Component implements HasActions, HasSchemas, Has
                 ->required()
                 ->in(BackupDestination::TYPES)
                 ->live(),
+            ...self::settingsFields(),
+        ];
+    }
+
+    /**
+     * @param  ?string  $type  the edited destination's type, which can't change; null in the add form, which has a type field
+     * @return list<\Filament\Schemas\Components\Component>
+     */
+    private static function settingsFields(?string $type = null): array
+    {
+        $s3 = fn (Get $get): bool => ($type ?? $get('type')) === BackupDestination::S3;
+        $sftp = fn (Get $get): bool => ($type ?? $get('type')) === BackupDestination::SFTP;
+        $retype = $type === null ? null : __('zimam.backups.destinations.edit.credential_help');
+
+        return [
             TextInput::make('endpoint')
                 ->label(__('zimam.backups.destinations.fields.endpoint'))
                 ->helperText(__('zimam.backups.destinations.fields.endpoint_help'))
@@ -157,12 +176,14 @@ class DestinationsTable extends Component implements HasActions, HasSchemas, Has
                 ->validationMessages(['regex' => __('zimam.backups.validation.path')]),
             TextInput::make('access_key_id')
                 ->label(__('zimam.backups.destinations.fields.access_key_id'))
+                ->helperText($retype)
                 ->visible($s3)->required($s3)
                 ->autocomplete('off')
                 ->regex(BackupDestination::S3_CREDENTIAL_PATTERN)
                 ->validationMessages(['regex' => __('zimam.backups.validation.credential')]),
             TextInput::make('secret_access_key')
                 ->label(__('zimam.backups.destinations.fields.secret_access_key'))
+                ->helperText($retype)
                 ->visible($s3)->required($s3)
                 ->password()->revealable()
                 ->autocomplete('new-password')
@@ -198,7 +219,7 @@ class DestinationsTable extends Component implements HasActions, HasSchemas, Has
                 ->validationMessages(['regex' => __('zimam.backups.validation.path')]),
             TextInput::make('host_key_fingerprint')
                 ->label(__('zimam.backups.destinations.fields.fingerprint'))
-                ->helperText(__('zimam.backups.destinations.fields.fingerprint_help'))
+                ->helperText(__($type === null ? 'zimam.backups.destinations.fields.fingerprint_help' : 'zimam.backups.destinations.edit.fingerprint_help'))
                 ->visible($sftp)
                 ->regex(BackupDestination::FINGERPRINT_PATTERN)
                 ->validationMessages(['regex' => __('zimam.backups.validation.fingerprint')]),
@@ -217,18 +238,12 @@ class DestinationsTable extends Component implements HasActions, HasSchemas, Has
         if ($keys === null) {
             return;
         }
-        $s3 = $data['type'] === BackupDestination::S3;
-        $settings = $s3
-            ? array_filter(['endpoint' => $data['endpoint'], 'region' => $data['region'], 'bucket' => $data['bucket'], 'prefix' => $data['prefix'] ?? ''], fn ($v): bool => $v !== '' && $v !== null)
-            : array_filter(['host' => $data['host'], 'port' => (int) $data['port'], 'user' => $data['user'], 'path' => $data['path'] ?? ''], fn ($v): bool => $v !== '' && $v !== null);
-        $sent = $s3
-            ? $settings + ['access_key_id' => $data['access_key_id'], 'secret_access_key' => $data['secret_access_key']]
-            : $settings + array_filter(['host_key_fingerprint' => $data['host_key_fingerprint'] ?? null]);
+        $sent = self::settings($data['type'], $data);
         $row = BackupDestination::create([
             'key' => $data['key'],
             'type' => $data['type'],
-            'settings' => $settings,
-            'host_key_fingerprint' => $s3 ? null : (($data['host_key_fingerprint'] ?? null) ?: null),
+            'settings' => Arr::except($sent, BackupDestination::NOT_SETTINGS),
+            'host_key_fingerprint' => $sent['host_key_fingerprint'] ?? null,
             'status' => BackupDestination::SAVING,
         ]);
         try {
@@ -239,16 +254,86 @@ class DestinationsTable extends Component implements HasActions, HasSchemas, Has
             throw $e;
         } catch (AgentException $e) {
             $row->delete();
-            Notification::make()
-                ->title($e instanceof AgentBusy ? __('zimam.backups.busy') : __('zimam.backups.destinations.add.refused'))
-                ->body($e instanceof AgentBusy ? null : self::reason($e))
-                ->warning()
-                ->send();
-
-            throw new Halt;
+            self::refused($e, __('zimam.backups.destinations.add.refused'));
         }
         $this->sealedKeys = null;
         Notification::make()->title(__('zimam.backups.destinations.add.submitted', ['key' => $data['key']]))->body(__('zimam.backups.submitted_body'))->success()->send();
+    }
+
+    /**
+     * The form's s3 or sftp fields as the agent takes them, credentials included, without the empty ones.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private static function settings(string $type, #[SensitiveParameter] array $data): array
+    {
+        $fields = $type === BackupDestination::S3
+            ? Arr::only($data, ['endpoint', 'region', 'bucket', 'prefix', 'access_key_id', 'secret_access_key'])
+            : array_replace(Arr::only($data, ['host', 'port', 'user', 'path', 'host_key_fingerprint']), ['port' => (int) $data['port']]);
+
+        return array_filter($fields, fn ($v): bool => $v !== '' && $v !== null);
+    }
+
+    /** Says why the agent refused and keeps the dialog open with what was typed. */
+    private static function refused(AgentException $e, string $title): never
+    {
+        Notification::make()
+            ->title($e instanceof AgentBusy ? __('zimam.backups.busy') : $title)
+            ->body($e instanceof AgentBusy ? null : self::reason($e))
+            ->warning()
+            ->send();
+
+        throw new Halt;
+    }
+
+    /**
+     * True in the browser once the form names another place than the saved
+     * one. Checked there, not with live(): that would send the typed
+     * credentials with every change.
+     */
+    private static function movedJs(BackupDestination $record): string
+    {
+        $fields = $record->type === BackupDestination::S3 ? ['endpoint', 'bucket', 'prefix'] : ['host', 'user', 'path'];
+
+        return implode(' || ', array_map(
+            fn (string $f): string => "(\$get('{$f}') ?? '') !== ".Js::from((string) ($record->settings[$f] ?? '')),
+            $fields,
+        ));
+    }
+
+    /**
+     * Sends the new settings without the encryption keys, never queued. The
+     * row changes only when the job succeeds (BackupOutcomes).
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function edit(BackupDestination $record, #[SensitiveParameter] array $data): void
+    {
+        try {
+            // A run its timer started in the last minute isn't in the table yet.
+            app(SyncBackupRuns::class)->run();
+        } catch (AgentException) {
+            // The submit below says what is wrong with the agent.
+        }
+        if ($record->hasRunningPlan()) {
+            Notification::make()->title(__('zimam.backups.destinations.edit.running'))->warning()->send();
+
+            throw new Halt;
+        }
+        $sent = self::settings($record->type, $data);
+        // Emptied for the same server, the known key is sent again: the agent
+        // keeps a pin it has, and an untested one stays the only key it accepts.
+        if ($record->host_key_fingerprint !== null && ! isset($sent['host_key_fingerprint'])
+            && [$sent['host'], $sent['port']] === [$record->settings['host'], $record->settings['port']]) {
+            $sent['host_key_fingerprint'] = $record->host_key_fingerprint;
+        }
+        try {
+            app(SubmitAgentCommand::class)->run(new BackupDestinationCommand($record->key, $record->type, $sent), $record, waitWhenBusy: false);
+        } catch (AgentException $e) {
+            self::refused($e, __('zimam.backups.destinations.edit.refused'));
+        }
+        Notification::make()->title(__('zimam.backups.destinations.edit.submitted', ['key' => $record->key]))->body(__('zimam.backups.destinations.edit.submitted_body'))->success()->send();
     }
 
     public function table(Table $table): Table
@@ -299,6 +384,23 @@ class DestinationsTable extends Component implements HasActions, HasSchemas, Has
                         ->color('gray')
                         ->action(fn (BackupDestination $record) => $this->submit(new BackupDestinationTest($record->key), $record, __('zimam.backups.destinations.test.submitted', ['key' => $record->key]))),
                     $idle,
+                ),
+                AgentHealth::guard(
+                    Action::make('edit')
+                        ->label(__('zimam.backups.destinations.edit.label'))
+                        ->color('gray')
+                        ->modalHeading(fn (BackupDestination $record): string => __('zimam.backups.destinations.edit.heading', ['key' => $record->key]))
+                        ->modalDescription(__('zimam.backups.destinations.edit.description'))
+                        ->modalSubmitActionLabel(__('zimam.backups.destinations.edit.submit'))
+                        ->fillForm(fn (BackupDestination $record): array => $record->settings + ['host_key_fingerprint' => $record->host_key_fingerprint])
+                        ->schema(fn (BackupDestination $record): array => [
+                            ...self::settingsFields($record->type),
+                            Text::make(__('zimam.backups.destinations.edit.moved'))->color('warning')->visibleJs(self::movedJs($record)),
+                            // Asked as on add: it is a new place to send a site's .env.
+                            ConfirmsPassword::field()->required(),
+                        ])
+                        ->action(fn (BackupDestination $record, #[SensitiveParameter] array $data) => $this->edit($record, $data)),
+                    fn (BackupDestination $record): ?string => $idle($record) ?? ($record->hasRunningPlan() ? __('zimam.backups.destinations.edit.running') : null),
                 ),
                 AgentHealth::guard(
                     ConfirmsPassword::apply(

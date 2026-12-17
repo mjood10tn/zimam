@@ -52,8 +52,6 @@ class SiteWorker extends Model
 
     public const DEFAULT_MEMORY_MB = 512;
 
-    public const DEFAULT_CONNECTION = 'default';
-
     /** A custom command's cap, in bytes as the agent counts them. */
     public const COMMAND_MAX_BYTES = 4096;
 
@@ -132,7 +130,10 @@ class SiteWorker extends Model
             return $spec + ['command' => (string) $this->command];
         }
         // getAttribute: inside the model, $this->connection is Eloquent's database connection.
-        $spec['connection'] = $this->getAttribute('connection') ?? self::DEFAULT_CONNECTION;
+        $connection = $this->getAttribute('connection');
+        if ($connection !== null) {
+            $spec['connection'] = $connection;
+        }
         if ($this->queues !== null && $this->queues !== []) {
             $spec['queues'] = array_values($this->queues);
         }

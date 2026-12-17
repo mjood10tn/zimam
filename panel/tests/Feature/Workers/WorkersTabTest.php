@@ -179,6 +179,41 @@ final class WorkersTabTest extends DatabasesTestCase
         $this->assertSame(0, SiteWorker::count());
     }
 
+    /** Blank means the app's own QUEUE_CONNECTION: saved as null and left out of the spec. */
+    public function testConnectionIsOptional(): void
+    {
+        $site = $this->site();
+
+        $this->tab($site)->callAction('add', self::queueForm(['connection' => '']))->assertHasNoActionErrors();
+
+        $this->assertNull($site->workers()->sole()->getAttribute('connection'));
+        $spec = $this->submitted('site.workers')[0]['workers'][0];
+        $this->assertArrayNotHasKey('connection', $spec);
+    }
+
+    /** v0.8.0 saved the literal "default"; the app may really have a connection by that name. */
+    public function testSavedDefaultConnectionIsKept(): void
+    {
+        $site = $this->site();
+        $queue = $this->worker($site, 'queue', ['connection' => 'default']);
+
+        $this->tab($site)->callTableAction('edit', $queue, self::queueForm(['connection' => 'default', 'processes' => 3]))->assertHasNoTableActionErrors();
+
+        $this->assertSame('default', $this->submitted('site.workers')[0]['workers'][0]['connection']);
+    }
+
+    /** Clearing it hands the choice back to the app's own QUEUE_CONNECTION. */
+    public function testSavedDefaultConnectionCanBeCleared(): void
+    {
+        $site = $this->site();
+        $queue = $this->worker($site, 'queue', ['connection' => 'default']);
+
+        $this->tab($site)->callTableAction('edit', $queue, self::queueForm(['connection' => '']))->assertHasNoTableActionErrors();
+
+        $this->assertNull($site->workers()->sole()->getAttribute('connection'));
+        $this->assertArrayNotHasKey('connection', $this->submitted('site.workers')[0]['workers'][0]);
+    }
+
     public function testQueueNamesValidated(): void
     {
         $site = $this->site();

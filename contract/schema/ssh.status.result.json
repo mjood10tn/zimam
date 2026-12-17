@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "login_grace_seconds": {
+      "type": "integer"
+    },
+    "max_auth_tries": {
+      "type": "integer"
+    },
+    "password_auth": {
+      "type": "boolean"
+    },
+    "ports": {
+      "items": {
+        "maximum": 65535,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "root_login": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "login_grace_seconds",
+    "max_auth_tries",
+    "password_auth",
+    "ports",
+    "root_login"
+  ],
+  "title": "ssh.status result",
+  "type": "object"
+}

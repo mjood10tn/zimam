@@ -1181,6 +1181,10 @@ func TestDeployWithoutPublicFolderKeepsLiveRelease(t *testing.T) {
 	if !errors.As(err, &ae) || ae.Code != contract.ErrConflict || !strings.Contains(ae.Message, "public/") {
 		t.Fatalf("deploy = %v; want a conflict naming public/", err)
 	}
+	// The message says what stays: Composer and the script ran before this check.
+	if !strings.HasSuffix(ae.Message, "The site still serves the release from before. What Composer and the deploy script already did, such as database migrations, stays.") {
+		t.Errorf("message = %q", ae.Message)
+	}
 	if e.current() != initialRel || !slices.Equal(e.releases(), []string{"initial"}) || stateBytes(t, e.p) != before {
 		t.Errorf("current -> %s, releases %q; want the placeholder alone and the state unchanged", e.current(), e.releases())
 	}

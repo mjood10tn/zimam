@@ -15,7 +15,8 @@
 #      leave the jail), and an earlier ban in that jail stays;
 #   5. Cloudflare mode: zimam-realip.conf passes nginx -t; a request with a
 #      forged CF-Connecting-IP from an address outside Cloudflare's ranges
-#      is logged with its real peer; off removes the file;
+#      is logged with its real peer; off removes the file; then ssh.status
+#      answers sshd's own values, as sshd -T prints them;
 #   6. only where UFW is active (the VM and the VPS run): a firewall rule
 #      for 8181 is kept and a listener there answers; one not kept is gone
 #      after 120 s; SSH moves to 2223 alongside 22 and is kept after a login
@@ -41,7 +42,7 @@ job() {
 	local id status
 	id=$(submit "$1" "$2") || die "FAIL $1 wasn't accepted"
 	status=$(job_end "$id" "${3:-600}")
-	[[ $status == succeeded* ]] || die "FAIL $1 ended $status"
+	job_ok "$status" "$id" "FAIL $1 ended $status"
 	request job.status "{\"job\":\"$id\"}" | py 'import json, sys; print(json.dumps(json.load(sys.stdin)["data"]["result"]))'
 }
 
@@ -153,6 +154,24 @@ job cloudflare.mode '{"enabled":false,"restrict_origin":false}' >/dev/null
 ! in_c test -e /etc/nginx/conf.d/zimam-realip.conf || die "FAIL zimam-realip.conf is still there"
 pass "Cloudflare mode off removes zimam-realip.conf"
 
+# What the SSH form starts from. sshd -T refuses to run without /run/sshd,
+# which goes when ssh.service stops.
+live=$(in_c sh -c 'mkdir -p /run/sshd && sshd -T')
+data ssh.status '{}' | py '
+import json, sys
+got, lines = json.load(sys.stdin), [l.split() for l in sys.argv[1].splitlines()]
+live = {l[0]: l[1] for l in lines if len(l) > 1}
+want = {
+    "password_auth": live["passwordauthentication"] == "yes",
+    "root_login": live["permitrootlogin"].replace("without-password", "prohibit-password"),
+    "ports": sorted({int(l[1].rsplit(":", 1)[1]) for l in lines if l[0] == "listenaddress"}),
+    "max_auth_tries": int(live["maxauthtries"]),
+    "login_grace_seconds": int(live["logingracetime"]),
+}
+got["ports"].sort()
+assert got == want, (got, want)' "$live" || die "FAIL ssh.status doesn't match sshd -T"
+pass "ssh.status answers what sshd -T says"
+
 # 6. Guarded firewall and SSH changes, where UFW is active.
 if ! in_c ufw status | grep -e '^Status: active' >/dev/null; then
 	echo "SKIP  guarded firewall and SSH changes: UFW isn't active here (--skip-firewall)"
@@ -184,6 +203,8 @@ pass "a rule nobody kept is gone after 120 s; the kept one stays"
 # Not 2222: on a VPS the Git host's tunnel holds 127.0.0.1:2222.
 ssh='{"password_auth":false,"root_login":"prohibit-password","ports":[22,2223],"max_auth_tries":6,"login_grace_seconds":120}'
 change=$(job ssh.settings "$ssh" | py 'import json, sys; print(json.load(sys.stdin)["change"])')
+reply=$(request ssh.status '{}')
+[[ $(field type <<<"$reply") == error && $reply == *busy* ]] || die "FAIL ssh.status answered ${reply:0:300} while an SSH change waits"
 # On a VPS the server takes only the harness's key (lxc-ssh's E2E_SSH_KEY).
 key=()
 [[ -z ${E2E_SSH_KEY:-} ]] || key=(-i "$E2E_SSH_KEY" -o IdentitiesOnly=yes)
@@ -192,6 +213,7 @@ data change.confirm "{\"change\":\"$change\"}" >/dev/null
 # sshd -T refuses to run without /run/sshd, which goes when ssh.service stops.
 in_c sh -c 'mkdir -p /run/sshd && sshd -T' | grep -xe 'port 2223' >/dev/null || die "FAIL sshd doesn't listen on 2223 after keeping the change"
 in_c sh -c 'mkdir -p /run/sshd && sshd -T' | grep -xe 'passwordauthentication no' >/dev/null || die "FAIL password login is still on"
+[[ $(data ssh.status '{}' | py 'import json, sys; r = json.load(sys.stdin); print(sorted(r["ports"]), r["password_auth"])') == "[22, 2223] False" ]] || die "FAIL ssh.status doesn't show the kept SSH settings"
 pass "SSH moved to 22 and 2223, password login off, kept after a login on 2223"
 # The owner's rules go again, kept: later scenarios expect only the locked ones.
 change=$(job firewall.rules "$(rules '')" | py 'import json, sys; print(json.load(sys.stdin)["change"])')
