@@ -6,6 +6,10 @@ use App\Agent\Commands\ChangeRevert;
 use App\Agent\Commands\FirewallRules;
 use App\Agent\Commands\FirewallStatus;
 use App\Agent\Commands\SshSettings;
+use App\Agent\Exceptions\AgentException;
+use App\Agent\Exceptions\AgentNotFound;
+use App\Agent\Exceptions\AgentUnavailable;
+use App\Agent\Exceptions\AgentUnknownCommand;
 use App\Filament\Pages\ServerSecurity;
 use App\Filament\Pages\ServerSecurity\FirewallTable;
 use App\Filament\Pages\ServerSecurity\SshForm;
@@ -16,7 +20,10 @@ use App\Models\GuardedChange;
 use App\Settings\PanelSettings;
 use App\Support\DisplayTime;
 use Filament\Actions\Testing\TestAction;
+use Filament\Forms\Components\Select;
+use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Deployments\DeploymentsTestCase;
 
 /** The Server security page's firewall and SSH sections and the guarded-change modal (R06-D1..D4). */
@@ -207,5 +214,225 @@ final class FirewallAndSshTest extends DeploymentsTestCase
         Livewire::test(SshForm::class)
             ->mountAction('save')
             ->assertMountedActionModalDontSee(__('zimam.server_security.ssh.save.ports'));
+    }
+
+    /** Saving the untouched form must not move SSH to the panel's own idea of it. */
+    public function testFormStartsFromTheServer(): void
+    {
+        $this->agent->ssh(['password_auth' => false, 'root_login' => 'no', 'ports' => [2222], 'max_auth_tries' => 4, 'login_grace_seconds' => 60]);
+
+        Livewire::test(SshForm::class)
+            ->assertSchemaStateSet(['password_auth' => false, 'root_login' => 'no', 'ports' => '2222', 'max_auth_tries' => 4, 'login_grace_seconds' => 60])
+            ->assertDontSee(__('zimam.server_security.ssh.unknown'))
+            ->callAction('save', ['current_password' => self::PASSWORD])
+            ->assertNotified(__('zimam.server_security.ssh.submitted'));
+
+        $this->assertSame([['password_auth' => false, 'root_login' => 'no', 'ports' => [2222], 'max_auth_tries' => 4, 'login_grace_seconds' => 60]], $this->submitted('ssh.settings'));
+    }
+
+    /** The port warning compares with sshd's ports, not with the panel's stored ones. */
+    public function testPortWarningComparesWithTheServer(): void
+    {
+        $this->agent->ssh(['ports' => [2222]]);
+
+        Livewire::test(SshForm::class)
+            ->fillForm(['ports' => '22'])
+            ->mountAction('save')
+            ->assertMountedActionModalSee(__('zimam.server_security.ssh.save.ports'));
+    }
+
+    public function testRootLoginYesMustBeChosen(): void
+    {
+        $this->agent->ssh(['root_login' => 'yes']);
+
+        $form = Livewire::test(SshForm::class)
+            ->assertSchemaStateSet(['root_login' => null])
+            ->assertSee(__('zimam.server_security.ssh.fields.root_login_unsupported', ['value' => 'yes']))
+            // An empty option of its own, or the browser would show the first real one as chosen.
+            ->assertFormFieldExists('root_login', fn (Select $field): bool => $field->canSelectPlaceholder())
+            // Refused before the password dialog opens, which would cover the message.
+            ->mountAction('save')
+            ->assertActionNotMounted('save')
+            ->assertHasErrors(['data.root_login' => 'required']);
+        $this->assertSame([], $this->submitted('ssh.settings'));
+
+        $form->fillForm(['root_login' => 'prohibit-password'])
+            ->callAction('save', ['current_password' => self::PASSWORD])
+            ->assertNotified(__('zimam.server_security.ssh.submitted'));
+        $this->assertSame('prohibit-password', $this->submitted('ssh.settings')[0]['root_login']);
+    }
+
+    /** Values sshd uses but ssh.settings refuses are shown as they are, and stop the save. */
+    public function testValuesTheFormCannotSaveAreShownAndRefused(): void
+    {
+        $this->agent->ssh(['ports' => [22, 2201, 2202, 2203, 2204], 'max_auth_tries' => 20, 'login_grace_seconds' => 0]);
+
+        Livewire::test(SshForm::class)
+            ->assertSchemaStateSet(['ports' => '22, 2201, 2202, 2203, 2204', 'max_auth_tries' => 20, 'login_grace_seconds' => 0])
+            ->mountAction('save')
+            ->assertHasErrors(['data.ports', 'data.max_auth_tries', 'data.login_grace_seconds']);
+        $this->assertSame([], $this->submitted('ssh.settings'));
+    }
+
+    /** @return array<string, array{AgentException}> */
+    public static function unreadable(): array
+    {
+        return [
+            'agent down' => [new AgentUnavailable('connect: no such file')],
+            // A v0.8.0 agent, during an upgrade.
+            'unknown command' => [new AgentUnknownCommand('Unknown command "ssh.status"')],
+        ];
+    }
+
+    #[DataProvider('unreadable')]
+    public function testFallsBackWithAWarning(AgentException $e): void
+    {
+        $this->agent->respond('ssh.status', $e);
+        app(PanelSettings::class)->setSsh(['password_auth' => false, 'root_login' => 'no', 'ports' => [2222], 'max_auth_tries' => 3, 'login_grace_seconds' => 30]);
+
+        $this->assertSame("Couldn't read the server's SSH settings. Check every field before saving.", __('zimam.server_security.ssh.unknown'));
+        Livewire::test(SshForm::class)
+            ->assertSchemaStateSet(['password_auth' => false, 'root_login' => 'no', 'ports' => '2222', 'max_auth_tries' => 3, 'login_grace_seconds' => 30])
+            ->assertSee(__('zimam.server_security.ssh.unknown'))
+            ->mountAction('save')
+            ->assertMountedActionModalSee(__('zimam.server_security.ssh.unknown'));
+    }
+
+    /** The port list is a set: the order it's typed in moves nothing. */
+    public function testReorderedPortsAreNoChange(): void
+    {
+        $this->agent->ssh(['ports' => [22, 2222]]);
+
+        Livewire::test(SshForm::class)
+            ->fillForm(['ports' => '2222, 22'])
+            ->mountAction('save')
+            ->assertMountedActionModalDontSee(__('zimam.server_security.ssh.save.ports'));
+    }
+
+    /** An SSH change from port 2200 to 22, waiting for Keep. */
+    private function pendingSshPort(): GuardedChange
+    {
+        $this->agent->ssh(['ports' => [2200]]);
+
+        return $this->pending(GuardedChange::SSH, 300);
+    }
+
+    /** Hands the form the modal's event, as the browser does. */
+    private function deliver(Testable $modal, Testable $form): Testable
+    {
+        $modal->assertDispatched('guarded-change-ended', kind: GuardedChange::SSH);
+
+        return $form->dispatch('guarded-change-ended', kind: GuardedChange::SSH);
+    }
+
+    /** Unkept values may be taken back, so the form doesn't show them as the server's. */
+    public function testUnkeptSettingsAreNotShownAsTheServers(): void
+    {
+        $this->pendingSshPort();
+
+        Livewire::test(SshForm::class)
+            ->assertSet('status', null)
+            ->assertSee(__('zimam.server_security.ssh.unknown'));
+    }
+
+    /** The panel sees the deadline pass before the agent's timer has put sshd back. */
+    public function testFormWaitsForTheRevertOfAnExpiredChange(): void
+    {
+        $change = $this->pendingSshPort();
+        $form = Livewire::test(SshForm::class);
+        $modal = Livewire::test(GuardedChangeModal::class)->assertActionMounted('review');
+
+        $this->travel(301)->seconds();
+        $modal->call('settle')->assertActionNotMounted('review');
+
+        $this->assertSame(GuardedChange::REVERTED, $change->refresh()->status);
+        $this->deliver($modal, $form)->assertSchemaStateSet(['ports' => '2200'])->assertDontSee(__('zimam.server_security.ssh.unknown'));
+    }
+
+    /** Keep pressed at the last moment: the agent refuses it while the change is still in force. */
+    public function testFormWaitsForTheRevertAfterALateKeep(): void
+    {
+        $change = $this->pendingSshPort();
+        $form = Livewire::test(SshForm::class);
+        $modal = Livewire::test(GuardedChangeModal::class)->assertActionMounted('review');
+        $this->agent->respond('change.confirm', new AgentNotFound('This change was already reverted or kept.'));
+
+        $modal->callMountedAction()->assertNotified(__('zimam.server_security.change.gone'));
+
+        $this->assertSame(GuardedChange::REVERTED, $change->refresh()->status);
+        $this->deliver($modal, $form)->assertSchemaStateSet(['ports' => '2200']);
+    }
+
+    /** The revert can't be confirmed: the settings are unknown, not the unkept ones. */
+    public function testFormWarnsWhenTheRevertFails(): void
+    {
+        $this->pendingSshPort();
+        $form = Livewire::test(SshForm::class);
+        $modal = Livewire::test(GuardedChangeModal::class);
+        $this->agent->respond('change.revert', new AgentException('The command did not finish in 30s'));
+
+        $this->travel(301)->seconds();
+        $modal->call('settle');
+
+        $this->deliver($modal, $form)->assertSet('status', null)->assertSee(__('zimam.server_security.ssh.unknown'));
+    }
+
+    /** Kept in another tab while this one waited for the agent: it stays kept. */
+    public function testAChangeKeptElsewhereIsNotMarkedReverted(): void
+    {
+        $change = $this->pendingSshPort();
+        $modal = Livewire::test(GuardedChangeModal::class);
+        $this->agent->respond('change.revert', function () use ($change): AgentNotFound {
+            GuardedChange::whereKey($change->id)->update(['status' => GuardedChange::CONFIRMED]);
+
+            return new AgentNotFound('This change was already reverted or kept.');
+        });
+
+        $this->travel(301)->seconds();
+        $modal->call('settle')->assertDispatched('guarded-change-ended', kind: GuardedChange::SSH);
+
+        $this->assertSame(GuardedChange::CONFIRMED, $change->refresh()->status);
+    }
+
+    /** Reverted in another tab: this tab's modal closes and its form follows. */
+    public function testFormFollowsAChangeEndedInAnotherTab(): void
+    {
+        $change = $this->pendingSshPort();
+        $form = Livewire::test(SshForm::class);
+        $modal = Livewire::test(GuardedChangeModal::class)->assertActionMounted('review');
+
+        $this->agent->call(new ChangeRevert($change->agent_change_id));
+        $change->update(['status' => GuardedChange::REVERTED]);
+        $modal->call('settle')->assertActionNotMounted('review');
+
+        $this->deliver($modal, $form)->assertSchemaStateSet(['ports' => '2200']);
+    }
+
+    /** The other tab also started a firewall change before this one polled: the modal stays open, the form still follows. */
+    public function testFormFollowsAChangeReplacedInAnotherTab(): void
+    {
+        $change = $this->pendingSshPort();
+        $form = Livewire::test(SshForm::class);
+        $modal = Livewire::test(GuardedChangeModal::class)->assertActionMounted('review');
+
+        $this->agent->call(new ChangeRevert($change->agent_change_id));
+        $change->update(['status' => GuardedChange::REVERTED]);
+        $this->pending();
+        $modal->call('settle')->assertActionMounted('review');
+
+        $this->deliver($modal, $form)->assertSchemaStateSet(['ports' => '2200']);
+        // Once only: a second event would discard what the owner types next.
+        $modal->call('settle')->assertNotDispatched('guarded-change-ended');
+    }
+
+    /** Keeping a firewall rule leaves what the owner is typing in the SSH form. */
+    public function testFirewallChangeKeepsUnsavedSshEdits(): void
+    {
+        $this->pending();
+        $form = Livewire::test(SshForm::class)->fillForm(['ports' => '2222']);
+
+        Livewire::test(GuardedChangeModal::class)->callMountedAction()->assertDispatched('guarded-change-ended', kind: GuardedChange::FIREWALL);
+
+        $form->dispatch('guarded-change-ended', kind: GuardedChange::FIREWALL)->assertSchemaStateSet(['ports' => '2222']);
     }
 }

@@ -227,8 +227,13 @@ func SSHPorts(ctx context.Context, d sysexec.Deps) ([]contract.TCPPort, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading sshd's ports: %w", err)
 	}
+	return ParseSSHPorts(res.Stdout)
+}
+
+// ParseSSHPorts reads the ports from sshd -T's output.
+func ParseSSHPorts(out []byte) ([]contract.TCPPort, error) {
 	var ports []contract.TCPPort
-	for line := range strings.Lines(string(res.Stdout)) {
+	for line := range strings.Lines(string(out)) {
 		v, ok := strings.CutPrefix(strings.TrimSpace(line), "port ")
 		if !ok {
 			continue

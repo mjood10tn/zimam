@@ -540,6 +540,12 @@ Params:
 - `ports` (array of integer, required): each item minimum 1, each item maximum 65535
 - `root_login` (string, required): one of `no`, `prohibit-password`
 
+### `ssh.status`
+
+Kind: read. Audited: no.
+
+Params: none.
+
 ### `system.metrics`
 
 Kind: read. Audited: no.

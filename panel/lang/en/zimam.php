@@ -1467,7 +1467,9 @@ return [
         ],
         'ssh' => [
             'heading' => 'SSH',
-            'lede' => 'Settings Zimam last applied. Changes revert after 5 minutes unless you keep them.',
+            'lede' => 'Changes revert after 5 minutes unless you keep them.',
+            'unknown_title' => 'These may not be the settings the server uses',
+            'unknown' => "Couldn't read the server's SSH settings. Check every field before saving.",
             'fields' => [
                 'password_auth' => 'Allow password login',
                 'password_auth_help' => 'Off means keys only. Make sure your key works first.',
@@ -1476,6 +1478,7 @@ return [
                     'no' => 'Not allowed',
                     'prohibit-password' => 'With a key only',
                 ],
+                'root_login_unsupported' => 'Warning: the server uses “:value” now, which Zimam doesn’t offer. Choose a setting before you save. If you sign in as root with a password, make sure your key works first.',
                 'ports' => 'Ports',
                 'ports_help' => 'Up to 4, separated by commas.',
                 'max_auth_tries' => 'Tries per connection',

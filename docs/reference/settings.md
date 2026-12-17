@@ -41,7 +41,7 @@ The SMTP server that email notifications use. It is empty until you set it.
 
 ### SSH
 
-Until you keep a change, the form shows Ubuntu's defaults, with root login by key only.
+The form starts from the settings `sshd` uses now. If Zimam can't read them, the form says so and shows the settings you last kept, or the defaults below.
 
 | Setting | Range | Default |
 | --- | --- | --- |

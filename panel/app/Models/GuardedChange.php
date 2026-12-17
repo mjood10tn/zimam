@@ -46,19 +46,20 @@ class GuardedChange extends Model
     }
 
     /**
-     * Marks every pending change past its deadline reverted: its timer has
-     * undone it on the server (R06-D1). Returns them, so the page can say so.
+     * Every pending change past its deadline: its timer undoes it on the
+     * server (R06-D1), though maybe not this very second.
      *
      * @return list<self>
      */
-    public static function settleExpired(): array
+    public static function expired(): array
     {
-        $expired = self::query()->where('status', self::PENDING)->where('deadline', '<=', now())->get()->all();
-        foreach ($expired as $change) {
-            $change->update(['status' => self::REVERTED]);
-        }
+        return self::query()->where('status', self::PENDING)->where('deadline', '<=', now())->get()->all();
+    }
 
-        return $expired;
+    /** Marks it reverted, unless another tab ended it meanwhile. Returns whether it did. */
+    public function markReverted(): bool
+    {
+        return self::query()->whereKey($this->id)->where('status', self::PENDING)->update(['status' => self::REVERTED]) === 1;
     }
 
     /** Why a new firewall or SSH change can't start now (the agent allows one pending), or null. */

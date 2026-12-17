@@ -52,8 +52,11 @@ Zimam has no WebSocket proxy yet.
 
 ### Server security and updates
 
-**The SSH form shows defaults until your first save, not what `sshd` uses.**
-It shows port 22 and password login on. If your server uses another port or has password login off, saving the form unchanged switches SSH to those values and can lock you out. Set every field to the real values first. The change reverts by itself after 300 seconds unless someone presses **Keep**. See [Server security](guide/server-security.md).
+**The SSH form doesn't show settings from a `Match` block or from `ssh.socket`.**
+It shows the settings `sshd` uses for every connection. A setting that applies only to some users or addresses, or a port you set only in your own `ssh.socket` drop-in, isn't in the form. Check those files yourself before you change SSH. See [Server security](guide/server-security.md).
+
+**The SSH form can't move a port set with `ListenAddress`.**
+If your own `sshd` configuration has a line such as `ListenAddress 203.0.113.10:2222`, the form shows 2222. Zimam writes only `Port`, so `sshd` stays on 2222 when you enter another port. If you keep that change, Zimam can also close its firewall rule for 2222, and new SSH connections fail. Change the port in that line yourself, and press **Keep** only after a new SSH connection works.
 
 **With automatic reboot on, installing security updates can schedule a reboot.**
 **Install updates now** with **Security updates only** runs Ubuntu's unattended upgrades, which follow the automatic reboot setting. The Updates section shows the reboot as scheduled. **Cancel reboot** cancels it.

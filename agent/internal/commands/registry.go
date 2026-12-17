@@ -48,6 +48,7 @@ func New(d sysexec.Deps, m *jobs.Manager) Handlers {
 		"change.revert":           changeRevert(d),
 		"firewall.status":         firewallStatus(d),
 		"fail2ban.status":         fail2banStatus(d),
+		"ssh.status":              sshStatus(d),
 		"zimam.updates":           zimamUpdates(d),
 	}
 	if m == nil {

@@ -58,6 +58,7 @@ use App\Agent\Commands\SiteWorkers;
 use App\Agent\Commands\SiteWorkersRestart;
 use App\Agent\Commands\SiteWorkersStatus;
 use App\Agent\Commands\SshSettings;
+use App\Agent\Commands\SshStatus;
 use App\Agent\Commands\SystemMetrics;
 use App\Agent\Commands\SystemReboot;
 use App\Agent\Commands\SystemRebootCancel;
@@ -166,6 +167,7 @@ final class SchemaTest extends TestCase
             ]),
             new FirewallStatus,
             new SshSettings(true, 'prohibit-password', [22, 2222], 6, 120),
+            new SshStatus,
             new ChangeConfirm(self::JOB),
             new ChangeRevert(self::JOB),
             new Fail2banConfig(self::fail2banJails(), ['203.0.113.0/24', '2001:db8::7']),
@@ -506,6 +508,7 @@ final class SchemaTest extends TestCase
         $this->assertResult('change.revert', $fake->call(new ChangeRevert($changes[0]))->data, 'fake change.revert');
         $this->assertSame('app', $fake->call(new FirewallStatus)->data['rules'][0]['id']);
         $this->assertResult('change.confirm', $fake->call(new ChangeConfirm($changes[1]))->data, 'fake change.confirm');
+        $this->assertResult('ssh.status', $fake->call(new SshStatus)->data, 'fake ssh.status');
         $this->expectException(AgentNotFound::class);
         $fake->call(new ChangeConfirm($changes[1]));
     }
