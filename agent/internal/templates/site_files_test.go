@@ -72,7 +72,7 @@ func TestSecurityConfDefaults(t *testing.T) {
 func TestSitePool(t *testing.T) {
 	out := mustRender(t, "php/site-pool.conf", SitePool{Name: "shop", PHPVersion: "8.4"})
 	contains(t, "the pool", out, "[zimam-shop]\n", "user = s_shop\n", "group = s_shop\n", "listen = /run/php/zimam-shop-8.4.sock\n",
-		"listen.owner = root\n", "listen.group = www-data\n", "listen.mode = 0660\n", "pm = ondemand\n",
+		"listen.owner = root\n", "listen.group = www-data\n", "listen.mode = 0660\n", "pm = dynamic\n",
 		"php_admin_value[error_log] = /home/s_shop/logs/php-error.log\n", "php_admin_value[session.save_path] = /home/s_shop/tmp\n")
 	lacks(t, "the default pool", out, "open_basedir", "disable_functions")
 	out = mustRender(t, "php/site-pool.conf", SitePool{Name: "shop", PHPVersion: "8.4", BlockRiskyFunctions: true, RestrictToSiteFolder: true})

@@ -95,7 +95,7 @@ func TestPanelPoolGolden(t *testing.T) {
 	out := mustRender(t, "php/panel-pool.conf", nil)
 	contains(t, "the panel pool", out, "[zimam-panel]\n", "user = zimam\n", "group = zimam\n",
 		"listen = /run/php/zimam-panel.sock\n", "listen.owner = zimam\n", "listen.group = www-data\n", "listen.mode = 0660\n",
-		"pm = ondemand\n", "php_admin_value[error_log] = /home/zimam/panel/shared/storage/logs/php-error.log\n")
+		"pm = dynamic\n", "php_admin_value[error_log] = /home/zimam/panel/shared/storage/logs/php-error.log\n")
 	// Its logs and temporary files stay in the panel's storage folder.
 	for _, l := range strings.Split(out, "\n") {
 		if strings.Contains(l, "/home/") && !strings.Contains(l, "= /home/zimam/panel/shared/storage/") {

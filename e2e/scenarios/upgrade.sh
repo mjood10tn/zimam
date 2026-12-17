@@ -310,11 +310,16 @@ print("; ".join(bad))' "/var/lib/zimam/sites/$site.json" "${tv_want[$site]}" 2>&
 		fail "upgrade: $site's state on $new: $problems"
 	fi
 done
-# Template version 4 (R07-D14) changes a PHP site's vhost and pool only; a
-# static site's vhost and every site's log rules render as before.
+# Template version 4 (R07-D14) changes a PHP site's vhost and pool, and
+# version 5 its pool only; a static site's vhost and every site's log rules
+# render as before.
 rerendered() {
 	local want=${tv_want[up-php]} was=${tv_before[up-php]}
-	[[ $1 == *zimam-up-php.conf ]] && ((want != was && want >= 4))
+	case $1 in
+	*/fpm/pool.d/zimam-up-php.conf) ((was < 5 && want >= 5)) ;;
+	*zimam-up-php.conf) ((was < 4 && want >= 4)) ;;
+	*) false ;;
+	esac
 }
 rendered_after=$(in_c sha256sum "${rendered[@]}" 2>&1) || true
 for f in "${rendered[@]}"; do
