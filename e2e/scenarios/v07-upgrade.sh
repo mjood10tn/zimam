@@ -23,8 +23,10 @@
 #      and probes/upgrade.sh floor refuses a signed release below it;
 #   6. key rotation: .1 (carrying only a) refuses .3 (signed by b), and
 #      reaches .2 through .2's own channel, as `zimam-agent upgrade`;
-#   7. automatic patches on, with a window starting now: maintenance moves
-#      .2 to .3 as cli:root;
+#   7. automatic patches on, with a window starting now and a panel IP
+#      allowlist that leaves out 127.0.0.1: maintenance moves .2 to .3 as
+#      cli:root, and the health check still passes (GET /up from loopback
+#      is exempt); the list is cleared afterwards;
 #   8. the audit log has every upgrade and the rollback, and both sites
 #      still answer.
 # shellcheck source=../probes/lib.sh
@@ -214,6 +216,9 @@ fi
 expect_installed "the bridge" "$v2" "$v1" "$v2"
 
 # 7. The automatic patch to .3, in a window that starts now.
+# The panel's IP allowlist leaves out 127.0.0.1: the health check still passes
+# (GET /up from loopback is exempt), so the upgrade must not be undone.
+artisan tinker --execute 'app(App\Settings\PanelSettings::class)->setPanelIpAllowlist(["203.0.113.0/24"]);' >/dev/null || fail "auto patch: the allowlist wasn't set"
 now=$(in_c date +%H:%M)
 run_job zimam.auto_patch "{\"enabled\":true,\"window_start\":\"$now\",\"window_hours\":1}"
 in_c systemctl start zimam-maintenance.service || fail "auto patch: maintenance failed"
@@ -229,6 +234,7 @@ else
 	fail "auto patch: the automatic patch ended '$status'"
 fi
 expect_installed "auto patch" "$v3" "$v2" "$v3"
+artisan tinker --execute 'app(App\Settings\PanelSettings::class)->setPanelIpAllowlist([]);' >/dev/null || fail "auto patch: the allowlist wasn't cleared"
 check_sites "on $v3"
 
 # 8. The audit log.

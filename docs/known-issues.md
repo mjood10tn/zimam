@@ -8,9 +8,6 @@ Accepted security trade-offs, such as sites sharing one Valkey, are on the [secu
 
 ### Install and upgrades
 
-**An upgrade fails and rolls back after you set an IP allowlist.**
-The panel's IP allowlist also covers the health check, and the check runs from `127.0.0.1`. If the list leaves that address out, every upgrade fails its health check and is undone. A failed automatic patch then turns automatic patches off. `zimam-agent panel setup-link --clear-ip-allowlist` also fails. Keep `127.0.0.1` in the allowlist. If you are already locked out, [Recovery](guide/recovery.md) has a direct command that clears the list.
-
 **`--php` with a version Zimam doesn't support fails late.**
 The installer only checks that the value looks like a version number. A version outside 8.2 to 8.5 fails after the packages and the agent are installed. Run the installer again with a supported version.
 

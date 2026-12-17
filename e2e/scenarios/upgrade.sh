@@ -20,7 +20,10 @@
 #      security template version they are re-rendered and record the current
 #      one (R07-D12: up-php's vhost and pool change, up-static's vhost and
 #      both log rules don't); otherwise they keep their version and every
-#      file byte for byte;
+#      file byte for byte.
+#      With an IP allowlist that leaves out 127.0.0.1, the server's own
+#      GET /up answers 200, /admin/login answers 403, and panel setup-link
+#      --clear-ip-allowlist exits 0 and empties the list;
 #   5. serve the previous release again and run its installer: D25 refuses
 #      the downgrade and changes nothing.
 # shellcheck source=../probes/lib.sh
@@ -252,6 +255,32 @@ if [[ $code == 200 ]]; then
 	pass "upgrade: the panel's /admin/login answers 200"
 else
 	fail "upgrade: the panel's /admin/login answered $code"
+fi
+# An allowlist without loopback: the local health check still passes, the
+# panel stays closed to everything else, and the owner can still clear the list.
+artisan tinker --execute 'app(App\Settings\PanelSettings::class)->setPanelIpAllowlist(["203.0.113.0/24"]);' >/dev/null || fail "allowlist: the list wasn't set"
+code=$(in_c curl -sS -k -m 10 -o /dev/null -w '%{http_code}' --resolve "$E2E_PANEL:443:127.0.0.1" "https://$E2E_PANEL/up") || code=none
+if [[ $code == 200 ]]; then
+	pass "allowlist: GET /up from the server itself answers 200"
+else
+	fail "allowlist: GET /up from the server itself answered $code"
+fi
+code=$(in_c curl -sS -k -m 10 -o /dev/null -w '%{http_code}' --resolve "$E2E_PANEL:443:127.0.0.1" "https://$E2E_PANEL/admin/login") || code=none
+if [[ $code == 403 ]]; then
+	pass "allowlist: /admin/login from the server itself answers 403"
+else
+	fail "allowlist: /admin/login from the server itself answered $code"
+fi
+# The output holds the setup link: never print it.
+if in_c "$agent" panel setup-link --clear-ip-allowlist >"$E2E_WORK/setup-clear.txt" 2>&1; then
+	left=$(artisan tinker --execute 'echo count(app(App\Settings\PanelSettings::class)->panelIpAllowlist());' | tr -dc '0-9')
+	if [[ $left == 0 ]]; then
+		pass "allowlist: panel setup-link --clear-ip-allowlist exits 0 and the list is empty"
+	else
+		fail "allowlist: the list still holds $left entries after --clear-ip-allowlist"
+	fi
+else
+	fail "allowlist: panel setup-link --clear-ip-allowlist failed: $(hide_setup_links "$(tail -n 5 "$E2E_WORK/setup-clear.txt")")"
 fi
 if in_c "$agent" maintenance >"$E2E_WORK/maintenance.txt" 2>&1; then
 	pass "upgrade: zimam-agent maintenance exits 0"

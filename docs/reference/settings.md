@@ -12,7 +12,7 @@ The main settings you can change in the panel, with their ranges and defaults. T
 | Keep the audit log for | 1 to 3650 days | 365 | The audit log has its own retention. |
 | Logs per site, at most | 1 to 100 GiB | 5 GiB | The most one site's logs may take. |
 | Time zone | Any time zone the server's PHP knows | UTC | Changes only how the panel shows times. The panel keeps storing UTC. |
-| Allow the panel only from these addresses | Up to 100 addresses or CIDR ranges, one per line | Empty (every address may reach the panel) | Saving a change asks for your password. If the list leaves out your own address, the panel asks you to confirm. Include `127.0.0.1`: `zimam-agent panel setup-link` and the upgrade health check request the panel from the server itself. |
+| Allow the panel only from these addresses | Up to 100 addresses or CIDR ranges, one per line | Empty (every address may reach the panel) | Saving a change asks for your password. If the list leaves out your own address, the panel asks you to confirm. From 0.8.1, `GET /up` from the server itself always passes, so `zimam-agent panel setup-link` and the upgrade health check work with any list. Rolling back to 0.8.0 still needs `127.0.0.1` in the list. |
 
 The three log settings are one request to the agent. The time zone and the allowlist are kept in the panel only.
 

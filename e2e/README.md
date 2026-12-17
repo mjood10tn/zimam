@@ -143,7 +143,7 @@ The scenario runs in LXD only: `probes/upgrade.sh` rewrites the served files on 
 4. with `.3` the latest and the panel's HTTPS on 127.0.0.1 blocked (an nftables rule in the container), `zimam-agent upgrade` to `.3` fails at its health step and swaps both back: `.2` runs, `release.json` is unchanged, `/up` answers;
 5. the panel rolls back to `.1` (`--project v07-rollback`); the floor stays `.2`, and `probes/upgrade.sh floor` refuses a signed release between `.1` and `.2`;
 6. on `.1`, `zimam-agent upgrade` refuses `.3` (signed by a key it doesn't carry) and reaches `.2` through `.2`'s own channel, the latest being `e2e-b`'s;
-7. `zimam.auto_patch` turns automatic patches on with a window starting now, and one `zimam-maintenance.service` run moves `.2` to `.3` as `cli:root`;
+7. `zimam.auto_patch` turns automatic patches on with a window starting now, and one `zimam-maintenance.service` run moves `.2` to `.3` as `cli:root`, with a panel IP allowlist of `203.0.113.0/24` set first (no loopback): the health check still passes, and the list is cleared afterwards;
 8. the audit log has the upgrades and the rollback, and both sites still answer.
 
 A site's security template version is the same in all three builds, so step 3 sets `up-php` below it by hand: the repair's re-render is the same code path a release with a newer security version takes. `vps.yml` doesn't run this scenario.

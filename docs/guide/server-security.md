@@ -71,7 +71,7 @@ The **Sites’ password protection** jail reads each site's Nginx error log. Zim
 
 You can limit who can open the panel under **Settings**, in **Allow the panel only from these addresses**: one address or CIDR range per line. An empty list allows every address, and two-factor sign-in still applies. Changing the list asks for your password.
 
-**Always include `127.0.0.1` in the list.** Zimam's own checks open the panel from the server itself. Without `127.0.0.1`, every upgrade fails its health check and rolls back, and `zimam-agent panel setup-link` fails. Hooks (`/hooks/...`) are open to every address. If the list locks you out, see [Recovery](recovery.md#get-a-new-setup-link).
+Zimam's own checks open the panel from the server itself. From 0.8.1, `GET /up` from the server itself always passes the list, so upgrades and `zimam-agent panel setup-link` work with any list. Rolling back to 0.8.0 still needs `127.0.0.1` in the list, because 0.8.0 checks through it. Hooks (`/hooks/...`) are open to every address. If the list locks you out, see [Recovery](recovery.md#get-a-new-setup-link).
 
 ### Updates
 

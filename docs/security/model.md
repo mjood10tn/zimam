@@ -55,7 +55,7 @@ Zimam splits a server into parts that trust each other as little as they can. Th
 
 - The admin account is created through a one-time setup link that lasts 60 minutes. The panel stores only its hash.
 - Two-factor authentication is required. Sign-in is throttled.
-- An optional IP allowlist covers every panel page. Only the deploy hooks under `/hooks/` are outside it, because GitHub must reach them.
+- An optional IP allowlist covers every panel page. Two things are outside it: the deploy hooks under `/hooks/`, because GitHub must reach them, and `GET /up` from the server itself (loopback only), which returns no data and is what the upgrade health check asks.
 - The deploy hooks need either GitHub's HMAC-SHA256 signature or the deploy URL's token. They are throttled.
 
 ### Sites from each other

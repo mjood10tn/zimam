@@ -64,7 +64,7 @@ An upgrade does what an installer repair run does, without SSH. The steps are:
 4. **stage-agent.** Puts the new agent beside the running one as `/usr/local/sbin/zimam-agent.new` and keeps a copy of the running agent in `/usr/local/lib/zimam/agent/`.
 5. **swap.** Writes the swap into `/var/lib/zimam/release.json` first, then replaces the agent binary, repoints `/home/zimam/panel/current` to the new release, and restarts the agent and the panel.
 6. **repair.** Runs the new agent's `zimam-agent bootstrap --repair`. Units, templates and the log policy converge to the new release.
-7. **health.** The new agent must answer `agent.version` with the new version, the panel must answer `GET /up` with 200 over HTTPS (or HTTP before it has a certificate), and the maintenance service must start. The panel's IP allowlist must include `127.0.0.1`, or the health check fails.
+7. **health.** The new agent must answer `agent.version` with the new version, the panel must answer `GET /up` with 200 over HTTPS (or HTTP before it has a certificate), and the maintenance service must start. The health check asks `GET /up` from the server itself, and the panel's IP allowlist lets that one request through, so an allowlist without `127.0.0.1` does not fail it.
 8. **record.** The new release becomes the installed one. The old one is kept for one rollback, and only that one old agent binary is kept. If an older binary can't be deleted, the upgrade still succeeds and its log names the file.
 
 A failure in verify, download or stage-panel changes nothing that is live. A failure from stage-agent on swaps the agent and the panel back to the installed release and restarts it. That includes a `release.json` that can't be written in the record step, for example because the disk is full.
@@ -166,7 +166,7 @@ The Updates page, automatic patches and `zimam-agent upgrade` apply all of these
 - The release must be listed in the signed release channel, and its manifest must be signed by a release key the agent carries. Every file must match its SHA-256 in the signed manifest. See [Verify the install](../security/verify-install.md) and [Release signing keys](../security/keys.md).
 - The release must not be older than the floor, the newest release the server has run.
 - The installed release must meet the manifest's `min_upgrade_from`, the oldest release that may upgrade straight to it. If it doesn't, the upgrade is refused with `release <version> needs <version> or newer installed first; this server runs <version>`. Upgrade in steps then, first to a release that meets the minimum. The release notes say what a release needs.
-- The panel must answer from the server itself, so its IP allowlist, if you set one, must include `127.0.0.1`.
+- The panel must answer `GET /up` from the server itself. Its IP allowlist lets that request through, so you don't need to add `127.0.0.1`.
 - A development build of the agent carries no release keys and can't verify a release.
 
 ## What to do when it fails
@@ -183,7 +183,7 @@ The Updates page, automatic patches and `zimam-agent upgrade` apply all of these
 
 **An automatic patch failed.** Zimam undid it and turned automatic patches off. Fix the cause, then turn them on again.
 
-**The move fails at the health step and the panel has an IP allowlist.** Check that the allowlist under **Settings** includes `127.0.0.1`. Add it, then upgrade again. See [Server security](server-security.md#panel-ip-allowlist).
+**A rollback to 0.8.0 fails at the health step and the panel has an IP allowlist.** Release 0.8.0 checks the panel from `127.0.0.1` through the allowlist. Before you roll back to 0.8.0, add `127.0.0.1` under **Settings**, then roll back. Upgrades to 0.8.1 or later and rollbacks to 0.8.1 or later don't need it. See [Server security](server-security.md#panel-ip-allowlist).
 
 **Something looks wrong after an upgrade.** Run `sudo zimam-agent bootstrap --repair` to bring the server back in line with its settings. See [Recovery](recovery.md). If the problem started with the new release, roll back.
 
