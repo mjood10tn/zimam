@@ -19,9 +19,15 @@ package templates
 // moves into the HTTPS server, a password-protected site with a
 // certificate redirects HTTP, and security.conf is 0640 root:www-data.
 // `bootstrap --repair` re-renders every existing site (R07-D12).
-const Version = 4
+//
+// Version 5 (v0.8.1) changes the pools from pm = ondemand to dynamic. An
+// ondemand pool stops its last idle worker, and a request that arrives at
+// that moment waits until another one starts a new worker. It is marked
+// security, though it only affects availability, so that `bootstrap
+// --repair` re-renders existing sites.
+const Version = 5
 
 // SecurityVersion is the newest Version whose changes are marked security
 // (R07-D12): `bootstrap --repair` re-renders every site below it.
 // Manifests carry it as template_versions.security.
-const SecurityVersion = 4
+const SecurityVersion = 5

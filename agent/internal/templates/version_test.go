@@ -33,12 +33,13 @@ var v1SiteRenders = []struct {
 // re-render (R02-D9). Version 3 only adds files (R04-D7), so this held until
 // version 4, whose security fixes (R07-D14) change exactly the PHP vhosts
 // (try_files) and the pools (socket owner, limit_extensions); every other
-// file still renders as at version 1.
-func TestV1SitesRenderUnchangedUntilV4(t *testing.T) {
-	if Version != 4 {
-		t.Errorf("Version = %d, want 4", Version)
+// file still renders as at version 1. Version 5 changes the pools again
+// (pm = dynamic) and nothing else.
+func TestV1SitesRenderUnchangedExceptPHP(t *testing.T) {
+	if Version != 5 {
+		t.Errorf("Version = %d, want 5", Version)
 	}
-	changedAt4 := map[string]bool{
+	changed := map[string]bool{
 		"php vhost http": true, "php vhost https": true, "php vhost https forced": true,
 		"pool": true, "strict pool": true,
 	}
@@ -49,8 +50,8 @@ func TestV1SitesRenderUnchangedUntilV4(t *testing.T) {
 			continue
 		}
 		sum := sha256.Sum256(out)
-		if got := hex.EncodeToString(sum[:]); (got != c.sum) != changedAt4[c.name] {
-			t.Errorf("%s: sha256 %s, version 1's %s; changed at 4: want %t:\n%s", c.name, got, c.sum, changedAt4[c.name], out)
+		if got := hex.EncodeToString(sum[:]); (got != c.sum) != changed[c.name] {
+			t.Errorf("%s: sha256 %s, version 1's %s; changed at 4 or 5: want %t:\n%s", c.name, got, c.sum, changed[c.name], out)
 		}
 	}
 }

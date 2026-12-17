@@ -63,7 +63,7 @@ Each site gets `/etc/php/<v>/fpm/pool.d/zimam-<site>.conf`:
 
 - It runs as the site user and group, `s_<site>`.
 - It listens on `/run/php/zimam-<site>-<v>.sock`.
-- The process manager is `ondemand`, with at most 5 children, a 10-second idle timeout and 500 requests per child.
+- The process manager is `dynamic`, with at most 5 children and 500 requests per child. It always keeps at least one idle child, and at most two, so a quiet site still uses some memory.
 - PHP errors go to `/home/s_<site>/logs/php-error.log`. Temp files and sessions go to `/home/s_<site>/tmp`.
 - Only `.php` files run.
 

@@ -55,6 +55,21 @@ func TestPoolLimitsExtensionsAndRootOwnsSocket(t *testing.T) {
 	}
 }
 
+// A pool always keeps a worker. With ondemand, a request that arrives as the
+// last idle worker stops hangs until the next request.
+func TestPoolsKeepAWorker(t *testing.T) {
+	for name, pool := range map[string]string{
+		"site":  renderS(t, "php/site-pool.conf", SitePool{Name: "shop", PHPVersion: "8.4"}),
+		"panel": renderS(t, "php/panel-pool.conf", nil),
+	} {
+		for _, line := range []string{"pm = dynamic", "pm.start_servers = 1", "pm.min_spare_servers = 1", "pm.max_spare_servers = 2"} {
+			if !strings.Contains(pool, "\n"+line+"\n") {
+				t.Errorf("the %s pool lacks %q:\n%s", name, line, pool)
+			}
+		}
+	}
+}
+
 // HSTS goes out only over HTTPS, where browsers heed it. With a certificate,
 // a password-protected site's HTTP server redirects rather than ask for the
 // password in clear; without one, HTTP is all it has.
@@ -117,8 +132,8 @@ func TestHistoryMatchesVersions(t *testing.T) {
 			newest = h.Version
 		}
 	}
-	if newest != SecurityVersion || SecurityVersion != 4 {
-		t.Errorf("SecurityVersion = %d, newest security entry %d; want both 4", SecurityVersion, newest)
+	if newest != SecurityVersion || SecurityVersion != 5 {
+		t.Errorf("SecurityVersion = %d, newest security entry %d; want both 5", SecurityVersion, newest)
 	}
 }
 

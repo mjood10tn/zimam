@@ -16,4 +16,5 @@ var History = []Change{
 	{2, false, "a laravel site's shared storage logs are rotated (R02-D9)"},
 	{3, false, "per-site worker units, target and cron file (R04-D7)"},
 	{4, true, "PHP only for existing .php files, pool sockets owned by root, HSTS and the password over HTTPS only, security.conf 0640 (R07-D14)"},
+	{5, true, "pools always keep a worker, so no request hangs when the last one stops"},
 }
