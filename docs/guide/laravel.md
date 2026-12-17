@@ -102,7 +102,7 @@ See [Limits](../reference/limits.md).
 - **The site answers 500 after a deploy.** Read the **Laravel log** and the **PHP error log** under **Logs**. A missing extension or a wrong `.env` value is the usual cause.
 - **A `.env` change has no effect.** The config is cached. Deploy again, or add `php artisan config:clear` to the script.
 - **The deploy fails on `composer install`.** Read the deploy's log. The site's PHP version must match what `composer.json` asks for. You can switch it from the site's page. See [PHP versions](php.md).
-- **A deploy says the release has no `public/` folder.** Your repository's `public/` folder is missing. Nothing changed.
+- **A deploy says the release has no `public/` folder.** Your repository's `public/` folder is missing. The site keeps serving the release it had. What Composer and the deploy script already did, such as database migrations, stays.
 - **`.env` can't be saved.** It must be UTF-8 text of at most 64 KiB with no NUL character. If the password confirmation has expired, show the file again and save.
 - **The `.env` save failed after the file was written.** Show the file to check which one is live.
 - **Uploads or sessions vanish after a deploy.** They must live in `storage/`, which is shared. Anything the app writes inside the release folder is lost at the next deploy.

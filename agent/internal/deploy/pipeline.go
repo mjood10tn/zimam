@@ -483,7 +483,7 @@ func (b *build) webRoot(rel string) error {
 	switch {
 	case errors.Is(err, fs.ErrNotExist), err == nil && !fi.Mode.IsDir():
 		return &contract.AgentError{Code: contract.ErrConflict, Message: fmt.Sprintf(
-			"The release has no %s/ folder. Zimam serves a site from the %s/ folder of its repository, so put the files to serve there (index.html or index.php included) or have the deploy script build it. Nothing was changed: the site still serves the release from before.", webDir, webDir)}
+			"The release has no %s/ folder. Zimam serves a site from the %s/ folder of its repository, so put the files to serve there (index.html or index.php included) or have the deploy script build it. The site still serves the release from before. What Composer and the deploy script already did, such as database migrations, stays.", webDir, webDir)}
 	}
 	return err
 }

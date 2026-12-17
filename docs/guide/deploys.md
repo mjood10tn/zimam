@@ -113,7 +113,7 @@ The script runs with `bash -eo pipefail`, in the new release's folder, as the si
 | Webhook payload | At most 1 MiB. For a larger push, use **Deploy now** or the deploy URL. |
 | Waiting deploys | A site runs one job at a time. At most one deploy waits. A newer deploy takes the place of an older waiting one, which ends as superseded. |
 
-Deploy-on-push uses `POST /hooks/github/<site>`, signed with HMAC-SHA256, and the deploy URL is `POST /hooks/deploy/<site>/<token>`. A request with a wrong signature or token, or for an unknown site, answers 404. Callers that fail too often are slowed down (see the table above). Hooks are open to every address even if you limit the panel to an IP allowlist. The access log shows the token as `[redacted]` for the URL as the panel shows it. Lines from before 0.8.1 keep it until the log rotates: to be sure, make a new deploy URL.
+Deploy-on-push uses `POST /hooks/github/<site>`, signed with HMAC-SHA256, and the deploy URL is `POST /hooks/deploy/<site>/<token>`. A request with a wrong signature or token, or for an unknown site, answers 404. Callers that fail too often are slowed down (see the table above). Hooks are open to every address even if you limit the panel to an IP allowlist. The access log shows the token as `[redacted]` for the URL as the panel shows it. Nginx's error log can still hold the token after an upstream error, and access log lines from before 0.8.1 keep it until they rotate. To be sure, make a new deploy URL. See the [known limits](../security/model.md#accepted-risks).
 
 See [Limits](../reference/limits.md).
 
@@ -121,7 +121,7 @@ See [Limits](../reference/limits.md).
 
 Open **Show log** for the deploy, or the site's **Jobs** tab.
 
-- **The release has no `public/` folder.** Put the files to serve in `public/`, with `index.html` or `index.php`, or have the deploy script build it. Nothing changed: the live release keeps serving.
+- **The release has no `public/` folder.** Put the files to serve in `public/`, with `index.html` or `index.php`, or have the deploy script build it. The live release keeps serving. What Composer and the deploy script already did, such as database migrations, stays.
 - **`Branch … isn't in …`.** The branch name is wrong or the branch was deleted.
 - **Git can't read the repository.** Add the deploy key to the repository with **Settings**, then **Deploy keys**. If you made a new key, check that the old one isn't the one on GitHub. The key's fingerprint is on the tab.
 - **A command in the script failed.** The log shows its output and exit status. The new release is removed.
