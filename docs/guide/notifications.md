@@ -46,7 +46,7 @@ The table shows each channel's **Name**, **Events** and **State** (**On** or **O
 ### Test, edit and delete
 
 - **Send test** sends a test message now. The panel then shows "Test sent", or "The test wasn't sent" with the provider's answer.
-- **Edit** changes the **Name**, the **Events** and **On**. It cannot change the address, token or webhook. To change one of those, press **Delete** and add the channel again.
+- **Edit** changes the **Name**, the **Events** and **On**. On a Telegram, Slack or Discord channel it also replaces the **Bot token** or **Webhook URL**: leave the field empty to keep the saved one. It cannot change the type, the email address or the chat ID. To change one of those, press **Delete** and add the channel again.
 - **Delete** removes the channel, after a confirmation.
 
 ### Events
@@ -107,10 +107,10 @@ Defaults and timing:
 Read the reason after it. Press **Send test** to try again.
 
 **"The provider answered HTTP *status*."**
-Slack, Discord or Telegram refused the message. A 4xx answer often means the webhook or token was revoked or is wrong. Delete the channel and add it again with a new one.
+Slack, Discord or Telegram refused the message. A 4xx answer often means the webhook or token was revoked or is wrong. Press **Edit**, put in a new one, and press **Send test**.
 
 **"The channel's address isn't one Zimam sends to."**
-The saved webhook URL or token does not match the provider's address pattern. Delete the channel and add it again.
+The saved webhook URL or token does not match the provider's address pattern. Press **Edit** and put in the right one.
 
 **"No email server is set."**
 Press **Email server** and fill it in.

@@ -77,9 +77,6 @@ A plan can include the panel's own database, and the backup is made. The panel h
 **An email channel keeps showing "Last send failed".**
 After one failed email, the message stays in **State** even when later emails arrive. Press **Send test** on the channel to clear it.
 
-**A notification channel's token or webhook URL can't be changed.**
-Delete the channel and add it again. See [Notifications](guide/notifications.md).
-
 ## Beta limits
 
 **Backups were tested only against test servers.**

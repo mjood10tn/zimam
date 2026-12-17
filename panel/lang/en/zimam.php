@@ -1758,6 +1758,7 @@ return [
             'chat_id' => 'Chat ID',
             'chat_id_help' => 'A number such as -1001234567890, or @channelname.',
             'webhook_url' => 'Webhook URL',
+            'secret_help' => 'Leave empty to keep the saved one.',
             'webhook_help_slack' => 'An incoming webhook: https://hooks.slack.com/services/…',
             'webhook_help_discord' => 'A channel webhook: https://discord.com/api/webhooks/…',
             'events' => 'Events',

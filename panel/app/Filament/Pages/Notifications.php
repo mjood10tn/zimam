@@ -24,6 +24,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Table;
+use Illuminate\Support\Arr;
 use SensitiveParameter;
 use Throwable;
 
@@ -31,7 +32,7 @@ use Throwable;
  * Notifications (R05-D11): the SMTP server email goes through, and the
  * channels (email, Telegram, Slack, Discord) with the events each gets and
  * a test button. Tokens and webhook URLs are encrypted at rest and never
- * shown again; to change one, delete the channel and add it anew.
+ * shown again; an edit replaces one, or keeps it when the field is empty.
  */
 class Notifications extends Page implements HasTable
 {
@@ -67,6 +68,24 @@ class Notifications extends Page implements HasTable
         return array_combine(NotificationChannel::EVENTS, array_map(fn (string $e): string => __("zimam.notify.event_names.{$e}"), NotificationChannel::EVENTS));
     }
 
+    /** Trimmed, like the webhook URL: the regex rule skips a value of only spaces, which would replace a saved secret. */
+    private static function botTokenField(): TextInput
+    {
+        return TextInput::make('bot_token')->label(__('zimam.notify.fields.bot_token'))
+            ->password()->revealable()->autocomplete('off')->trim()
+            ->regex(NotificationChannel::TELEGRAM_TOKEN_PATTERN)
+            ->validationMessages(['regex' => __('zimam.notify.validation.bot_token')]);
+    }
+
+    /** @param  Closure|string  $pattern  the provider's own address */
+    private static function webhookUrlField(Closure|string $pattern): TextInput
+    {
+        return TextInput::make('webhook_url')->label(__('zimam.notify.fields.webhook_url'))
+            ->password()->revealable()->autocomplete('off')->trim()->maxLength(512)
+            ->regex($pattern)
+            ->validationMessages(['regex' => __('zimam.notify.validation.webhook_url')]);
+    }
+
     protected function getHeaderActions(): array
     {
         $is = fn (string ...$types): Closure => fn (Get $get): bool => in_array($get('type'), $types, true);
@@ -84,23 +103,17 @@ class Notifications extends Page implements HasTable
                         ->required()->in(NotificationChannel::TYPES)->live(),
                     TextInput::make('to')->label(__('zimam.notify.fields.to'))
                         ->visible($is(NotificationChannel::EMAIL))->required($is(NotificationChannel::EMAIL))->email()->maxLength(254),
-                    TextInput::make('bot_token')->label(__('zimam.notify.fields.bot_token'))
-                        ->visible($is(NotificationChannel::TELEGRAM))->required($is(NotificationChannel::TELEGRAM))
-                        ->password()->revealable()->autocomplete('off')
-                        ->regex(NotificationChannel::TELEGRAM_TOKEN_PATTERN)
-                        ->validationMessages(['regex' => __('zimam.notify.validation.bot_token')]),
+                    self::botTokenField()
+                        ->visible($is(NotificationChannel::TELEGRAM))->required($is(NotificationChannel::TELEGRAM)),
                     TextInput::make('chat_id')->label(__('zimam.notify.fields.chat_id'))
                         ->helperText(__('zimam.notify.fields.chat_id_help'))
                         ->visible($is(NotificationChannel::TELEGRAM))->required($is(NotificationChannel::TELEGRAM))
                         ->regex(NotificationChannel::TELEGRAM_CHAT_PATTERN)
                         ->validationMessages(['regex' => __('zimam.notify.validation.chat_id')]),
-                    TextInput::make('webhook_url')->label(__('zimam.notify.fields.webhook_url'))
+                    self::webhookUrlField(fn (Get $get): string => $get('type') === NotificationChannel::SLACK ? NotificationChannel::SLACK_URL_PATTERN : NotificationChannel::DISCORD_URL_PATTERN)
                         ->helperText(fn (Get $get): ?string => in_array($get('type'), [NotificationChannel::SLACK, NotificationChannel::DISCORD], true) ? __("zimam.notify.fields.webhook_help_{$get('type')}") : null)
                         ->visible($is(NotificationChannel::SLACK, NotificationChannel::DISCORD))
-                        ->required($is(NotificationChannel::SLACK, NotificationChannel::DISCORD))
-                        ->password()->revealable()->autocomplete('off')->maxLength(512)
-                        ->regex(fn (Get $get): string => $get('type') === NotificationChannel::SLACK ? NotificationChannel::SLACK_URL_PATTERN : NotificationChannel::DISCORD_URL_PATTERN)
-                        ->validationMessages(['regex' => __('zimam.notify.validation.webhook_url')]),
+                        ->required($is(NotificationChannel::SLACK, NotificationChannel::DISCORD)),
                     CheckboxList::make('events')->label(__('zimam.notify.fields.events'))->options(self::eventOptions())->in(NotificationChannel::EVENTS)->columns(2),
                     Toggle::make('enabled')->label(__('zimam.notify.fields.enabled')),
                 ])
@@ -192,12 +205,27 @@ class Notifications extends Page implements HasTable
                     ->label(__('zimam.notify.edit'))
                     ->color('gray')
                     ->fillForm(fn (NotificationChannel $record): array => $record->only(['name', 'events', 'enabled']))
-                    ->schema([
-                        TextInput::make('name')->label(__('zimam.notify.fields.name'))->required()->maxLength(64),
-                        CheckboxList::make('events')->label(__('zimam.notify.fields.events'))->options(self::eventOptions())->in(NotificationChannel::EVENTS)->columns(2),
-                        Toggle::make('enabled')->label(__('zimam.notify.fields.enabled')),
-                    ])
-                    ->action(fn (NotificationChannel $record, array $data) => $record->update(['name' => $data['name'], 'events' => array_values($data['events'] ?? []), 'enabled' => (bool) $data['enabled']])),
+                    ->schema(function (NotificationChannel $record): array {
+                        $secret = match ($record->type) {
+                            NotificationChannel::TELEGRAM => self::botTokenField(),
+                            NotificationChannel::SLACK, NotificationChannel::DISCORD => self::webhookUrlField($record->type === NotificationChannel::SLACK ? NotificationChannel::SLACK_URL_PATTERN : NotificationChannel::DISCORD_URL_PATTERN),
+                            default => null,
+                        };
+
+                        return [
+                            TextInput::make('name')->label(__('zimam.notify.fields.name'))->required()->maxLength(64),
+                            ...($secret ? [$secret->helperText(__('zimam.notify.fields.secret_help'))] : []),
+                            CheckboxList::make('events')->label(__('zimam.notify.fields.events'))->options(self::eventOptions())->in(NotificationChannel::EVENTS)->columns(2),
+                            Toggle::make('enabled')->label(__('zimam.notify.fields.enabled')),
+                        ];
+                    })
+                    ->action(fn (NotificationChannel $record, #[SensitiveParameter] array $data) => $record->update([
+                        'name' => $data['name'],
+                        // An empty secret keeps the saved one.
+                        'settings' => array_filter(Arr::only($data, ['bot_token', 'webhook_url'])) + $record->settings,
+                        'events' => array_values($data['events'] ?? []),
+                        'enabled' => (bool) $data['enabled'],
+                    ])),
                 Action::make('delete')
                     ->label(__('zimam.notify.delete'))
                     ->color('danger')
