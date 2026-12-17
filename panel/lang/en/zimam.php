@@ -855,7 +855,8 @@ return [
             'end' => 'Searched to the end.',
             'matches' => 'Stopped at 2,000 matches. Narrow the search to see the rest.',
             'time' => 'Stopped after 10 seconds. Narrow the search, or choose an archive.',
-            'size' => 'Stopped after 16 MiB of matching text.',
+            'size' => 'Stopped after 1 MiB of matching text.',
+            'newest' => 'Showing only the newest matches. Narrow the search to see the rest.',
         ],
         'priorities' => [
             'all' => 'All',

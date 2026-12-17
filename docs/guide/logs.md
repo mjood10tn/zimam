@@ -90,14 +90,14 @@ The journal sources read these units: `ssh.service` and `ssh.socket`; `nginx.ser
 - A read returns 200 lines by default, and 1,000 at most.
 - A line longer than 16 KiB is cut and marked.
 - A search text is at most 200 characters, with no control characters.
-- A search stops at 2,000 matches or after 10 seconds, and says why. A search in a site's PHP, Laravel or cron log also stops after 1 MiB of matching text. A search in the panel's own log looks through the first 16 MiB of the file. A journal search looks through the newest 20,000 entries.
+- A search stops at 2,000 matches or after 10 seconds, and says why. A search in a site's PHP, Laravel or cron log also stops after 1 MiB of matching text. A search in the panel's own log reads the whole file. A line longer than 16 KiB is cut, so text past the cut isn't found. The search keeps the newest matches, at most 2,000 and 1 MiB of text, and says the list is cut when it drops older ones. A journal search looks through the newest 20,000 entries.
 - The agent holds at most 64 connections at once.
 
 ## What to do when it fails
 
 **"Nothing logged here."** The log may be empty, or rotated. Pick **File** and an archive.
 
-**A search says it stopped at 2,000 matches or after 10 seconds.** Narrow the search, or pick an archive.
+**A search says it stopped at 2,000 matches or after 10 seconds.** Narrow the search, or pick an archive. In the panel's own log, a search that finds more than 2,000 matches, or more than 1 MiB of matching text, shows the newest ones.
 
 **A log file is missing.** A site's cron log appears only after a cron job runs. The Laravel log appears after Laravel writes to it.
 
