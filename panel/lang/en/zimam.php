@@ -140,11 +140,11 @@ return [
             ],
             'certificate_expiring' => [
                 'title' => '{1} The certificate for :site expires in :days day|[2,*] The certificate for :site expires in :days days',
-                'detail' => 'Certificates renew 30 days before they end, so renewal has been failing. Check that the domain still points at this server and that port 80 is open.',
+                'detail' => 'Certbot renews certificates 30 days before they end by default, so renewal has been failing. Check that the domain still points at this server and that port 80 is open.',
             ],
             'certificate_expired' => [
                 'title' => 'The certificate for :site has expired',
-                'detail' => 'Browsers now refuse the site over HTTPS. Renewal retries twice a day: check that the domain still points at this server and that port 80 is open.',
+                'detail' => 'Browsers now refuse the site over HTTPS. Certbot retries twice a day by default: check that the domain still points at this server and that port 80 is open.',
             ],
         ],
     ],
@@ -789,7 +789,7 @@ return [
         'certificate' => 'Certificate',
         'expires' => 'Expires :date',
         'failing' => 'Checks',
-        'not_run' => 'Not checked yet. Checks run daily at 03:30, or now with Run checks now.',
+        'not_run' => 'Not checked yet. Checks run daily at 03:30 UTC, or now with Run checks now.',
         'all_pass' => 'Every check passes.',
         'fix' => [
             'firewall' => 'Open the firewall rules',
@@ -1276,7 +1276,7 @@ return [
                 'description' => 'The name, the type and the encryption keys stay the same.',
                 'submit' => 'Save',
                 'credential_help' => 'Type it again, even if it hasn’t changed. The panel doesn’t keep it.',
-                'fingerprint_help' => 'When you change the host or port, replace this fingerprint or empty the field: it is the old server’s. When the server’s host key changed, put the new one here. Left empty, the same host and port keep the key shown in the table. With a new host or port, the first passed test trusts the key the server shows and pins it.',
+                'fingerprint_help' => 'While the host and port stay the same, an empty field keeps the key shown in the table, so enter the new fingerprint if the server’s key changed. With a new host or port, enter the new one, or empty the field and the next passed test pins the key the server shows.',
                 'moved' => 'If this is a different place, the backups made so far stay at the old one. The panel can’t restore them, and no longer deletes old ones there, until you change these settings back.',
                 'running' => 'A plan that uses this destination is running or changing. Wait for it to finish.',
                 'refused' => 'The destination wasn’t changed',
