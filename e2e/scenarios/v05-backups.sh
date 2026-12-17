@@ -59,7 +59,7 @@ job() {
 	local id status
 	id=$(submit "$1" "$2") || die "FAIL $1 wasn't accepted"
 	status=$(job_end "$id" "${3:-900}")
-	[[ $status == succeeded* ]] || die "FAIL $1 ended $status"
+	job_ok "$status" "$id" "FAIL $1 ended $status"
 	request job.status "{\"job\":\"$id\"}" | jq_py 'json.dumps(d["data"]["result"])'
 }
 

@@ -68,7 +68,10 @@ job() {
 	local id status
 	id=$(submit "$1" "$2") || die "FAIL $1 wasn't accepted"
 	status=$(job_end "$id" 600)
-	[[ $status == succeeded* ]] || die "FAIL $1 ended $status"
+	[[ $status == succeeded* ]] || {
+		job_log "$id"
+		die "FAIL $1 ended $status"
+	}
 }
 
 # until_true <seconds> <command...> retries the command every 2 seconds.

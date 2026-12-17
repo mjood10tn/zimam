@@ -26,7 +26,10 @@ job() {
 	local id status
 	id=$(submit "$1" "$2") || die "$1 wasn't accepted"
 	status=$(job_end "$id" 900)
-	[[ $status == succeeded* ]] || die "$1 $2 ended $status"
+	[[ $status == succeeded* ]] || {
+		job_log "$id"
+		die "$1 $2 ended $status"
+	}
 	echo "$id"
 }
 job php.install '{"version":"8.3"}' >/dev/null

@@ -41,7 +41,10 @@ job() {
 	local id status
 	id=$(submit "$1" "$2") || die "FAIL $1 wasn't accepted"
 	status=$(job_end "$id" "${3:-600}")
-	[[ $status == succeeded* ]] || die "FAIL $1 ended $status"
+	[[ $status == succeeded* ]] || {
+		job_log "$id"
+		die "FAIL $1 ended $status"
+	}
 	request job.status "{\"job\":\"$id\"}" | py 'import json, sys; print(json.dumps(json.load(sys.stdin)["data"]["result"]))'
 }
 

@@ -67,12 +67,28 @@ job_end() {
 	echo unfinished
 }
 
+# job_log <job> prints the end of a failed job's log on stderr, before the
+# caller dies: the status alone rarely says why.
+job_log() {
+	echo "e2e: the end of job $1's log:" >&2
+	in_c tail -n 60 "/var/log/zimam/jobs/$1.log" >&2 || true
+}
+
+# job_ok <status> <job> <message> returns when the status says succeeded.
+# Otherwise it prints the job's log and dies with the message.
+job_ok() {
+	[[ $1 == succeeded* ]] || {
+		job_log "$2"
+		die "$3"
+	}
+}
+
 # run_job <command> <params> submits a job and waits for it to succeed.
 run_job() {
 	local job status
 	job=$(submit "$1" "$2") || die "$1 wasn't accepted"
 	status=$(job_end "$job")
-	[[ $status == succeeded* ]] || die "$1 ended $status"
+	job_ok "$status" "$job" "$1 ended $status"
 }
 
 # has_field <prefix> reads an error reply on stdin and succeeds when one of
