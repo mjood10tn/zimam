@@ -434,6 +434,76 @@ func TestChangedHostKeyFailsTest(t *testing.T) {
 	}
 }
 
+// An edit with a new fingerprint drops the old pin, so the next test pins
+// the new key. The crypt keys, the SFTP key pair and the other destinations
+// stay. Without a fingerprint the pin stays.
+func TestEditWithNewFingerprintUnpinsAndKeepsKeys(t *testing.T) {
+	line, old := hostKey("server")
+	_, fresh := hostKey("reinstalled server")
+	e := newEnv(t, keyscanScript(line))
+	ctx := context.Background()
+	for _, p := range []*contract.BackupDestinationParams{s3Params(), sftpParams()} {
+		if _, err := SetDestination(ctx, e.d, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.rclone.answer = probeAnswer(e.rclone)
+	if _, err := TestDestination(ctx, e.d, "box"); err != nil {
+		t.Fatal(err)
+	}
+	before, err := loadSecrets(e.d.Paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	offsite := func() Destination {
+		ds, err := loadDestinations(e.d.Paths)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ds[find(ds, "offsite")]
+	}
+	offsiteBefore := *offsite().S3
+	key, _ := os.ReadFile(e.d.Paths.BackupSFTPKey("box"))
+
+	edit := sftpParams()
+	edit.EncryptionPassword, edit.EncryptionSalt = "", ""
+	edit.SFTP.User = "other"
+	if _, err := SetDestination(ctx, e.d, edit); err != nil {
+		t.Fatal(err)
+	}
+	ds, _ := loadDestinations(e.d.Paths)
+	if b, _ := os.ReadFile(e.d.Paths.BackupKnownHosts("box")); string(b) != line || ds[find(ds, "box")].PinnedFingerprint != old {
+		t.Errorf("an edit without a fingerprint lost the pin: %q", b)
+	}
+
+	edit.SFTP.HostKeyFingerprint = fresh
+	if _, err := SetDestination(ctx, e.d, edit); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(e.d.Paths.BackupKnownHosts("box")); err != nil || len(b) != 0 {
+		t.Errorf("known_hosts = %q, %v, want it empty", b, err)
+	}
+	ds, _ = loadDestinations(e.d.Paths)
+	if got := ds[find(ds, "box")]; got.PinnedFingerprint != "" || got.HostKeyAlgorithms != "" || got.SFTP.HostKeyFingerprint != fresh {
+		t.Errorf("state = %+v", got)
+	}
+	after, err := loadSecrets(e.d.Paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []contract.DestinationID{"box", "offsite"} {
+		if before[id].password == "" || before[id].password2 == "" || after[id] != before[id] {
+			t.Errorf("%s: the secrets changed", id)
+		}
+	}
+	if *offsite().S3 != offsiteBefore {
+		t.Errorf("the other destination changed: %+v", offsite().S3)
+	}
+	if now, _ := os.ReadFile(e.d.Paths.BackupSFTPKey("box")); len(key) == 0 || string(now) != string(key) {
+		t.Error("the SFTP key changed")
+	}
+}
+
 // An empty scan is an error, never "no keys": sshd's PerSourcePenalties
 // can refuse repeated scans (Task 1 spike).
 func TestEmptyKeyscanFails(t *testing.T) {

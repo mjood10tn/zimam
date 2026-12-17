@@ -69,9 +69,6 @@ A non-root login on the server, such as `ubuntu`, can't use them. A name you add
 **A database backup with views, triggers, stored routines or events doesn't restore.**
 The restore fails. A restore into a new database leaves nothing behind. A restore over an existing database may leave it partly replaced, so restore into a new name first. See [Backups](guide/backups.md).
 
-**A backup destination can't be edited, and replacing it loses its keys.**
-You can't change a destination's settings or pin a new SFTP host key. The only way is to delete the destination and add it again. That removes its encryption keys, and the panel can't restore the old backups afterwards. First store the keys with **Show keys again**, and for a changed SFTP host key, confirm that the new key is genuine. The steps are under [Delete a destination](guide/backups.md#delete-a-destination).
-
 **The panel's own database can't be restored from the panel.**
 A plan can include the panel's own database, and the backup is made. The panel has no restore for it. Recovering it is manual, over SSH.
 

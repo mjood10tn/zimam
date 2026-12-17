@@ -51,6 +51,31 @@ For **SFTP**, Zimam makes an SSH key for the destination. The row's details say 
 
 A destination can be **Saving**, **Ready**, **Failed** or **Deleting**. A **Failed** one that never got saved shows a **Dismiss** button.
 
+### Edit a destination
+
+Press **Edit** on a ready destination to change where it points, its login or its SFTP host key. The name, the type and the encryption keys stay the same, so every backup stays readable.
+
+1. Change the fields.
+2. For **S3-compatible**, type the **Access key ID** and the **Secret access key** again, even if they haven't changed. The panel does not keep them.
+3. Enter your panel password under **Current password** and press **Save**.
+4. When the job is done, the row shows **Not tested yet**. Press **Test**.
+
+The row shows the old settings until the job succeeds. If the job fails, they stay in use and the row shows the reason. If the row says that the result is unknown, the server may have either the old or the new settings: press **Edit** and save again.
+
+You can't edit a destination while a plan that uses it is running. A run that the server's restart cut short can block it for up to 6 hours. Press **Run now** on that plan to clear it sooner.
+
+**Moving to another place.** If you change the endpoint, bucket or folder of an S3 destination, or the host, user or folder of an SFTP one, the form warns you. The backups made so far stay at the old place. The panel can't restore them from the new one, and retention no longer deletes the old ones. To restore one, change the settings back, or copy the files to the new place yourself: the keys are the same. A run whose backup isn't at the new place leaves the **Runs** table once it is older than **Keep logs for**.
+
+For an SFTP destination, the form still holds the old server's **Host key fingerprint**. When you change the host or port, replace it with the new server's, or empty the field. Otherwise **Test** fails, because it accepts only the old key.
+
+**A changed SFTP host key.** If the SFTP server was reinstalled or got a new key, **Test** and the plans fail until you pin the new one:
+
+1. Make sure the new key is genuine. Ask whoever runs the SFTP server for its host key fingerprint.
+2. Press **Edit**, put it in **Host key fingerprint**, and save.
+3. Press **Test**. It accepts only a key with that fingerprint, and pins it. Until a test passes, the plans that use the destination fail.
+
+An empty **Host key fingerprint** keeps the key shown in the table while the host and port stay the same. With a new host or port, the first test that passes trusts the key the server shows. The SSH key Zimam made for the destination stays the same.
+
 ### Show the keys again
 
 Press **Show keys again** on a destination, confirm with your panel password, and copy the keys. The panel shows them once more and records the read in the audit log. Press **I have stored them** when done.
@@ -59,12 +84,9 @@ Press **Show keys again** on a destination, confirm with your panel password, an
 
 Press **Delete** on a destination and confirm with your panel password. Zimam removes the destination's settings and keys from the server. The backups already on it stay there.
 
-Deleting a destination loses its encryption keys. A destination you add later gets new keys, and there is no field for the old ones, so the panel can't restore the old backups through it. Only someone who holds the old keys can read them. A destination can't be edited, so this is also the only way to change its settings or to pin a new SFTP host key. To replace a destination safely:
+Deleting a destination loses its encryption keys. A destination you add later gets new keys, and there is no field for the old ones, so the panel can't restore the old backups through it. Only someone who holds the old keys can read them. To change a destination's settings or pin a new SFTP host key, [edit it](#edit-a-destination) instead.
 
-1. Press **Show keys again** on it, confirm with your panel password, and store the keys somewhere off the server.
-2. For a changed SFTP host key, make sure the new key is genuine. Ask whoever runs the SFTP server for its host key fingerprint, and give it in **Host key fingerprint** when you add the destination again.
-3. A destination that a plan uses can't be deleted. Delete those plans, or edit each one to use another destination.
-4. Delete the destination, add it again, and create the plans again.
+Before you delete one, press **Show keys again** on it and store the keys somewhere off the server. A destination that a plan uses can't be deleted. Delete those plans, or edit each one to use another destination.
 
 ### Create a plan
 
@@ -193,7 +215,7 @@ See also [Limits](../reference/limits.md) and [Paths](../reference/paths.md).
 ## What to do when it fails
 
 **Test fails.**
-The row's details show the error. Check the endpoint, region, bucket and keys for S3. For SFTP, check the host and port, the user, and that the public key is in the login's `authorized_keys`. If the SFTP server's host key changed, **Test** fails on purpose, to guard against a server in the middle. This version of the panel cannot edit a destination, so it has no button to pin a new key. Replacing a destination loses its keys: read [Delete a destination](#delete-a-destination) first.
+The row's details show the error. Check the endpoint, region, bucket and keys for S3. For SFTP, check the host and port, the user, and that the public key is in the login's `authorized_keys`. If the SFTP server's host key changed, **Test** fails on purpose, to guard against a server in the middle. If the new key is genuine, pin it with **Edit**: see [Edit a destination](#edit-a-destination).
 
 **A destination shows Failed.**
 The save did not finish, and nothing was left on the server. Press **Dismiss** and add it again.

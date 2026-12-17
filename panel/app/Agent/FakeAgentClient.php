@@ -105,7 +105,7 @@ final class FakeAgentClient implements AgentClient
     /** How many deploys took the branch's head: each gets its own commit. */
     private int $heads = 0;
 
-    /** @var array<string, array{type: string, password: string, salt: string, fingerprint: ?string}> each backup destination, as succeeded backup.destination jobs left it */
+    /** @var array<string, array{type: string, password: string, salt: string, fingerprint: ?string, server?: ?string}> each backup destination, as succeeded backup.destination jobs left it */
     private array $destinations = [];
 
     /** @var array<string, array<string, mixed>> each backup plan's params, as succeeded backup.plan jobs left them */
@@ -971,7 +971,7 @@ final class FakeAgentClient implements AgentClient
             'node.install' => $this->systemStatus['node'] = ['installed' => true, 'major' => $params['major'], 'version' => $result['version'] ?? $params['major'].'.1.0'] + $this->systemStatus['node'],
             'node.uninstall' => $this->systemStatus['node'] = ['installed' => false, 'available' => $this->systemStatus['node']['available']],
             'cache.user' => $this->cacheUser($params['site']),
-            'backup.destination' => $this->destinations[$params['id']] ??= ['type' => $params['type'], 'password' => $params['encryption_password'], 'salt' => $params['encryption_salt'], 'fingerprint' => $params['sftp']['host_key_fingerprint'] ?? null],
+            'backup.destination' => $this->saveDestination($params),
             'backup.destination.delete' => $this->destinations = array_diff_key($this->destinations, [$params['id'] => true]),
             'backup.destination.test' => $this->destinations[$params['id']]['fingerprint'] = $result['host_key_fingerprint'] ?? null,
             'backup.plan' => $this->plans[$params['id']] = $params,
@@ -1010,6 +1010,26 @@ final class FakeAgentClient implements AgentClient
             'backup.plan.delete', 'backup.run', 'backup.restore' => isset($this->plans[$params['plan']]) ? null : throw new AgentNotFound("No backup plan {$params['plan']}."),
             default => null,
         };
+    }
+
+    /**
+     * An edit keeps the keys it has. Its pinned fingerprint stays while the
+     * host and port are unchanged and the edit names none or the same one, as
+     * the agent's SetDestination does; otherwise it takes the one given.
+     *
+     * @param  array<string, mixed>  $params
+     * @return array<string, mixed>
+     */
+    private function saveDestination(array $params): array
+    {
+        $old = $this->destinations[$params['id']] ?? null;
+        $sftp = $params['sftp'] ?? null;
+        $server = $sftp ? $sftp['host'].':'.$sftp['port'] : null;
+        $given = ($sftp['host_key_fingerprint'] ?? '') ?: null;
+        $keeps = $old !== null && $server !== null && ($old['server'] ?? null) === $server && ($given === null || $given === $old['fingerprint']);
+
+        return $this->destinations[$params['id']] = ['fingerprint' => $keeps ? $old['fingerprint'] : $given, 'server' => $server]
+            + ($old ?? ['type' => $params['type'], 'password' => $params['encryption_password'], 'salt' => $params['encryption_salt']]);
     }
 
     /** @return array{id: string, encryption_password: string, encryption_salt: string} backup.destination.keys' data */

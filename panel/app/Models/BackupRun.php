@@ -34,6 +34,9 @@ class BackupRun extends Model
     /** The panel's own database part, which the agent doesn't restore (OQ8). */
     public const PANEL_PART = 'panel';
 
+    /** The longest a run may take: TimeoutStartSec of its timer's service, and backup.run's limit. */
+    public const MAX_HOURS = 6;
+
     /** The tail of a run's log the panel shows. */
     public const LOG_BYTES = 64 * 1024;
 
