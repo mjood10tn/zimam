@@ -8,8 +8,8 @@ Accepted security trade-offs, such as sites sharing one Valkey, are on the [secu
 
 ### Install and upgrades
 
-**The upgrade from v0.7.x to v0.8.0 can show as failed although it worked.**
-The panel of the old release may record the upgrade as failed if it asks for the job's status while the agent restarts. Wait a few minutes, then run `sudo cat /var/lib/zimam/release.json`. If `installed` says 0.8.0 and there is no `pending`, the upgrade worked. If `pending` is there, it is still running or was interrupted, so don't start another one yet. Upgrades from v0.8.0 on don't have this problem.
+**The upgrade from v0.7.x to v0.8.1 can show as failed although it worked.**
+The panel of the old release may record the upgrade as failed if it asks for the job's status while the agent restarts. Wait a few minutes, then run `sudo cat /var/lib/zimam/release.json`. If `installed` says 0.8.1 and there is no `pending`, the upgrade worked. If `pending` is there, it is still running or was interrupted, so don't start another one yet. Upgrades from v0.8.0 on don't have this problem.
 
 **An upgrade you start over SSH isn't in the panel's history.**
 **History** on the Updates page lists upgrades started from the panel and automatic patches only. After `zimam-agent upgrade`, check the result with `zimam-agent version`, or open **Logs** and read the **Zimam audit log**, where the upgrade is written as `cli:root`. See [Upgrades](guide/upgrades.md).
@@ -88,4 +88,4 @@ The end-to-end suite runs on Hetzner Cloud servers, amd64 and arm64. The upgrade
 - A question or an idea: use [Discussions](https://github.com/mjood10tn/zimam/discussions).
 - A security problem: don't open a public issue. Follow the [security policy](../SECURITY.md).
 
-Last checked against v0.8.0.
+Last checked against v0.8.1.

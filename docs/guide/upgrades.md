@@ -94,10 +94,10 @@ A window may run past midnight. A busy server or a failed channel refresh leaves
 Run it as root:
 
 ```bash
-sudo zimam-agent upgrade 0.8.0
+sudo zimam-agent upgrade 0.8.1
 ```
 
-It takes one argument, a version such as `0.8.0` with no `v`. It prints its progress to standard error and, when it finishes, `Zimam <version> is installed (was <version>).` It is audited as `cli:root`. See [Command line](../reference/cli.md).
+It takes one argument, a version such as `0.8.1` with no `v`. It prints its progress to standard error and, when it finishes, `Zimam <version> is installed (was <version>).` It is audited as `cli:root`. See [Command line](../reference/cli.md).
 
 ### Roll back one step
 
@@ -171,7 +171,7 @@ The Updates page, automatic patches and `zimam-agent upgrade` apply all of these
 
 ## What to do when it fails
 
-**The page shows "The move to <version> failed; the previous version is back".** The server is back on the old release. Open the job under **Jobs** and read its log. The error names the step that failed, such as `upgrade step health: ...`. After an upgrade from v0.7.x to v0.8.0, the page can show this although the upgrade worked. Wait a few minutes, then run `sudo cat /var/lib/zimam/release.json`. If `installed` says 0.8.0 and there is no `pending`, the upgrade worked. If `pending` is there, it is still running or was interrupted, so don't start another one yet.
+**The page shows "The move to <version> failed; the previous version is back".** The server is back on the old release. Open the job under **Jobs** and read its log. The error names the step that failed, such as `upgrade step health: ...`. After an upgrade from v0.7.x to v0.8.1, the page can show this although the upgrade worked. Wait a few minutes, then run `sudo cat /var/lib/zimam/release.json`. If `installed` says 0.8.1 and there is no `pending`, the upgrade worked. If `pending` is there, it is still running or was interrupted, so don't start another one yet.
 
 **"release <version> is already installed" or "is older than the installed".** Pick a newer release.
 
@@ -189,4 +189,4 @@ The Updates page, automatic patches and `zimam-agent upgrade` apply all of these
 
 **You can't reach the panel after an upgrade.** Over SSH, run `sudo zimam-agent rollback`, or `sudo zimam-agent bootstrap --repair`. See [Recovery](recovery.md) and [Troubleshooting](troubleshooting.md).
 
-Last checked against v0.8.0.
+Last checked against v0.8.1.

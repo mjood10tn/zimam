@@ -100,4 +100,4 @@ See [Limits](../reference/limits.md).
 - **A site's switch didn't finish.** Read the job's log, then switch the site to the same version again. If the new pool or the Nginx change failed, the site still runs its old version. If only the old pool couldn't be removed, the site already runs the new version.
 - **The sury repository can't be reached.** The server must reach `packages.sury.org` over HTTPS. Check DNS, the outgoing firewall and any proxy.
 
-Last checked against v0.8.0.
+Last checked against v0.8.1.

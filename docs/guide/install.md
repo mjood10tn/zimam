@@ -204,4 +204,4 @@ When bootstrap stops, it prints the step that failed and what to check:
 
 More: [Troubleshooting](troubleshooting.md), [Command line](../reference/cli.md).
 
-Last checked against v0.8.0.
+Last checked against v0.8.1.
