@@ -138,7 +138,7 @@ The upgrade re-renders every site's config files, because the site templates cha
 - HSTS and the password-protection login are served over HTTPS only. A password-protected site with a certificate also redirects HTTP to HTTPS.
 - A site's `security.conf` is `0640` with owner `root` and group `www-data`.
 
-A site whose new files fail their test keeps its old files and tries again at the next repair.
+A site whose new files fail their test keeps its old files and tries again at the next repair. The audit entry of the `site-templates` step then starts with `error:internal` and names the site, although the upgrade itself succeeds.
 
 ## Limits and defaults
 

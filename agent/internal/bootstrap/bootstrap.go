@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"strings"
 	"time"
 
 	"github.com/mjood10tn/zimam/agent/contract"
@@ -95,6 +96,9 @@ type run struct {
 	sha      string // the manifest's SHA-256, for release.json
 	link     string
 	fresh    bool // no agent.json when this run started: a new install
+	// notRendered are the sites site-templates left on their old files. They
+	// don't fail the run, but the step's audit entry names them.
+	notRendered []string
 }
 
 // StepNames lists the steps in the order they run, §4's.
@@ -145,6 +149,9 @@ func (b *Bootstrap) Run(ctx context.Context, o Options) (string, error) {
 		outcome := "ok"
 		if err != nil {
 			outcome = "error:" + string(contract.ErrInternal)
+		} else if s.Name == "site-templates" && len(r.notRendered) > 0 {
+			// The one outcome with a detail after the code: which sites stayed on their old files.
+			outcome = "error:" + string(contract.ErrInternal) + ": not re-rendered: " + strings.Join(r.notRendered, ", ")
 		}
 		if aerr := r.audit(s.Name, outcome, start); aerr != nil && err == nil {
 			err = aerr

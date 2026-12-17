@@ -31,7 +31,8 @@ func (r *run) siteTemplatesDone(context.Context) (bool, error) {
 
 // siteTemplatesApply re-renders each site below the security version. A
 // site whose new files fail their test keeps its old ones and its version,
-// and the next repair tries again: one site can't fail an upgrade.
+// and the next repair tries again: one site can't fail an upgrade. The step's
+// audit entry names it.
 func (r *run) siteTemplatesApply(ctx context.Context) error {
 	all, err := sites.All(r.Deps.Paths)
 	if err != nil {
@@ -43,6 +44,7 @@ func (r *run) siteTemplatesApply(ctx context.Context) error {
 		}
 		if err := sites.Rerender(ctx, r.deps(), st.Name); err != nil {
 			r.Deps.Logf("Re-rendering %s failed, so it keeps its files and template version %d until the next repair: %v", st.Name, st.TemplateVersion, err)
+			r.notRendered = append(r.notRendered, string(st.Name))
 		}
 	}
 	return nil
