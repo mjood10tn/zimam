@@ -47,9 +47,6 @@ Once installed, they stay. Removing them is manual, over SSH.
 **A worker shows "failed, systemd stopped restarting it".**
 systemd stops restarting a process that starts more than 10 times in 10 minutes. A clean exit counts as a start. A custom command that ends faster than about once a minute reaches the limit. Fix the command, then press **Restart** on the worker. See [Queue workers](guide/workers.md).
 
-**A new Laravel queue worker fails with its default connection.**
-The form fills in **Connection** with `default`. A standard Laravel app has no connection with that name, so the worker stops with "The [default] queue connection has not been configured." Set **Connection** to the one your app uses, such as `database` or `redis`. See [Queue workers](guide/workers.md).
-
 **Laravel Reverb starts but isn't supported.**
 Zimam has no WebSocket proxy yet.
 

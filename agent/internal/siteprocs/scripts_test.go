@@ -144,6 +144,12 @@ func TestQueueWorkArgv(t *testing.T) {
 	}
 	// Nothing set: only the defaults the agent applies.
 	bare := contract.WorkerSpec{ID: "q", Kind: contract.WorkerLaravelQueue, Processes: 1}
+	want = []string{"php", "artisan", "queue:work", "--memory=460"}
+	if got := workerScript(bare).Argv; !slices.Equal(got, want) {
+		t.Errorf("argv = %q, want %q", got, want)
+	}
+	// A literal "default" (what v0.8.0 saved) is a connection of that name.
+	bare.Connection = "default"
 	want = []string{"php", "artisan", "queue:work", "default", "--memory=460"}
 	if got := workerScript(bare).Argv; !slices.Equal(got, want) {
 		t.Errorf("argv = %q, want %q", got, want)

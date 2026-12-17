@@ -210,10 +210,8 @@ class WorkersTab extends Component implements HasActions, HasSchemas, HasTable
                 TextInput::make('connection')
                     ->label(__('zimam.workers.fields.connection'))
                     ->helperText(__('zimam.workers.fields.connection_help'))
-                    ->required()
                     ->regex(SiteWorker::CONNECTION_PATTERN)
                     ->validationMessages(['regex' => __('zimam.workers.validation.connection')])
-                    ->default(SiteWorker::DEFAULT_CONNECTION)
                     ->visible($queue),
                 TextInput::make('queues')
                     ->label(__('zimam.workers.fields.queues'))
@@ -292,7 +290,7 @@ class WorkersTab extends Component implements HasActions, HasSchemas, HasTable
             'kind' => $data['kind'],
             'processes' => (int) $data['processes'],
             'memory_mb' => (int) $data['memory_mb'],
-            'connection' => $queue ? $data['connection'] : null,
+            'connection' => $queue && filled($data['connection'] ?? null) ? $data['connection'] : null,
             'queues' => $queue ? SiteWorker::queueList($data['queues'] ?? null) : null,
             'command' => $queue ? null : $data['command'],
         ];
@@ -366,7 +364,7 @@ class WorkersTab extends Component implements HasActions, HasSchemas, HasTable
         $queues = $worker->queues ?? [];
 
         return __('zimam.workers.summary.laravel-queue', [
-            'connection' => $worker->connection ?? SiteWorker::DEFAULT_CONNECTION,
+            'connection' => $worker->connection ?? __('zimam.workers.summary.default_connection'),
             'queues' => $queues === [] ? __('zimam.workers.summary.default_queue') : implode(', ', $queues),
         ]);
     }

@@ -48,15 +48,14 @@ var (
 )
 
 const (
-	maxWorkers             = 10
-	maxWorkerProcesses     = 10
-	maxWorkerQueues        = 10
-	minWorkerMemoryMB      = 64
-	maxWorkerMemoryMB      = 4096
-	maxOwnerCommandBytes   = 4096
-	minMaxTime             = 60 // a max_time other than 0 (ruling R5)
-	DefaultWorkerMemoryMB  = WorkerMemoryMB(512)
-	DefaultQueueConnection = QueueConnection("default")
+	maxWorkers            = 10
+	maxWorkerProcesses    = 10
+	maxWorkerQueues       = 10
+	minWorkerMemoryMB     = 64
+	maxWorkerMemoryMB     = 4096
+	maxOwnerCommandBytes  = 4096
+	minMaxTime            = 60 // a max_time other than 0 (ruling R5)
+	DefaultWorkerMemoryMB = WorkerMemoryMB(512)
 	// MaxWorkerProcesses is the most processes a worker has; the agent
 	// stops @1..@10 of a worker it removes, whatever its state said.
 	MaxWorkerProcesses = maxWorkerProcesses
@@ -168,8 +167,8 @@ func (WorkerKind) JSONSchema() Schema { return Schema{"type": "string", "enum": 
 // the site user. A laravel-queue worker takes the queue options, and the
 // agent builds its artisan command line; a custom worker takes a Command,
 // and no queue option. Without MemoryMB the limit is DefaultWorkerMemoryMB,
-// without Connection DefaultQueueConnection. A nil option leaves artisan's
-// own default (0 is a value: no timeout, no sleep).
+// without Connection the app's own QUEUE_CONNECTION. A nil option leaves
+// artisan's own default (0 is a value: no timeout, no sleep).
 type WorkerSpec struct {
 	ID         WorkerID        `json:"id"`
 	Kind       WorkerKind      `json:"kind"`
@@ -191,14 +190,6 @@ func (w WorkerSpec) Memory() WorkerMemoryMB {
 		return DefaultWorkerMemoryMB
 	}
 	return w.MemoryMB
-}
-
-// ConnectionName is the connection with the default applied.
-func (w WorkerSpec) ConnectionName() QueueConnection {
-	if w.Connection == "" {
-		return DefaultQueueConnection
-	}
-	return w.Connection
 }
 
 func (w WorkerSpec) Validate() error { return fieldsError(w.check(true)) }

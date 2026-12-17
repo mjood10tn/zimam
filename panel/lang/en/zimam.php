@@ -472,6 +472,7 @@ return [
         'summary' => [
             'laravel-queue' => 'Laravel queue · :connection · :queues',
             'default_queue' => 'default queue',
+            'default_connection' => 'the app’s default connection',
             'custom' => 'Custom · :command',
         ],
         'processes_value' => '{1} 1 process, :memory MiB|[2,*] :count processes, :memory MiB each',
@@ -526,7 +527,7 @@ return [
             'memory_mb' => 'Memory per process (MiB)',
             'memory_mb_help' => '64 to 4096. A process over it is stopped and started again.',
             'connection' => 'Connection',
-            'connection_help' => 'A connection in the site’s config/queue.php.',
+            'connection_help' => 'Leave empty to use the app’s QUEUE_CONNECTION.',
             'queues' => 'Queues',
             'queues_help' => 'Comma-separated, highest priority first. Empty: the connection’s own queue.',
             'tries' => 'Tries',

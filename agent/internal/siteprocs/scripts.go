@@ -177,7 +177,12 @@ func workerScript(w contract.WorkerSpec) templates.WorkerScript {
 	if w.Kind == contract.WorkerCustom {
 		return templates.WorkerScript{Command: w.Command}
 	}
-	argv := []string{"php", "artisan", "queue:work", string(w.ConnectionName())}
+	argv := []string{"php", "artisan", "queue:work"}
+	// No connection: artisan uses the app's QUEUE_CONNECTION. A literal
+	// "default" (saved by v0.8.0) stays a connection of that name.
+	if w.Connection != "" {
+		argv = append(argv, string(w.Connection))
+	}
 	if len(w.Queues) > 0 {
 		qs := make([]string, len(w.Queues))
 		for i, q := range w.Queues {

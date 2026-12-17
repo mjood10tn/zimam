@@ -68,10 +68,7 @@ job() {
 	local id status
 	id=$(submit "$1" "$2") || die "FAIL $1 wasn't accepted"
 	status=$(job_end "$id" 600)
-	[[ $status == succeeded* ]] || {
-		job_log "$id"
-		die "FAIL $1 ended $status"
-	}
+	job_ok "$status" "$id" "FAIL $1 ended $status"
 }
 
 # until_true <seconds> <command...> retries the command every 2 seconds.
@@ -220,7 +217,7 @@ done
 in_c systemctl is-enabled --quiet "zimam-site-$site.target" || die "FAIL zimam-site-$site.target isn't enabled"
 script_mode=$(in_c stat -c '%U %a' "$home/.zimam/workers/$worker.sh")
 [[ $script_mode == "$user 700" ]] || die "FAIL the worker's script is $script_mode"
-in_c grep -qx "exec 'php' 'artisan' 'queue:work' 'default' '--memory=460'" "$home/.zimam/workers/$worker.sh" ||
+in_c grep -qx "exec 'php' 'artisan' 'queue:work' '--memory=460'" "$home/.zimam/workers/$worker.sh" ||
 	die "FAIL the worker's script runs: $(in_c tail -n 1 "$home/.zimam/workers/$worker.sh")"
 [[ $(state_workers) == 1 ]] || die "FAIL the site's state lists $(state_workers) workers"
 pass "worker $worker: 2 processes active as $user ($(pids)), its unit and target in $units, its script $user 0700 runs queue:work"

@@ -90,10 +90,10 @@ Each jail has its own settings. The ban and find times are shown in minutes.
 | Releases kept | 1 to 20 | 5 |
 | Queue worker processes | 1 to 10 | 1 |
 | Queue worker memory | 64 to 4096 MB | 512 |
-| Queue connection | 1 to 32 characters: lowercase letters, digits, `_` and `-` | `default` |
+| Queue connection | 1 to 32 characters: lowercase letters, digits, `_` and `-` | empty: the app's own `QUEUE_CONNECTION` |
 | Backup plan: backups to keep | 1 to 365 | 7 |
 
-A standard Laravel app has no queue connection named `default`. Change it to the one your app uses. See [Queue workers](../guide/workers.md).
+Leave the connection empty to use the one in the app's `.env` (`QUEUE_CONNECTION`), or name a connection from its `config/queue.php`, such as `database` or `redis`. A worker saved with `default` by Zimam 0.8.0 keeps it: clear the field and save to fix it. See [Queue workers](../guide/workers.md).
 
 The [limits page](limits.md) lists the other bounds, and [Agent commands](commands.md) lists the schema rules for each command (the agent also applies checks a schema cannot express, such as the ban on SSH ports 80 and 443).
 

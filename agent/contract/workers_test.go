@@ -88,15 +88,15 @@ func TestWorkerSpecRules(t *testing.T) {
 
 func TestWorkerSpecDefaults(t *testing.T) {
 	w := laravel()
-	if w.Memory() != DefaultWorkerMemoryMB || w.ConnectionName() != DefaultQueueConnection {
-		t.Errorf("defaults: memory %d, connection %q", w.Memory(), w.ConnectionName())
+	if w.Memory() != DefaultWorkerMemoryMB {
+		t.Errorf("default memory %d", w.Memory())
 	}
-	w.MemoryMB, w.Connection = 256, "redis"
-	if w.Memory() != 256 || w.ConnectionName() != "redis" {
-		t.Error("explicit values lost")
+	w.MemoryMB = 256
+	if w.Memory() != 256 {
+		t.Error("explicit value lost")
 	}
-	if DefaultWorkerMemoryMB != 512 || DefaultQueueConnection != "default" {
-		t.Error("defaults are 512 and default")
+	if DefaultWorkerMemoryMB != 512 {
+		t.Error("default is 512")
 	}
 }
 

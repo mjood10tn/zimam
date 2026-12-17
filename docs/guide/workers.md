@@ -24,7 +24,7 @@ Open the site, then its **Workers** tab.
    - **Processes**: how many copies run side by side.
    - **Memory per process (MiB)**: a process over it is stopped and started again.
 3. For a **Laravel queue**, set also:
-   - **Connection**: a connection from the site's `config/queue.php`, such as `database` or `redis`. The form starts with `default`, which a standard Laravel app doesn't have. Change it to the connection your app uses (`QUEUE_CONNECTION` in its `.env`).
+   - **Connection**: a connection from the site's `config/queue.php`, such as `database` or `redis`. Leave it empty to use the app's `QUEUE_CONNECTION` (in its `.env`). A worker saved with `default` by Zimam 0.8.0 keeps it: clear the field and save to fix it.
    - **Queues**: comma-separated, highest priority first. Leave it empty to use the connection's own queue.
    - **Tries**, **Timeout (seconds)**, **Sleep when idle (seconds)**, **Restart after (seconds)** and **Backoff (seconds)**. Leave a field empty to keep Laravel's default.
 4. For a **Custom command**, set the **Command**. It is one line, and it runs as the site user from `~/site/current`. For example `php artisan horizon`.
@@ -72,7 +72,7 @@ The unit runs as the user and group `s_<site>`. It sets:
 
 The start script loads `site.env.sh` (which puts the site's PHP version first on `PATH`), changes into `~/site/current`, and runs the command.
 
-For a Laravel queue the command is `php artisan queue:work <connection>`. Zimam adds `--queue=`, `--tries=`, `--timeout=`, `--sleep=`, `--max-time=` and `--backoff=` for each field you filled in. It always adds `--memory=` set to 90% of the process's memory limit, so Laravel stops between jobs before systemd has to kill the process in the middle of one.
+For a Laravel queue the command is `php artisan queue:work`, followed by the connection if you set one. Zimam adds `--queue=`, `--tries=`, `--timeout=`, `--sleep=`, `--max-time=` and `--backoff=` for each field you filled in. It always adds `--memory=` set to 90% of the process's memory limit, so Laravel stops between jobs before systemd has to kill the process in the middle of one.
 
 Before Zimam keeps a changed unit, it checks it with `systemd-analyze verify`. If the check fails, the old files come back. Then Zimam reloads systemd, restarts the processes whose unit or script changed, and starts the others.
 
@@ -95,7 +95,7 @@ See also [Limits](../reference/limits.md).
 | **Name** | 1 to 16 lowercase letters, digits and hyphens, starting with a letter | |
 | **Processes** | 1 to 10 | 1 |
 | **Memory per process (MiB)** | 64 to 4096 | 512 |
-| **Connection** | 1 to 32 lowercase letters, digits, underscores and hyphens | `default` |
+| **Connection** | 1 to 32 lowercase letters, digits, underscores and hyphens | the app's `QUEUE_CONNECTION` |
 | **Queues** | at most 10; each 1 to 64 letters, digits, dots, colons, underscores and hyphens | the connection's queue |
 | **Tries** | 1 to 100 | Laravel's |
 | **Timeout (seconds)** | 0 to 86400. 0 is no limit. | Laravel's (60) |
@@ -119,7 +119,7 @@ It keeps stopping. Read the site's **Queue workers journal** under **Logs**. Com
 Fix the cause, then press **Restart** on the worker. Zimam clears the failed state before it restarts the process.
 
 **The journal says "The [default] queue connection has not been configured."**
-Press **Edit** on the worker and set **Connection** to one from the site's `config/queue.php`, such as `database` or `redis`.
+Zimam 0.8.0 filled in `default` for new workers. Press **Edit** on the worker, clear **Connection** and save to use the app's `QUEUE_CONNECTION`, or set it to one from the site's `config/queue.php`, such as `database` or `redis`.
 
 **Monitoring warns about a crash-looping worker.**
 The warning thresholds are in [Monitoring](monitoring.md#warnings). The **Crash-looping workers** notification event reports it: see [Notifications](notifications.md).
