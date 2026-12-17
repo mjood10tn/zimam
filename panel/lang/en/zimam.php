@@ -1354,7 +1354,7 @@ return [
             'empty' => 'No run yet',
             'log' => 'Log',
             'log_heading' => 'Log of :plan, :backup',
-            'no_log' => 'This run has no log on the server.',
+            'no_log' => 'This run’s log is no longer on the server. The Keep logs for setting decides how long logs are kept.',
             'columns' => [
                 'plan' => 'Plan',
                 'status' => 'Status',
@@ -1364,6 +1364,7 @@ return [
             'trigger' => [
                 'timer' => 'On schedule',
                 'panel' => 'Started here',
+                'unknown' => 'Found on the destination',
             ],
             'status' => [
                 'running' => 'Running',

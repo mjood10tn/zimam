@@ -84,7 +84,7 @@ Press **Run now** to start a run at once. **Edit** changes a plan. **Delete** as
 
 ### Read the runs
 
-The **Runs** table shows each run's **Plan**, **Status**, **Size** and **Started** time. The status is **Running**, **Succeeded** or **Failed**. A run says whether it was started **On schedule** or **Started here**. Press **Log** to read the end of the run's log.
+The **Runs** table shows each run's **Plan**, **Status**, **Size** and **Started** time. The status is **Running**, **Succeeded** or **Failed**. A run says whether it was started **On schedule** or **Started here**, or that the backup was **Found on the destination** (it has no run record). Press **Log** to read the end of the run's log.
 
 ### Restore
 
@@ -144,7 +144,9 @@ After a successful run, Zimam deletes the backups the plan no longer keeps. It k
 
 Days, weeks (ISO weeks) and months are in UTC. Zimam also deletes incomplete backups older than a day. If pruning fails, the backup is still whole, the error is only logged, and the next run tries again.
 
-The **Runs** table and the run logs follow **Keep logs for** under **Settings** (14 days by default), not the plan. When a run is older than that, its row goes, and the panel can't restore that backup any more, even if it is still on the destination. If your plan keeps older backups, set **Keep logs for** to at least the age in days of the oldest one (365 at most). A row that is already gone doesn't come back.
+A backup stays in the **Runs** table, and can be restored, for as long as it exists on the destination. Once a day, at 04:30 UTC, Zimam reads each plan's backups from its destination. A run whose backup is gone, and which is older than **Keep logs for** under **Settings** (14 days by default), is removed from the table. If the destination answers with no backups at all, Zimam removes nothing, so if you empty a destination yourself, the old rows stay until the next successful run. A backup on the destination that has no row is added, with the trigger **Found on the destination**. If Zimam can't read a plan's list that day, it changes nothing for that plan and tries again the next day. Failed runs are removed after **Keep logs for**.
+
+The run log files follow **Keep logs for** too. A run older than that shows that its log is gone, and you can still restore it. The first daily read after an upgrade from 0.8.0 or earlier runs at the next 04:30 UTC, and brings back the rows that were removed before. Only a backup older than a day is added this way. A younger one gets its row from the normal sync.
 
 When you delete a site, it is removed from the plans, and its backups stay. When you delete a database, it is removed from the plans.
 

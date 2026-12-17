@@ -8,7 +8,7 @@ The main settings you can change in the panel, with their ranges and defaults. T
 
 | Setting | Range | Default | Notes |
 | --- | --- | --- | --- |
-| Keep logs for | 1 to 365 days | 14 | Sent to the agent, which applies it to Zimam's logs. It also sets how long backup runs stay. A backup whose run is gone can't be restored from the panel. See [Backups](../guide/backups.md#retention). |
+| Keep logs for | 1 to 365 days | 14 | Sent to the agent, which applies it to Zimam's logs. It also sets how long a failed backup run stays and how long the log of a backup run stays. A backup that exists on its destination stays in the Runs table whatever its age. See [Backups](../guide/backups.md#retention). |
 | Keep the audit log for | 1 to 3650 days | 365 | The audit log has its own retention. |
 | Logs per site, at most | 1 to 100 GiB | 5 GiB | The most one site's logs may take. |
 | Time zone | Any time zone the server's PHP knows | UTC | Changes only how the panel shows times. The panel keeps storing UTC. |
