@@ -19,12 +19,15 @@ Skip this if you use only Telegram, Slack or Discord.
 1. Press **Email server**.
 2. Fill in:
    - **Host** and **Port**.
-   - **Security**: **STARTTLS (usually port 587)** or **TLS (usually port 465)**.
+   - **Security**:
+     - **STARTTLS (required)**, usually with port 587. If the server doesn't offer STARTTLS, nothing is sent.
+     - **TLS**, usually with port 465.
+     - **None (private network relay only)**. The mail is not encrypted on its way to the server. It is accepted only for a host on a private network, without a username or password.
    - **Username** and **Password**, if the server needs a login.
    - **From address**.
 3. Press **Submit**.
 
-To change the email server later, open it again. Leave **Password** empty to keep the saved one.
+To change the email server later, open it again. Leave **Password** empty to keep the saved one. If you choose **None**, clear **Username**; the saved password is deleted.
 
 A private address, such as a relay on your own network, is fine. A link-local address is refused.
 
@@ -41,7 +44,7 @@ A private address, such as a relay on your own network, is fine. A link-local ad
 5. Leave **On** switched on. Switch it off to keep the channel but stop messages.
 6. Press **Add channel**, then **Send test** on its row.
 
-The table shows each channel's **Name**, **Events** and **State** (**On** or **Off**). If the last send failed, the state also shows "Last send failed:" and the reason. On an email channel it stays until you press **Send test**, even if later emails arrive.
+The table shows each channel's **Name**, **Events** and **State** (**On** or **Off**). If the last send failed, the state also shows "Last send failed:" and the reason. The next message that is sent clears it.
 
 ### Test, edit and delete
 
@@ -72,7 +75,7 @@ Notifications change no files on the server, apart from the panel's own database
 
 How a message is sent:
 
-- **Email**: through your SMTP server, with the subject `[Zimam]` and the event's title. The connection gives up after 10 seconds. The host is checked again right before it connects.
+- **Email**: through your SMTP server, with the subject `[Zimam]` and the event's title. The connection gives up after 10 seconds. The host is looked up and checked again before each send, and the panel connects to the address it checked. With STARTTLS and TLS, the server's certificate must be valid for the **Host** you entered.
 - **Telegram**: to Telegram's own API, with the bot token.
 - **Slack** and **Discord**: to the webhook URL. The panel checks the URL's shape when you save it and again before each send. It does not follow redirects. Discord messages ping nobody.
 - A message body is cut at 1500 characters.
@@ -90,7 +93,7 @@ See also [Limits](../reference/limits.md) and [Settings](../reference/settings.m
 | **Webhook URL** | up to 512 characters, and the provider's own address: `https://hooks.slack.com/services/...`, or `https://discord.com/api/webhooks/<number>/<token>` (`discordapp.com` is accepted too) |
 | **Host** | up to 253 characters; an IPv4 or IPv6 link-local address, the self-assigned kind, is refused |
 | **Port** | 1 to 65535. The form starts at 587. |
-| **Security** | STARTTLS or TLS. The form starts at STARTTLS. |
+| **Security** | STARTTLS, TLS or None. The form starts at STARTTLS. None needs a host whose every address is private: the server itself (loopback), an RFC 1918 address, or an IPv6 unique local address. It also needs an empty username and password. |
 
 Defaults and timing:
 
@@ -117,6 +120,18 @@ Press **Email server** and fill it in.
 
 **"This host is a link-local address (*address*), which Zimam never connects to."**
 Use a different SMTP host. Private addresses are fine; link-local ones are not.
+
+**"The mail server doesn't offer STARTTLS, so nothing was sent."**
+Press **Email server** and change **Security**. Choose **TLS** if the server supports it, usually on port 465. For a relay on your private network that has no encryption, choose **None**. Before v0.8.1, STARTTLS sent such mail unencrypted.
+
+**"Security can be None only when the host is on a private network."**
+The host has a public address, or no address. Choose **STARTTLS** or **TLS**.
+
+**"With Security set to None the connection isn't encrypted, so a username or password isn't allowed."**
+Clear **Username** and **Password**, or choose **STARTTLS** or **TLS**.
+
+**"The host *host* has no address. Check its name."**
+The server can't look up the **Host**. Check its spelling and the server's DNS.
 
 **Email fails with a connection or login error.**
 Check the **Host**, **Port** and **Security** pairing (STARTTLS usually goes with 587, TLS with 465), and the **Username** and **Password**. Press **Send test** to see the server's error.

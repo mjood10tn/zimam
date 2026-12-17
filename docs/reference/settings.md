@@ -24,7 +24,7 @@ The SMTP server that email notifications use. It is empty until you set it.
 | --- | --- | --- |
 | Host | Up to 253 characters | None |
 | Port | 1 to 65535 | 587 |
-| Security | `starttls` or `tls` | `starttls` |
+| Security | `starttls`, `tls` or `none`. With `starttls` and `tls`, mail is sent only over TLS. `none` is accepted only for a host on a private network, without a username or password. | `starttls` |
 | Username | Up to 254 characters | None |
 | Password | Up to 254 characters. Kept encrypted. | None |
 | From address | A valid email address, up to 254 characters | None |

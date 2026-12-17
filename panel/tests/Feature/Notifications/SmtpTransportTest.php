@@ -1,0 +1,263 @@
+<?php
+
+namespace Tests\Feature\Notifications;
+
+use App\Filament\Pages\Notifications;
+use App\Models\NotificationChannel;
+use App\Models\User;
+use App\Notifications\PanelEvent;
+use App\Settings\PanelSettings;
+use App\Support\SmtpHost;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\TestWith;
+use RuntimeException;
+use Symfony\Component\Mailer\Exception\TransportException;
+use Symfony\Component\Mailer\Transport\Smtp\EsmtpTransport;
+use Symfony\Component\Process\Process;
+use Tests\TestCase;
+
+/** How the panel connects to the owner's mail server: TLS, the address it uses, and changed settings. */
+final class SmtpTransportTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private ?Process $server = null;
+
+    protected function tearDown(): void
+    {
+        $this->server?->stop(0);
+        parent::tearDown();
+    }
+
+    /** @param array<string, mixed> $smtp */
+    private function smtp(array $smtp): void
+    {
+        app(PanelSettings::class)->setSmtp($smtp + ['host' => '10.0.0.5', 'port' => 587, 'username' => '', 'password' => '', 'from' => 'zimam@example.com']);
+    }
+
+    private function channel(): NotificationChannel
+    {
+        return NotificationChannel::create(['type' => NotificationChannel::EMAIL, 'name' => 'Owner', 'settings' => ['to' => 'owner@example.com'], 'events' => NotificationChannel::EVENTS, 'enabled' => true]);
+    }
+
+    /** The transport the next mail would use. */
+    private function transport(): EsmtpTransport
+    {
+        (new PanelEvent('test', 'Title', 'Body'))->toMail(new NotificationChannel);
+
+        return app('mail.manager')->mailer('zimam-notify')->getSymfonyTransport();
+    }
+
+    /** Names answer from $answers, one list per lookup; the last one stays. @param array<string, list<list<string>>> $answers */
+    private function dns(array $answers): void
+    {
+        $this->app->instance(SmtpHost::class, new class($answers) extends SmtpHost
+        {
+            public function __construct(private array $answers) {}
+
+            public function addresses(string $host): array
+            {
+                if (! isset($this->answers[$host])) {
+                    return parent::addresses($host);
+                }
+
+                return count($this->answers[$host]) > 1 ? array_shift($this->answers[$host]) : $this->answers[$host][0];
+            }
+        });
+    }
+
+    /** Starts a mail server without STARTTLS and returns its port. */
+    private function mailServer(string $mode = ''): int
+    {
+        $this->server = new Process([PHP_BINARY, dirname(__DIR__, 2).'/Support/smtp-server.php', $mode], timeout: 40);
+        $this->server->start();
+        $this->server->waitUntil(fn (string $type, string $output): bool => str_contains($output, "\n"));
+
+        return (int) $this->server->getOutput();
+    }
+
+    public function testStarttlsRequiresTls(): void
+    {
+        $this->smtp(['security' => 'starttls']);
+        $this->assertTrue($this->transport()->isTlsRequired());
+
+        // Older settings may lack the key.
+        $this->smtp([]);
+        $this->assertTrue($this->transport()->isTlsRequired());
+    }
+
+    public function testStarttlsSendFailsInClear(): void
+    {
+        $this->smtp(['host' => '127.0.0.1', 'port' => $this->mailServer(), 'security' => 'starttls', 'username' => 'zimam', 'password' => 'smtpSECRET']);
+
+        $this->actingAs(User::factory()->create());
+        Livewire::test(Notifications::class)
+            ->callTableAction('test', $channel = $this->channel())
+            ->assertNotified(__('zimam.notify.test.failed'));
+
+        $this->server->wait();
+        $this->assertStringContainsString('EHLO', $this->server->getOutput());
+        $this->assertDoesNotMatchRegularExpression('/^(AUTH|MAIL)/m', $this->server->getOutput());
+        $this->assertSame(__('zimam.notify.smtp.no_starttls'), $channel->refresh()->last_error);
+    }
+
+    public function testRefusedEhloShowsTheServersAnswer(): void
+    {
+        $this->smtp(['host' => '127.0.0.1', 'port' => $this->mailServer('refuse-ehlo'), 'security' => 'starttls']);
+
+        try {
+            $this->transport()->start();
+            $this->fail('Started without EHLO');
+        } catch (TransportException $e) {
+            $reason = PanelEvent::reason($e);
+        }
+
+        $this->assertStringContainsString('502', $reason);
+        $this->assertNotSame(__('zimam.notify.smtp.no_starttls'), $reason);
+    }
+
+    public function testTlsUsesSmtps(): void
+    {
+        $this->smtp(['security' => 'tls', 'port' => 2465]);
+
+        $this->assertTrue($this->transport()->getStream()->isTLS());
+    }
+
+    public function testNoneIsPrivateOnly(): void
+    {
+        $this->dns(['smtp.example.com' => [['203.0.113.9']], 'relay.example.com' => [['10.0.0.5']]]);
+        $this->actingAs(User::factory()->create());
+        $none = ['port' => 25, 'security' => 'none', 'from' => 'zimam@example.com'];
+
+        foreach ([['host' => 'smtp.example.com'], ['host' => '10.0.0.5', 'username' => 'zimam'], ['host' => '10.0.0.5', 'password' => 'x']] as $refused) {
+            Livewire::test(Notifications::class)->callAction('smtp', $refused + $none)->assertHasActionErrors(['security']);
+        }
+        $this->assertSame([], app(PanelSettings::class)->smtp());
+
+        // The form can't show or empty a saved password, so a switch to "none" drops it.
+        $this->smtp(['security' => 'starttls', 'username' => 'zimam', 'password' => 'smtpSECRET']);
+        Livewire::test(Notifications::class)->callAction('smtp', ['host' => 'relay.example.com', 'username' => ''] + $none)->assertHasNoActionErrors();
+        $this->assertSame('', app(PanelSettings::class)->smtp()['password']);
+        $this->assertFalse($this->transport()->isAutoTls());
+        $this->assertFalse($this->transport()->getStream()->isTLS());
+
+        // Saved as private, public now; or saved with a login.
+        $this->dns(['relay.example.com' => [['203.0.113.9']]]);
+        foreach ([['host' => 'relay.example.com'], ['username' => 'zimam'], ['password' => 'x']] as $saved) {
+            $this->smtp($saved + ['security' => 'none']);
+            try {
+                $this->transport();
+                $this->fail('Would send without TLS: '.json_encode($saved));
+            } catch (RuntimeException) {
+            }
+        }
+    }
+
+    public function testConnectsToTheCheckedAddress(): void
+    {
+        $this->dns(['smtp.example.com' => [['203.0.113.9'], ['169.254.169.254']]]);
+        $this->smtp(['host' => 'smtp.example.com', 'security' => 'starttls']);
+
+        $stream = $this->transport()->getStream();
+
+        $this->assertSame('203.0.113.9', $stream->getHost());
+        $this->assertSame(['peer_name' => 'smtp.example.com', 'SNI_enabled' => true], $stream->getStreamOptions()['ssl']);
+    }
+
+    /** The certificate is checked against what the owner typed; an IPv6 address needs brackets in the URL only. */
+    #[TestWith(['203.0.113.9', '203.0.113.9', '203.0.113.9', false])]
+    #[TestWith(['2001:db8::9', '[2001:db8::9]', '2001:db8::9', false])]
+    #[TestWith(['[2001:db8::9]', '[2001:db8::9]', '2001:db8::9', false])]
+    #[TestWith(['smtp.example.com.', '203.0.113.9', 'smtp.example.com', true])]
+    public function testCertificateNameOfTheHost(string $host, string $connects, string $name, bool $sni): void
+    {
+        $this->dns(['smtp.example.com.' => [['203.0.113.9']]]);
+        $this->smtp(['host' => $host, 'security' => 'tls']);
+
+        $stream = $this->transport()->getStream();
+
+        $this->assertSame($connects, $stream->getHost());
+        $this->assertSame(['peer_name' => $name, 'SNI_enabled' => $sni], $stream->getStreamOptions()['ssl']);
+    }
+
+    public function testPinnedAndPrivateAddresses(): void
+    {
+        $this->dns([
+            'gone.example.com' => [[]],
+            'mixed.example.com' => [['10.0.0.5', '203.0.113.9']],
+            'rebound.example.com' => [['203.0.113.9', '::ffff:169.254.169.254']],
+        ]);
+        $hosts = app(SmtpHost::class);
+
+        foreach (['127.0.0.1', '::1', '10.0.0.5', '172.31.0.1', '192.168.1.1', '[fd00::5]', '::ffff:10.0.0.5'] as $private) {
+            $this->assertTrue($hosts->isPrivate($private), $private);
+        }
+        foreach (['203.0.113.9', '172.32.0.1', '2001:db8::9', '::ffff:203.0.113.9', 'mixed.example.com', 'gone.example.com'] as $public) {
+            $this->assertFalse($hosts->isPrivate($public), $public);
+        }
+
+        $this->assertSame('10.0.0.5', $hosts->pinned('mixed.example.com'));
+        $this->assertNotNull($hosts->refusal('::ffff:169.254.169.254'));
+        foreach (['gone.example.com', 'rebound.example.com'] as $refused) {
+            try {
+                $hosts->pinned($refused);
+                $this->fail("{$refused} was pinned");
+            } catch (RuntimeException) {
+            }
+        }
+    }
+
+    /** Opening the form shows what was saved, so changing one field and saving keeps the rest. */
+    public function testFormKeepsSavedSecurityAndPort(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        foreach ([['security' => 'none', 'port' => 25, 'host' => '10.0.0.5'], ['security' => 'tls', 'port' => 465, 'username' => 'zimam', 'password' => 'smtpSECRET']] as $saved) {
+            $this->smtp($saved);
+
+            $page = Livewire::test(Notifications::class)->mountAction('smtp');
+            $form = $page->get('mountedActions.0.data');
+            $this->assertSame($saved['security'], $form['security']);
+            $this->assertSame($saved['port'], (int) $form['port']);
+            $this->assertEmpty($form['password'] ?? null);
+            $page->setActionData(['from' => 'new@example.com'])->callMountedAction()->assertHasNoActionErrors();
+
+            $now = app(PanelSettings::class)->smtp();
+            $this->assertSame($saved['security'], $now['security']);
+            $this->assertSame($saved['port'], $now['port']);
+            $this->assertSame('new@example.com', $now['from']);
+            $this->assertSame($saved['password'] ?? '', $now['password']);
+        }
+    }
+
+    public function testChangedSettingsReachARunningWorker(): void
+    {
+        $this->smtp(['host' => '10.0.0.5', 'security' => 'starttls']);
+        $this->assertSame('10.0.0.5', $this->transport()->getStream()->getHost());
+
+        $this->smtp(['host' => '10.0.0.6', 'security' => 'starttls']);
+        $this->assertSame('10.0.0.6', $this->transport()->getStream()->getHost());
+    }
+
+    public function testEmailClearsItsLastError(): void
+    {
+        $channel = $this->channel();
+        $channel->update(['last_error' => 'an old error']);
+
+        // Queued, on the sync queue. The server has no STARTTLS.
+        $this->smtp(['host' => '127.0.0.1', 'port' => $this->mailServer(), 'security' => 'starttls']);
+        try {
+            $channel->notify(new PanelEvent('monitoring', 'Disk full', 'x'));
+            $this->fail('Sent in clear');
+        } catch (RuntimeException) {
+        }
+        $this->assertSame(__('zimam.notify.smtp.no_starttls'), $channel->refresh()->last_error);
+        $this->assertNull($channel->last_sent_at);
+
+        $this->smtp(['host' => '127.0.0.1', 'port' => $this->mailServer(), 'security' => 'none']);
+        $channel->notify(new PanelEvent('monitoring', 'Disk full', 'x'));
+        $this->assertNull($channel->refresh()->last_error);
+        $this->assertNotNull($channel->last_sent_at);
+    }
+}

@@ -123,7 +123,7 @@ class Notifications extends Page implements HasTable
                 ->color('gray')
                 ->modalHeading(__('zimam.notify.smtp.heading'))
                 ->modalDescription(__('zimam.notify.smtp.description'))
-                ->fillForm(fn (): array => ['security' => 'starttls', 'port' => 587] + array_diff_key(app(PanelSettings::class)->smtp(), ['password' => true]))
+                ->fillForm(fn (): array => array_diff_key(app(PanelSettings::class)->smtp(), ['password' => true]) + ['security' => 'starttls', 'port' => 587])
                 ->schema([
                     TextInput::make('host')->label(__('zimam.notify.smtp.host'))->required()->maxLength(253)
                         ->regex('/^([A-Za-z0-9.-]+|\[?[0-9A-Fa-f:.]+\]?)\z/')
@@ -134,8 +134,13 @@ class Notifications extends Page implements HasTable
                         }),
                     TextInput::make('port')->label(__('zimam.notify.smtp.port'))->required()->integer()->minValue(1)->maxValue(65535),
                     Select::make('security')->label(__('zimam.notify.smtp.security'))
-                        ->options(['starttls' => __('zimam.notify.smtp.starttls'), 'tls' => __('zimam.notify.smtp.tls')])
-                        ->required()->in(['starttls', 'tls']),
+                        ->options(['starttls' => __('zimam.notify.smtp.starttls'), 'tls' => __('zimam.notify.smtp.tls'), 'none' => __('zimam.notify.smtp.no_tls')])
+                        ->required()->in(['starttls', 'tls', 'none'])
+                        ->rule(fn (Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get): void {
+                            if ($value === 'none' && ($refusal = app(SmtpHost::class)->noTlsRefusal((string) $get('host'), (string) $get('username'), (string) $get('password'))) !== null) {
+                                $fail($refusal);
+                            }
+                        }),
                     TextInput::make('username')->label(__('zimam.notify.smtp.username'))->maxLength(254)->autocomplete('off'),
                     TextInput::make('password')->label(__('zimam.notify.smtp.password'))
                         ->helperText(__('zimam.notify.smtp.password_help'))
@@ -144,12 +149,14 @@ class Notifications extends Page implements HasTable
                 ])
                 ->action(function (#[SensitiveParameter] array $data): void {
                     $settings = app(PanelSettings::class);
+                    // Without TLS there is no login, so a saved password goes too.
+                    $saved = $data['security'] === 'none' ? '' : ($settings->smtp()['password'] ?? '');
                     $settings->setSmtp([
                         'host' => $data['host'],
                         'port' => (int) $data['port'],
                         'security' => $data['security'],
                         'username' => (string) ($data['username'] ?? ''),
-                        'password' => ($data['password'] ?? '') !== '' ? $data['password'] : ($settings->smtp()['password'] ?? ''),
+                        'password' => ($data['password'] ?? '') !== '' ? $data['password'] : $saved,
                         'from' => $data['from'],
                     ]);
                     Notification::make()->title(__('zimam.notify.smtp.saved'))->success()->send();
@@ -240,12 +247,12 @@ class Notifications extends Page implements HasTable
         try {
             $channel->notifyNow(new PanelEvent('test', __('zimam.notify.test.title'), __('zimam.notify.test.body')));
         } catch (Throwable $e) {
-            $channel->update(['last_error' => mb_substr($e->getMessage(), 0, 1000)]);
-            Notification::make()->title(__('zimam.notify.test.failed'))->body($e->getMessage())->danger()->send();
+            $reason = PanelEvent::reason($e);
+            $channel->update(['last_error' => mb_substr($reason, 0, 1000)]);
+            Notification::make()->title(__('zimam.notify.test.failed'))->body($reason)->danger()->send();
 
             return;
         }
-        $channel->update(['last_error' => null, 'last_sent_at' => now()]);
         Notification::make()->title(__('zimam.notify.test.sent'))->success()->send();
     }
 }
