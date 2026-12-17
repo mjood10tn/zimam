@@ -56,6 +56,28 @@ func TestRevertCLIIsAudited(t *testing.T) {
 	}
 }
 
+// A timer that fires after the change was kept or reverted says so, and its
+// unit doesn't fail.
+func TestRevertWithoutARecordSaysSo(t *testing.T) {
+	p := paths.Paths{Root: t.TempDir()}
+	for _, dir := range []string{p.LogDir(), p.LocksDir()} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d := sysexec.Deps{Paths: p, Run: sysexec.NewFakeRunner(), Logf: t.Logf, Now: time.Now}
+	var stderr bytes.Buffer
+	if code := runChangeRevert(context.Background(), d, audit.Writer{Paths: p}, "01JD5Z3W4X6Y7Z8A9B0C1D2E3F", &stderr); code != 0 {
+		t.Errorf("exit %d, want 0", code)
+	}
+	if got, want := stderr.String(), "No change 01JD5Z3W4X6Y7Z8A9B0C1D2E3F is waiting: it was kept, or already reverted.\n"; got != want {
+		t.Errorf("stderr %q, want %q", got, want)
+	}
+	if entries := readAudit(t, p); len(entries) != 1 || entries[0]["outcome"] != "ok" {
+		t.Errorf("audit %v, want one ok entry", entries)
+	}
+}
+
 func TestChangeRevertUsage(t *testing.T) {
 	for _, args := range [][]string{nil, {"x"}, {"01JD5Z3W4X6Y7Z8A9B0C1D2E3F", "b"}} {
 		var stderr bytes.Buffer

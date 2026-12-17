@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/signal"
 	"syscall"
@@ -47,9 +48,13 @@ func changeRevert(args []string, stdin io.Reader, stdout, stderr io.Writer) int 
 }
 
 // runChangeRevert reverts the change and audits it as cli:root (global
-// rule 7).
+// rule 7). An id without a record is fine, so a timer that fires late
+// doesn't leave a failed unit.
 func runChangeRevert(ctx context.Context, d sysexec.Deps, w audit.Writer, id contract.ChangeID, stderr io.Writer) int {
 	start := d.Now()
+	if _, err := os.Stat(d.Paths.ChangeRecord(id)); errors.Is(err, fs.ErrNotExist) {
+		fmt.Fprintf(stderr, "No change %s is waiting: it was kept, or already reverted.\n", id)
+	}
 	err := changes.Revert(ctx, d, id)
 	outcome := "ok"
 	var ae *contract.AgentError

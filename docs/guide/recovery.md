@@ -75,7 +75,7 @@ ls /var/lib/zimam/changes
 Each file is `<id>.json`. The id is a 26-character ULID. The same command is what the revert timer runs when you don't press **Keep** in time.
 
 - It puts the previous settings back: the old UFW rules files, the old SSH drop-in, or the old web rules.
-- If the id has no record any more (the change was already kept or reverted), there is nothing to do and the command exits with 0.
+- If the id has no record any more (the change was already kept or reverted), there is nothing to do. The command prints `No change <id> is waiting: it was kept, or already reverted.` and exits with 0.
 - If the revert fails, the record stays, and the next maintenance run (every 15 minutes) tries again.
 - The command takes exactly one argument. A wrong id prints `usage: zimam-agent change revert <id>` and exits with 2.
 
