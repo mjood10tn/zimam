@@ -625,6 +625,48 @@ func TestRerunAppliesChangedFlags(t *testing.T) {
 	}
 }
 
+// zimam.auto_patch may write agent.json between the step's check and its
+// apply: both it and the run's own flag stay.
+func TestRepairKeepsAConcurrentAutoPatch(t *testing.T) {
+	w := newWorld(t)
+	w.mustRun(opts())
+	o := opts()
+	o.Email = "ops@example.com"
+	r := &run{Bootstrap: w.b, o: o}
+	ctx := context.Background()
+	if done, err := r.configDone(ctx); err != nil || done {
+		t.Fatalf("configDone = %v, %v; want the new email to apply", done, err)
+	}
+	unlock, err := sysexec.Lock(ctx, w.p.ConfigLock())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(w.p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.AutoPatch = &contract.AutoPatch{Enabled: true, WindowStart: "04:00", WindowHours: 3}
+	short, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancel()
+	if err := r.configApply(short); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("configApply under another writer's lock = %v, want it to wait", err)
+	}
+	if err := config.Save(w.p, cfg); err != nil {
+		t.Fatal(err)
+	}
+	unlock()
+	if err := r.configApply(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, err := config.Load(w.p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ACMEEmail != o.Email || got.AutoPatch == nil || *got.AutoPatch != *cfg.AutoPatch {
+		t.Errorf("agent.json has the email %q and auto_patch %+v; want both changes", got.ACMEEmail, got.AutoPatch)
+	}
+}
+
 // Panel commands run in their own session, so they have no controlling
 // terminal to reach root's /dev/tty through.
 func TestArtisanRunsInNewSession(t *testing.T) {
