@@ -9,6 +9,7 @@ use App\Agent\Commands\E2eSleep;
 use App\Agent\Commands\JobCancel;
 use App\Agent\Commands\SiteCron;
 use App\Agent\Commands\SiteDeploy;
+use App\Agent\Commands\SiteDomains;
 use App\Agent\Commands\SiteEnvWrite;
 use App\Agent\Commands\SiteProvision;
 use App\Agent\Commands\SiteRepo;
@@ -69,6 +70,20 @@ abstract class AgentClientContract extends TestCase
         } catch (AgentValidationFailed $e) {
             $this->assertArrayHasKey('name', $e->fields());
             $this->assertArrayNotHasKey('domain', $e->fields());
+        }
+    }
+
+    /** The extra names' validation (v0.9.0): an unsorted list is refused on `aliases` alone, by both commands. */
+    public function testAliasesValidationShape(): void
+    {
+        $unsorted = ['b.example.com', 'a.example.com'];
+        foreach ([new SiteDomains('contract-dom', $unsorted, true), new SiteProvision('contract-dom', 'contract.example.com', 'static', null, $unsorted)] as $command) {
+            try {
+                $this->client->submit($command);
+                $this->fail("{$command->name()} accepted an unsorted list");
+            } catch (AgentValidationFailed $e) {
+                $this->assertSame(['aliases'], array_keys($e->fields()), $command->name());
+            }
         }
     }
 

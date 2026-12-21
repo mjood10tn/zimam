@@ -62,6 +62,10 @@ class CreateSite extends CreateRecord
                 'status' => Site::PROVISIONING,
             ]);
             $site->domains()->create(['hostname' => $data['domain'], 'is_primary' => true]);
+            // The www name starts as a redirecting extra name, one provision job (D1).
+            if ($data['www'] ?? false) {
+                $site->domains()->create(['hostname' => 'www.'.$data['domain'], 'is_primary' => false]);
+            }
             $site->securitySettings()->create();
 
             return $site;

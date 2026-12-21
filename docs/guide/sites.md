@@ -8,7 +8,7 @@ A site is a domain served by Nginx from its own folder. Each site runs as its ow
 - **PHP**: a generic PHP site, on one PHP version.
 - **Laravel**: a PHP site with a shared `.env` and `storage/` folder. See [Laravel sites](laravel.md).
 
-Each site has one primary domain, its own site user, `s_<name>`, and, for PHP and Laravel, its own PHP-FPM pool. One site can't read another site's files.
+Each site has one main domain and up to 20 extra domains, its own site user, `s_<name>`, and, for PHP and Laravel, its own PHP-FPM pool. One site can't read another site's files.
 
 Zimam tests every Nginx and PHP-FPM change before it goes live. If the test fails, the previous files are put back.
 
@@ -22,12 +22,13 @@ Open **Sites** and press **New site**. See [Create your first site](first-site.m
 | --- | --- |
 | **Name** | 2 to 24 lowercase letters, digits and hyphens. It starts with a letter and doesn't end with a hyphen. It can't be changed. |
 | **Domain** | At least two labels, no wildcards, at most 253 characters. International names are converted to ASCII (`xn--`) for you. |
+| **Also answer on www.\<domain\>** | Adds `www.` in front of the domain as an extra name that sends visitors to the main domain. It is ticked for you when the domain has exactly two labels, such as `shop.com`, and not for `blog.shop.com`. Untick it to skip. Point the `www` name's DNS at this server too. |
 | **Type** | **PHP**, **Laravel** or **Static**. |
 | **PHP version** | For **PHP** and **Laravel**. Only installed, supported versions are listed. See [PHP versions](php.md). |
 
 ### The site page
 
-Open a site from the list. The list shows **Name**, **Domain**, **Type**, **PHP version** and **Status**: **Provisioning**, **Active**, **Failed** or **Deleting**.
+Open a site from the list. The list shows **Name**, **Domain** (with `+2` after it when the site has two extra domains), **Type**, **PHP version** and **Status**: **Provisioning**, **Active**, **Failed** or **Deleting**.
 
 The tabs:
 
@@ -36,6 +37,7 @@ The tabs:
 | **Overview** | **Status**, **Address**, **Type**, **PHP version**, **Certificate**, **Config template version** and, if there is one, **Last error**. |
 | **Jobs** | The jobs that ran for this site, with their logs. |
 | **Security** | Per-site security settings. See below. |
+| **Domains** | The main domain and the extra ones. See below. |
 | **Deployments** | Git deploys, releases and rollback. See [Deploys](deploys.md). |
 | **Environment** | The site's `.env`, shown after you confirm your password. See [Laravel sites](laravel.md). |
 | **Workers** | Queue workers (PHP and Laravel sites only). See [Queue workers](workers.md). |
@@ -75,6 +77,21 @@ On the **Security** tab, change the settings and press **Save security settings*
 - **Block these addresses**: one per line. They are refused even if the allow list includes them.
 - **Password protection**: visitors sign in with one of the users you add (**Add a user**, **Username**, **Password**). Leave a password empty to keep the current one. Certificate renewals still work. If the site has a certificate, HTTP always redirects to HTTPS while this is on, so the passwords never cross plain HTTP.
 
+### Domains
+
+The **Domains** tab lists the main domain, marked **main domain**, and each extra domain with what it does: **redirects to** the main domain, or **serves the site**.
+
+- **Add domain** asks for one name. Capitals are lowercased and international names are converted to ASCII, as in the create form. A name with a dot at the end is refused. A site can have up to 20 extra domains.
+- **Add www.\<main\>** adds the `www` name in one step. It is shown only while that name is missing.
+- **Remove** takes a name off the site. The site stops answering on it.
+- Two choices decide what the extra domains do, for all of them at once: **Send extra domains to \<main\>** (the default) answers with a permanent redirect (301) to the main domain and keeps the path and query, and **Serve the site on every domain** shows the site itself on each name.
+
+Before a name is added, it must have a DNS record that this server can look up. A name with none is refused with a message that says so. Add the record, wait for it to spread, then add the name again. A name can't be the main domain of the site, the panel's own domain, or a name of another site.
+
+If the site has a certificate, adding or removing a name asks for it again, for every name, and the dialog says so first. Every name must point at this server, or Let's Encrypt refuses the request. When it does, nothing changes and the job's log shows Certbot's message. See [Certificates](certificates.md).
+
+The buttons are disabled while one of the site's jobs is still running.
+
 ### Delete a site
 
 Press **Delete** and confirm with your password. The site's files, logs, certificate, PHP pool and user are removed. It can't be undone.
@@ -111,12 +128,12 @@ See [Paths](../reference/paths.md).
 ## Limits and defaults
 
 - **Names that can't be used:** `zimam`, `panel`, `default` and `acme`.
-- **Domains:** two sites can't share a domain, and a site can't use the panel's domain.
+- **Domains:** two sites can't share a domain, and a site can't use the panel's domain. A site has one main domain, which can't be changed, and at most 20 extra domains.
 - **A site's identity is fixed.** Its name, domain and type can't be changed in the panel after it is created. Only its PHP version has an action.
 - **Security defaults for a new site:** security headers on. Everything else is off or empty, until you issue a certificate and the redirect turns on.
 - **Address lists:** at most 100 entries each. A CIDR range can't have host bits set.
 - **Password protection:** at most 20 users. A username is 1 to 32 letters, digits, dots, underscores or hyphens. A password is at most 72 characters and is hashed in the panel with bcrypt. Only hashes reach the agent.
-- **Job limits:** creating, deleting, switching PHP and saving security settings each stop after 5 minutes.
+- **Job limits:** creating, deleting, switching PHP, changing domains and saving security settings each stop after 5 minutes.
 - **PHP pool:** at most 5 PHP processes per site, started on demand.
 
 See [Limits](../reference/limits.md).
@@ -127,6 +144,7 @@ See [Limits](../reference/limits.md).
 - **Nginx or PHP-FPM refused the config.** The job fails and the previous files are back. The log has the test's output.
 - **PHP isn't installed, or its support has ended.** Install or choose another version under **PHP versions**.
 - **Delete didn't finish.** Press **Delete** again. Each step skips what is already gone.
+- **A domain was refused.** The message names the reason: the name has no DNS record yet, another site already uses it, or it is the panel's domain. Fix that and add it again. The list on the tab stays as it was.
 - **A button is disabled.** The site has a job that isn't finished, which disables **Issue certificate**, **Switch PHP version** and **Delete**. Wait for it, or cancel it under **Jobs**.
 - **The Security page flags the site.** It runs checks on each site, such as whether its config still matches its template and whether its certificate is valid.
 

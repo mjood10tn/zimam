@@ -11,7 +11,7 @@ use App\Models\SiteBasicAuthUser;
 use App\Models\SiteCredential;
 use Illuminate\Support\Facades\DB;
 
-/** What site.provision's, site.php's, site.security's and site.destroy's outcomes change in sites (§7.4, §9.2, §9.5, §9.6, §9.8). */
+/** What site.provision's, site.domains', site.php's, site.security's and site.destroy's outcomes change in sites (§7.4, §9.2, §9.5, §9.6, §9.8). */
 final class SiteOutcomes
 {
     public static function register(JobOutcomes $outcomes): void
@@ -27,12 +27,32 @@ final class SiteOutcomes
                     'template_version' => is_array($status->result) ? ($status->result['template_version'] ?? null) : null,
                     'last_error' => null,
                 ]);
+                // The result doesn't echo the list: a created site has the one that was sent.
+                $result = is_array($status->result) ? $status->result : [];
+                self::storeAliases($site, $result['aliases'] ?? $job->params['aliases'] ?? [], $result['redirect_aliases'] ?? $job->params['redirect_aliases'] ?? null);
 
                 return;
             }
             $site->update([
                 'status' => Site::FAILED,
                 'last_error' => $status->status === AgentJob::CANCELLED ? __('zimam.sites.cancelled') : $status->message,
+            ]);
+        });
+        // The extra names are what the agent says the site now answers on, not
+        // what was asked (D4). A failed change left them as they were.
+        $outcomes->register('site.domains', function (AgentJob $job, AgentJobStatus $status): void {
+            $site = $job->related;
+            if (! $site instanceof Site) {
+                return;
+            }
+            if ($status->status === AgentJob::SUCCEEDED && is_array($status->result) && is_array($status->result['aliases'] ?? null)) {
+                self::storeAliases($site, $status->result['aliases'], $status->result['redirect'] ?? null);
+                $site->update(['last_error' => null]);
+
+                return;
+            }
+            $site->update([
+                'last_error' => $status->status === AgentJob::CANCELLED ? __('zimam.domains.cancelled') : $status->message,
             ]);
         });
         // A switch that didn't finish leaves the site serving on its old
@@ -99,6 +119,27 @@ final class SiteOutcomes
             // Some of its databases may be gone already.
             if ($job->params['drop_databases'] ?? false) {
                 DB::afterCommit(fn () => app(SyncMysql::class)->run());
+            }
+        });
+    }
+
+    /**
+     * Makes the site's extra-name rows the agent's list. With no extra names
+     * the agent reports redirect as false whatever the owner chose, so the
+     * stored choice stays.
+     *
+     * @param  list<string>  $aliases
+     */
+    private static function storeAliases(Site $site, array $aliases, mixed $redirect): void
+    {
+        DB::transaction(function () use ($site, $aliases, $redirect): void {
+            $site->aliases()->whereNotIn('hostname', $aliases)->delete();
+            $have = $site->aliases()->pluck('hostname')->all();
+            foreach (array_diff($aliases, $have) as $hostname) {
+                $site->domains()->create(['hostname' => $hostname, 'is_primary' => false]);
+            }
+            if ($aliases !== [] && is_bool($redirect)) {
+                $site->update(['redirect_aliases' => $redirect]);
             }
         });
     }

@@ -705,6 +705,7 @@ final class FakeAgentClient implements AgentClient
             'php.install', 'php.uninstall', 'php.default' => ['version' => $params['version']],
             'site.provision' => ['name' => $params['name'], 'template_version' => 1],
             'site.php' => ['name' => $params['name'], 'php_version' => $params['php_version']],
+            'site.domains' => ['name' => $params['name'], 'aliases' => $params['aliases'], 'redirect' => $params['aliases'] !== [] && $params['redirect']],
             'site.destroy', 'site.security', 'site.env.write', 'site.workers', 'site.workers.restart', 'site.cron' => ['name' => $params['name']],
             'mysql.install' => ['version' => '8.4.13'],
             'node.install' => ['major' => $params['major'], 'version' => $params['major'].'.1.0'],
@@ -1204,6 +1205,11 @@ final class FakeAgentClient implements AgentClient
 
             return;
         }
+        if ($command->name() === 'site.domains') {
+            $this->validateAliases($params['name'], $params['aliases']);
+
+            return;
+        }
         if (in_array($command->name(), ['site.repo', 'site.deploy', 'site.rollback'], true)) {
             $this->validateDeploy($command->name(), $params);
 
@@ -1621,6 +1627,32 @@ final class FakeAgentClient implements AgentClient
         };
         if ($fields !== []) {
             throw new AgentValidationFailed('Invalid parameters', $fields);
+        }
+        if (isset($params['aliases'])) {
+            $this->validateAliases($params['name'], $params['aliases'], $params['domain']);
+        }
+    }
+
+    /**
+     * The extra names site.domains and site.provision take (v0.9.0, D2):
+     * valid, sorted, no repeats, at most 20, and not the main domain.
+     *
+     * @param  list<string>  $aliases
+     */
+    private function validateAliases(string $name, array $aliases, ?string $main = null): void
+    {
+        $sorted = array_values(array_unique($aliases));
+        sort($sorted, SORT_STRING);
+        $error = match (true) {
+            ! preg_match(self::SITE_NAME, $name) => ['name' => 'must be 2–24 lowercase letters, digits or hyphens, start with a letter and not end with a hyphen'],
+            count($aliases) > 20 => ['aliases' => 'must have at most 20 names'],
+            array_filter($aliases, fn (string $a): bool => strlen($a) > 253 || ! preg_match(self::DOMAIN, $a)) !== [] => ['aliases' => 'must be lowercase ASCII labels of letters, digits and inner hyphens'],
+            $aliases !== $sorted => ['aliases' => 'must be sorted, without repeats'],
+            $main !== null && in_array($main, $aliases, true) => ['aliases' => 'must not repeat the main domain'],
+            default => null,
+        };
+        if ($error !== null) {
+            throw new AgentValidationFailed('Invalid parameters', $error);
         }
     }
 

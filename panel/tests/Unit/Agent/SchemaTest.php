@@ -46,6 +46,7 @@ use App\Agent\Commands\SecurityCheck;
 use App\Agent\Commands\SiteCron;
 use App\Agent\Commands\SiteDeploy;
 use App\Agent\Commands\SiteDestroy;
+use App\Agent\Commands\SiteDomains;
 use App\Agent\Commands\SiteEnvRead;
 use App\Agent\Commands\SiteEnvWrite;
 use App\Agent\Commands\SitePhp;
@@ -124,7 +125,10 @@ final class SchemaTest extends TestCase
             new PhpUninstall('8.3'),
             new PhpDefault('8.5'),
             new SiteProvision('shop', 'shop.example.com', 'php', '8.4'),
+            new SiteProvision('shop', 'shop.com', 'php', '8.4', ['www.shop.com'], true),
             new SitePhp('shop', '8.5'),
+            new SiteDomains('shop', ['shop.net', 'www.shop.com'], true),
+            new SiteDomains('shop', [], true),
             new SiteSecurity('shop', forceHttps: true, hstsMaxAge: 31536000, hstsIncludeSubdomains: true, ipAllow: ['192.0.2.0/24'], ipDeny: ['2001:db8::1'], passwordProtection: true, users: [['username' => 'alice', 'password_hash' => '$2y$12$Mda0LhSrcwEX8fAIrkvr/eP5OR7zhBWHVUNmE9n4xm8B76JOYiAI.']]),
             new SiteDestroy('shop'),
             new MysqlInstall,
