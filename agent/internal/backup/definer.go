@@ -11,31 +11,34 @@ const definerName = "(?:`(?:[^`]|``)*`|\"(?:[^\"]|\"\")*\")"
 const definer = "DEFINER=" + definerName + "@" + definerName
 
 // A match is replaced by its two groups, ${1}${2}; the rest of the line stays.
-var viewDefiner = regexp.MustCompile(`^(/\*!50013 )` + definer + ` (SQL SECURITY )`)
-var blockDefiners = []*regexp.Regexp{
-	regexp.MustCompile(`^(/\*!50003 CREATE\*/ )/\*!50017 ` + definer + `\*/ (/\*!50003 TRIGGER )`),
-	regexp.MustCompile(`^(/\*!50106 CREATE\*/ )/\*!50117 ` + definer + `\*/ (/\*!50106 EVENT )`),
-	regexp.MustCompile(`^(CREATE )` + definer + ` ((?:FUNCTION|PROCEDURE) )`),
-}
-
-const viewStart = "/*!50001 CREATE ALGORITHM="
+var (
+	viewStart     = []byte("/*!50001 CREATE ALGORITHM=")
+	viewDefiner   = regexp.MustCompile(`^(/\*!50013 )` + definer + ` (SQL SECURITY )`)
+	blockDefiners = []*regexp.Regexp{
+		regexp.MustCompile(`^(/\*!50003 CREATE\*/ )/\*!50017 ` + definer + `\*/ (/\*!50003 TRIGGER )`),
+		regexp.MustCompile(`^(/\*!50106 CREATE\*/ )/\*!50117 ` + definer + `\*/ (/\*!50106 EVENT )`),
+		regexp.MustCompile(`^(CREATE )` + definer + ` ((?:FUNCTION|PROCEDURE) )`),
+	}
+	keepGroups = []byte("${1}${2}")
+)
 
 // definerFilter removes the DEFINER= clause that mysqldump writes into a
 // view, trigger, event, procedure or function, so the account that loads the
-// dump owns the object. It is not a security check: nothing relies on it to
-// keep a dump from naming another account. It reads line by line and knows
-// mysqldump's layout only; the accepted limit is that a line inside a routine
-// body, in a multi-line string, that looks like a clause is changed too.
+// dump owns the object (spec D3). It is not a security check: nothing relies
+// on it to keep a dump from naming another account. It reads line by line and
+// knows mysqldump's layout only; the accepted limit (spec D3) is that a line
+// inside a routine body, in a multi-line string, that looks like a clause is
+// changed too.
 type definerFilter struct {
-	br      *bufio.Reader
-	out     []byte // data waiting for Read; points into br's buffer or a copy
-	err     error
-	inBlock bool   // after a line that is exactly "DELIMITER ;;"
-	stmt    bool   // the next line starts a statement of the block
-	algo    bool   // the previous line began a view's CREATE ALGORITHM=
-	cont    bool   // the line being read is a continuation of a long one
-	curAlgo bool   // the current line began a view's CREATE ALGORITHM=
-	tail    []byte // last two bytes of the current line so far
+	br              *bufio.Reader
+	out             []byte // data waiting for Read; points into br's buffer or a copy
+	err             error
+	inBlock         bool   // after a line that is exactly "DELIMITER ;;"
+	atStmtStart     bool   // the next line starts a statement of the block
+	afterViewStart  bool   // the previous line began a view's CREATE ALGORITHM=
+	midLine         bool   // the piece being read continues a long line
+	lineIsViewStart bool   // the current line began a view's CREATE ALGORITHM=
+	tail            []byte // last two bytes of the current line so far
 }
 
 func newDefinerFilter(r io.Reader) io.Reader {
@@ -67,41 +70,31 @@ func (f *definerFilter) fill() {
 	f.out = piece
 	opened := false // this line opens a block, so the next one starts a statement
 
-	if !f.cont {
-		f.curAlgo = bytes.HasPrefix(content, []byte(viewStart))
+	if !f.midLine {
+		f.lineIsViewStart = bytes.HasPrefix(content, viewStart)
 		switch {
-		case f.inBlock && f.stmt && complete && string(content) == "DELIMITER ;":
+		case f.inBlock && f.atStmtStart && complete && string(content) == "DELIMITER ;":
 			f.inBlock = false
 		case !f.inBlock && complete && string(content) == "DELIMITER ;;":
 			f.inBlock, opened = true, true
-		case !f.inBlock && f.algo:
-			f.out = replaceDefiner(piece, viewDefiner)
-		case f.inBlock && f.stmt:
+		case !f.inBlock && f.afterViewStart:
+			f.out = viewDefiner.ReplaceAll(piece, keepGroups)
+		case f.inBlock && f.atStmtStart:
 			for _, re := range blockDefiners {
-				if out := replaceDefiner(piece, re); len(out) != len(piece) {
-					f.out = out
+				if re.Match(piece) {
+					f.out = re.ReplaceAll(piece, keepGroups)
 					break
 				}
 			}
 		}
 	}
-	f.tail = append(f.tail, content...)
+	f.tail = append(f.tail, content[max(0, len(content)-2):]...)
 	if len(f.tail) > 2 {
 		f.tail = f.tail[len(f.tail)-2:]
 	}
-	f.cont = !complete
+	f.midLine = !complete
 	if complete {
-		f.stmt = opened || f.inBlock && string(f.tail) == ";;"
-		f.algo, f.tail = f.curAlgo, f.tail[:0]
+		f.atStmtStart = opened || f.inBlock && string(f.tail) == ";;"
+		f.afterViewStart, f.tail = f.lineIsViewStart, f.tail[:0]
 	}
-}
-
-func replaceDefiner(line []byte, re *regexp.Regexp) []byte {
-	m := re.FindSubmatchIndex(line)
-	if m == nil {
-		return line
-	}
-	out := append([]byte{}, line[m[2]:m[3]]...)
-	out = append(out, line[m[4]:m[5]]...)
-	return append(out, line[m[1]:]...)
 }

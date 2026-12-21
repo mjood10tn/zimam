@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"errors"
 	"io"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -20,11 +21,9 @@ func filtered(t *testing.T, in string) string {
 }
 
 func TestDefinerFilterRemovesEachForm(t *testing.T) {
-	viewIn := "/*!50001 CREATE ALGORITHM=UNDEFINED */\n/*!50013 DEFINER=`root`@`localhost` SQL SECURITY %s */\n"
-	viewOut := "/*!50001 CREATE ALGORITHM=UNDEFINED */\n/*!50013 SQL SECURITY %s */\n"
 	cases := []struct{ name, in, want string }{
-		{"view", strings.Replace(viewIn, "%s", "DEFINER", 1), strings.Replace(viewOut, "%s", "DEFINER", 1)},
-		{"invoker view", strings.Replace(viewIn, "%s", "INVOKER", 1), strings.Replace(viewOut, "%s", "INVOKER", 1)},
+		{"view", "/*!50001 CREATE ALGORITHM=UNDEFINED */\n/*!50013 DEFINER=`root`@`localhost` SQL SECURITY DEFINER */\n", "/*!50001 CREATE ALGORITHM=UNDEFINED */\n/*!50013 SQL SECURITY DEFINER */\n"},
+		{"invoker view", "/*!50001 CREATE ALGORITHM=UNDEFINED */\n/*!50013 DEFINER=`root`@`localhost` SQL SECURITY INVOKER */\n", "/*!50001 CREATE ALGORITHM=UNDEFINED */\n/*!50013 SQL SECURITY INVOKER */\n"},
 		{"trigger",
 			"DELIMITER ;;\n/*!50003 CREATE*/ /*!50017 DEFINER=`s_shop`@`127.0.0.1`*/ /*!50003 TRIGGER `tr` BEFORE INSERT ON `t` FOR EACH ROW SET NEW.x=1 */;;\nDELIMITER ;\n",
 			"DELIMITER ;;\n/*!50003 CREATE*/ /*!50003 TRIGGER `tr` BEFORE INSERT ON `t` FOR EACH ROW SET NEW.x=1 */;;\nDELIMITER ;\n"},
@@ -71,7 +70,7 @@ func TestDefinerFilterLeavesOtherText(t *testing.T) {
 		"mid-body DELIM ;": "DELIMITER ;;\nCREATE PROCEDURE `p`()\nBEGIN\nDELIMITER ;\n" + forms[3] + "\nEND ;;\nDELIMITER ;\n",
 	}
 	for i, f := range forms {
-		n := string(rune('a' + i))
+		n := strconv.Itoa(i)
 		inputs["insert "+n] = "INSERT INTO `t` VALUES ('" + f + "');\n"
 		inputs["comment "+n] = "CREATE TABLE `t` (`a` int COMMENT '" + f + "');\n"
 		if i > 0 {
@@ -84,6 +83,9 @@ func TestDefinerFilterLeavesOtherText(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			if got := filtered(t, in); got != in {
 				t.Fatalf("changed:\n got %q\nwant %q", got, in)
+			}
+			if got, err := io.ReadAll(newDefinerFilter(iotest.OneByteReader(strings.NewReader(in)))); err != nil || string(got) != in {
+				t.Fatalf("one byte: changed, %v", err)
 			}
 		})
 	}
