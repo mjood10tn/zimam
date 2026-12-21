@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Backups;
 
+use App\Console\Commands\CheckRestore;
 use App\Filament\Auth\LongSecretAppAuthentication;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -157,6 +158,11 @@ final class CheckRestoreTest extends TestCase
         $this->onCopy($path, 'UPDATE users SET app_authentication_secret = 1');
 
         $this->refused($path, 'foreign');
+    }
+
+    public function testSecretLengthIsWhatThePanelGenerates(): void
+    {
+        $this->assertSame(CheckRestore::SECRET_LENGTH, strlen(LongSecretAppAuthentication::make()->generateSecret()));
     }
 
     public function testRefusesASecretShorterThanThePanelMakes(): void

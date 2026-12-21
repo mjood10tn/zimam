@@ -2,7 +2,6 @@
 
 namespace App\Console\Commands;
 
-use App\Filament\Auth\LongSecretAppAuthentication;
 use App\Models\NotificationChannel;
 use App\Models\SiteRepository;
 use App\Models\User;
@@ -87,6 +86,9 @@ final class CheckRestore extends Command
         }
     }
 
+    /** Characters in a secret LongSecretAppAuthentication::generateSecret() makes, the only generator the panel has had. */
+    public const SECRET_LENGTH = 32;
+
     /** Whether the admin's secret is a real one and every non-empty encrypted value of the copy opens with this panel's key. */
     private function opens(string $db, mixed $adminSecret): bool
     {
@@ -115,8 +117,7 @@ final class CheckRestore extends Command
         }
         try {
             $secret = is_string($adminSecret) ? Crypt::decryptString($adminSecret) : '';
-            // What LongSecretAppAuthentication makes, the only generator the panel has had.
-            if (preg_match('/\A[A-Z2-7]{'.LongSecretAppAuthentication::SECRET_LENGTH.'}\z/', $secret) !== 1) {
+            if (preg_match('/\A[A-Z2-7]{'.self::SECRET_LENGTH.'}\z/', $secret) !== 1) {
                 return false;
             }
             foreach ($values as [$column, $value]) {
