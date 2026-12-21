@@ -101,6 +101,53 @@ sudo zimam-agent rollback
 
 It goes back one step, to the release the last upgrade replaced, and only within the same minor release. It takes no arguments. On success it prints `Zimam <version> is installed (was <version>).` See [Upgrades](upgrades.md) for the rules.
 
+### Restore the panel's database by hand
+
+Use the panel's own **Restore the panel** when the panel opens: see [Backups](backups.md#restore-the-panel). It checks the copy, keeps the old database, takes sites and services from the server and puts everything back if a step fails. Do it by hand only when the panel doesn't open, and only on the server that made the backup. By hand, the panel is not brought in line with the server.
+
+**Why another install's database won't open.** The panel seals some values in its database, such as the admin's authenticator secret, notification channels and repository tokens, with its own key (`APP_KEY` in `/home/zimam/panel/shared/.env`). No backup holds that key or the file. A database from another install, or from a server you rebuilt, can't be opened with this panel's key, so Zimam refuses it and there is no way around that. The same goes for a backup made before 2FA was set up: nothing in it proves it came from this panel. On a new server, install Zimam and set up your sites again.
+
+**Never copy the live database file alone.** The panel keeps the database in WAL mode, so recent writes can sit in `database.sqlite-wal`, and a copy of `database.sqlite` alone misses them. To keep a copy of the live database, make a consistent one with the panel's own command (the target must not exist yet): `cd / && sudo -u zimam /usr/bin/php<panel_php> /home/zimam/panel/current/artisan zimam:snapshot-db /home/zimam/panel/shared/restore/<new name>.sqlite`. To move the database, move the three files together. The steps below do that.
+
+1. Find the backup. The run records are in `/var/lib/zimam/backups/<plan>/runs/` and `/var/lib/zimam/backups/plans.json` names each plan's destination. Take the newest `<backup>` whose record lists a `panel` part. Open a root shell with `sudo -i`, then:
+
+   ```bash
+   RCLONE="/usr/local/lib/zimam/rclone/rclone-1.76.0 --config /etc/zimam/backup/rclone.conf"
+   $RCLONE cat <destination>:<plan>/<backup>/manifest.json
+   ```
+
+   The manifest lists each part's `bytes` and `sha256`, and the `agent_version` that made it. Don't go on if `agent_version` is newer than `zimam-agent version`: upgrade first. The rclone file's version is in [Paths](../reference/paths.md); use the one you have.
+2. Download the part and check it against the manifest. The part is compressed, and rclone decrypts it with the destination's keys, which this server holds:
+
+   ```bash
+   install -d -m 0700 /root/panel-restore && cd /root/panel-restore
+   $RCLONE cat <destination>:<plan>/<backup>/panel.tar.gz > panel.tar.gz
+   sha256sum panel.tar.gz
+   tar -tzf panel.tar.gz
+   ```
+
+   The hash must equal the `sha256` of the `panel` part. The archive lists folders and one `.sqlite` file, and nothing else. If it lists more, stop.
+3. Put the database in the panel's restore folder, as `by-hand.sqlite`, owned by zimam:
+
+   ```bash
+   install -d -o zimam -g zimam -m 0700 /home/zimam/panel/shared/restore
+   tar -xzf panel.tar.gz --wildcards '*.sqlite' -O > by-hand.sqlite
+   install -o zimam -g zimam -m 0600 by-hand.sqlite /home/zimam/panel/shared/restore/by-hand.sqlite
+   rm -r /root/panel-restore
+   ```
+4. Check that this panel can open it, then bring it up to this release's tables and empty its queue, cache and sessions. The PHP version is the `panel_php` value in `/etc/zimam/agent.json`:
+
+   ```bash
+   cd / && sudo -u zimam /usr/bin/php<panel_php> /home/zimam/panel/current/artisan zimam:check-restore /home/zimam/panel/shared/restore/by-hand.sqlite
+   cd / && sudo -u zimam /usr/bin/php<panel_php> /home/zimam/panel/current/artisan zimam:prepare-restore /home/zimam/panel/shared/restore/by-hand.sqlite
+   ```
+
+   The first prints `Accepted.` or a line that names the refusal: `zimam.panel_restore.foreign` (another install's database, or one that isn't the panel's), `.no_2fa`, `.no_admin` or `.corrupt`. Don't go on after a refusal. The second prints `Prepared.`. It may leave `by-hand.sqlite-wal` and `by-hand.sqlite-shm` beside the file.
+5. Swap it in. Follow steps 4 to 7 of [Clear a panel restore that didn't finish](#clear-a-panel-restore-that-didnt-finish), with `restore/by-hand.sqlite` as the chosen file. Step 5 there moves the live database aside, with its `-wal` and `-shm` files, as `restore/before-<time>.sqlite`: that is your copy of the database from before. Step 6 moves `by-hand.sqlite`, and any `-wal` or `-shm` beside it, in its place. Skip steps 1 to 3 there: they are for a restore that is pending, and none is.
+6. Log in with the password and the 2FA code you had at the time of the backup. If you can't, run `sudo zimam-agent panel setup-link`.
+
+The panel now shows the sites, databases and services of the backup's day. The server did not change, and the panel doesn't read it. When the panel works again and the **Backups** page lists that backup, press **Restore the panel** on it once more: the panel then takes everything from the server, and **Undo restore** works.
+
 ### Clear a panel restore that didn't finish
 
 While `/var/lib/zimam/panel-restore.json` says `"outcome": "pending"`, a restore of the panel's database was cut short. The agent puts the database from before back when it starts and in maintenance. Until then it refuses upgrades, rollbacks and other panel restores with "A panel restore didn't finish". If that message stays, fix it by hand:

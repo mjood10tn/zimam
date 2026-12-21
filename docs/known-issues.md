@@ -69,8 +69,8 @@ A restore runs as the target database's definer account, which has rights on tha
 **`schema:dump` fails on a restored routine.**
 Laravel's `php artisan schema:dump` runs `mysqldump --routines` as the site's MySQL user, which can't read the code of a routine a restore made. Drop the routine and create it again as the site's user. See [Backups](guide/backups.md#restore).
 
-**The panel's own database can't be restored from the panel.**
-A plan can include the panel's own database, and the backup is made. The panel has no restore for it. Recovering it is manual, over SSH.
+**A panel backup is restored only on the server that made it.**
+The panel's database holds values sealed with the panel's own key, which no backup contains. A backup from another install, or from a server you rebuilt, is refused. To start over on a new server, install Zimam there and set up your sites again. See [Backups](guide/backups.md#restore-the-panel) and [Recovery](guide/recovery.md#restore-the-panels-database-by-hand).
 
 ### Notifications
 
