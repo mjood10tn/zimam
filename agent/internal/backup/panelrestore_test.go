@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"path"
@@ -125,11 +126,11 @@ func (h *panelHome) List(_ context.Context, _ helper.Account, dir string) (helpe
 		name, _, isDir := strings.Cut(rest, "/")
 		if !seen[name] {
 			seen[name] = true
-			mode := fs.FileMode(0o600)
+			info := helper.FileInfo{Name: name, Mode: 0o600, Size: int64(len(h.files[f]))}
 			if isDir {
-				mode = fs.ModeDir | 0o700
+				info.Mode, info.Size = fs.ModeDir|0o700, 0
 			}
-			l.Entries = append(l.Entries, helper.FileInfo{Name: name, Mode: mode})
+			l.Entries = append(l.Entries, info)
 		}
 	}
 	return l, nil
@@ -466,9 +467,44 @@ func TestPanelRestoreRefusesLowDisk(t *testing.T) {
 	if f.home.extracts != 0 || f.stopped() {
 		t.Errorf("steps %q", f.order)
 	}
+	// Databases earlier failures moved aside count against the room, and
+	// the refusal says where they are.
+	f.home.files[inRestore("before-20261201T000000Z.sqlite")] = strings.Repeat("a", 2<<20)
+	_, err = f.restore(t, fromBackup())
+	if message(err) != "The panel's restore needs 6 MB free in /home/zimam; 5 MB are free. /home/zimam/panel/shared/restore holds 2 MB of earlier databases." {
+		t.Fatalf("restore = %v", err)
+	}
 	f.free = 6 << 20
 	if _, err := f.restore(t, fromBackup()); err != nil {
 		t.Errorf("with 6 MB free: %v", err)
+	}
+}
+
+// With the clock frozen, the database moved aside never takes the kept
+// file's name (a rename onto it would replace it), and repeated failures
+// keep naming every database they moved aside.
+func TestPanelRestoreAsideNeverReusesAName(t *testing.T) {
+	f := newPanelRestore(t)
+	frozen := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	f.d.Now = func() time.Time { return frozen }
+	kept := "before-20261222T100000Z.sqlite"
+	var want []string
+	for i, aside := range []string{"before-20261222T100000Z-2.sqlite", "before-20261222T100000Z-3.sqlite"} {
+		f.healthy = []error{errors.New("GET /up: 500")}
+		_, err := f.restore(t, fromBackup())
+		if err == nil || !strings.Contains(err.Error(), "the panel's database from before is back") {
+			t.Fatalf("run %d: restore = %v", i+1, err)
+		}
+		if !slices.Contains(f.order, "rename "+panelDatabase+" -> "+aside) || !slices.Contains(f.order, "rename "+kept+" -> "+panelDatabase) {
+			t.Errorf("run %d: steps %q", i+1, f.order)
+		}
+		want = append(want, aside)
+		if f.home.live() != "live" || !slices.Equal(f.home.kept(), want) || f.home.files[inRestore(aside)] != "restored" {
+			t.Errorf("run %d: live %q, files %q", i+1, f.home.live(), f.home.files)
+		}
+		if rec := f.record(t); rec.Outcome != outcomeFailed || !slices.Equal(rec.Aside, want) {
+			t.Errorf("run %d: record %+v", i+1, rec)
+		}
 	}
 }
 
@@ -591,7 +627,7 @@ func TestPanelRestoreHealthFailsSwapsBack(t *testing.T) {
 			if f.home.live() != "live" || !slices.Equal(f.home.kept(), []string{aside}) || f.home.files[inRestore(aside)] != "restored" {
 				t.Errorf("live %q, kept %q", f.home.live(), f.home.kept())
 			}
-			if rec := f.record(t); rec.Outcome != outcomeFailed || rec.Kept != "" || rec.Aside != aside {
+			if rec := f.record(t); rec.Outcome != outcomeFailed || rec.Kept != "" || !slices.Equal(rec.Aside, []string{aside}) {
 				t.Errorf("record %+v", rec)
 			}
 		})
@@ -778,8 +814,32 @@ func TestPanelRestoreDoneRecordFails(t *testing.T) {
 		t.Fatalf("recover = %v, %v", did, err)
 	}
 	rec := f.record(t)
-	if f.home.live() != "live" || rec.Outcome != outcomeFailed || rec.Aside == "" || f.home.files[inRestore(rec.Aside)] != "restored, then changed" {
+	if f.home.live() != "live" || rec.Outcome != outcomeFailed || len(rec.Aside) != 1 || f.home.files[inRestore(rec.Aside[0])] != "restored, then changed" {
 		t.Errorf("live %q, record %+v, files %q", f.home.live(), rec, f.home.files)
+	}
+}
+
+// A live database with neither the kept file nor the source left: nothing
+// moves, and the record and the message don't claim a put-back.
+func TestRecoverPanelRestoreNothingLeft(t *testing.T) {
+	f := newPanelRestore(t)
+	var logs []string
+	f.d.Logf = func(format string, a ...any) { logs = append(logs, fmt.Sprintf(format, a...)) }
+	f.home.files = map[string]string{panelDatabase: "restored"}
+	saveJSON(f.d.Paths, f.d.Paths.PanelRestoreRecord(), PanelRestoreRecord{Backup: panelID, Outcome: outcomePending,
+		Kept: "before-1.sqlite", Source: string(panelID) + "/database.sqlite"})
+	if did, err := RecoverPanelRestore(context.Background(), f.d, f.env); !did || err != nil {
+		t.Fatalf("recover = %v, %v", did, err)
+	}
+	last := logs[len(logs)-1]
+	if !strings.Contains(last, "nothing was put back") || strings.Contains(last, "from before is back") {
+		t.Errorf("logs %q", logs)
+	}
+	if f.home.live() != "restored" || slices.ContainsFunc(f.order, func(s string) bool { return strings.HasPrefix(s, "rename") }) {
+		t.Errorf("files %q, steps %q", f.home.files, f.order)
+	}
+	if rec := f.record(t); rec.Outcome != outcomeFailed {
+		t.Errorf("record %+v", rec)
 	}
 }
 
@@ -862,7 +922,7 @@ func TestCheckPanelRestoreFinished(t *testing.T) {
 	}
 	saveJSON(f.d.Paths, f.d.Paths.PanelRestoreRecord(), PanelRestoreRecord{Outcome: outcomePending})
 	if err := CheckPanelRestoreFinished(f.d.Paths); agentCode(err) != contract.ErrConflict ||
-		message(err) != "A panel restore didn't finish; the agent puts the previous database back first. Try again in a few minutes." {
+		message(err) != "A panel restore didn't finish; the agent puts the previous database back first. Try again in a few minutes. If it keeps failing, see Recovery in the docs." {
 		t.Errorf("pending: %v", err)
 	}
 }

@@ -60,9 +60,9 @@ type PanelRestoreRecord struct {
 	// Previous is, while pending, the kept database from before this run,
 	// which a failed run keeps.
 	Previous string `json:"previous,omitempty"`
-	// Aside is a live database that putting things back moved aside, as
+	// Aside are the live databases that putting things back moved aside, as
 	// before-<UTC time>.sqlite: nothing that was live is ever deleted.
-	Aside string `json:"aside,omitempty"`
+	Aside []string `json:"aside,omitempty"`
 }
 
 // putBackTimeout bounds putting the database from before back, health
@@ -105,7 +105,7 @@ func CheckPanelRestoreFinished(p paths.Paths) error {
 		return err
 	}
 	if rec.Outcome == outcomePending {
-		return conflict("A panel restore didn't finish; the agent puts the previous database back first. Try again in a few minutes.")
+		return conflict("A panel restore didn't finish; the agent puts the previous database back first. Try again in a few minutes. If it keeps failing, see Recovery in the docs.")
 	}
 	return nil
 }
@@ -137,7 +137,7 @@ func CheckPanelRestore(d sysexec.Deps, p *contract.PanelRestoreParams) (PanelRes
 		return rec, err
 	}
 	if rec.Outcome == outcomePending {
-		return rec, conflict("The last panel restore was cut short; the agent puts the database from before it back when it starts and in maintenance")
+		return rec, conflict("The last panel restore was cut short; the agent puts the database from before it back when it starts and in maintenance. If it keeps failing, see Recovery in the docs.")
 	}
 	if p.Undo {
 		if rec.Kept == "" {
@@ -225,7 +225,7 @@ func RestorePanel(ctx context.Context, d sysexec.Deps, env RestoreEnv, p contrac
 		r.removeCopy(ctx, p.Backup)
 		return res, err
 	}
-	pending := PanelRestoreRecord{Backup: p.Backup, At: d.Now().UTC(), Outcome: outcomePending, Kept: kept, Source: in, Previous: rec.Kept}
+	pending := PanelRestoreRecord{Backup: p.Backup, At: d.Now().UTC(), Outcome: outcomePending, Kept: kept, Source: in, Previous: rec.Kept, Aside: rec.Aside}
 	if err := saveRestoreRecord(d, pending); err != nil {
 		r.remove(ctx, kept)
 		r.removeCopy(ctx, p.Backup)
@@ -451,10 +451,46 @@ func (r *panelRestore) roomFor(ctx context.Context, extra int64) error {
 		return err
 	}
 	const mb = 1 << 20
-	if need := uint64(extra + live.Size); free < need {
-		return conflict("The panel's restore needs %d MB free in /home/zimam; %d MB are free.", (need+mb-1)/mb, free/mb)
+	need := uint64(extra + live.Size)
+	if free >= need {
+		return nil
 	}
-	return nil
+	msg := fmt.Sprintf("The panel's restore needs %d MB free in /home/zimam; %d MB are free.", (need+mb-1)/mb, free/mb)
+	// Databases earlier failures moved aside stay until a restore succeeds.
+	var held int64
+	if l, err := r.h.List(ctx, r.a, panelRestoreDir); err == nil {
+		for _, e := range l.Entries {
+			if e.Mode.IsRegular() {
+				held += e.Size
+			}
+		}
+	}
+	if held > 0 {
+		msg += fmt.Sprintf(" /home/zimam/%s holds %d MB of earlier databases.", panelRestoreDir, (held+mb-1)/mb)
+	}
+	return conflict("%s", msg)
+}
+
+// newKeptName is a name for a new database in the restore folder,
+// before-<UTC time>.sqlite, with a counter when that is a file already or a
+// name in taken: a rename onto it would replace that database.
+func (r *panelRestore) newKeptName(ctx context.Context, taken ...string) (string, error) {
+	stamp := keptPrefix + r.d.Now().UTC().Format(idLayout)
+	for n := 1; ; n++ {
+		name := stamp + keptSuffix
+		if n > 1 {
+			name = fmt.Sprintf("%s-%d%s", stamp, n, keptSuffix)
+		}
+		if slices.Contains(taken, name) {
+			continue
+		}
+		switch _, err := r.h.Stat(ctx, r.a, inRestore(name)); {
+		case errors.Is(err, fs.ErrNotExist):
+			return name, nil
+		case err != nil:
+			return "", err
+		}
+	}
 }
 
 // prepare checks the file in (D8, D9 step 3), migrates and cleans it (step
@@ -478,7 +514,10 @@ func (r *panelRestore) prepare(ctx context.Context, in string) (string, error) {
 	if out := strings.TrimSpace(string(res.Stdout)); err != nil || out != "Prepared." {
 		return "", fmt.Errorf("preparing the database failed: %s", outcomeText(out, err))
 	}
-	kept := keptPrefix + r.d.Now().UTC().Format(idLayout) + keptSuffix
+	kept, err := r.newKeptName(ctx, in)
+	if err != nil {
+		return "", err
+	}
 	r.d.Logf("Keeping the current database as %s", kept)
 	if _, err := r.artisan(ctx, "zimam:snapshot-db", r.abs(kept)); err != nil {
 		r.remove(ctx, kept)
@@ -645,11 +684,18 @@ func (r *panelRestore) putBack(ctx context.Context, rec PanelRestoreRecord, caus
 	case kept:
 		in = rec.Kept
 		if live {
-			aside = keptPrefix + r.d.Now().UTC().Format(idLayout) + keptSuffix
+			var err error
+			taken := append([]string{rec.Kept, rec.Source, rec.Previous}, rec.Aside...)
+			if aside, err = r.newKeptName(ctx, taken...); err != nil {
+				return putBackFailed(cause, err)
+			}
 		}
 	case source && !live:
 		in = rec.Source
 	}
+	// Live, with neither the kept file nor the source left: nothing can be
+	// put back (a put-back that already moved them, or files removed by hand).
+	nothingLeft := live && !source && !kept
 	err := r.swapIn(ctx, in, aside, true)
 	stillThere, _ := exists(inRestore(in))
 	nowLive, serr := exists(panelDatabase)
@@ -665,16 +711,23 @@ func (r *panelRestore) putBack(ctx context.Context, rec PanelRestoreRecord, caus
 		r.remove(ctx, rec.Kept)
 	}
 	r.removeCopy(ctx, rec.Backup)
-	failed := PanelRestoreRecord{Backup: rec.Backup, At: rec.At, Outcome: outcomeFailed, Aside: aside}
+	failed := PanelRestoreRecord{Backup: rec.Backup, At: rec.At, Outcome: outcomeFailed, Aside: rec.Aside}
 	if ok, _ := exists(inRestore(rec.Previous)); ok && rec.Previous != "" {
 		failed.Kept = rec.Previous
 	} else if rec.Backup == "" {
 		failed.Kept = aside // an undo's database from before went live, then aside
 	}
+	if aside != "" && aside != failed.Kept {
+		failed.Aside = append(slices.Clone(rec.Aside), aside)
+	}
 	if serr := saveRestoreRecord(r.d, failed); serr != nil {
 		return putBackFailed(cause, fmt.Errorf("saving the record: %w", serr))
 	}
 	r.settled = true
+	if nothingLeft {
+		r.d.Logf("Neither the kept database nor the copy is left, so the database that is live stays")
+		return fmt.Errorf("%w; nothing was put back: neither the kept database nor the copy is left, so the database that is live stays. See Recovery in the docs", cause)
+	}
 	if err != nil {
 		return fmt.Errorf("%w; the panel's database from before is back, but restarting the panel failed: %v. See Recovery in the docs", cause, err)
 	}

@@ -101,6 +101,18 @@ sudo zimam-agent rollback
 
 It goes back one step, to the release the last upgrade replaced, and only within the same minor release. It takes no arguments. On success it prints `Zimam <version> is installed (was <version>).` See [Upgrades](upgrades.md) for the rules.
 
+### Clear a panel restore that didn't finish
+
+While `/var/lib/zimam/panel-restore.json` says `"outcome": "pending"`, a restore of the panel's database was cut short. The agent puts the database from before back when it starts and in maintenance. Until then it refuses upgrades, rollbacks and other panel restores with "A panel restore didn't finish". If that message stays, fix it by hand:
+
+1. Read the record: `sudo cat /var/lib/zimam/panel-restore.json`. `kept` is the database from before the restore, `source` the one it was putting in place, and `aside` the databases moved aside.
+2. See which files exist: `sudo ls -l /home/zimam/panel/shared/database.sqlite /home/zimam/panel/shared/restore/`. The live database is `database.sqlite`. The others are in `restore/`.
+3. Stop the panel's jobs: `sudo systemctl stop zimam-panel-scheduler.timer zimam-panel-queue.service`.
+4. If the live database is the wrong one, move the right file in place as zimam, for example `sudo -u zimam mv /home/zimam/panel/shared/restore/<kept> /home/zimam/panel/shared/database.sqlite`. Move the wrong one into `restore/` first if you want to keep it. If `database.sqlite-wal` is next to it, wait until that file is gone.
+5. Check the mode and owner: `sudo -u zimam chmod 0600 /home/zimam/panel/shared/database.sqlite`. `ls -l` must show `-rw------- zimam zimam`.
+6. Edit the record and set `"outcome": "failed"`, or remove it with `sudo rm /var/lib/zimam/panel-restore.json`. Without the record, the panel has nothing to undo.
+7. Start the panel's jobs: `sudo systemctl start zimam-panel-scheduler.timer zimam-panel-queue.service`.
+
 ### After you are back in
 
 1. Open the link `sudo zimam-agent panel setup-link` printed.
