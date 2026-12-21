@@ -556,7 +556,7 @@ func TestPanelRestoreOrder(t *testing.T) {
 	kept := "before-20261222T100100Z.sqlite"
 	want := []string{"download", "extract", "zimam:check-restore", "zimam:prepare-restore", "zimam:snapshot-db",
 		"stop units", "down", "checkpoint", "rename " + string(panelID) + "/database.sqlite -> " + panelDatabase,
-		"up", "start units", "reload fpm", "zimam:after-restore " + string(f.env.Job) + " --backup=" + string(panelID) + " --kept=" + kept, "health"}
+		"zimam:after-restore " + string(f.env.Job) + " --backup=" + string(panelID) + " --kept=" + kept, "up", "start units", "reload fpm", "health"}
 	if !slices.Equal(f.order, want) {
 		t.Errorf("steps\n%q\nwant\n%q", f.order, want)
 	}
@@ -624,7 +624,11 @@ func TestPanelRestoreHealthFailsSwapsBack(t *testing.T) {
 			}
 			back := f.order[i+1:]
 			if tc.name == "health" {
-				back = back[1:]
+				// The reconcile ran with the panel down; it came up and failed health.
+				if !slices.Equal(back[:4], []string{"up", "start units", "reload fpm", "health"}) {
+					t.Errorf("after the reconcile %q", back)
+				}
+				back = back[4:]
 			}
 			kept, aside := "before-20261222T100100Z.sqlite", "before-20261222T100300Z.sqlite"
 			want := []string{"stop units", "down", "checkpoint", "rename " + panelDatabase + " -> " + aside,

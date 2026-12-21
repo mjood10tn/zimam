@@ -21,9 +21,11 @@ use Throwable;
 
 /**
  * Brings a restored panel database in line with the server (D9 step 7,
- * D10). The agent runs it right after the swap, while its panel.restore job
- * holds every other job off, so only reads reach the agent. A non-zero exit
- * makes the agent put the database from before back.
+ * D10). The agent runs it right after the swap, while the panel is down and
+ * its queue and scheduler are stopped, so nothing else writes the database,
+ * and while its panel.restore job holds every other job off, so only reads
+ * reach the agent. A non-zero exit makes the agent put the database from
+ * before back.
  *
  * The sites come first and must succeed. The existing syncs follow; one
  * that can't read its part leaves it as restored, and its page or the
@@ -61,7 +63,16 @@ final class AfterRestore extends Command
 
             return self::FAILURE;
         }
-        $changes = [...$changes, ...$this->syncs()];
+        // A sync that can't reach its part is left for later (attempt());
+        // anything else is a fault, and the exit says so, so the agent puts
+        // the database from before back.
+        try {
+            $changes = [...$changes, ...$this->syncs()];
+        } catch (Throwable $e) {
+            $this->line('The panel could not be brought in line with the server: '.trim(strtok($e->getMessage(), "\n")));
+
+            return self::FAILURE;
+        }
 
         $now = now()->utc();
         AgentJob::updateOrCreate(['agent_job_id' => $job], [

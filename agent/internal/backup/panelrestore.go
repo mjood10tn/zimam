@@ -558,21 +558,27 @@ func outcomeText(out string, err error) string {
 }
 
 // swap puts in live (D9 steps 6 to 8): the swap, the reconcile, and the
-// panel answering. The reconcile gets the backup (empty for an undo) and
-// the kept file's name for the panel's restore banner (D7), which can't
-// read the root-only record.
+// panel answering. The reconcile runs while the panel is down and its
+// queue and scheduler are stopped, so nothing else writes the database
+// meanwhile (a minute's backup run sync would race it); the agent serves
+// the reads it makes. It gets the backup (empty for an undo) and the kept
+// file's name for the panel's restore banner (D7), which can't read the
+// root-only record.
 func (r *panelRestore) swap(ctx context.Context, in, kept string, backup contract.BackupID) error {
-	if err := r.swapIn(ctx, in, "", false); err != nil {
+	reconcile := func() error {
+		r.d.Logf("Taking the panel's sites, databases and services from the server")
+		args := []string{"zimam:after-restore", string(r.job)}
+		if backup != "" {
+			args = append(args, "--backup="+string(backup))
+		}
+		args = append(args, "--kept="+kept)
+		if res, err := r.artisan(ctx, args...); err != nil {
+			return fmt.Errorf("zimam:after-restore failed: %s", outcomeText(strings.TrimSpace(string(res.Stdout)), err))
+		}
+		return nil
+	}
+	if err := r.swapIn(ctx, in, "", false, reconcile); err != nil {
 		return err
-	}
-	r.d.Logf("Taking the panel's sites, databases and services from the server")
-	args := []string{"zimam:after-restore", string(r.job)}
-	if backup != "" {
-		args = append(args, "--backup="+string(backup))
-	}
-	args = append(args, "--kept="+kept)
-	if res, err := r.artisan(ctx, args...); err != nil {
-		return fmt.Errorf("zimam:after-restore failed: %s", outcomeText(strings.TrimSpace(string(res.Stdout)), err))
 	}
 	r.d.Logf("Waiting for the panel to answer")
 	if err := panelHealthy(ctx, r.d); err != nil {
@@ -594,10 +600,11 @@ const checkpointCode = `foreach (array_slice($argv, 1) as $f) { if ($f === '--' 
 // checkpointed and their -wal and -shm removed, the live database moves to
 // out (or is dropped when out is empty) and in takes its place, then the
 // panel comes up, its units start and its PHP pool reloads. An empty in
-// moves nothing. Strict, it stops at the first failure; lenient (putting
-// back), only a failed move stops it, and the other failures are returned
-// together at the end.
-func (r *panelRestore) swapIn(ctx context.Context, in, out string, lenient bool) error {
+// moves nothing. A non-nil reconcile runs between the move and the panel
+// coming up, and its failure stops the swap. Strict, it stops at the first
+// failure; lenient (putting back), only a failed move stops it, and the
+// other failures are returned together at the end.
+func (r *panelRestore) swapIn(ctx context.Context, in, out string, lenient bool, reconcile func() error) error {
 	var errs []error
 	step := func(what string, err error) error {
 		if err == nil {
@@ -648,6 +655,11 @@ func (r *panelRestore) swapIn(ctx context.Context, in, out string, lenient bool)
 			return fmt.Errorf("putting %s live: %w", in, err)
 		}
 		r.d.Logf("Put %s live", in)
+	}
+	if reconcile != nil {
+		if err := reconcile(); err != nil {
+			return err
+		}
 	}
 	if err := step("bringing the panel up", artisan("up")); err != nil {
 		return err
@@ -708,7 +720,7 @@ func (r *panelRestore) putBack(ctx context.Context, rec PanelRestoreRecord, caus
 	// Live, with neither the kept file nor the source left: nothing can be
 	// put back (a put-back that already moved them, or files removed by hand).
 	nothingLeft := live && !source && !kept
-	err := r.swapIn(ctx, in, aside, true)
+	err := r.swapIn(ctx, in, aside, true, nil)
 	stillThere, _ := exists(inRestore(in))
 	nowLive, serr := exists(panelDatabase)
 	switch {
