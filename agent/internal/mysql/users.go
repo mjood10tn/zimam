@@ -2,6 +2,7 @@ package mysql
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"strings"
 
@@ -215,4 +216,84 @@ func RestoreUserObjects(site contract.SiteName, name contract.DatabaseName) Stat
 		") + (SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema = " + n + " AND definer = " + definer +
 		") + (SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema = " + n + " AND definer = " + definer +
 		") + (SELECT COUNT(*) FROM information_schema.events WHERE event_schema = " + n + " AND definer = " + definer + ");"}
+}
+
+// A restore loads the dump as an account that belongs to the one database,
+// with the dump's DEFINER clauses removed, so that account owns the views,
+// triggers, routines and events it makes. They stop working when it is
+// dropped, so it stays, locked, while it owns any, and goes with the
+// database. Its name is worked out from the database name alone, so nothing
+// is stored: zimam_d_ and the first 24 hex digits of the name's SHA-256, 32
+// characters, MySQL's limit on a user name.
+const definerUserPrefix = "zimam_d_"
+
+// DefinerUser is the name of the database's definer account, for the
+// client's --user.
+func DefinerUser(name contract.DatabaseName) string {
+	sum := sha256.Sum256([]byte(name))
+	return definerUserPrefix + fmt.Sprintf("%x", sum[:12])
+}
+
+func definerAccount(name contract.DatabaseName) string {
+	return "'" + DefinerUser(name) + "'@'localhost'"
+}
+
+// CreateDefinerUser creates the database's definer account, with no
+// privileges. Like the restore account it logs in with auth_socket as OS
+// root only, and it has no IF NOT EXISTS: one that exists is dropped first
+// (DropDefinerUser), never adopted. Its comment names the database for an
+// owner who finds it in mysql.user; a validated name has no quote.
+func CreateDefinerUser(name contract.DatabaseName) Statement {
+	const kind = "create definer user"
+	if err := name.Validate(); err != nil {
+		return invalid(kind, "the database name", err)
+	}
+	return Statement{kind: kind, sql: "CREATE USER " + definerAccount(name) + " IDENTIFIED WITH auth_socket AS 'root' COMMENT 'Zimam: owns what a restore made in " + string(name) + "';"}
+}
+
+// GrantDefiner gives the database's definer account every privilege on the
+// one database and nothing global. Without SET_ANY_DEFINER it can create
+// views, triggers, routines and events only as itself.
+func GrantDefiner(name contract.DatabaseName) Statement {
+	const kind = "grant on a database to its definer user"
+	if st, ok := checkGrantDatabase(kind, name); !ok {
+		return st
+	}
+	return Statement{kind: kind, sql: "GRANT ALL PRIVILEGES ON " + grantTarget(name) + " TO " + definerAccount(name) + ";"}
+}
+
+// LockDefinerUser locks the database's definer account, which it stays
+// between restores. Its objects still run as it.
+func LockDefinerUser(name contract.DatabaseName) Statement {
+	const kind = "lock definer user"
+	if err := name.Validate(); err != nil {
+		return invalid(kind, "the database name", err)
+	}
+	return Statement{kind: kind, sql: "ALTER USER " + definerAccount(name) + " ACCOUNT LOCK;"}
+}
+
+// DropDefinerUser drops the database's definer account and its grants; one
+// that doesn't exist is no error.
+func DropDefinerUser(name contract.DatabaseName) Statement {
+	const kind = "drop definer user"
+	if err := name.Validate(); err != nil {
+		return invalid(kind, "the database name", err)
+	}
+	return Statement{kind: kind, sql: "DROP USER IF EXISTS " + definerAccount(name) + ";"}
+}
+
+// definerObjects selects how many views, routines, triggers and events in
+// the database its definer account defined, and how many of those are
+// events, as two numbers.
+func definerObjects(name contract.DatabaseName) Statement {
+	const kind = "count objects of the definer user"
+	if err := name.Validate(); err != nil {
+		return invalid(kind, "the database name", err)
+	}
+	n, definer := "'"+string(name)+"'", "'"+DefinerUser(name)+"@localhost'"
+	events := "(SELECT COUNT(*) FROM information_schema.events WHERE event_schema = " + n + " AND definer = " + definer + ")"
+	return Statement{kind: kind, sql: "SELECT (SELECT COUNT(*) FROM information_schema.views WHERE table_schema = " + n + " AND definer = " + definer +
+		") + (SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema = " + n + " AND definer = " + definer +
+		") + (SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema = " + n + " AND definer = " + definer +
+		") + " + events + ", " + events + ";"}
 }

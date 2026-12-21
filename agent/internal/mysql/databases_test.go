@@ -84,3 +84,25 @@ func TestRestoreUserObjectCount(t *testing.T) {
 		}
 	}
 }
+
+// Only objects the database's definer account defined in that database
+// count, events apart from the rest.
+func TestDefinerObjectCount(t *testing.T) {
+	run := sysexec.NewFakeRunner(sysexec.Script{Path: clientPath, Args: clientArgs, Result: sysexec.Result{Stdout: []byte("4\t1\n")}})
+	objects, events, err := DefinerObjectCount(context.Background(), sysexec.Deps{Run: run}, "s_shop_main")
+	if err != nil || objects != 4 || events != 1 {
+		t.Fatalf("DefinerObjectCount = %d, %d, %v", objects, events, err)
+	}
+	sql := string(run.Calls()[0].Stdin)
+	for _, table := range []string{"views WHERE table_schema", "routines WHERE routine_schema", "triggers WHERE trigger_schema", "events WHERE event_schema"} {
+		if want := "information_schema." + table + " = 's_shop_main' AND definer = 'zimam_d_bc35b7c8f9d1e99bc8dbf808@localhost'"; !strings.Contains(sql, want) {
+			t.Errorf("SQL lacks %q:\n%s", want, sql)
+		}
+	}
+	for _, out := range []string{"4\n", "4\tmany\n", "-1\t0\n", "4\t-1\n"} {
+		run := sysexec.NewFakeRunner(sysexec.Script{Path: clientPath, Args: clientArgs, Result: sysexec.Result{Stdout: []byte(out)}})
+		if _, _, err := DefinerObjectCount(context.Background(), sysexec.Deps{Run: run}, "s_shop_main"); err == nil {
+			t.Errorf("DefinerObjectCount accepted %q", out)
+		}
+	}
+}

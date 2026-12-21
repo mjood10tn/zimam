@@ -156,6 +156,27 @@ func RestoreUserObjectCount(ctx context.Context, d sysexec.Deps, site contract.S
 	return count(ctx, d, RestoreUserObjects(site, name))
 }
 
+// DefinerObjectCount is how many views, routines, triggers and events in
+// the database its definer account defined, and how many of those are
+// events.
+func DefinerObjectCount(ctx context.Context, d sysexec.Deps, name contract.DatabaseName) (objects, events int64, err error) {
+	st := definerObjects(name)
+	rows, err := Exec(ctx, d, st)
+	if err != nil {
+		return 0, 0, err
+	}
+	if len(rows) == 1 && len(rows[0]) == 2 {
+		objects, err = strconv.ParseInt(rows[0][0], 10, 64)
+		if err == nil {
+			events, err = strconv.ParseInt(rows[0][1], 10, 64)
+		}
+		if err == nil && objects >= 0 && events >= 0 {
+			return objects, events, nil
+		}
+	}
+	return 0, 0, fmt.Errorf("MySQL answered %v to the query to %s", rows, st.kind)
+}
+
 // count runs a statement that selects one number.
 func count(ctx context.Context, d sysexec.Deps, st Statement) (int64, error) {
 	rows, err := Exec(ctx, d, st)
@@ -201,6 +222,11 @@ func checkSiteAndDatabase(kind string, site contract.SiteName, name contract.Dat
 	if err := site.Validate(); err != nil {
 		return invalid(kind, "the site name", err), false
 	}
+	return checkGrantDatabase(kind, name)
+}
+
+// checkGrantDatabase checks a database name that goes into a GRANT or REVOKE.
+func checkGrantDatabase(kind string, name contract.DatabaseName) (Statement, bool) {
 	if err := name.Validate(); err != nil {
 		return invalid(kind, "the database name", err), false
 	}

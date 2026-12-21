@@ -47,6 +47,16 @@ func TestStatementsQuoteIdentifiers(t *testing.T) {
 		{"grant to the restore user", GrantRestore("my-shop", "s_my_shop_blog"),
 			"GRANT ALL PRIVILEGES ON `s" + `\_my\_shop\_blog` + "`.* TO 'zimam_r_my-shop'@'localhost';"},
 		{"drop restore user", DropRestoreUser("my-shop"), "DROP USER IF EXISTS 'zimam_r_my-shop'@'localhost';"},
+		// The account that owns a database's restored objects: OS root only,
+		// one database, nothing global, locked between restores.
+		{"create definer user", CreateDefinerUser("s_shop_main"),
+			"CREATE USER 'zimam_d_bc35b7c8f9d1e99bc8dbf808'@'localhost' IDENTIFIED WITH auth_socket AS 'root' COMMENT 'Zimam: owns what a restore made in s_shop_main';"},
+		{"grant to the definer user", GrantDefiner("s_shop_main"),
+			"GRANT ALL PRIVILEGES ON `s" + `\_shop\_main` + "`.* TO 'zimam_d_bc35b7c8f9d1e99bc8dbf808'@'localhost';"},
+		{"lock definer user", LockDefinerUser("s_shop_main"),
+			"ALTER USER 'zimam_d_bc35b7c8f9d1e99bc8dbf808'@'localhost' ACCOUNT LOCK;"},
+		{"drop definer user", DropDefinerUser("s_shop_main"),
+			"DROP USER IF EXISTS 'zimam_d_bc35b7c8f9d1e99bc8dbf808'@'localhost';"},
 		{"sizes", DatabaseSizes(),
 			"SET SESSION information_schema_stats_expiry = 0;\n" +
 				"SELECT s.schema_name, COALESCE(SUM(t.data_length + t.index_length), 0) FROM information_schema.schemata s " +
@@ -62,22 +72,42 @@ func TestStatementsQuoteIdentifiers(t *testing.T) {
 	}
 }
 
+// The definer account's name fits MySQL's limit of 32 characters for any
+// valid database name.
+func TestDefinerUserIsThirtyTwoCharacters(t *testing.T) {
+	for _, db := range []contract.DatabaseName{"a", contract.DatabaseName("a" + strings.Repeat("b", 63))} {
+		if err := db.Validate(); err != nil {
+			t.Fatalf("%s: %v", db, err)
+		}
+		if n := len(DefinerUser(db)); n != 32 {
+			t.Errorf("DefinerUser(%s) is %d characters", db, n)
+		}
+	}
+}
+
 // A value that did not pass its type's Validate must not reach the SQL, even
 // when a caller built it by conversion.
 func TestStatementWithUnvalidatedValueIsRefused(t *testing.T) {
 	short := contract.ServicePassword("x'; DROP DATABASE mysql; --")
 	for name, st := range map[string]Statement{
-		"backtick in a database name": CreateDatabase("a`b"),
-		"reserved database name":      DropDatabase("mysql"),
-		"quote in a password":         AlterUserPassword("shop", short),
-		"short password":              AlterUserPassword("shop", "short"),
-		"quote in a site name":        DropUser("a'b"),
-		"bad grant database":          GrantAll("shop", "x' OR '1"),
-		"bad revoke site":             RevokeAll("Shop", "s_shop_x"),
-		"bad restore user site":       CreateRestoreUser("a'b"),
-		"bad restore grant database":  GrantRestore("shop", "x' OR '1"),
-		"bad restore drop site":       DropRestoreUser("a'b"),
-		"bad restore objects site":    RestoreUserObjects("a'b", "s_shop_x"),
+		"backtick in a database name":  CreateDatabase("a`b"),
+		"reserved database name":       DropDatabase("mysql"),
+		"quote in a password":          AlterUserPassword("shop", short),
+		"short password":               AlterUserPassword("shop", "short"),
+		"quote in a site name":         DropUser("a'b"),
+		"bad grant database":           GrantAll("shop", "x' OR '1"),
+		"bad revoke site":              RevokeAll("Shop", "s_shop_x"),
+		"bad restore user site":        CreateRestoreUser("a'b"),
+		"bad restore grant database":   GrantRestore("shop", "x' OR '1"),
+		"bad restore drop site":        DropRestoreUser("a'b"),
+		"bad restore objects site":     RestoreUserObjects("a'b", "s_shop_x"),
+		"bad definer create database":  CreateDefinerUser("a`b"),
+		"bad definer grant database":   GrantDefiner("a`b"),
+		"bad definer lock database":    LockDefinerUser("a`b"),
+		"bad definer drop database":    DropDefinerUser("a`b"),
+		"bad definer objects database": definerObjects("a`b"),
+		// 33 underscores: 64 characters as written, 97 once escaped.
+		"definer grant over the limit": GrantDefiner(contract.DatabaseName("a" + strings.Repeat("_", 33) + strings.Repeat("b", 30))),
 	} {
 		run := sysexec.NewFakeRunner()
 		_, err := Exec(context.Background(), sysexec.Deps{Run: run}, st)
