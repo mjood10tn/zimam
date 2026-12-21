@@ -145,4 +145,4 @@ For a guarded change that is still waiting, the panel shows a dialog with **Keep
 
 **`zimam-agent` says "unknown subcommand".** Check the spelling against the list in [Command line](../reference/cli.md).
 
-Last checked against v0.8.1.
+Last checked against v0.8.2.

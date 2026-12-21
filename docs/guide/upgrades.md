@@ -94,10 +94,10 @@ A window may run past midnight. A busy server or a failed channel refresh leaves
 Run it as root:
 
 ```bash
-sudo zimam-agent upgrade 0.8.1
+sudo zimam-agent upgrade 0.8.2
 ```
 
-It takes one argument, a version such as `0.8.1` with no `v`. It prints its progress to standard error and, when it finishes, `Zimam <version> is installed (was <version>).` It is audited as `cli:root`. See [Command line](../reference/cli.md).
+It takes one argument, a version such as `0.8.2` with no `v`. It prints its progress to standard error and, when it finishes, `Zimam <version> is installed (was <version>).` It is audited as `cli:root`. See [Command line](../reference/cli.md).
 
 ### Roll back one step
 
@@ -185,8 +185,10 @@ The Updates page, automatic patches and `zimam-agent upgrade` apply all of these
 
 **A rollback to 0.8.0 fails at the health step and the panel has an IP allowlist.** Release 0.8.0 checks the panel from `127.0.0.1` through the allowlist. Before you roll back to 0.8.0, add `127.0.0.1` under **Settings**, then roll back. Upgrades to 0.8.1 or later and rollbacks to 0.8.1 or later don't need it. See [Server security](server-security.md#panel-ip-allowlist).
 
+**After a rollback to 0.8.1, a database you drop leaves its restore account behind.** From 0.8.2, a database restore keeps a locked MySQL account named `zimam_d_` and 24 hex digits while the database holds restored views, triggers, routines or events. Restored objects keep working after the rollback, but 0.8.1 does not know that account. If you drop such a database, the account stays, and creating a database with the same name is refused because of a grant that is not Zimam's. Drop the account as MySQL's root (`DROP USER`), or upgrade to 0.8.2 again and drop the database once more.
+
 **Something looks wrong after an upgrade.** Run `sudo zimam-agent bootstrap --repair` to bring the server back in line with its settings. See [Recovery](recovery.md). If the problem started with the new release, roll back.
 
 **You can't reach the panel after an upgrade.** Over SSH, run `sudo zimam-agent rollback`, or `sudo zimam-agent bootstrap --repair`. See [Recovery](recovery.md) and [Troubleshooting](troubleshooting.md).
 
-Last checked against v0.8.1.
+Last checked against v0.8.2.

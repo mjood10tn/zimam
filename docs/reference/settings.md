@@ -97,4 +97,4 @@ Leave the connection empty to use the one in the app's `.env` (`QUEUE_CONNECTION
 
 The [limits page](limits.md) lists the other bounds, and [Agent commands](commands.md) lists the schema rules for each command (the agent also applies checks a schema cannot express, such as the ban on SSH ports 80 and 443).
 
-Last checked against v0.8.1.
+Last checked against v0.8.2.

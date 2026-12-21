@@ -168,4 +168,4 @@ DNS lookups go to the server's own resolver. Services that come with Ubuntu, suc
 
 Don't report a security problem in a public issue. Follow the [security policy](../../SECURITY.md) to report it privately on GitHub.
 
-Last checked against v0.8.1.
+Last checked against v0.8.2.
