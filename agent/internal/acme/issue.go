@@ -8,6 +8,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"strings"
 	"time"
@@ -50,6 +51,10 @@ func Issue(ctx context.Context, d sysexec.Deps, r Request) (time.Time, error) {
 	}
 	for _, name := range names {
 		addrs, err := d.DNSResolver().LookupIPAddr(ctx, name)
+		var dnsErr *net.DNSError
+		if err != nil && !(errors.As(err, &dnsErr) && dnsErr.IsNotFound) {
+			return time.Time{}, fmt.Errorf("couldn't look up %s: %w", name, err)
+		}
 		if err != nil || len(addrs) == 0 {
 			return time.Time{}, fmt.Errorf("%s has no DNS record. Add one that points at this server, wait for it to spread, then add the name again.", name)
 		}

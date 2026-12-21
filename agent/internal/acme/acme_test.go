@@ -327,3 +327,15 @@ func TestIssueEmptyDomains(t *testing.T) {
 		t.Errorf("ran certbot: %q", calls[0].Args)
 	}
 }
+
+func TestIssueKeepsLookupError(t *testing.T) {
+	d, run, _ := testDeps(t, v4)
+	d.DNS = fakeResolver{err: &net.DNSError{Err: "server misbehaving", Name: "shop.example.com", IsTemporary: true}}
+	_, err := Issue(context.Background(), d, shop)
+	if err == nil || !strings.Contains(err.Error(), "couldn't look up shop.example.com") || !strings.Contains(err.Error(), "server misbehaving") {
+		t.Errorf("Issue error = %v, want the lookup failure and its cause", err)
+	}
+	if calls := run.Calls(); len(calls) != 0 {
+		t.Errorf("ran certbot: %q", calls[0].Args)
+	}
+}
