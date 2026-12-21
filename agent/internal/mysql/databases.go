@@ -26,8 +26,8 @@ func Installed(d sysexec.Deps) (bool, error) {
 // exists is an error (ErrDatabaseExists), never adopted.
 func CreateDatabase(name contract.DatabaseName) Statement {
 	const kind = "create database"
-	if err := name.Validate(); err != nil {
-		return invalid(kind, "the database name", err)
+	if st, ok := checkDatabase(kind, name); !ok {
+		return st
 	}
 	return Statement{kind: kind, sql: "CREATE DATABASE " + quote(string(name)) + " CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"}
 }
@@ -35,8 +35,8 @@ func CreateDatabase(name contract.DatabaseName) Statement {
 // DropDatabase drops a database; one that is already gone is no error.
 func DropDatabase(name contract.DatabaseName) Statement {
 	const kind = "drop database"
-	if err := name.Validate(); err != nil {
-		return invalid(kind, "the database name", err)
+	if st, ok := checkDatabase(kind, name); !ok {
+		return st
 	}
 	return Statement{kind: kind, sql: "DROP DATABASE IF EXISTS " + quote(string(name)) + ";"}
 }
@@ -86,8 +86,8 @@ func RevokeAllUnescaped(site contract.SiteName, name contract.DatabaseName) Stat
 // would stop matching.
 func DatabaseGrantees(name contract.DatabaseName) Statement {
 	const kind = "list grants on a database"
-	if err := name.Validate(); err != nil {
-		return invalid(kind, "the database name", err)
+	if st, ok := checkDatabase(kind, name); !ok {
+		return st
 	}
 	n := "'" + string(name) + "'"
 	return Statement{kind: kind, sql: "SET SESSION sql_mode = '';\n" +
@@ -135,8 +135,8 @@ func DatabaseSizes() Statement {
 // no quote, so it can sit in a single-quoted literal.
 func DatabaseObjects(name contract.DatabaseName) Statement {
 	const kind = "count database objects"
-	if err := name.Validate(); err != nil {
-		return invalid(kind, "the database name", err)
+	if st, ok := checkDatabase(kind, name); !ok {
+		return st
 	}
 	n := "'" + string(name) + "'"
 	return Statement{kind: kind, sql: "SELECT (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = " + n +
@@ -150,10 +150,48 @@ func ObjectCount(ctx context.Context, d sysexec.Deps, name contract.DatabaseName
 	return count(ctx, d, DatabaseObjects(name))
 }
 
-// RestoreUserObjectCount is how many views, routines, triggers and events
-// in the database the site's restore account defined.
-func RestoreUserObjectCount(ctx context.Context, d sysexec.Deps, site contract.SiteName, name contract.DatabaseName) (int64, error) {
-	return count(ctx, d, RestoreUserObjects(site, name))
+// DefinerObjectCount is how many views, routines, triggers and events in
+// the database its definer account defined, and how many of those are
+// events.
+func DefinerObjectCount(ctx context.Context, d sysexec.Deps, name contract.DatabaseName) (objects, events int64, err error) {
+	st := definerObjects(name)
+	rows, err := Exec(ctx, d, st)
+	if err != nil {
+		return 0, 0, err
+	}
+	if len(rows) != 1 || len(rows[0]) != 2 {
+		return 0, 0, fmt.Errorf("MySQL answered %v to the query to %s", rows, st.kind)
+	}
+	if objects, err = parseCount(rows[0][0], st.kind); err != nil {
+		return 0, 0, err
+	}
+	if events, err = parseCount(rows[0][1], st.kind); err != nil {
+		return 0, 0, err
+	}
+	return objects, events, nil
+}
+
+// rootObjects selects how many views, routines and events in the database
+// have a definer that holds SYSTEM_USER, such as MySQL's root. Triggers don't
+// count: they go with their table.
+// shortcut: SYSTEM_USER granted through a role isn't counted; add role_edges if a server ever uses roles.
+func rootObjects(name contract.DatabaseName) Statement {
+	const kind = "count objects of a SYSTEM_USER definer"
+	if st, ok := checkDatabase(kind, name); !ok {
+		return st
+	}
+	n := "'" + string(name) + "'"
+	root := " AND definer IN (SELECT CONCAT(USER, '@', HOST) FROM mysql.global_grants WHERE PRIV = 'SYSTEM_USER')"
+	return Statement{kind: kind, sql: "SELECT (SELECT COUNT(*) FROM information_schema.views WHERE table_schema = " + n + root +
+		") + (SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema = " + n + root +
+		") + (SELECT COUNT(*) FROM information_schema.events WHERE event_schema = " + n + root + ");"}
+}
+
+// RootObjectCount is how many views, routines and events in the database
+// have a SYSTEM_USER definer (rootObjects). Only an account with SYSTEM_USER
+// can drop them, so a restore can't replace them.
+func RootObjectCount(ctx context.Context, d sysexec.Deps, name contract.DatabaseName) (int64, error) {
+	return count(ctx, d, rootObjects(name))
 }
 
 // count runs a statement that selects one number.
@@ -165,9 +203,14 @@ func count(ctx context.Context, d sysexec.Deps, st Statement) (int64, error) {
 	if len(rows) != 1 || len(rows[0]) != 1 {
 		return 0, fmt.Errorf("MySQL answered %v to the query to %s", rows, st.kind)
 	}
-	n, err := strconv.ParseInt(rows[0][0], 10, 64)
+	return parseCount(rows[0][0], st.kind)
+}
+
+// parseCount reads one number of a count, which can't be negative.
+func parseCount(s, kind string) (int64, error) {
+	n, err := strconv.ParseInt(s, 10, 64)
 	if err != nil || n < 0 {
-		return 0, fmt.Errorf("MySQL answered %q to the query to %s", rows[0][0], st.kind)
+		return 0, fmt.Errorf("MySQL answered %q to the query to %s", s, kind)
 	}
 	return n, nil
 }
@@ -192,6 +235,24 @@ func Sizes(ctx context.Context, d sysexec.Deps) (map[string]int64, error) {
 	return sizes, nil
 }
 
+// undumpableEvents selects how many events of the database have ;; in their
+// name, code or comment.
+func undumpableEvents(name contract.DatabaseName) Statement {
+	const kind = "count events mysqldump can't dump"
+	if err := name.Validate(); err != nil {
+		return invalid(kind, "the database name", err)
+	}
+	return Statement{kind: kind, sql: "SELECT COUNT(*) FROM information_schema.events WHERE event_schema = '" + string(name) +
+		"' AND (INSTR(event_name, ';;') OR INSTR(event_definition, ';;') OR INSTR(event_comment, ';;'));"}
+}
+
+// UndumpableEventCount is how many events of the database mysqldump never
+// finishes dumping (undumpableEvents; v0.8.2 design, "Found on the way").
+// That was checked with mysqldump 8.4.13: check again when it changes.
+func UndumpableEventCount(ctx context.Context, d sysexec.Deps, name contract.DatabaseName) (int64, error) {
+	return count(ctx, d, undumpableEvents(name))
+}
+
 // maxGrantNameLength is MySQL's limit on a database name in a GRANT or
 // REVOKE, where every underscore is written with a backslash: a longer one
 // fails with error 1059.
@@ -201,8 +262,21 @@ func checkSiteAndDatabase(kind string, site contract.SiteName, name contract.Dat
 	if err := site.Validate(); err != nil {
 		return invalid(kind, "the site name", err), false
 	}
+	return checkGrantDatabase(kind, name)
+}
+
+// checkDatabase checks a database name that goes into any statement.
+func checkDatabase(kind string, name contract.DatabaseName) (Statement, bool) {
 	if err := name.Validate(); err != nil {
 		return invalid(kind, "the database name", err), false
+	}
+	return Statement{}, true
+}
+
+// checkGrantDatabase checks a database name that goes into a GRANT or REVOKE.
+func checkGrantDatabase(kind string, name contract.DatabaseName) (Statement, bool) {
+	if st, ok := checkDatabase(kind, name); !ok {
+		return st, false
 	}
 	if n := len(name) + strings.Count(string(name), "_"); n > maxGrantNameLength {
 		return invalid(kind, "the database name", fmt.Errorf("is %d characters with its underscores escaped, over MySQL's limit of %d for a grant", n, maxGrantNameLength)), false

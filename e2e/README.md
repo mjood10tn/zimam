@@ -108,12 +108,12 @@ The scenario:
 
 ## Upgrade from the previous release across a key change
 
-v0.7.1 moved the real release key from `dev` to `zimam-2027` (R07-D4, R071-D5): v0.7.0 is signed by `dev` and carries both, v0.7.1 is signed by `zimam-2027` and carries it alone. The release keys have not changed since, but the upgrade still runs across a change like it, with throwaway keys, from the real previous tag's code; the table takes `v0.8.0` as the previous tag:
+v0.7.1 moved the real release key from `dev` to `zimam-2027` (R07-D4, R071-D5): v0.7.0 is signed by `dev` and carries both, v0.7.1 is signed by `zimam-2027` and carries it alone. The release keys have not changed since, but the upgrade still runs across a change like it, with throwaway keys, from the real previous tag's code; the table takes `v0.8.1` as the previous tag:
 
 | Release | Built by | Signed by | Agents and `install.sh` carry | `min_upgrade_from` |
 | --- | --- | --- | --- | --- |
-| previous (`v0.8.0` gives `0.8.0`) | the tag's own `build.sh`, then the tag's `build-release.sh` again from that build's panel | `e2e` | `{e2e, e2e-next}` | the tag's: none |
-| this tree (`0.8.1-e2e`) | `build-next.sh`: this tree's `build.sh`, extending the previous release's channel | `e2e-next` | `{e2e-next}` | `release/min-upgrade-from`'s line |
+| previous (`v0.8.1` gives `0.8.1`) | the tag's own `build.sh`, then the tag's `build-release.sh` again from that build's panel | `e2e` | `{e2e, e2e-next}` | the tag's: none |
+| this tree (`0.8.2-e2e`) | `build-next.sh`: this tree's `build.sh`, extending the previous release's channel | `e2e-next` | `{e2e-next}` | `release/min-upgrade-from`'s line |
 
 `build-previous.sh` with `E2E_PREVIOUS_ROTATE=1` (a tag from v0.7.0 on) makes `e2e-next` and leaves in `release-previous/keys/`:
 - `next-key`, `e2e-next`'s private key (0600);

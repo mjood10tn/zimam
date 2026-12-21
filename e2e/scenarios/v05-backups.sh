@@ -10,17 +10,22 @@
 #   3. nothing on the S3 sink is readable: no file or folder name of the
 #      site, no SQL keyword, no row text, no SQLite header;
 #   4. the database restores into a new database with the same row count,
-#      and the files into ~/restores/<backup>/ with the marker's hash;
-#   5. a run whose mysqldump is killed fails, leaves no manifest and no new
-#      backup, and its run record says why;
+#      and the files into ~/restores/<backup>/ with the marker's hash. The
+#      database also holds a table, a view, a trigger, a procedure and an
+#      event made by root: all four objects come back defined by the
+#      database's own zimam_d_ account, which is locked, the view counts
+#      the rows, the trigger fires and the procedure answers;
+#   5. a run whose database has an event with ;; in its code fails at once
+#      and names the database; then a run whose mysqldump is killed fails,
+#      leaves no manifest and no new backup, and its run record says why;
 #   6. with keep_last 2, two more runs leave two backups;
 #   7. the plan's timer runs it (a daily time two minutes ahead), audited
 #      as cli:root;
 #   8. the SFTP plan runs and lists one backup;
 #   9. the panel mails a monitoring warning through the SMTP sink when a
 #      test disk passes 85%, and again when it clears.
-# Plans, the site and its databases go at the end; the destinations stay
-# for probes/backups.sh.
+# Plans, the site and its databases go at the end, and no zimam_d_ account
+# stays; the destinations stay for probes/backups.sh.
 # shellcheck source=../probes/lib.sh
 source "$(dirname "$0")/../probes/lib.sh"
 load_state
@@ -97,6 +102,17 @@ mysql_q "CREATE TABLE $db.items (id INT PRIMARY KEY, note VARCHAR(200));
 SET SESSION cte_max_recursion_depth = 300000;
 INSERT INTO $db.items WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200000)
 SELECT i, CONCAT('ZQROWMARK-', i, '-', REPEAT('x', 120)) FROM n;"
+# Objects a restore must keep working: made by root, so their definer is
+# root@localhost, which a restore never loads. Their code names no database:
+# a restore into another database must find its own tables.
+mysql_q "USE $db;
+CREATE TABLE tw (id INT PRIMARY KEY, n INT);
+CREATE TABLE tl (x INT);
+INSERT INTO tw VALUES (1, 10);
+CREATE VIEW v_tw AS SELECT id, n FROM tw;
+CREATE TRIGGER tw_ai AFTER INSERT ON tw FOR EACH ROW INSERT INTO tl VALUES (NEW.id);
+CREATE PROCEDURE p_count() SELECT COUNT(*) FROM tw;
+CREATE EVENT e_hourly ON SCHEDULE EVERY 1 HOUR DO DELETE FROM tl WHERE x < 0;"
 rows=$(mysql_q "SELECT COUNT(*) FROM $db.items")
 [[ $rows == 200000 ]] || die "FAIL the table has $rows rows"
 marker=ZQFILEMARK$RANDOM$RANDOM
@@ -154,6 +170,20 @@ job backup.restore "{\"plan\":\"$plan\",\"backup\":\"$first\",\"part\":\"db-$db\
 got=$(mysql_q "SELECT COUNT(*) FROM $restored.items")
 [[ $got == "$rows" ]] || die "FAIL the restored database has $got rows, want $rows"
 pass "db-$db restored into $restored: $got rows"
+definer=$(mysql_q "SELECT CONCAT('zimam_d_', LEFT(SHA2('$restored', 256), 24), '@localhost')")
+objects=$(mysql_q "SELECT CONCAT('view:', DEFINER) FROM information_schema.VIEWS WHERE TABLE_SCHEMA = '$restored'
+UNION ALL SELECT CONCAT('trigger:', DEFINER) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = '$restored'
+UNION ALL SELECT CONCAT('routine:', DEFINER) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = '$restored'
+UNION ALL SELECT CONCAT('event:', DEFINER) FROM information_schema.EVENTS WHERE EVENT_SCHEMA = '$restored'" | sort | tr '\n' ' ')
+[[ $objects == "event:$definer routine:$definer trigger:$definer view:$definer " ]] ||
+	die "FAIL the restored objects (want one of each, defined by $definer): $objects"
+[[ $(mysql_q "SELECT account_locked FROM mysql.user WHERE CONCAT(User, '@', Host) = '$definer'") == Y ]] ||
+	die "FAIL the account $definer isn't locked"
+[[ $(mysql_q "SELECT COUNT(*) FROM $restored.v_tw") == 1 ]] || die "FAIL the restored view doesn't count the table's row"
+[[ $(mysql_q "CALL $restored.p_count()") == 1 ]] || die "FAIL the restored procedure doesn't answer 1"
+mysql_q "INSERT INTO $restored.tw VALUES (2, 20)"
+[[ $(mysql_q "SELECT COUNT(*) FROM $restored.tl") == 1 ]] || die "FAIL the restored trigger didn't fire"
+pass "the view, trigger, procedure and event came back defined by $definer (locked); the view counts, the trigger fires, the procedure answers"
 folder=$(job backup.restore "{\"plan\":\"$plan\",\"backup\":\"$first\",\"part\":\"files-$site\",\"site\":\"$site\"}" | jq_py 'd["folder"]')
 [[ $folder == "$home/restores/$first"* ]] || die "FAIL the files went to $folder"
 copy=$(in_c find "$folder" -name e2e-marker.txt)
@@ -161,7 +191,20 @@ copy=$(in_c find "$folder" -name e2e-marker.txt)
 [[ $(in_c stat -c %U "$copy") == "$user" ]] || die "FAIL the restored marker belongs to $(in_c stat -c %U "$copy")"
 pass "files-$site restored into $folder, the marker's hash the same, owned by $user"
 
-# 5. A killed mysqldump fails the run and leaves no backup.
+# 5. An event with ;; in its code fails the run at once, naming the database.
+mysql_q "CREATE EVENT $db.e_semi ON SCHEDULE EVERY 1 HOUR DO SELECT 'a;;b'"
+start=$SECONDS
+id=$(submit backup.run "{\"plan\":\"$plan\"}") || die "FAIL backup.run wasn't accepted"
+status=$(job_end "$id" 60)
+took=$((SECONDS - start))
+[[ $status == failed* && $took -lt 60 ]] || die "FAIL the run with a ;; event ended $status after ${took}s"
+[[ $(backups "$plan") == "$first" ]] || die "FAIL after the ;; run backup.list says $(backups "$plan")"
+last=$(data backup.runs "{\"plan\":\"$plan\"}" | jq_py 'd["runs"][-1]["status"] + ": " + d["runs"][-1].get("error", "")')
+[[ $last == failed:*"$db"* ]] || die "FAIL the ;; run's record doesn't name $db: $last"
+mysql_q "DROP EVENT $db.e_semi"
+pass "a run with a ;; event failed in ${took}s, left no backup; record: ${last:0:200}"
+
+# A killed mysqldump fails the run and leaves no backup.
 # shellcheck disable=SC2016 # expanded by the container's bash
 in_c bash -c 'for _ in $(seq 1200); do pkill -KILL -x mysqldump && exit 0; sleep 0.05; done; exit 1' &
 killer=$!
@@ -240,6 +283,8 @@ job backup.plan.delete "{\"plan\":\"$plan\"}" >/dev/null
 job backup.plan.delete '{"plan":"bk-sftp"}' >/dev/null
 ! in_c test -e "/etc/systemd/system/zimam-backup-$plan.timer" || die "FAIL the timer unit is still there"
 job site.destroy "{\"name\":\"$site\",\"drop_databases\":true}" >/dev/null
-pass "the plans (units gone) and the site with its databases deleted"
+left=$(mysql_q "SELECT User FROM mysql.user WHERE User LIKE 'zimam\\_d\\_%'" | tr '\n' ' ')
+[[ -z $left ]] || die "FAIL a zimam_d_ account is left: $left"
+pass "the plans (units gone) and the site with its databases deleted, and no zimam_d_ account left"
 
 exit "$failed"

@@ -80,4 +80,4 @@ See [Limits](../reference/limits.md).
 - **The page is not the placeholder.** DNS may not have reached your resolver yet. Wait and try again.
 - **The panel says the agent isn't answering.** See [Troubleshooting](troubleshooting.md#the-panel-says-it-cant-reach-the-agent).
 
-Last checked against v0.8.1.
+Last checked against v0.8.2.

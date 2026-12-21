@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/mysql"
 )
 
 // batchRow is a row of the grantee query as the client prints it: tab
@@ -69,12 +70,12 @@ func TestTakeoverRevokesAnotherSitesLeftoverGrant(t *testing.T) {
 	}
 }
 
-// The site's own restore account, left with a grant by a restore stopped
+// The site's own old restore account, left with a grant by a restore stopped
 // before its cleanup, is dropped and the create goes on. Another site's
-// restore account is a foreign grant.
+// old restore account is a foreign grant.
 func TestCreateDropsTheSitesLeftoverRestoreAccount(t *testing.T) {
 	e := takeoverEnv(t, batchRow("zimam_r_blog", "localhost", `s\_blog\_a`)+batchRowOfKind("routine", "zimam_r_blog", "localhost", "s_blog_a"))
-	e.answer("", "") // the restore account's drop
+	e.answer("", "") // the old restore account's drop
 	e.answer("", "") // the grantee query again: nobody
 	e.answer("", "") // the site's own grant
 	if _, err := e.job(t, "db.create", create("blog", "s_blog_a")); err != nil {
@@ -91,6 +92,39 @@ func TestCreateDropsTheSitesLeftoverRestoreAccount(t *testing.T) {
 	_, err := e.job(t, "db.create", create("blog", "s_blog_a"))
 	if ae := wantCode(t, err, contract.ErrConflict); !strings.Contains(ae.Message, "zimam_r_shop") {
 		t.Errorf("message %q", ae.Message)
+	}
+}
+
+// The database's own definer account, left by a database dropped by hand or
+// a restore stopped before its cleanup, is dropped and the create goes on.
+func TestCreateDropsTheDatabasesLeftoverDefinerAccount(t *testing.T) {
+	e := takeoverEnv(t, batchRow(mysql.DefinerUser("s_blog_a"), "localhost", `s\_blog\_a`))
+	e.answer("", "") // the definer account's drop
+	e.answer("", "") // the grantee query again: nobody
+	e.answer("", "") // the site's own grant
+	if _, err := e.job(t, "db.create", create("blog", "s_blog_a")); err != nil {
+		t.Fatal(err)
+	}
+	got := e.sql()
+	prefixes(t, got, "CREATE DATABASE", "SELECT (SELECT COUNT(*)", "SET SESSION sql_mode", "DROP USER IF EXISTS", "SET SESSION sql_mode", "GRANT ALL PRIVILEGES ON `s")
+	if got[3] != dropDefiner("s_blog_a") {
+		t.Errorf("drop = %s", got[3])
+	}
+}
+
+// Another database's definer account is a foreign grant: nothing is dropped.
+func TestCreateRefusesAnotherDatabasesDefinerAccount(t *testing.T) {
+	other := mysql.DefinerUser("s_blog_b")
+	e := takeoverEnv(t, batchRow(other, "localhost", `s\_blog\_a`))
+	e.answer("", "")
+	_, err := e.job(t, "db.create", create("blog", "s_blog_a"))
+	if ae := wantCode(t, err, contract.ErrConflict); !strings.Contains(ae.Message, other) {
+		t.Errorf("message %q", ae.Message)
+	}
+	for _, s := range e.sql() {
+		if strings.HasPrefix(s, "DROP USER") {
+			t.Errorf("an account was dropped: %s", s)
+		}
 	}
 }
 

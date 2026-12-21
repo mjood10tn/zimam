@@ -186,8 +186,9 @@ func TestDestroyValkeyThenMySQL(t *testing.T) {
 	e.addPurge("shop")
 	e.run.Add(cliLoad)
 	e.answer("", "") // MySQL answers a ping first
-	e.answer("", "")
-	e.answer("", "")
+	e.answer("", "") // revoke s_shop_a
+	e.answer("", "") // drop s_shop_a's definer account
+	e.answer("", "") // drop s_shop_a
 	e.answer("", "ERROR 1396 (HY000) at line 1: Operation failed")
 	if _, err := e.job(t, "site.destroy", destroyParams(true)); err == nil {
 		t.Fatal("the destroy passed")
@@ -200,7 +201,7 @@ func TestDestroyValkeyThenMySQL(t *testing.T) {
 			order = append(order, "mysql")
 		}
 	}
-	if want := []string{"valkey PING", "mysql", "valkey INFO server", "valkey CONFIG GET databases", "valkey PURGE s_shop:* @0", "valkey ACL LOAD", "valkey PURGE s_shop:* @0", "mysql", "mysql", "mysql"}; !slices.Equal(order, want) {
+	if want := []string{"valkey PING", "mysql", "valkey INFO server", "valkey CONFIG GET databases", "valkey PURGE s_shop:* @0", "valkey ACL LOAD", "valkey PURGE s_shop:* @0", "mysql", "mysql", "mysql", "mysql"}; !slices.Equal(order, want) {
 		t.Errorf("order %q, want %q", order, want)
 	}
 	got := e.site(t, "shop")
