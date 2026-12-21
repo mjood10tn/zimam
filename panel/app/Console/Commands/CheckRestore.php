@@ -56,20 +56,28 @@ final class CheckRestore extends Command
             if (DB::connection($db)->selectOne('PRAGMA integrity_check')?->integrity_check !== 'ok') {
                 return 'corrupt';
             }
+            if (self::hasTriggerOrView($db)) {
+                return 'foreign';
+            }
             $schema = Schema::connection($db);
             if (! $schema->hasTable('users')) {
                 return 'corrupt';
             }
-            $admin = DB::connection($db)->table('users')->orderBy('id')->first();
-            if ($admin === null) {
+            // The panel has one admin; any other account would be one the forger made.
+            $admins = DB::connection($db)->table('users')->limit(2)->get();
+            if ($admins->isEmpty()) {
                 return 'no_admin';
             }
-            $secret = $schema->hasColumn('users', 'app_authentication_secret') ? ($admin->app_authentication_secret ?? '') : '';
-            if ($secret === '') {
+            if ($admins->count() > 1) {
+                return 'foreign';
+            }
+            $admin = $admins->first();
+            $secret = $schema->hasColumn('users', 'app_authentication_secret') ? ($admin->app_authentication_secret ?? null) : null;
+            if ($secret === null || $secret === '') {
                 return 'no_2fa';
             }
 
-            return $this->opens($db) ? null : 'foreign';
+            return $this->opens($db, $secret) ? null : 'foreign';
         } catch (Throwable) {
             // Not SQLite, a damaged page, or a table the schema doesn't have.
             return 'corrupt';
@@ -78,31 +86,56 @@ final class CheckRestore extends Command
         }
     }
 
-    /** Whether every non-empty encrypted value of the copy opens with this panel's key. */
-    private function opens(string $db): bool
+    /** Whether the copy holds a trigger or a view, which no panel migration creates and which could change the copy. */
+    public static function hasTriggerOrView(string $db): bool
     {
+        return DB::connection($db)->table('sqlite_master')->whereIn('type', ['trigger', 'view'])->exists();
+    }
+
+    /** What Filament's generateSecretKey(16) makes: 16 base32 characters. */
+    private const SECRET_SHAPE = '/\A[A-Z2-7]{16}\z/';
+
+    /** Whether the admin's secret is a real one and every non-empty encrypted value of the copy opens with this panel's key. */
+    private function opens(string $db, mixed $adminSecret): bool
+    {
+        // Non-empty values by column; a value that isn't a string can't be one the panel stored.
         $values = [];
         foreach (self::MODELS as $class) {
             /** @var Model $model */
             $model = new $class;
+            $table = $model->getTable();
             $columns = array_keys(array_filter($model->getCasts(), fn (string $cast) => str_starts_with($cast, 'encrypted')));
-            if ($columns === [] || ! Schema::connection($db)->hasTable($model->getTable())) {
+            if (! Schema::connection($db)->hasTable($table)) {
                 continue;
             }
-            $columns = array_filter($columns, fn (string $c) => Schema::connection($db)->hasColumn($model->getTable(), $c));
-            foreach (DB::connection($db)->table($model->getTable())->select($columns)->cursor() as $row) {
-                array_push($values, ...array_values((array) $row));
+            foreach (array_filter($columns, fn (string $c) => Schema::connection($db)->hasColumn($table, $c)) as $column) {
+                foreach (DB::connection($db)->table($table)->whereNotNull($column)->pluck($column) as $value) {
+                    $values[] = [$column, $value];
+                }
             }
         }
         if (Schema::connection($db)->hasTable('settings')) {
             $smtp = DB::connection($db)->table('settings')->where('key', 'smtp')->value('value');
-            $password = is_string($smtp) ? (json_decode($smtp, true)['password'] ?? '') : '';
-            $values[] = $password;
+            $password = is_string($smtp) ? (json_decode($smtp, true)['password'] ?? null) : null;
+            if ($password !== null) {
+                $values[] = ['smtp', $password];
+            }
         }
         try {
-            foreach ($values as $value) {
-                if (is_string($value) && $value !== '') {
-                    Crypt::decryptString($value);
+            $secret = is_string($adminSecret) ? Crypt::decryptString($adminSecret) : '';
+            if (preg_match(self::SECRET_SHAPE, $secret) !== 1) {
+                return false;
+            }
+            foreach ($values as [$column, $value]) {
+                if ($value === '') {
+                    continue;
+                }
+                if (! is_string($value)) {
+                    return false;
+                }
+                $plain = Crypt::decryptString($value);
+                if ($column === 'app_authentication_recovery_codes' && ! $this->isListOfStrings($plain)) {
+                    return false;
                 }
             }
         } catch (DecryptException) {
@@ -110,5 +143,12 @@ final class CheckRestore extends Command
         }
 
         return true;
+    }
+
+    private function isListOfStrings(string $json): bool
+    {
+        $list = json_decode($json, true);
+
+        return is_array($list) && array_is_list($list) && array_filter($list, fn ($v) => ! is_string($v)) === [];
     }
 }

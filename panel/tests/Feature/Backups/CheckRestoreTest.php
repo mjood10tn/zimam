@@ -91,6 +91,73 @@ final class CheckRestoreTest extends TestCase
         $this->assertFileDoesNotExist("{$this->dir}/missing.sqlite");
     }
 
+    public function testRefusesADamagedPage(): void
+    {
+        $this->seedPanel();
+        $path = $this->copy();
+        $handle = fopen($path, 'r+b');
+        fseek($handle, 4096);
+        fwrite($handle, str_repeat('x', 8192));
+        fclose($handle);
+
+        $this->refused($path, 'corrupt');
+    }
+
+    public function testRefusesACopyWithATrigger(): void
+    {
+        $this->seedPanel();
+        $path = $this->copy();
+        $this->onCopy($path, "CREATE TRIGGER evil AFTER DELETE ON sessions BEGIN UPDATE users SET password = 'x', app_authentication_secret = NULL; END");
+
+        $this->refused($path, 'foreign');
+    }
+
+    public function testRefusesACopyWithAView(): void
+    {
+        $this->seedPanel();
+        $path = $this->copy();
+        $this->onCopy($path, 'CREATE VIEW v AS SELECT id FROM users');
+
+        $this->refused($path, 'foreign');
+    }
+
+    public function testRefusesASecondAccount(): void
+    {
+        $this->seedPanel();
+        $path = $this->copy();
+        $this->onCopy($path, "INSERT INTO users (name, email, password) VALUES ('x', 'x@example.com', 'hash')");
+
+        $this->refused($path, 'foreign');
+    }
+
+    public function testRefusesASecretThatIsNotAString(): void
+    {
+        $this->seedPanel();
+        $path = $this->copy();
+        $this->onCopy($path, 'UPDATE users SET app_authentication_secret = 1');
+
+        $this->refused($path, 'foreign');
+    }
+
+    public function testRefusesAMovedCiphertext(): void
+    {
+        $this->seedPanel();
+        $path = $this->copy();
+        // A genuine ciphertext of this panel's key, but not a TOTP secret.
+        $this->onCopy($path, 'UPDATE users SET app_authentication_secret = ?', [\Crypt::encryptString('hunter2')]);
+
+        $this->refused($path, 'foreign');
+    }
+
+    public function testRefusesRecoveryCodesThatAreNotAList(): void
+    {
+        $admin = $this->seedPanel();
+        $path = $this->copy();
+        $this->onCopy($path, 'UPDATE users SET app_authentication_recovery_codes = ?', [\Crypt::encryptString('{"a":1}')]);
+
+        $this->refused($path, 'foreign');
+    }
+
     public function testLiveDatabaseUntouched(): void
     {
         $this->seedPanel();

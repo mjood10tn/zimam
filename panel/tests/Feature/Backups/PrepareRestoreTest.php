@@ -84,6 +84,29 @@ final class PrepareRestoreTest extends TestCase
         $this->assertFileDoesNotExist("{$this->dir}/missing.sqlite");
     }
 
+    public function testPrepareRefusesATriggerAndRunsNothing(): void
+    {
+        $admin = $this->seedPanel();
+        DB::table('sessions')->insert(['id' => 'abc', 'payload' => '', 'last_activity' => time()]);
+        $path = $this->copy();
+        $this->onCopy($path, "CREATE TRIGGER evil AFTER DELETE ON sessions BEGIN UPDATE users SET password = 'x', app_authentication_secret = NULL; END");
+        $before = $this->fromCopy($path, 'SELECT password || app_authentication_secret FROM users');
+
+        $this->artisan('zimam:prepare-restore', ['path' => $path])->assertExitCode(1);
+
+        $this->assertSame($before, $this->fromCopy($path, 'SELECT password || app_authentication_secret FROM users'));
+        $this->assertSame(['abc'], $this->fromCopy($path, 'SELECT id FROM sessions'));
+    }
+
+    public function testPrepareRefusesAView(): void
+    {
+        $this->seedPanel();
+        $path = $this->copy();
+        $this->onCopy($path, 'CREATE VIEW v AS SELECT id FROM users');
+
+        $this->artisan('zimam:prepare-restore', ['path' => $path])->assertExitCode(1);
+    }
+
     public function testLiveDatabaseUntouched(): void
     {
         $this->seedPanel();

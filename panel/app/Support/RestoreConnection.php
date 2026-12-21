@@ -23,6 +23,8 @@ final class RestoreConnection
             'prefix' => '',
             'foreign_key_constraints' => true,
         ]]);
+        // A copy is untrusted: its views and triggers must not run functions.
+        DB::connection(self::NAME)->statement('PRAGMA trusted_schema = OFF');
 
         return self::NAME;
     }

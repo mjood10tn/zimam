@@ -36,6 +36,11 @@ final class PrepareRestore extends Command
         }
         $db = RestoreConnection::open($path);
         try {
+            if (CheckRestore::hasTriggerOrView($db)) {
+                $this->line('The copy holds a trigger or a view.');
+
+                return self::FAILURE;
+            }
             $output = new BufferedOutput;
             if (Artisan::call('migrate', ['--force' => true, '--database' => $db], $output) !== 0) {
                 $this->line('The migration failed: '.trim($output->fetch()));
