@@ -246,8 +246,9 @@ func undumpableEvents(name contract.DatabaseName) Statement {
 		"' AND (INSTR(event_name, ';;') OR INSTR(event_definition, ';;') OR INSTR(event_comment, ';;'));"}
 }
 
-// UndumpableEventCount is how many events of the database mysqldump 8.4.13
-// never finishes dumping (undumpableEvents).
+// UndumpableEventCount is how many events of the database mysqldump never
+// finishes dumping (undumpableEvents; v0.8.2 design, "Found on the way").
+// That was checked with mysqldump 8.4.13: check again when it changes.
 func UndumpableEventCount(ctx context.Context, d sysexec.Deps, name contract.DatabaseName) (int64, error) {
 	return count(ctx, d, undumpableEvents(name))
 }

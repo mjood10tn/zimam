@@ -118,9 +118,10 @@ func runParts(ctx context.Context, d sysexec.Deps, env RunEnv, plan contract.Bac
 	if _, ok := found[id]; ok {
 		return false, fmt.Errorf("the destination already has backup %s of %s: is the clock right?", id, plan.ID)
 	}
-	// mysqldump never ends on an event with ;; in its code, name or comment,
-	// and would hold the run to its 6-hour limit, so every database is asked
-	// first. An event made after this check can still do it.
+	// mysqldump never ends on an event with ;; in its code, name or comment
+	// (v0.8.2 design, "Found on the way"), and would hold the run to its
+	// 6-hour limit, so every database is asked first. An event made after
+	// this check can still do it.
 	for _, db := range plan.Databases {
 		n, cerr := mysql.UndumpableEventCount(ctx, d, db)
 		switch {
