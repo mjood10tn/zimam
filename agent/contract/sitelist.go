@@ -37,7 +37,7 @@ type SiteSummary struct {
 	DBUser          bool                `json:"db_user"`
 	Repository      Repository          `json:"repository,omitempty"`
 	Branch          Branch              `json:"branch,omitempty"`
-	Workers         []WorkerSpec        `json:"workers"`
+	Workers         []SiteSummaryWorker `json:"workers"`
 	Cron            *SiteSummaryCron    `json:"cron,omitempty"`
 }
 
@@ -57,6 +57,41 @@ type SiteSummarySecurity struct {
 
 // SiteSummaryCron is SiteCronParams without the site name.
 type SiteSummaryCron struct {
-	Scheduler bool        `json:"scheduler"`
-	Jobs      CronJobList `json:"jobs"`
+	Scheduler bool                   `json:"scheduler"`
+	Jobs      SiteSummaryCronJobList `json:"jobs"`
+}
+
+// SiteSummaryWorker is a WorkerSpec as site.list reports it. A custom worker
+// whose script is gone has an empty command, so its schema allows one.
+type SiteSummaryWorker WorkerSpec
+
+func (SiteSummaryWorker) JSONSchema() Schema {
+	s := WorkerSpec{}.JSONSchema()
+	s["properties"].(map[string]Schema)["command"] = summaryCommandSchema()
+	return s
+}
+
+// SiteSummaryCronJob is a CronJobSpec as site.list reports it. A disabled job
+// has no script on the server, so its command is empty and its schema allows
+// one.
+type SiteSummaryCronJob CronJobSpec
+
+func (SiteSummaryCronJob) JSONSchema() Schema {
+	s := CronJobSpec{}.JSONSchema()
+	s["properties"].(map[string]Schema)["command"] = summaryCommandSchema()
+	return s
+}
+
+// SiteSummaryCronJobList is a site's cron jobs as site.list reports them, at
+// most 50 (OQ3).
+type SiteSummaryCronJobList []SiteSummaryCronJob
+
+func (SiteSummaryCronJobList) JSONSchema() Schema {
+	return Schema{"type": "array", "maxItems": maxCronJobs, "items": SiteSummaryCronJob{}.JSONSchema()}
+}
+
+// summaryCommandSchema is OwnerCommand's schema with an empty command allowed.
+// It is for site.list's results only; the other commands still require one.
+func summaryCommandSchema() Schema {
+	return Schema{"type": "string", "maxLength": maxOwnerCommandBytes, "pattern": `^[^\x00\r\n]*$`}
 }

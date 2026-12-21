@@ -33,7 +33,7 @@
                       "properties": {
                         "command": {
                           "maxLength": 4096,
-                          "pattern": "^[^\\x00\\r\\n]+$",
+                          "pattern": "^[^\\x00\\r\\n]*$",
                           "type": "string"
                         },
                         "enabled": {
@@ -239,7 +239,7 @@
                 },
                 "command": {
                   "maxLength": 4096,
-                  "pattern": "^[^\\x00\\r\\n]+$",
+                  "pattern": "^[^\\x00\\r\\n]*$",
                   "type": "string"
                 },
                 "connection": {

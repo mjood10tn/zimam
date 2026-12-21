@@ -63,7 +63,7 @@ func siteSummary(ctx context.Context, d sysexec.Deps, h siteprocs.ScriptReader, 
 		Databases:  append([]contract.DatabaseName{}, st.Databases...),
 		DBUser:     st.DBUser,
 		Repository: st.Repository, Branch: st.Branch,
-		Workers: []contract.WorkerSpec{},
+		Workers: []contract.SiteSummaryWorker{},
 	}
 	if len(st.Workers) == 0 && st.Cron == nil {
 		return s, nil
@@ -83,10 +83,10 @@ func siteSummary(ctx context.Context, d sysexec.Deps, h siteprocs.ScriptReader, 
 			}
 			spec.Command = cmd
 		}
-		s.Workers = append(s.Workers, spec)
+		s.Workers = append(s.Workers, contract.SiteSummaryWorker(spec))
 	}
 	if c := st.Cron; c != nil {
-		s.Cron = &contract.SiteSummaryCron{Scheduler: c.Scheduler, Jobs: contract.CronJobList{}}
+		s.Cron = &contract.SiteSummaryCron{Scheduler: c.Scheduler, Jobs: contract.SiteSummaryCronJobList{}}
 		for _, j := range c.Jobs {
 			spec := contract.CronJobSpec{ID: j.ID, Schedule: j.Schedule, Enabled: j.Enabled}
 			// Only an enabled job has a script; a disabled one's command
@@ -98,7 +98,7 @@ func siteSummary(ctx context.Context, d sysexec.Deps, h siteprocs.ScriptReader, 
 				}
 				spec.Command = cmd
 			}
-			s.Cron.Jobs = append(s.Cron.Jobs, spec)
+			s.Cron.Jobs = append(s.Cron.Jobs, contract.SiteSummaryCronJob(spec))
 		}
 	}
 	return s, nil

@@ -45,3 +45,25 @@ func TestSiteListIsAReadWithNoSecrets(t *testing.T) {
 		t.Errorf("names = %v, want workers and aliases", names)
 	}
 }
+
+// An empty command is a real answer here (a disabled cron job, a worker whose
+// script is gone), so site.list's schema must take it; a newline still fails.
+func TestSiteListAllowsAnEmptyCommandButNoNewline(t *testing.T) {
+	w := jsonValue(t, SiteSummaryWorker{ID: "ws", Kind: WorkerCustom, Processes: 1}).(map[string]any)
+	w["command"] = ""
+	job := SiteSummaryCronJob{ID: "off", Schedule: "5 * * * *"}
+	if !schemaAccepts(t, jsonValue(t, SiteSummaryWorker{}.JSONSchema()), w) {
+		t.Errorf("worker with an empty command refused: %v", w)
+	}
+	if !schemaAccepts(t, jsonValue(t, SiteSummaryCronJob{}.JSONSchema()), jsonValue(t, job)) {
+		t.Errorf("cron job with an empty command refused: %+v", job)
+	}
+	w["command"] = "a\nb"
+	if schemaAccepts(t, jsonValue(t, SiteSummaryWorker{}.JSONSchema()), w) {
+		t.Errorf("worker with a newline accepted: %v", w)
+	}
+	job.Command = "a\nb"
+	if schemaAccepts(t, jsonValue(t, SiteSummaryCronJob{}.JSONSchema()), jsonValue(t, job)) {
+		t.Errorf("cron job with a newline accepted: %+v", job)
+	}
+}
