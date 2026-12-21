@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "backup": {
+      "pattern": "^[0-9]{8}T[0-9]{6}Z$",
+      "type": "string"
+    },
+    "kept": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "kept"
+  ],
+  "title": "panel.restore result",
+  "type": "object"
+}

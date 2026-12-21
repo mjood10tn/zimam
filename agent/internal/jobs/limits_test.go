@@ -64,6 +64,9 @@ func TestLimitsMatchDesign(t *testing.T) {
 		"zimam.rollback":        {MemoryMax: "1G", RuntimeMaxSec: 900},
 		"zimam.refresh_updates": {MemoryMax: "128M", RuntimeMaxSec: 120},
 		"zimam.auto_patch":      {MemoryMax: "64M", RuntimeMaxSec: 60},
+		// v0.9.0 extra domains and panel restore.
+		"site.domains":  {MemoryMax: "512M", RuntimeMaxSec: 300},
+		"panel.restore": {MemoryMax: "512M", RuntimeMaxSec: 1800},
 	}
 	for name, w := range want {
 		if got, ok := LimitsFor(name); !ok || got != w {

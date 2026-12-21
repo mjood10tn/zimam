@@ -742,8 +742,8 @@ type BackupRunsResult struct {
 // BackupRestoreParams is backup.restore's params (R05-D10). A database part
 // restores into a database of the site: a new one, or with overwrite an
 // existing one. A files part restores only the same site's files, into a
-// restore folder in its home (OQ6). The panel's part is not restored by the
-// agent (OQ8).
+// restore folder in its home (OQ6). The panel's part is restored by
+// panel.restore, not by this command (OQ8).
 type BackupRestoreParams struct {
 	Plan      PlanID       `json:"plan"`
 	Backup    BackupID     `json:"backup"`
@@ -775,7 +775,7 @@ func (p *BackupRestoreParams) Validate() error {
 		return f.Err()
 	}
 	if p.Part == PanelPart {
-		f["part"] = "the panel's database isn't restored by the agent"
+		f["part"] = "the panel's database is restored with panel.restore"
 		return f.Err()
 	}
 	if p.Database == "" {

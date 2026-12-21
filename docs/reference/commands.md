@@ -334,6 +334,16 @@ Kind: job. Audited: yes.
 
 Params: none.
 
+### `panel.restore`
+
+Kind: job. Audited: yes.
+
+Params:
+
+- `backup` (string): pattern `^[0-9]{8}T[0-9]{6}Z$`
+- `plan` (string): pattern `^[a-z][a-z0-9-]{0,22}[a-z0-9]$`
+- `undo` (boolean)
+
 ### `php.default`
 
 Kind: job. Audited: yes.
@@ -403,6 +413,16 @@ Params:
 - `drop_databases` (boolean)
 - `name` (string, required): pattern `^[a-z][a-z0-9-]{0,22}[a-z0-9]$`, not `zimam`, `panel`, `default`, `acme`
 
+### `site.domains`
+
+Kind: job. Audited: yes.
+
+Params:
+
+- `aliases` (array of string, required): max items 20, each item pattern `^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{1,63}|xn--[a-z0-9-]{0,58}[a-z0-9])$`, each item max length 253
+- `name` (string, required): pattern `^[a-z][a-z0-9-]{0,22}[a-z0-9]$`, not `zimam`, `panel`, `default`, `acme`
+- `redirect` (boolean, required)
+
 ### `site.env.read`
 
 Kind: read. Audited: yes.
@@ -420,6 +440,12 @@ Params:
 - `content` (string, required, secret): pattern `^[^\x00]*$`, max length 65536
 - `name` (string, required): pattern `^[a-z][a-z0-9-]{0,22}[a-z0-9]$`, not `zimam`, `panel`, `default`, `acme`
 
+### `site.list`
+
+Kind: read. Audited: no.
+
+Params: none.
+
 ### `site.php`
 
 Kind: job. Audited: yes.
@@ -435,9 +461,11 @@ Kind: job. Audited: yes.
 
 Params:
 
+- `aliases` (array of string): max items 20, each item pattern `^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{1,63}|xn--[a-z0-9-]{0,58}[a-z0-9])$`, each item max length 253
 - `domain` (string, required): pattern `^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{1,63}|xn--[a-z0-9-]{0,58}[a-z0-9])$`, max length 253
 - `name` (string, required): pattern `^[a-z][a-z0-9-]{0,22}[a-z0-9]$`, not `zimam`, `panel`, `default`, `acme`
 - `php_version` (string): one of `8.2`, `8.3`, `8.4`, `8.5`
+- `redirect_aliases` (boolean)
 - `type` (string, required): one of `static`, `php`, `laravel`
 
 ### `site.releases`

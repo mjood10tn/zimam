@@ -2,6 +2,7 @@ package contract
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 )
 
@@ -159,5 +160,78 @@ func TestSecurityCheckParamsValidate(t *testing.T) {
 		if err := p.Validate(); (err == nil) != ok {
 			t.Errorf("%+v: Validate = %v", p, err)
 		}
+	}
+}
+
+func fieldsOf(t *testing.T, v interface{ Validate() error }) FieldErrors {
+	t.Helper()
+	err := v.Validate()
+	if err == nil {
+		return nil
+	}
+	var ae *AgentError
+	if !errors.As(err, &ae) || ae.Code != ErrValidationFailed {
+		t.Fatalf("Validate = %v, want validation_failed", err)
+	}
+	return ae.Fields
+}
+
+func aliasList(n int) Aliases {
+	a := Aliases{}
+	for i := 0; i < n; i++ {
+		a = append(a, Domain(fmt.Sprintf("shop%02d.example.com", i)))
+	}
+	return a
+}
+
+func TestSiteDomainsValidate(t *testing.T) {
+	ok := func(a Aliases) *SiteDomainsParams {
+		return &SiteDomainsParams{Name: "shop", Aliases: a, Redirect: true}
+	}
+	for name, a := range map[string]Aliases{
+		"none":      {},
+		"one":       {"www.shop.com"},
+		"twenty":    aliasList(MaxSiteAliases),
+		"sorted":    {"a.example.com", "b.example.com"},
+		"punycode":  {"xn--bcher-kva.example"},
+		"redirect2": {"shop.net", "shop.org"},
+	} {
+		if f := fieldsOf(t, ok(a)); f != nil {
+			t.Errorf("%s: %v", name, f)
+		}
+	}
+	for name, a := range map[string]Aliases{
+		"twenty-one": aliasList(MaxSiteAliases + 1),
+		"duplicate":  {"a.example.com", "a.example.com"},
+		"unsorted":   {"b.example.com", "a.example.com"},
+		"bad name":   {"Shop.com"},
+		"wildcard":   {"*.shop.com"},
+		"one label":  {"localhost"},
+	} {
+		if f := fieldsOf(t, ok(a)); f["aliases"] == "" {
+			t.Errorf("%s: fields = %v, want aliases refused", name, f)
+		}
+	}
+	// A list the JSON leaves out is not the same as an empty one.
+	if f := fieldsOf(t, ok(nil)); f["aliases"] == "" {
+		t.Errorf("a missing list: fields = %v", f)
+	}
+	if f := fieldsOf(t, &SiteDomainsParams{Name: "Bad", Aliases: Aliases{}}); f["name"] == "" {
+		t.Errorf("a bad name: fields = %v", f)
+	}
+}
+
+func TestProvisionAliases(t *testing.T) {
+	p := SiteProvisionParams{Name: "shop", Domain: "shop.com", Type: SiteStatic, Aliases: Aliases{"www.shop.com"}, RedirectAliases: true}
+	if f := provisionFields(t, p); f != nil {
+		t.Errorf("one alias: %v", f)
+	}
+	p.Aliases = Aliases{"shop.com"}
+	if f := provisionFields(t, p); f["aliases"] == "" {
+		t.Errorf("fields = %v, want an alias equal to the main domain refused", f)
+	}
+	p.Aliases = aliasList(MaxSiteAliases + 1)
+	if f := provisionFields(t, p); f["aliases"] == "" {
+		t.Errorf("fields = %v, want 21 aliases refused", f)
 	}
 }

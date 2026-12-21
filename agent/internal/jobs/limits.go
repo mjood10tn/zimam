@@ -63,6 +63,10 @@ var limits = map[string]Limits{
 	// R07-D6, D10: a refresh may wait 30 s for its one retry.
 	"zimam.refresh_updates": {MemoryMax: "128M", RuntimeMaxSec: 120},
 	"zimam.auto_patch":      {MemoryMax: "64M", RuntimeMaxSec: 60},
+	// v0.9.0: site.domains may reissue a certificate (as cert.issue does);
+	// panel.restore times are provisional until the e2e run (spec D9).
+	"site.domains":  {MemoryMax: "512M", RuntimeMaxSec: 300},
+	"panel.restore": {MemoryMax: "512M", RuntimeMaxSec: 1800},
 }
 
 // LimitsFor returns a job command's limits. Every job command has them; a

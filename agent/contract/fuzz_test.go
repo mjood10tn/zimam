@@ -263,3 +263,43 @@ func FuzzFirewallRule(f *testing.F) {
 		checkSchemaAgrees(t, r.ID, true)
 	})
 }
+
+func FuzzSiteDomainsParams(f *testing.F) {
+	f.Add("shop", "a.example.com", "b.example.com")
+	f.Add("shop", "b.example.com", "a.example.com")
+	f.Add("shop", "a.example.com", "a.example.com")
+	f.Add("shop", "*.example.com", "x.example.com")
+	f.Fuzz(func(t *testing.T, name, a, b string) {
+		p := SiteDomainsParams{Name: SiteName(name), Aliases: Aliases{Domain(a), Domain(b)}}
+		if p.Validate() != nil {
+			return
+		}
+		if !templateSafe.MatchString(name+a+b) || a >= b {
+			t.Errorf("accepted %q, %q, %q", name, a, b)
+		}
+		// Provision takes the same list, and also refuses the main domain.
+		pp := SiteProvisionParams{Name: SiteName(name), Domain: Domain(a), Type: SiteStatic, Aliases: p.Aliases}
+		if pp.Validate() == nil {
+			t.Errorf("provision accepted %q as both main domain and alias", a)
+		}
+	})
+}
+
+func FuzzPanelRestoreParams(f *testing.F) {
+	f.Add("nightly", "20261123T033000Z", false)
+	f.Add("", "", true)
+	f.Add("nightly", "", true)
+	f.Add("../x", "20261123T033000Z", false)
+	f.Fuzz(func(t *testing.T, plan, backup string, undo bool) {
+		p := PanelRestoreParams{Plan: PlanID(plan), Backup: BackupID(backup), Undo: undo}
+		if p.Validate() != nil {
+			return
+		}
+		switch {
+		case undo && (plan != "" || backup != ""):
+			t.Errorf("accepted an undo with plan %q and backup %q", plan, backup)
+		case !undo && (plan == "" || backup == ""):
+			t.Errorf("accepted plan %q, backup %q", plan, backup)
+		}
+	})
+}
