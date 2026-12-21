@@ -103,7 +103,7 @@ func siteFiles(d sysexec.Deps, st State) (secConf, vhost, pool []byte, err error
 	}
 	https := exists(d.Paths.LetsEncryptCert("zimam-" + string(st.Name)))
 	vhost, err = templates.Render("nginx/site.conf", templates.SiteVhost{
-		Name: st.Name, Domain: st.Domain, PHPVersion: st.PHPVersion, HTTPS: https, ForceHTTPS: https && st.Security.ForceHTTPS,
+		Name: st.Name, Domain: st.Domain, Aliases: st.Aliases, RedirectAliases: st.RedirectAliases, PHPVersion: st.PHPVersion, HTTPS: https, ForceHTTPS: https && st.Security.ForceHTTPS,
 		HSTSMaxAge: contract.HSTSMaxAge(st.Security.HSTSMaxAge), HSTSIncludeSubdomains: st.Security.HSTSIncludeSubdomains,
 		PasswordProtection: st.Security.PasswordProtection,
 	})

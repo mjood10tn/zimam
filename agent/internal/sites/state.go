@@ -19,8 +19,13 @@ import (
 
 // State is /var/lib/zimam/sites/<name>.json (§9.2 step 7).
 type State struct {
-	Name            contract.SiteName   `json:"name"`
-	Domain          contract.Domain     `json:"domain"`
+	Name   contract.SiteName `json:"name"`
+	Domain contract.Domain   `json:"domain"`
+	// Aliases are the site's extra domains, sorted, and RedirectAliases says
+	// they redirect to Domain instead of serving the site (v0.9.0). A site
+	// without extra domains leaves both out.
+	Aliases         []contract.Domain   `json:"aliases,omitempty"`
+	RedirectAliases bool                `json:"redirect_aliases,omitempty"`
 	Type            contract.SiteType   `json:"type"`
 	PHPVersion      contract.PHPVersion `json:"php_version,omitempty"` // PHP sites only
 	TemplateVersion int                 `json:"template_version"`
@@ -157,6 +162,12 @@ func (s State) validate() error {
 	f := contract.FieldErrors{}
 	f.Check("name", s.Name)
 	f.Check("domain", s.Domain)
+	if len(s.Aliases) > 0 {
+		f.Check("aliases", contract.Aliases(s.Aliases))
+		if f["aliases"] == "" && slices.Contains(s.Aliases, s.Domain) {
+			f["aliases"] = "must not hold the site's own domain"
+		}
+	}
 	f.Check("type", s.Type)
 	if s.Type.RunsPHP() {
 		f.Check("php_version", s.PHPVersion)

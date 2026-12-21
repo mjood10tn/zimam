@@ -23,6 +23,7 @@ import (
 	"github.com/mjood10tn/zimam/agent/internal/helper"
 	"github.com/mjood10tn/zimam/agent/internal/logpolicy"
 	"github.com/mjood10tn/zimam/agent/internal/nginx"
+	"github.com/mjood10tn/zimam/agent/internal/paths"
 	"github.com/mjood10tn/zimam/agent/internal/php"
 	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 	"github.com/mjood10tn/zimam/agent/internal/templates"
@@ -65,8 +66,10 @@ func Check(d sysexec.Deps, p contract.SiteProvisionParams) error {
 	if err != nil {
 		return err
 	}
-	if p.Domain == cfg.PanelDomain {
-		return conflict("%s is the panel's own domain.", p.Domain)
+	for _, n := range certNames(p.Domain, p.Aliases) {
+		if n == cfg.PanelDomain {
+			return conflict("%s is the panel's own domain.", n)
+		}
 	}
 	return checkTaken(d, p)
 }
@@ -82,11 +85,44 @@ func checkTaken(d sysexec.Deps, p contract.SiteProvisionParams) error {
 		switch {
 		case st.Name == p.Name && (st.Domain != p.Domain || st.Type != p.Type || st.PHPVersion != p.PHPVersion):
 			return conflict("Site %s already exists with other settings. Its domain and PHP version change through their own actions.", p.Name)
-		case st.Name != p.Name && st.Domain == p.Domain:
-			return conflict("Site %s already uses %s.", st.Name, p.Domain)
+		case st.Name != p.Name:
+			if n, ok := st.holds(certNames(p.Domain, p.Aliases)); ok {
+				return conflict("Site %s already uses %s.", st.Name, n)
+			}
 		}
 	}
 	return nil
+}
+
+// siteNames is a site's main domain followed by its extra domains.
+func certNames(domain contract.Domain, aliases []contract.Domain) []contract.Domain {
+	return append([]contract.Domain{domain}, aliases...)
+}
+
+// holds reports the first of names the site answers on, as its main domain
+// or an extra one.
+func (s State) holds(names []contract.Domain) (contract.Domain, bool) {
+	for _, n := range names {
+		if n == s.Domain || slices.Contains(s.Aliases, n) {
+			return n, true
+		}
+	}
+	return "", false
+}
+
+// NameInUse reports the site other than except that answers on name, as its
+// main domain or an extra one.
+func NameInUse(p paths.Paths, except contract.SiteName, name contract.Domain) (contract.SiteName, bool, error) {
+	all, err := All(p)
+	if err != nil {
+		return "", false, err
+	}
+	for _, st := range all {
+		if _, ok := st.holds([]contract.Domain{name}); ok && st.Name != except {
+			return st.Name, true, nil
+		}
+	}
+	return "", false, nil
 }
 
 func checkPHP(d sysexec.Deps, v contract.PHPVersion) error {
@@ -129,13 +165,15 @@ func Provision(ctx context.Context, d sysexec.Deps, h Helper, lookup Lookup, p c
 	if err := checkTaken(d, p); err != nil {
 		return contract.SiteProvisionResult{}, err
 	}
-	st := State{Name: p.Name, Domain: p.Domain, Type: p.Type, PHPVersion: p.PHPVersion, TemplateVersion: templates.Version, Security: DefaultSecurity()}
+	st := State{Name: p.Name, Domain: p.Domain, Aliases: p.Aliases, RedirectAliases: p.RedirectAliases && len(p.Aliases) > 0, Type: p.Type, PHPVersion: p.PHPVersion, TemplateVersion: templates.Version, Security: DefaultSecurity()}
 	switch old, err := Load(d.Paths, p.Name); {
 	case err == nil:
 		// A retry keeps the site's settings, and what site.repo and
 		// site.deploy stored: dropping the releases would let the next
 		// deploy prune ones it should keep.
 		st.Security = old.Security
+		// site.domains owns the extra domains once the site exists.
+		st.Aliases, st.RedirectAliases = old.Aliases, old.RedirectAliases
 		st.Repository, st.Branch, st.DeployKeyFingerprint = old.Repository, old.Branch, old.DeployKeyFingerprint
 		st.KeepReleases, st.Releases = old.KeepReleases, old.Releases
 	case !errors.Is(err, fs.ErrNotExist):
