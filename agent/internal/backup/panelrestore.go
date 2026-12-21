@@ -19,6 +19,7 @@ import (
 	"github.com/mjood10tn/zimam/agent/internal/bootstrap"
 	"github.com/mjood10tn/zimam/agent/internal/helper"
 	"github.com/mjood10tn/zimam/agent/internal/jobs"
+	"github.com/mjood10tn/zimam/agent/internal/paths"
 	"github.com/mjood10tn/zimam/agent/internal/release"
 	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 	"github.com/mjood10tn/zimam/agent/internal/systemd"
@@ -54,14 +55,23 @@ type PanelRestoreRecord struct {
 	// back; empty when there is none.
 	Kept string `json:"kept,omitempty"`
 	// Source is the file a pending swap puts live, in the restore folder:
-	// the copy, or for an undo the kept file. Putting things back moves the
-	// live database there again.
+	// the copy, or for an undo the kept file.
 	Source string `json:"source,omitempty"`
+	// Previous is, while pending, the kept database from before this run,
+	// which a failed run keeps.
+	Previous string `json:"previous,omitempty"`
+	// Aside is a live database that putting things back moved aside, as
+	// before-<UTC time>.sqlite: nothing that was live is ever deleted.
+	Aside string `json:"aside,omitempty"`
 }
 
 // putBackTimeout bounds putting the database from before back, health
-// check included, which runs even when the job was stopped.
+// check included, which runs even when the job was stopped. The job's unit
+// gives it time to (jobs' TimeoutStopSec for panel.restore).
 const putBackTimeout = 3 * time.Minute
+
+// The done record is saved this many times before the job gives up.
+const recordTries = 3
 
 var (
 	// freeSpace is the space unprivileged users may still use on path's
@@ -78,7 +88,27 @@ var (
 	panelHealthy = func(ctx context.Context, d sysexec.Deps) error {
 		return upgrade.Retry(ctx, func() error { return bootstrap.PanelAnswers(ctx, d) })
 	}
+	// saveRestoreRecord writes the record; recordRetry is the wait between
+	// tries of the done record. Tests replace both.
+	saveRestoreRecord = func(d sysexec.Deps, rec PanelRestoreRecord) error {
+		return saveJSON(d.Paths, d.Paths.PanelRestoreRecord(), rec)
+	}
+	recordRetry = time.Second
 )
+
+// CheckPanelRestoreFinished refuses an upgrade or rollback while a panel
+// restore's record says pending: the swap that recovery undoes must not
+// meet a new panel release.
+func CheckPanelRestoreFinished(p paths.Paths) error {
+	var rec PanelRestoreRecord
+	if err := loadJSON(p.PanelRestoreRecord(), &rec); err != nil {
+		return err
+	}
+	if rec.Outcome == outcomePending {
+		return conflict("A panel restore didn't finish; the agent puts the previous database back first. Try again in a few minutes.")
+	}
+	return nil
+}
 
 // checkRefusals are zimam:check-restore's refusals, by the key it prints,
 // as the job says them (spec D8).
@@ -190,13 +220,13 @@ func RestorePanel(ctx context.Context, d sysexec.Deps, env RestoreEnv, p contrac
 			return res, err
 		}
 	}
-	kept, err := r.prepare(ctx, in, !p.Undo)
+	kept, err := r.prepare(ctx, in)
 	if err != nil {
 		r.removeCopy(ctx, p.Backup)
 		return res, err
 	}
-	pending := PanelRestoreRecord{Backup: p.Backup, At: d.Now().UTC(), Outcome: outcomePending, Kept: kept, Source: in}
-	if err := saveJSON(d.Paths, d.Paths.PanelRestoreRecord(), pending); err != nil {
+	pending := PanelRestoreRecord{Backup: p.Backup, At: d.Now().UTC(), Outcome: outcomePending, Kept: kept, Source: in, Previous: rec.Kept}
+	if err := saveRestoreRecord(d, pending); err != nil {
 		r.remove(ctx, kept)
 		r.removeCopy(ctx, p.Backup)
 		return res, err
@@ -212,19 +242,23 @@ func RestorePanel(ctx context.Context, d sysexec.Deps, env RestoreEnv, p contrac
 		}
 		return res, err
 	}
-	done := pending
-	done.Outcome, done.Source = outcomeDone, ""
+	done := PanelRestoreRecord{Backup: p.Backup, At: pending.At, Outcome: outcomeDone, Kept: kept}
 	if p.Undo {
 		done.Outcome = outcomeUndone
 	}
 	res.Kept = kept
-	if err := saveJSON(d.Paths, d.Paths.PanelRestoreRecord(), done); err != nil {
-		// Left pending, the agent's next start would put the database from
-		// before back: the restore is in place, so the panel learns it.
-		return res, &jobs.Landed{Err: fmt.Errorf("the panel's database is restored, but its record couldn't be saved, so the agent puts the database from before back when it next starts or runs maintenance: %w", err)}
+	err = saveRestoreRecord(d, done)
+	for try := 1; err != nil && try < recordTries; try++ {
+		time.Sleep(recordRetry)
+		err = saveRestoreRecord(d, done)
 	}
-	r.removeCopy(ctx, p.Backup)
-	r.pruneKept(ctx, kept)
+	if err != nil {
+		// Left pending, recovery puts the database from before back and
+		// keeps the restored one aside: the restore is in place, so the
+		// panel learns it.
+		return res, &jobs.Landed{Err: fmt.Errorf("the panel's database is restored, but its record couldn't be saved, so the agent puts the database from before back when it next starts or runs maintenance, and keeps the restored one in the restore folder: %w", err)}
+	}
+	r.prune(ctx, kept)
 	d.Logf("The panel's database is restored; the one from before is kept as %s", kept)
 	return res, nil
 }
@@ -423,10 +457,11 @@ func (r *panelRestore) roomFor(ctx context.Context, extra int64) error {
 	return nil
 }
 
-// prepare checks the file in (D8, D9 step 3), migrates and cleans it when
-// it is a download (step 4), and keeps the current database (step 5). It
-// returns the kept file's name.
-func (r *panelRestore) prepare(ctx context.Context, in string, migrate bool) (string, error) {
+// prepare checks the file in (D8, D9 step 3), migrates and cleans it (step
+// 4; for an undo's kept file too, which an upgrade since may have left
+// behind the panel's migrations), and keeps the current database (step 5).
+// It returns the kept file's name.
+func (r *panelRestore) prepare(ctx context.Context, in string) (string, error) {
 	r.d.Logf("Checking that the database was made by this panel")
 	res, err := r.artisan(ctx, "zimam:check-restore", r.abs(in))
 	out := strings.TrimSpace(string(res.Stdout))
@@ -438,12 +473,10 @@ func (r *panelRestore) prepare(ctx context.Context, in string, migrate bool) (st
 	default:
 		return "", fmt.Errorf("zimam:check-restore didn't accept the database: %s", outcomeText(out, err))
 	}
-	if migrate {
-		r.d.Logf("Migrating the copy and emptying its queue, cache and sessions")
-		res, err := r.artisan(ctx, "zimam:prepare-restore", r.abs(in))
-		if out := strings.TrimSpace(string(res.Stdout)); err != nil || out != "Prepared." {
-			return "", fmt.Errorf("preparing the copy failed: %s", outcomeText(out, err))
-		}
+	r.d.Logf("Migrating the database and emptying its queue, cache and sessions")
+	res, err = r.artisan(ctx, "zimam:prepare-restore", r.abs(in))
+	if out := strings.TrimSpace(string(res.Stdout)); err != nil || out != "Prepared." {
+		return "", fmt.Errorf("preparing the database failed: %s", outcomeText(out, err))
 	}
 	kept := keptPrefix + r.d.Now().UTC().Format(idLayout) + keptSuffix
 	r.d.Logf("Keeping the current database as %s", kept)
@@ -578,13 +611,18 @@ func (r *panelRestore) swapIn(ctx context.Context, in, out string, lenient bool)
 }
 
 // putBack puts the database from before the pending swap rec back (D9 step
-// 9). Where things are says how far the swap got: with the source still in
-// the restore folder and a live database, nothing moved, and the kept file
-// is only removed; otherwise the live database (if any) moves back to the
-// source and the kept file takes its place. Then the panel is restarted,
-// the record says failed, and the panel must answer. When a move fails the
-// record stays pending, for RecoverPanelRestore. It returns the job's
-// error, which starts with cause; settled says the files are right.
+// 9). Where things are says how far the swap got:
+//   - a live database and the source still in the restore folder: nothing
+//     moved, and the kept file is only removed;
+//   - the kept file there: it goes live, and a live database moves aside as
+//     a new before-<UTC time>.sqlite, never deleted;
+//   - neither a live database nor the kept file: the source goes live.
+//
+// Then the panel is restarted and the record says failed, keeping the kept
+// file from before the run (for an undo, the one moved aside) and naming
+// the one moved aside. Unless a database is live afterwards the record
+// stays pending, for RecoverPanelRestore. It returns the job's error, which
+// starts with cause; settled says the files are right.
 func (r *panelRestore) putBack(ctx context.Context, rec PanelRestoreRecord, cause error) error {
 	r.d.Logf("%v; putting the panel's database from before back", cause)
 	exists := func(name string) (bool, error) {
@@ -600,32 +638,40 @@ func (r *panelRestore) putBack(ctx context.Context, rec PanelRestoreRecord, caus
 	if err := errors.Join(err1, err2, err3); err != nil {
 		return putBackFailed(cause, err)
 	}
-	in, out, drop := "", "", false
+	in, aside, drop := "", "", false
 	switch {
 	case live && source:
 		drop = true
 	case kept:
 		in = rec.Kept
 		if live {
-			out = rec.Source
+			aside = keptPrefix + r.d.Now().UTC().Format(idLayout) + keptSuffix
 		}
+	case source && !live:
+		in = rec.Source
 	}
-	err := r.swapIn(ctx, in, out, true)
-	var moveErr error
-	if in != "" {
-		if _, serr := r.h.Stat(ctx, r.a, inRestore(in)); serr == nil {
-			moveErr = err // the kept file didn't go live
-		}
-	}
-	if moveErr != nil {
-		return putBackFailed(cause, moveErr)
+	err := r.swapIn(ctx, in, aside, true)
+	stillThere, _ := exists(inRestore(in))
+	nowLive, serr := exists(panelDatabase)
+	switch {
+	case serr != nil:
+		return putBackFailed(cause, serr)
+	case in != "" && stillThere:
+		return putBackFailed(cause, errors.Join(err, fmt.Errorf("%s didn't go live", in)))
+	case !nowLive:
+		return putBackFailed(cause, errors.Join(err, errors.New("the panel has no database")))
 	}
 	if drop {
 		r.remove(ctx, rec.Kept)
 	}
 	r.removeCopy(ctx, rec.Backup)
-	rec.Outcome, rec.Kept, rec.Source = outcomeFailed, r.newestKept(ctx), ""
-	if serr := saveJSON(r.d.Paths, r.d.Paths.PanelRestoreRecord(), rec); serr != nil {
+	failed := PanelRestoreRecord{Backup: rec.Backup, At: rec.At, Outcome: outcomeFailed, Aside: aside}
+	if ok, _ := exists(inRestore(rec.Previous)); ok && rec.Previous != "" {
+		failed.Kept = rec.Previous
+	} else if rec.Backup == "" {
+		failed.Kept = aside // an undo's database from before went live, then aside
+	}
+	if serr := saveRestoreRecord(r.d, failed); serr != nil {
 		return putBackFailed(cause, fmt.Errorf("saving the record: %w", serr))
 	}
 	r.settled = true
@@ -640,40 +686,22 @@ func putBackFailed(cause, err error) error {
 	return fmt.Errorf("%w; putting the panel's database from before back failed too: %v. The agent tries again when it starts and in maintenance; see Recovery in the docs", cause, err)
 }
 
-// keptFiles are the kept databases in the restore folder.
-func (r *panelRestore) keptFiles(ctx context.Context) []string {
+// prune empties the restore folder but for kept (D9 step 5: only the
+// newest kept database stays), after a restore or undo that succeeded:
+// older kept files, ones moved aside, and copies an earlier crash left. A
+// failure is only logged; the next restore tries again.
+func (r *panelRestore) prune(ctx context.Context, kept string) {
 	l, err := r.h.List(ctx, r.a, panelRestoreDir)
 	if err != nil {
-		if !errors.Is(err, fs.ErrNotExist) {
-			r.d.Logf("Couldn't list the panel's restore folder: %v", err)
-		}
-		return nil
+		r.d.Logf("Couldn't list the panel's restore folder: %v", err)
+		return
 	}
-	var out []string
 	for _, e := range l.Entries {
-		if strings.HasPrefix(e.Name, keptPrefix) && strings.HasSuffix(e.Name, keptSuffix) && e.Mode.IsRegular() {
-			out = append(out, e.Name)
+		if e.Name == kept {
+			continue
 		}
-	}
-	return out
-}
-
-// newestKept is the newest kept database, or "" when there is none.
-func (r *panelRestore) newestKept(ctx context.Context) string {
-	files := r.keptFiles(ctx)
-	if len(files) == 0 {
-		return ""
-	}
-	return slices.Max(files)
-}
-
-// pruneKept removes the kept databases other than kept (D9 step 5: only
-// the newest stays). A failure is only logged; the next restore tries
-// again.
-func (r *panelRestore) pruneKept(ctx context.Context, kept string) {
-	for _, name := range r.keptFiles(ctx) {
-		if name != kept {
-			r.remove(ctx, name)
+		if err := r.h.RemoveTree(context.WithoutCancel(ctx), r.a, inRestore(e.Name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			r.d.Logf("Couldn't remove %s from the panel's restore folder: %v", e.Name, err)
 		}
 	}
 }

@@ -6,6 +6,10 @@ import "strconv"
 type Limits struct {
 	MemoryMax     string // systemd's MemoryMax=
 	RuntimeMaxSec int
+	// TimeoutStopSec, when set, is how long a stopped job may take to end
+	// before systemd kills it (default 90 s): a panel restore puts the
+	// database from before back after a stop.
+	TimeoutStopSec int
 }
 
 // limits copies the §5.7 table.
@@ -64,9 +68,10 @@ var limits = map[string]Limits{
 	"zimam.refresh_updates": {MemoryMax: "128M", RuntimeMaxSec: 120},
 	"zimam.auto_patch":      {MemoryMax: "64M", RuntimeMaxSec: 60},
 	// v0.9.0: site.domains may reissue a certificate (as cert.issue does);
-	// panel.restore times are provisional until the e2e run (spec D9).
+	// panel.restore times are provisional until the e2e run (spec D9); a
+	// stop leaves it putBackTimeout (3 min) and a margin to put back.
 	"site.domains":  {MemoryMax: "512M", RuntimeMaxSec: 300},
-	"panel.restore": {MemoryMax: "512M", RuntimeMaxSec: 1800},
+	"panel.restore": {MemoryMax: "512M", RuntimeMaxSec: 1800, TimeoutStopSec: 240},
 }
 
 // LimitsFor returns a job command's limits. Every job command has them; a
@@ -80,10 +85,14 @@ func LimitsFor(command string) (Limits, bool) {
 // MemoryMax a hard limit: on a server with swap, a job over its limit would
 // otherwise page instead of being killed (oom-kill).
 func (l Limits) properties() []string {
-	return []string{
+	props := []string{
 		"Type=exec",
 		"MemoryMax=" + l.MemoryMax,
 		"MemorySwapMax=0",
 		"RuntimeMaxSec=" + strconv.Itoa(l.RuntimeMaxSec),
 	}
+	if l.TimeoutStopSec > 0 {
+		props = append(props, "TimeoutStopSec="+strconv.Itoa(l.TimeoutStopSec))
+	}
+	return props
 }

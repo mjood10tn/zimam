@@ -112,7 +112,7 @@ These live in `/run`, so a reboot clears them.
 | `/home/zimam/panel/current` | The running panel release. |
 | `/home/zimam/panel/shared/` | Files that stay across panel releases. |
 | `/home/zimam/panel/shared/database.sqlite` | The panel's database. |
-| `/home/zimam/panel/shared/restore/` | A panel restore's work folder (zimam only): `<backup id>/` holds the downloaded copy while it is checked, and `before-<time>.sqlite` is the database from before the last restore, which **Undo restore** puts back. Only the newest is kept. |
+| `/home/zimam/panel/shared/restore/` | A panel restore's work folder (zimam only): `<backup id>/` holds the downloaded copy while it is checked, and `before-<time>.sqlite` is the database from before the last restore, which **Undo restore** puts back. A restore that fails keeps the database it took out of use there too, under the same kind of name, so nothing that was live is lost. A restore that succeeds clears everything but its own kept database. |
 
 ## Per site
 

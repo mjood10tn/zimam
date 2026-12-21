@@ -66,7 +66,7 @@ func TestLimitsMatchDesign(t *testing.T) {
 		"zimam.auto_patch":      {MemoryMax: "64M", RuntimeMaxSec: 60},
 		// v0.9.0 extra domains and panel restore.
 		"site.domains":  {MemoryMax: "512M", RuntimeMaxSec: 300},
-		"panel.restore": {MemoryMax: "512M", RuntimeMaxSec: 1800},
+		"panel.restore": {MemoryMax: "512M", RuntimeMaxSec: 1800, TimeoutStopSec: 240},
 	}
 	for name, w := range want {
 		if got, ok := LimitsFor(name); !ok || got != w {
@@ -77,6 +77,21 @@ func TestLimitsMatchDesign(t *testing.T) {
 		// e2e builds add their test-only commands (D22).
 		if _, ok := want[name]; !ok && !strings.HasPrefix(name, "e2e.") {
 			t.Errorf("%s has limits but isn't in §5.7 or a release plan", name)
+		}
+	}
+}
+
+// Only a job with TimeoutStopSec gets the property; the others keep
+// systemd's default.
+func TestLimitsProperties(t *testing.T) {
+	l, _ := LimitsFor("panel.restore")
+	if got := l.properties(); got[len(got)-1] != "TimeoutStopSec=240" {
+		t.Errorf("panel.restore's properties %q", got)
+	}
+	l, _ = LimitsFor("site.deploy")
+	for _, p := range l.properties() {
+		if strings.HasPrefix(p, "TimeoutStopSec=") {
+			t.Errorf("site.deploy has %s", p)
 		}
 	}
 }
