@@ -38,6 +38,7 @@ func New(d sysexec.Deps, m *jobs.Manager) Handlers {
 		"logs.list":               logsList(d),
 		"logs.read":               logsRead(d),
 		"site.releases":           siteReleases(d),
+		"site.list":               siteList(d),
 		"site.env.read":           siteEnvRead(d),
 		"db.list":                 dbList(d),
 		"site.workers.status":     siteWorkersStatus(d),
