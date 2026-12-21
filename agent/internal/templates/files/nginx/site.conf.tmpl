@@ -59,14 +59,15 @@ server {
 {{end -}}
 {{end -}}
 
-{{- /* The main name, then the extra names when they serve the site. */ -}}
-{{define "nginx/site.conf names"}}{{safe .Domain}}{{if not .RedirectAliases}}{{range .Aliases}} {{safe .}}{{end}}{{end}}{{end}}
-{{- define "nginx/site.conf alias names"}}{{range $i, $a := .Aliases}}{{if $i}} {{end}}{{safe $a}}{{end}}{{end}}
 
 {{- define "nginx/site.conf logs"}}
     access_log /var/log/zimam/sites/{{safe .Name}}/access.log;
     error_log  /var/log/zimam/sites/{{safe .Name}}/error.log;
 {{- end}}
+{{- /* The main name, then the extra names when they serve the site. */ -}}
+{{define "nginx/site.conf names"}}{{safe .Domain}}{{if not .RedirectAliases}}{{range .Aliases}} {{safe .}}{{end}}{{end}}{{end}}
+{{- /* The extra names alone, for the servers that redirect them. */ -}}
+{{define "nginx/site.conf alias names"}}{{range $i, $a := .Aliases}}{{if $i}} {{end}}{{safe $a}}{{end}}{{end}}
 {{- /* The ACME location comes first, so renewals work whatever follows. */ -}}
 {{define "nginx/site.conf acme"}}
     location ^~ /.well-known/acme-challenge/ {

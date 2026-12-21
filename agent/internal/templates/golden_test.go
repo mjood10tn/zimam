@@ -141,6 +141,7 @@ var goldenCases = map[string][]goldenFile{
 	"site-php-https-aliases-serve":                site(SiteVhost{Name: "shop", Domain: "shop.example.com", PHPVersion: "8.4", HTTPS: true, Aliases: goldenAliases}),
 	"site-php-https-aliases-redirect":             site(SiteVhost{Name: "shop", Domain: "shop.example.com", PHPVersion: "8.4", HTTPS: true, Aliases: goldenAliases, RedirectAliases: true}),
 	"site-php-https-aliases-redirect-force":       site(SiteVhost{Name: "shop", Domain: "shop.example.com", PHPVersion: "8.4", HTTPS: true, ForceHTTPS: true, Aliases: goldenAliases, RedirectAliases: true}),
+	"site-php-https-aliases-redirect-hsts":        site(SiteVhost{Name: "shop", Domain: "shop.example.com", PHPVersion: "8.4", HTTPS: true, HSTSMaxAge: 31536000, Aliases: goldenAliases, RedirectAliases: true}),
 	"site-static-https-aliases-redirect-password": site(SiteVhost{Name: "shop", Domain: "shop.example.com", HTTPS: true, PasswordProtection: true, Aliases: goldenAliases, RedirectAliases: true}),
 	// One case per row of §9.6, each on a PHP site over HTTPS with the
 	// redirect: every HSTS max-age with and without include_subdomains,
