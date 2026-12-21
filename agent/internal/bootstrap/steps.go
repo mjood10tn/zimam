@@ -514,7 +514,7 @@ func (r *run) certApply(ctx context.Context) error {
 	d, p := r.deps(), r.Deps.Paths
 	cert := p.LetsEncryptCert("zimam-panel")
 	if !r.certExists() {
-		req := acme.Request{CertName: "zimam-panel", Domain: r.cfg.PanelDomain, DryRun: true}
+		req := acme.Request{CertName: "zimam-panel", Domains: []contract.Domain{r.cfg.PanelDomain}, DryRun: true}
 		if _, err := acme.Issue(ctx, d, req); err != nil {
 			return err
 		}

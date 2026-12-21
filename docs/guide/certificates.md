@@ -65,7 +65,7 @@ See [Limits](../reference/limits.md).
 
 Open the site's **Jobs** tab and read the log. The **Certificate error** field on the **Overview** tab shows the last 20 lines of Certbot's output.
 
-- **`doesn't resolve` or `has no A or AAAA record`.** The domain has no DNS record that this server can see. Add it and wait for DNS to spread, then press **Retry certificate**.
+- **`has no DNS record`.** The name has no DNS record that this server can see. Add it and wait for DNS to spread, then press **Retry certificate**.
 - **Let's Encrypt can't fetch the challenge.** Port 80 must be reachable from the internet. The installer opens `80/tcp` and `443/tcp` in UFW. Check **Server security** if you changed the firewall, and your provider's firewall. See [Server security](server-security.md).
 - **The domain has an `AAAA` record.** Let's Encrypt may check over IPv6, so port 80 must answer on IPv6 too. Zimam logs this as a note.
 - **Another site or a proxy answers for the domain.** The domain's `A` record must point at this server. If you use Cloudflare, see [Cloudflare](cloudflare.md).

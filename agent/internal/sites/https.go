@@ -37,7 +37,7 @@ func IssueCertificate(ctx context.Context, d sysexec.Deps, name contract.SiteNam
 		return contract.CertIssueResult{}, err
 	}
 	certName := "zimam-" + string(name)
-	expiry, err := acme.Issue(ctx, d, acme.Request{CertName: certName, Domain: st.Domain})
+	expiry, err := acme.Issue(ctx, d, acme.Request{CertName: certName, Domains: []contract.Domain{st.Domain}})
 	if err != nil {
 		return contract.CertIssueResult{}, err
 	}

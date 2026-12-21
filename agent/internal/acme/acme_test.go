@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mjood10tn/zimam/agent/contract"
 	"github.com/mjood10tn/zimam/agent/internal/config"
 	"github.com/mjood10tn/zimam/agent/internal/paths"
 	"github.com/mjood10tn/zimam/agent/internal/sysexec"
@@ -27,9 +28,14 @@ import (
 type fakeResolver struct {
 	addrs []net.IPAddr
 	err   error
+	// failFor names the hosts that fail with a not-found error; others use addrs and err.
+	failFor []string
 }
 
-func (r fakeResolver) LookupIPAddr(context.Context, string) ([]net.IPAddr, error) {
+func (r fakeResolver) LookupIPAddr(_ context.Context, host string) ([]net.IPAddr, error) {
+	if slices.Contains(r.failFor, host) {
+		return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+	}
 	return r.addrs, r.err
 }
 
@@ -89,7 +95,7 @@ func writeCert(t *testing.T, path string, notAfter time.Time) {
 	}
 }
 
-var shop = Request{CertName: "zimam-shop", Domain: "shop.example.com"}
+var shop = Request{CertName: "zimam-shop", Domains: []contract.Domain{"shop.example.com"}}
 
 func TestIssueNoRecords(t *testing.T) {
 	for name, r := range map[string]fakeResolver{
@@ -220,10 +226,10 @@ func TestFailureReturnsLastLines(t *testing.T) {
 
 func TestIssueRefusesBadRequests(t *testing.T) {
 	for _, r := range []Request{
-		{CertName: "zimam-../x", Domain: "shop.example.com"},
-		{CertName: "shop", Domain: "shop.example.com"},
-		{CertName: "zimam-panel/", Domain: "shop.example.com"},
-		{CertName: "zimam-shop", Domain: "shop.example.com --server https://evil.example"},
+		{CertName: "zimam-../x", Domains: []contract.Domain{"shop.example.com"}},
+		{CertName: "shop", Domains: []contract.Domain{"shop.example.com"}},
+		{CertName: "zimam-panel/", Domains: []contract.Domain{"shop.example.com"}},
+		{CertName: "zimam-shop", Domains: []contract.Domain{"shop.example.com --server https://evil.example"}},
 	} {
 		d, run, _ := testDeps(t, v4)
 		if _, err := Issue(context.Background(), d, r); err == nil {
@@ -278,5 +284,46 @@ func TestRecordMode0600(t *testing.T) {
 		if err := WriteRecord(d, bad, expiry); err == nil {
 			t.Errorf("WriteRecord(%q) succeeded", bad)
 		}
+	}
+}
+
+func TestIssueSeveralNames(t *testing.T) {
+	d, run, _ := testDeps(t, v4)
+	writeCert(t, d.Paths.LetsEncryptCert("zimam-shop"), time.Now().Add(90*24*time.Hour))
+	args := []string{"certonly", "--webroot", "-w", d.Paths.ACMEWebroot(), "--cert-name", "zimam-shop",
+		"-d", "shop.example.com", "-d", "www.shop.example.com", "-d", "shop.example.net",
+		"--non-interactive", "--agree-tos", "--register-unsafely-without-email",
+		"--server", d.Config.ACMEDirectory, "--deploy-hook", d.Paths.AgentBinary() + " hook cert-deployed"}
+	run.Add(sysexec.Script{Path: "/usr/bin/certbot", Args: args})
+	r := Request{CertName: "zimam-shop", Domains: []contract.Domain{"shop.example.com", "www.shop.example.com", "shop.example.net"}}
+	if _, err := Issue(context.Background(), d, r); err != nil {
+		t.Fatalf("Issue: %v", err)
+	}
+	if calls := run.Calls(); len(calls) != 1 || !slices.Equal(calls[0].Args, args) {
+		t.Errorf("certbot ran with %+v, want %q", calls, args)
+	}
+}
+
+func TestIssueRefusesUnresolvedName(t *testing.T) {
+	d, run, _ := testDeps(t, v4)
+	d.DNS = fakeResolver{addrs: v4, failFor: []string{"shop.example.net"}}
+	r := Request{CertName: "zimam-shop", Domains: []contract.Domain{"shop.example.com", "shop.example.net"}}
+	_, err := Issue(context.Background(), d, r)
+	want := "shop.example.net has no DNS record. Add one that points at this server, wait for it to spread, then add the name again."
+	if err == nil || err.Error() != want {
+		t.Errorf("Issue error = %v, want %q", err, want)
+	}
+	if calls := run.Calls(); len(calls) != 0 {
+		t.Errorf("ran certbot: %q", calls[0].Args)
+	}
+}
+
+func TestIssueEmptyDomains(t *testing.T) {
+	d, run, _ := testDeps(t, v4)
+	if _, err := Issue(context.Background(), d, Request{CertName: "zimam-shop"}); err == nil {
+		t.Error("Issue succeeded with no domains")
+	}
+	if calls := run.Calls(); len(calls) != 0 {
+		t.Errorf("ran certbot: %q", calls[0].Args)
 	}
 }

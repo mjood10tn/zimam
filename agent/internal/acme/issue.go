@@ -24,39 +24,48 @@ const (
 
 // Request is one certificate to issue.
 type Request struct {
-	CertName string // zimam-panel, or zimam-<site>
-	Domain   contract.Domain
-	DryRun   bool // certonly --dry-run: surfaces DNS and firewall problems, saves nothing
+	CertName string            // zimam-panel, or zimam-<site>
+	Domains  []contract.Domain // the names on the certificate, the main name first
+	DryRun   bool              // certonly --dry-run: surfaces DNS and firewall problems, saves nothing
 }
 
-// Issue checks that the domain resolves, then runs certbot certonly with
-// §10's arguments, and returns the new certificate's expiry (the zero time
-// for a dry run). After a real issuance certbot runs the deploy hook,
-// zimam-agent hook cert-deployed, which takes the reload lock: never call
-// Issue while holding it.
+// Issue checks that every name resolves, then runs certbot certonly with
+// §10's arguments (one -d per name, in order), and returns the new
+// certificate's expiry (the zero time for a dry run). After a real issuance
+// certbot runs the deploy hook, zimam-agent hook cert-deployed, which takes
+// the reload lock: never call Issue while holding it.
 func Issue(ctx context.Context, d sysexec.Deps, r Request) (time.Time, error) {
 	if _, err := recordName(r.CertName); err != nil {
 		return time.Time{}, err
 	}
-	if err := r.Domain.Validate(); err != nil {
-		return time.Time{}, fmt.Errorf("domain %q %v", r.Domain, err)
+	if len(r.Domains) == 0 {
+		return time.Time{}, errors.New("no domain to issue a certificate for")
 	}
-	domain := string(r.Domain)
-	addrs, err := d.DNSResolver().LookupIPAddr(ctx, domain)
-	if err != nil {
-		return time.Time{}, fmt.Errorf("%s doesn't resolve: %w", domain, err)
+	names := make([]string, len(r.Domains))
+	for i, dom := range r.Domains {
+		if err := dom.Validate(); err != nil {
+			return time.Time{}, fmt.Errorf("domain %q %v", dom, err)
+		}
+		names[i] = string(dom)
 	}
-	if len(addrs) == 0 {
-		return time.Time{}, fmt.Errorf("%s has no A or AAAA record", domain)
-	}
-	for _, a := range addrs {
-		if a.IP.To4() == nil {
-			d.Logf("%s has an AAAA record, so Let's Encrypt may validate it over IPv6: port 80 must answer there too", domain)
-			break
+	for _, name := range names {
+		addrs, err := d.DNSResolver().LookupIPAddr(ctx, name)
+		if err != nil || len(addrs) == 0 {
+			return time.Time{}, fmt.Errorf("%s has no DNS record. Add one that points at this server, wait for it to spread, then add the name again.", name)
+		}
+		for _, a := range addrs {
+			if a.IP.To4() == nil {
+				d.Logf("%s has an AAAA record, so Let's Encrypt may validate it over IPv6: port 80 must answer there too", name)
+				break
+			}
 		}
 	}
-	args := []string{"certonly", "--webroot", "-w", d.Paths.ACMEWebroot(), "--cert-name", r.CertName, "-d", domain,
-		"--non-interactive", "--agree-tos"}
+	list := strings.Join(names, ", ")
+	args := []string{"certonly", "--webroot", "-w", d.Paths.ACMEWebroot(), "--cert-name", r.CertName}
+	for _, name := range names {
+		args = append(args, "-d", name)
+	}
+	args = append(args, "--non-interactive", "--agree-tos")
 	if d.Config.ACMEEmail != "" {
 		args = append(args, "--email", d.Config.ACMEEmail)
 	} else {
@@ -71,13 +80,13 @@ func Issue(ctx context.Context, d sysexec.Deps, r Request) (time.Time, error) {
 		env = append(env, "REQUESTS_CA_BUNDLE="+d.Config.ACMECABundle)
 	}
 	if r.DryRun {
-		d.Logf("Trying a certificate for %s without saving it (certbot --dry-run)", domain)
+		d.Logf("Trying a certificate for %s without saving it (certbot --dry-run)", list)
 	} else {
-		d.Logf("Requesting a certificate for %s", domain)
+		d.Logf("Requesting a certificate for %s", list)
 	}
 	res, err := d.Run.Run(ctx, sysexec.Cmd{Path: certbot, Args: args, Env: env})
 	if errors.As(err, new(*sysexec.ExitError)) {
-		return time.Time{}, fmt.Errorf("certbot couldn't get a certificate for %s:\n%s", domain, lastLines(string(res.Stdout)+string(res.Stderr), failureLines))
+		return time.Time{}, fmt.Errorf("certbot couldn't get a certificate for %s:\n%s", list, lastLines(string(res.Stdout)+string(res.Stderr), failureLines))
 	}
 	if err != nil {
 		return time.Time{}, err
