@@ -10,7 +10,7 @@ You can also close ports 80 and 443 to everyone except Cloudflare. That hides yo
 
 Zimam doesn't set up your Cloudflare account, your DNS records or your proxy settings. You do that in Cloudflare.
 
-A site's extra domains are separate names. Each name that you proxy needs its own DNS record in Cloudflare that points at this server, and its own proxy setting. A name without a record is refused when you add it, and with the origin restriction on, a name that isn't proxied gets no visitors.
+A site's extra domains are separate names. Each name that you proxy needs its own DNS record in Cloudflare that points at this server, and its own proxy setting. On a site with a certificate, a name without a record is refused when you add it. With the origin restriction on, a name that isn't proxied gets no visitors.
 
 ## Panel steps
 

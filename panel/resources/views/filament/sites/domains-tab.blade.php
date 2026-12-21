@@ -34,7 +34,7 @@
 
     @if ($aliases !== [])
         <x-filament::section :heading="__('zimam.domains.mode.label')">
-            <fieldset class="grid gap-2 text-sm" @disabled($site->hasUnfinishedJob())>
+            <fieldset wire:key="redirect-{{ $this->redirectClicks }}" class="grid gap-2 text-sm" @disabled($site->hasUnfinishedJob())>
                 <label class="flex items-center gap-2">
                     <input type="radio" name="redirect" value="1" @checked($site->redirect_aliases) wire:click="setRedirect(true)">
                     {{ __('zimam.domains.mode.redirect', ['main' => $main]) }}

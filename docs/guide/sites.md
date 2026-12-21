@@ -22,7 +22,7 @@ Open **Sites** and press **New site**. See [Create your first site](first-site.m
 | --- | --- |
 | **Name** | 2 to 24 lowercase letters, digits and hyphens. It starts with a letter and doesn't end with a hyphen. It can't be changed. |
 | **Domain** | At least two labels, no wildcards, at most 253 characters. International names are converted to ASCII (`xn--`) for you. |
-| **Also answer on www.\<domain\>** | Adds `www.` in front of the domain as an extra name that sends visitors to the main domain. It is ticked for you when the domain has exactly two labels, such as `shop.com`, and not for `blog.shop.com`. Untick it to skip. Point the `www` name's DNS at this server too. |
+| **Also answer on www.\<domain\>** | Adds `www.` in front of the domain as an extra name that sends visitors to the main domain. It is ticked for you when the domain has exactly two labels, such as `shop.com`, and not for `blog.shop.com`. Untick it to skip. Point the `www` name's DNS at this server too. A new site has no certificate yet, so Zimam doesn't check it until you issue one. |
 | **Type** | **PHP**, **Laravel** or **Static**. |
 | **PHP version** | For **PHP** and **Laravel**. Only installed, supported versions are listed. See [PHP versions](php.md). |
 
@@ -86,7 +86,7 @@ The **Domains** tab lists the main domain, marked **main domain**, and each extr
 - **Remove** takes a name off the site. The site stops answering on it.
 - Two choices decide what the extra domains do, for all of them at once: **Send extra domains to \<main\>** (the default) answers with a permanent redirect (301) to the main domain and keeps the path and query, and **Serve the site on every domain** shows the site itself on each name.
 
-Before a name is added, it must have a DNS record that this server can look up. A name with none is refused with a message that says so. Add the record, wait for it to spread, then add the name again. A name can't be the main domain of the site, the panel's own domain, or a name of another site.
+When the site has a certificate, each name must have a DNS record that this server can look up before it is added. A name with none is refused with a message that says so. Add the record, wait for it to spread, then add the name again. Without a certificate there is no such check. A name can't be the main domain of the site, the panel's own domain, or a name of another site.
 
 If the site has a certificate, adding or removing a name asks for it again, for every name, and the dialog says so first. Every name must point at this server, or Let's Encrypt refuses the request. When it does, nothing changes and the job's log shows Certbot's message. See [Certificates](certificates.md).
 
@@ -144,7 +144,7 @@ See [Limits](../reference/limits.md).
 - **Nginx or PHP-FPM refused the config.** The job fails and the previous files are back. The log has the test's output.
 - **PHP isn't installed, or its support has ended.** Install or choose another version under **PHP versions**.
 - **Delete didn't finish.** Press **Delete** again. Each step skips what is already gone.
-- **A domain was refused.** The message names the reason: the name has no DNS record yet, another site already uses it, or it is the panel's domain. Fix that and add it again. The list on the tab stays as it was.
+- **A domain was refused.** The message names the reason: the name has no DNS record yet (on a site with a certificate), another site already uses it, or it is the panel's domain. Fix that and add it again. The list on the tab stays as it was.
 - **A button is disabled.** The site has a job that isn't finished, which disables **Issue certificate**, **Switch PHP version** and **Delete**. Wait for it, or cancel it under **Jobs**.
 - **The Security page flags the site.** It runs checks on each site, such as whether its config still matches its template and whether its certificate is valid.
 

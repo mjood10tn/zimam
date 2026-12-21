@@ -283,6 +283,7 @@ return [
             'domain' => 'Domain',
             'domain_help' => 'Point its DNS at this server. International names are fine.',
             'www' => 'Also answer on www.:domain',
+            'www_blank' => 'your domain',
             'www_help' => 'The www name sends visitors to the main domain. Point its DNS at this server too. Change this later under Domains.',
             'more_domains' => '+:count',
             'type' => 'Type',

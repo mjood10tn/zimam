@@ -95,7 +95,7 @@ class SiteResource extends Resource
                 // Offered by default for a name like shop.com, not for blog.shop.com.
                 ->afterStateUpdated(fn (Set $set, ?string $state) => $set('www', self::offersWww((string) $state))),
             Checkbox::make('www')
-                ->label(fn (Get $get): string => __('zimam.sites.fields.www', ['domain' => filled($get('domain')) ? Domain::normalize((string) $get('domain')) : 'example.com']))
+                ->label(fn (Get $get): string => __('zimam.sites.fields.www', ['domain' => filled($get('domain')) ? Domain::normalize((string) $get('domain')) : __('zimam.sites.fields.www_blank')]))
                 ->helperText(__('zimam.sites.fields.www_help'))
                 ->default(false)
                 ->rule(fn (Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get): void {

@@ -139,9 +139,41 @@ final class DomainsTest extends TestCase
         $site = $this->site(['shop.net', 'www.shop.com']);
 
         Livewire::test(DomainsTab::class, ['site' => $site])
-            ->callAction(TestAction::make('remove')->arguments(['domain' => 'shop.net']));
+            ->callAction(TestAction::make('remove')->arguments(['domain' => 'shop.net']), ['current_password' => 'password']);
 
         $this->assertSame([['name' => 'shop', 'aliases' => ['www.shop.com'], 'redirect' => true]], $this->submitted());
+    }
+
+    public function testRemoveNeedsThePasswordAndWarnsOnHttps(): void
+    {
+        $site = $this->site(['shop.net'], true);
+
+        foreach ([['current_password' => 'not the password'], ['current_password' => '']] as $wrong) {
+            Livewire::test(DomainsTab::class, ['site' => $site])
+                ->callAction(TestAction::make('remove')->arguments(['domain' => 'shop.net']), $wrong)
+                ->assertHasActionErrors(['current_password']);
+        }
+        $this->assertSame([], $this->submitted());
+
+        Livewire::test(DomainsTab::class, ['site' => $site])
+            ->mountAction(TestAction::make('remove')->arguments(['domain' => 'shop.net']))
+            ->assertMountedActionModalSee(__('zimam.domains.reissue_warning'));
+    }
+
+    /** A refused switch is drawn again from the stored value, so the radios can't show a choice that wasn't saved. */
+    public function testRefusedRedirectClickKeepsTheStoredRadio(): void
+    {
+        $site = $this->site();
+        AgentJob::forceCreate(['command' => 'site.php', 'status' => AgentJob::RUNNING, 'params' => [], 'related_type' => $site->getMorphClass(), 'related_id' => $site->id]);
+
+        $tab = Livewire::test(DomainsTab::class, ['site' => $site]);
+        $tab->call('setRedirect', false)->assertNotified(__('zimam.sites.busy'));
+
+        $this->assertSame([], $this->submitted());
+        $html = $tab->html();
+        $this->assertMatchesRegularExpression('/value="1"\s+checked/', $html);
+        $this->assertDoesNotMatchRegularExpression('/value="0"\s+checked/', $html);
+        $this->assertStringContainsString('wire:key="redirect-1"', $html, 'a new key makes the browser draw the radios again');
     }
 
     public function testSwitchingToServeKeepsTheList(): void
@@ -176,7 +208,7 @@ final class DomainsTest extends TestCase
         $this->agent->scriptJob('site.domains', ['running', 'succeeded'], result: ['name' => 'shop', 'aliases' => [], 'redirect' => false]);
 
         Livewire::test(DomainsTab::class, ['site' => $site])
-            ->callAction(TestAction::make('remove')->arguments(['domain' => 'shop.net']));
+            ->callAction(TestAction::make('remove')->arguments(['domain' => 'shop.net']), ['current_password' => 'password']);
         $this->trackToTheEnd(AgentJob::sole());
 
         $site->refresh();

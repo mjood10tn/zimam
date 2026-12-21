@@ -4,6 +4,7 @@ namespace App\Filament\Resources\SiteResource\Pages;
 
 use App\Agent\Commands\SiteDomains;
 use App\Agent\ServerStatus;
+use App\Filament\Actions\ConfirmsPassword;
 use App\Filament\Concerns\SubmitsSiteJobs;
 use App\Models\Certificate;
 use App\Models\Domain;
@@ -38,6 +39,9 @@ class DomainsTab extends Component implements HasActions, HasSchemas
     #[Locked]
     public Site $site;
 
+    /** Changes on every redirect click, so a refused one is drawn again from the stored value. */
+    public int $redirectClicks = 0;
+
     public function addAction(): Action
     {
         return $this->guarded(
@@ -57,7 +61,7 @@ class DomainsTab extends Component implements HasActions, HasSchemas
                         ->rule(fn (): Closure => $this->domainRule()),
                 ])
                 ->action(fn (array $data) => $this->change([...$this->site->aliasNames(), Domain::normalize((string) $data['domain'])], null)),
-            fn (): ?string => $this->site->aliases()->count() >= self::MAX_ALIASES ? __('zimam.domains.validation.too_many', ['max' => self::MAX_ALIASES]) : null,
+            fn (): ?string => $this->tooMany(),
         );
     }
 
@@ -74,28 +78,30 @@ class DomainsTab extends Component implements HasActions, HasSchemas
                 ->modalDescription(fn (): ?string => $this->reissueNote())
                 ->modalSubmitActionLabel(__('zimam.domains.add_www.submit'))
                 ->action(fn () => $this->change([...$this->site->aliasNames(), $this->wwwName()], null)),
-            fn (): ?string => $this->site->aliases()->count() >= self::MAX_ALIASES ? __('zimam.domains.validation.too_many', ['max' => self::MAX_ALIASES]) : null,
+            fn (): ?string => $this->tooMany(),
         );
     }
 
     public function removeAction(): Action
     {
         return $this->guarded(
-            Action::make('remove')
-                ->label(__('zimam.domains.remove.label'))
-                ->color('danger')
-                ->link()
-                ->requiresConfirmation()
-                ->modalHeading(fn (array $arguments): string => __('zimam.domains.remove.heading', ['domain' => $arguments['domain'] ?? '']))
-                ->modalDescription(fn (): string => trim(__('zimam.domains.remove.description').' '.$this->reissueNote()))
-                ->modalSubmitActionLabel(__('zimam.domains.remove.submit'))
-                ->action(fn (array $arguments) => $this->change(array_values(array_diff($this->site->aliasNames(), [$arguments['domain'] ?? ''])), null)),
+            ConfirmsPassword::apply(
+                Action::make('remove')
+                    ->label(__('zimam.domains.remove.label'))
+                    ->color('danger')
+                    ->link()
+                    ->modalHeading(fn (array $arguments): string => __('zimam.domains.remove.heading', ['domain' => $arguments['domain'] ?? '']))
+                    ->modalDescription(fn (): string => trim(__('zimam.domains.remove.description').' '.$this->reissueNote()))
+                    ->modalSubmitActionLabel(__('zimam.domains.remove.submit'))
+                    ->action(fn (array $arguments) => $this->change(array_values(array_diff($this->site->aliasNames(), [$arguments['domain'] ?? ''])), null)),
+            ),
         );
     }
 
     /** Switches between redirecting the extra names and serving the site on them. */
     public function setRedirect(bool $redirect): void
     {
+        $this->redirectClicks++;
         if ($redirect === $this->site->redirect_aliases || $this->site->aliasNames() === []) {
             return;
         }
@@ -118,6 +124,12 @@ class DomainsTab extends Component implements HasActions, HasSchemas
         }
         $this->site->update(['last_error' => null]);
         Notification::make()->title(__('zimam.domains.submitted', ['name' => $this->site->name]))->body(__('zimam.php.submitted_body'))->success()->send();
+    }
+
+    /** Why no more names can be added, or null. */
+    private function tooMany(): ?string
+    {
+        return $this->site->aliases()->count() >= self::MAX_ALIASES ? __('zimam.domains.validation.too_many', ['max' => self::MAX_ALIASES]) : null;
     }
 
     /** What a typed name must be: a valid name that no site uses yet, and not the panel's. */
