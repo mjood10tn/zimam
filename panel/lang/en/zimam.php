@@ -1464,7 +1464,7 @@ return [
             'refused' => 'The panel was not restored: :reason',
             'restarting' => 'The panel is restarting…',
             'restarting_help' => 'This page opens the login page when the panel answers again. Log in with the password and 2FA you had at the time of the backup.',
-            'restarting_help_undo' => 'This page opens the login page when the panel answers again. Log in with the password and 2FA you had before the last restore.',
+            'restarting_help_undo' => 'This page opens the login page when the panel answers again. Log in with the password and 2FA that were in use just before the last restore or undo.',
             'failed' => 'The restore stopped and the panel stays as it was: :error',
             'back' => 'Back to Backups',
             'banner' => [

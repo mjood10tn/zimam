@@ -116,7 +116,7 @@ final class PanelRestoreTest extends BackupsTestCase
     {
         $job = AgentJob::create(['agent_job_id' => '01HZZZZZZZZZZZZZZZZZZZZZZZ', 'command' => 'panel.restore', 'subject' => 'panel', 'status' => AgentJob::RUNNING, 'params' => ['undo' => true]]);
 
-        Livewire::test(PanelRestoring::class, ['job' => $job->id])->assertSee('before the last restore');
+        Livewire::test(PanelRestoring::class, ['job' => $job->id])->assertSee('just before the last restore or undo');
     }
 
     public function testBannerAfterAnUndoSaysSo(): void
