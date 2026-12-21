@@ -54,6 +54,25 @@ func TestInstalledReadsServicesState(t *testing.T) {
 	}
 }
 
+// Events of the database with ;; in their name, code or comment count.
+func TestUndumpableEventCount(t *testing.T) {
+	run := sysexec.NewFakeRunner(sysexec.Script{Path: clientPath, Args: clientArgs, Result: sysexec.Result{Stdout: []byte("1\n")}})
+	d := sysexec.Deps{Run: run}
+	if n, err := UndumpableEventCount(context.Background(), d, "s_shop_main"); err != nil || n != 1 {
+		t.Fatalf("UndumpableEventCount = %d, %v", n, err)
+	}
+	sql := string(run.Calls()[0].Stdin)
+	for _, want := range []string{"information_schema.events WHERE event_schema = 's_shop_main'",
+		"INSTR(event_name, ';;') OR INSTR(event_definition, ';;') OR INSTR(event_comment, ';;')"} {
+		if !strings.Contains(sql, want) {
+			t.Errorf("SQL lacks %q:\n%s", want, sql)
+		}
+	}
+	if _, err := UndumpableEventCount(context.Background(), d, "a'b"); err == nil || len(run.Calls()) != 1 {
+		t.Errorf("a bad name reached the client: %v", err)
+	}
+}
+
 func TestObjectCount(t *testing.T) {
 	run := sysexec.NewFakeRunner(sysexec.Script{Path: clientPath, Args: clientArgs, Result: sysexec.Result{Stdout: []byte("3\n")}})
 	d := sysexec.Deps{Run: run}

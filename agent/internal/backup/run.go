@@ -13,6 +13,7 @@ import (
 
 	"github.com/mjood10tn/zimam/agent/contract"
 	"github.com/mjood10tn/zimam/agent/internal/helper"
+	"github.com/mjood10tn/zimam/agent/internal/mysql"
 	"github.com/mjood10tn/zimam/agent/internal/paths"
 	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
@@ -116,6 +117,20 @@ func runParts(ctx context.Context, d sysexec.Deps, env RunEnv, plan contract.Bac
 	}
 	if _, ok := found[id]; ok {
 		return false, fmt.Errorf("the destination already has backup %s of %s: is the clock right?", id, plan.ID)
+	}
+	// mysqldump never ends on an event with ;; in its code, name or comment,
+	// and would hold the run to its 6-hour limit, so every database is asked
+	// first. An event made after this check can still do it.
+	for _, db := range plan.Databases {
+		n, err := mysql.UndumpableEventCount(ctx, d, db)
+		switch {
+		case mysql.IsDown(err):
+			return false, conflict("MySQL isn't running. Start it and try again.")
+		case err != nil:
+			return false, err
+		case n > 0:
+			return false, conflict("the database %s has %d event(s) whose code, name or comment has ;;, which mysqldump never finishes dumping: change or drop the event, then run the backup again", db, n)
+		}
 	}
 	dir := backupDir(plan.Destination, plan.ID, id)
 	pipe := func(src Source) error {

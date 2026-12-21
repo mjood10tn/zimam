@@ -19,10 +19,10 @@ const runID = contract.BackupID("20261123T033000Z") // newEnv's clock
 
 // runEnv has planEnv's sites and destination, the nightly plan saved
 // (shop's files and s_shop_main), a good dump and a helper with an active
-// release.
-func runEnv(t *testing.T, dump sysexec.Script) (env, RunEnv) {
+// release. MySQL answers counts, then 0 to every count after them.
+func runEnv(t *testing.T, dump sysexec.Script, counts ...sysexec.Script) (env, RunEnv) {
 	t.Helper()
-	e := planEnv(t, dump)
+	e := planEnv(t, append(counts, dump, rootSQL("0"))...)
 	if err := savePlans(e.d.Paths, []contract.BackupPlanParams{*nightlyPlan()}); err != nil {
 		t.Fatal(err)
 	}
@@ -158,6 +158,76 @@ func TestRunRefusesExistingBackupID(t *testing.T) {
 	if got, _ := os.ReadFile(e.d.Paths.BackupRunRecord("nightly", runID)); string(got) != string(old) {
 		t.Errorf("the older record changed: %s", got)
 	}
+}
+
+// mysqldump never finishes a database with an event that has ;; in its
+// code, name or comment, so the run asks every database before it uploads
+// anything, and a hit in the last one fails it at once.
+func TestRunRefusesAnEventMysqldumpCantDump(t *testing.T) {
+	e, re := runEnv(t, dumpScript(goodDump, 0), rootSQL("0"), rootSQL("1"))
+	plan := nightlyPlan()
+	plan.Databases = append(plan.Databases, "s_shop_logs")
+	if err := savePlans(e.d.Paths, []contract.BackupPlanParams{*plan}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := RunPlan(context.Background(), e.d, re, "nightly", contract.TriggerTimer)
+	var ae *contract.AgentError
+	if !errors.As(err, &ae) || ae.Code != contract.ErrConflict {
+		t.Fatalf("err = %v, want conflict", err)
+	}
+	rec := readRecord(t, e, runID)
+	for _, want := range []string{"s_shop_logs", "code, name or comment", ";;", "change or drop"} {
+		if !strings.Contains(ae.Message, want) || !strings.Contains(rec.Error, want) {
+			t.Errorf("error %q, record %q; want %q", ae.Message, rec.Error, want)
+		}
+	}
+	if rec.Status != contract.BackupFailed || len(rec.Parts) != 0 {
+		t.Errorf("record %+v", rec)
+	}
+	if n := len(dumps(e)); n != 0 || len(rcats(e)) != 0 || len(purged(e)) != 0 {
+		t.Errorf("%d dumps, uploaded %q, purged %q; want nothing", n, rcats(e), purged(e))
+	}
+}
+
+// MySQL that isn't running fails the run before any upload; a plan with no
+// database never asks it.
+func TestRunChecksEventsOnlyWithDatabases(t *testing.T) {
+	down := rootSQL("")
+	down.Result = sysexec.Result{ExitCode: 1, Stderr: []byte("ERROR 2002 (HY000): Can't connect to local MySQL server through socket")}
+	e, re := runEnv(t, dumpScript(goodDump, 0), down)
+	_, err := RunPlan(context.Background(), e.d, re, "nightly", contract.TriggerTimer)
+	var ae *contract.AgentError
+	if !errors.As(err, &ae) || ae.Code != contract.ErrConflict || !strings.Contains(ae.Message, "MySQL isn't running") {
+		t.Fatalf("err = %v, want conflict", err)
+	}
+	if len(dumps(e)) != 0 || len(rcats(e)) != 0 {
+		t.Errorf("dumped or uploaded %q with MySQL down", rcats(e))
+	}
+
+	e, re = runEnv(t, dumpScript(goodDump, 0), down)
+	plan := nightlyPlan()
+	plan.Databases = nil
+	if err := savePlans(e.d.Paths, []contract.BackupPlanParams{*plan}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RunPlan(context.Background(), e.d, re, "nightly", contract.TriggerTimer); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range e.fake.Calls() {
+		if c.Path == "/usr/bin/mysql" {
+			t.Errorf("a plan without databases ran %q", c.Stdin)
+		}
+	}
+}
+
+func dumps(e env) []sysexec.Call {
+	var out []sysexec.Call
+	for _, c := range e.fake.Calls() {
+		if c.Path == mysqldumpPath {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // A record a killed run left as running is marked failed by the plan's

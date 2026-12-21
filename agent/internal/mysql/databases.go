@@ -235,6 +235,23 @@ func Sizes(ctx context.Context, d sysexec.Deps) (map[string]int64, error) {
 	return sizes, nil
 }
 
+// undumpableEvents selects how many events of the database have ;; in their
+// name, code or comment.
+func undumpableEvents(name contract.DatabaseName) Statement {
+	const kind = "count events mysqldump can't dump"
+	if err := name.Validate(); err != nil {
+		return invalid(kind, "the database name", err)
+	}
+	return Statement{kind: kind, sql: "SELECT COUNT(*) FROM information_schema.events WHERE event_schema = '" + string(name) +
+		"' AND (INSTR(event_name, ';;') OR INSTR(event_definition, ';;') OR INSTR(event_comment, ';;'));"}
+}
+
+// UndumpableEventCount is how many events of the database mysqldump 8.4.13
+// never finishes dumping (undumpableEvents).
+func UndumpableEventCount(ctx context.Context, d sysexec.Deps, name contract.DatabaseName) (int64, error) {
+	return count(ctx, d, undumpableEvents(name))
+}
+
 // maxGrantNameLength is MySQL's limit on a database name in a GRANT or
 // REVOKE, where every underscore is written with a backslash: a longer one
 // fails with error 1059.

@@ -235,6 +235,9 @@ A run of that plan is going, from the timer or from **Run now**. Wait for it to 
 **"... has nothing left to back up."**
 Every site and database of the plan was deleted, and the panel's database is not in it. Edit the plan.
 
+**"the database ... has ... event(s) whose code, name or comment has ;;".**
+`mysqldump` never finishes dumping such an event, so the run stops before it uploads anything, and the plan gets no backup until the event is fixed. Find the event as the site's MySQL user: `SELECT event_name FROM information_schema.events WHERE event_schema = '<database>' AND (INSTR(event_name, ';;') OR INSTR(event_definition, ';;') OR INSTR(event_comment, ';;'));`. Change its code or comment so it has no `;;` (for example `; ;`), rename it, or drop it with `DROP EVENT`. Then press **Run now**.
+
 **A run says "the run stopped before it finished".**
 The server stopped, or the run was killed. Zimam marked the run failed the next time the plan ran.
 
