@@ -1898,4 +1898,14 @@ return [
             ],
         ],
     ],
+
+    // The panel's own database, restored from a backup (v0.9.0). The first four
+    // are the keys zimam:check-restore prints; the agent maps them to these texts.
+    'panel_restore' => [
+        'foreign' => 'This backup was made by another Zimam install (its secrets don’t open with this panel’s key). Restoring it here isn’t supported; see Recovery.',
+        'no_admin' => 'This backup can’t be used: it holds no admin account. Restore a newer backup.',
+        'no_2fa' => 'This backup can’t be checked: it was made before 2FA was set up, so nothing in it proves it came from this panel. Restore a newer backup.',
+        'corrupt' => 'This backup can’t be used: the database file in it is damaged or isn’t a database. Restore another backup.',
+        'lost_job' => 'Lost in the panel restore; check the server’s state',
+    ],
 ];
