@@ -108,7 +108,7 @@ func checkSiteDestroy(d sysexec.Deps, p contract.SiteDestroyParams) (sites.State
 // the site's own files are gone nothing could tell what MySQL still held.
 // MySQL steps: for each database, revoke the database, drop its definer
 // account, then drop the database (as db.drop does); then drop the user's
-// two accounts and the site's restore account (left by a restore stopped
+// two accounts and the site's old restore account (left by a restore stopped
 // before its cleanup), which removes every privilege row they hold, so a
 // site made later with the same name starts with none. The accounts are
 // dropped whenever MySQL is installed, even for a site whose state lists

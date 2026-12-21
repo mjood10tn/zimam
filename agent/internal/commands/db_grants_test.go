@@ -70,12 +70,12 @@ func TestTakeoverRevokesAnotherSitesLeftoverGrant(t *testing.T) {
 	}
 }
 
-// The site's own restore account, left with a grant by a restore stopped
+// The site's own old restore account, left with a grant by a restore stopped
 // before its cleanup, is dropped and the create goes on. Another site's
-// restore account is a foreign grant.
+// old restore account is a foreign grant.
 func TestCreateDropsTheSitesLeftoverRestoreAccount(t *testing.T) {
 	e := takeoverEnv(t, batchRow("zimam_r_blog", "localhost", `s\_blog\_a`)+batchRowOfKind("routine", "zimam_r_blog", "localhost", "s_blog_a"))
-	e.answer("", "") // the restore account's drop
+	e.answer("", "") // the old restore account's drop
 	e.answer("", "") // the grantee query again: nobody
 	e.answer("", "") // the site's own grant
 	if _, err := e.job(t, "db.create", create("blog", "s_blog_a")); err != nil {

@@ -112,7 +112,7 @@ func siteAccount(g mysql.Grantee) (contract.SiteName, bool) {
 //     (Zimam makes none, so one was made by hand and is never removed on
 //     its own): a conflict, and nothing is changed for it.
 //
-// The creating site's restore account, which a backup.restore stopped
+// The creating site's old restore account, which a backup.restore stopped
 // before its cleanup leaves, and the database's own definer account, which
 // a database dropped by hand leaves, are dropped with all they hold; the
 // site's jobs run one at a time, so no restore is using them. Another
@@ -153,7 +153,7 @@ func clearStaleGrants(ctx context.Context, d sysexec.Deps, owner contract.SiteNa
 		return nil
 	}
 	if restoreUser {
-		d.Logf("Dropping site %s's restore account %s, which an earlier restore left", owner, mysql.RestoreUser(owner))
+		d.Logf("Dropping site %s's old restore account %s, which an earlier restore left", owner, mysql.RestoreUser(owner))
 		if _, err := mysql.Exec(ctx, d, mysql.DropRestoreUser(owner)); err != nil {
 			return dbError(err)
 		}

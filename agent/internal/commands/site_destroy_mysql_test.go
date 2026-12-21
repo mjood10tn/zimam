@@ -282,6 +282,6 @@ func TestDestroyFailureMidwayKeepsAWorkingSite(t *testing.T) {
 	}
 }
 
-// dropRestoreShop drops shop's restore account, which a restore stopped
+// dropRestoreShop drops shop's old restore account, which a restore stopped
 // before its cleanup leaves; the destroy drops it with the site's accounts.
 const dropRestoreShop = "DROP USER IF EXISTS 'zimam_r_shop'@'localhost';"
