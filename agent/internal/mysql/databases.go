@@ -171,20 +171,27 @@ func DefinerObjectCount(ctx context.Context, d sysexec.Deps, name contract.Datab
 	return objects, events, nil
 }
 
-// RootObjectCount is how many views, routines and events in the database
-// have a definer that holds SYSTEM_USER, such as MySQL's root. Only an
-// account with SYSTEM_USER can drop them, so a restore can't replace them.
-// Triggers don't count: they go with their table.
-func RootObjectCount(ctx context.Context, d sysexec.Deps, name contract.DatabaseName) (int64, error) {
+// rootObjects selects how many views, routines and events in the database
+// have a definer that holds SYSTEM_USER, such as MySQL's root. Triggers don't
+// count: they go with their table.
+// shortcut: SYSTEM_USER granted through a role isn't counted; add role_edges if a server ever uses roles.
+func rootObjects(name contract.DatabaseName) Statement {
 	const kind = "count objects of a SYSTEM_USER definer"
 	if st, ok := checkDatabase(kind, name); !ok {
-		return count(ctx, d, st)
+		return st
 	}
 	n := "'" + string(name) + "'"
 	root := " AND definer IN (SELECT CONCAT(USER, '@', HOST) FROM mysql.global_grants WHERE PRIV = 'SYSTEM_USER')"
-	return count(ctx, d, Statement{kind: kind, sql: "SELECT (SELECT COUNT(*) FROM information_schema.views WHERE table_schema = " + n + root +
+	return Statement{kind: kind, sql: "SELECT (SELECT COUNT(*) FROM information_schema.views WHERE table_schema = " + n + root +
 		") + (SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema = " + n + root +
-		") + (SELECT COUNT(*) FROM information_schema.events WHERE event_schema = " + n + root + ");"})
+		") + (SELECT COUNT(*) FROM information_schema.events WHERE event_schema = " + n + root + ");"}
+}
+
+// RootObjectCount is how many views, routines and events in the database
+// have a SYSTEM_USER definer (rootObjects). Only an account with SYSTEM_USER
+// can drop them, so a restore can't replace them.
+func RootObjectCount(ctx context.Context, d sysexec.Deps, name contract.DatabaseName) (int64, error) {
+	return count(ctx, d, rootObjects(name))
 }
 
 // count runs a statement that selects one number.

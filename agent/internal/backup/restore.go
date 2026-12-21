@@ -200,7 +200,7 @@ func checkDatabaseRestore(ctx context.Context, d sysexec.Deps, env RestoreEnv, s
 		case err != nil:
 			return err
 		case n > 0:
-			return conflict("the database %s holds %d views, routines or events made by MySQL's root (or another account with SYSTEM_USER), which a restore can't replace; restore into a new name, or drop them as root first", p.Database, n)
+			return conflict("the database %s holds %d view(s), routine(s) or event(s) made by MySQL's root (or another account with SYSTEM_USER), which a restore can't replace; restore into a new name, or drop them as root first", p.Database, n)
 		}
 		return nil
 	case st.HasDatabase(p.Database):

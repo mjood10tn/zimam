@@ -101,7 +101,7 @@ func TestRootObjectCount(t *testing.T) {
 	if n, err := RootObjectCount(context.Background(), d, "s_shop_main"); err != nil || n != 2 {
 		t.Fatalf("RootObjectCount = %d, %v", n, err)
 	}
-	sql := string(run.Calls()[0].Stdin)
+	sql := rootObjects("s_shop_main").sql
 	const root = " AND definer IN (SELECT CONCAT(USER, '@', HOST) FROM mysql.global_grants WHERE PRIV = 'SYSTEM_USER')"
 	for _, table := range []string{"views WHERE table_schema", "routines WHERE routine_schema", "events WHERE event_schema"} {
 		if want := "information_schema." + table + " = 's_shop_main'" + root; !strings.Contains(sql, want) {
