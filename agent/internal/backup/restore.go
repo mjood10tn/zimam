@@ -304,7 +304,9 @@ func restoreDatabase(ctx context.Context, d sysexec.Deps, env RestoreEnv, spool 
 			d.Logf("Dropped the new database %s again", p.Database)
 			return fmt.Errorf("restoring into %s failed, and the new database was dropped, so nothing was kept: %w", p.Database, err)
 		}
-		if rerr := settleDefiner(ctx, d, p.Database, accountMade); rerr != nil {
+		// Drop can have dropped the definer account before it failed, so it
+		// is made again.
+		if rerr := settleDefiner(ctx, d, p.Database, false); rerr != nil {
 			d.Logf("Could not make the definer account %s again: %v", mysql.DefinerUser(p.Database), rerr)
 		}
 		return fmt.Errorf("restoring into %s failed: %w; dropping it again failed too, drop it with db.drop: %v", p.Database, err, derr)

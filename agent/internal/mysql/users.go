@@ -165,7 +165,7 @@ func RestoreUser(site contract.SiteName) string { return restoreUserPrefix + str
 // that doesn't exist is no error. A session already open runs on until it
 // ends, and only OS root can open one.
 func DropRestoreUser(site contract.SiteName) Statement {
-	const kind = "drop restore user"
+	const kind = "drop old restore user"
 	if err := site.Validate(); err != nil {
 		return invalid(kind, "the site name", err)
 	}

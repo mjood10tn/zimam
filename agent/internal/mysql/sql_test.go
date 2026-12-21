@@ -42,7 +42,7 @@ func TestStatementsQuoteIdentifiers(t *testing.T) {
 			"REVOKE IF EXISTS ALL PRIVILEGES ON `s" + `\_my\_shop\_blog` + "`.* FROM " + both + " IGNORE UNKNOWN USER;"},
 		{"drop user", DropUser("my-shop"), "DROP USER IF EXISTS " + both + ";"},
 		// The old restore account, dropped wherever an earlier release left it.
-		{"drop restore user", DropRestoreUser("my-shop"), "DROP USER IF EXISTS 'zimam_r_my-shop'@'localhost';"},
+		{"drop old restore user", DropRestoreUser("my-shop"), "DROP USER IF EXISTS 'zimam_r_my-shop'@'localhost';"},
 		// The account that owns a database's restored objects: OS root only,
 		// one database, nothing global, locked between restores.
 		{"create definer user", CreateDefinerUser("s_shop_main"),

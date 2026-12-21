@@ -12,7 +12,7 @@
 # lines and SQL outside the target database are each refused: the restore
 # fails, audited once as error:internal, the new database is dropped again,
 # no file is written, the other database and the grant tables are unchanged,
-# and no restore account is left.
+# and no definer or old restore account is left.
 # The plan, the site and the other database go at the end.
 # shellcheck source=lib.sh
 source "$(dirname "$0")/lib.sh"
@@ -182,7 +182,7 @@ else
 	fail "the other database $other changed: $(mysql_q "SELECT * FROM $other.t" | tr '\n' ' ')"
 fi
 if [[ $(grants) == "$grants_before" ]]; then
-	pass "MySQL's accounts and grants are unchanged, and no restore account is left"
+	pass "MySQL's accounts and grants are unchanged, and no definer or old restore account is left"
 else
 	fail "MySQL's accounts or grants changed: $(diff <(echo "$grants_before") <(grants) | head -20)"
 fi
