@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Filament\Auth\LongSecretAppAuthentication;
 use App\Models\NotificationChannel;
 use App\Models\SiteRepository;
 use App\Models\User;
@@ -51,12 +52,12 @@ final class CheckRestore extends Command
         if (! is_file($path)) {
             return 'corrupt';
         }
-        $db = RestoreConnection::open($path);
         try {
+            $db = RestoreConnection::open($path);
             if (DB::connection($db)->selectOne('PRAGMA integrity_check')?->integrity_check !== 'ok') {
                 return 'corrupt';
             }
-            if (self::hasTriggerOrView($db)) {
+            if (! RestoreConnection::onlyTablesAndIndexes($db)) {
                 return 'foreign';
             }
             $schema = Schema::connection($db);
@@ -79,21 +80,12 @@ final class CheckRestore extends Command
 
             return $this->opens($db, $secret) ? null : 'foreign';
         } catch (Throwable) {
-            // Not SQLite, a damaged page, or a table the schema doesn't have.
+            // Not SQLite, a file that can't be opened, a damaged page, or a table the schema doesn't have.
             return 'corrupt';
         } finally {
-            DB::purge($db);
+            DB::purge(RestoreConnection::NAME);
         }
     }
-
-    /** Whether the copy holds a trigger or a view, which no panel migration creates and which could change the copy. */
-    public static function hasTriggerOrView(string $db): bool
-    {
-        return DB::connection($db)->table('sqlite_master')->whereIn('type', ['trigger', 'view'])->exists();
-    }
-
-    /** What Filament's generateSecretKey(16) makes: 16 base32 characters. */
-    private const SECRET_SHAPE = '/\A[A-Z2-7]{16}\z/';
 
     /** Whether the admin's secret is a real one and every non-empty encrypted value of the copy opens with this panel's key. */
     private function opens(string $db, mixed $adminSecret): bool
@@ -123,7 +115,8 @@ final class CheckRestore extends Command
         }
         try {
             $secret = is_string($adminSecret) ? Crypt::decryptString($adminSecret) : '';
-            if (preg_match(self::SECRET_SHAPE, $secret) !== 1) {
+            // What LongSecretAppAuthentication makes, the only generator the panel has had.
+            if (preg_match('/\A[A-Z2-7]{'.LongSecretAppAuthentication::SECRET_LENGTH.'}\z/', $secret) !== 1) {
                 return false;
             }
             foreach ($values as [$column, $value]) {

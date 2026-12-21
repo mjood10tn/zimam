@@ -89,13 +89,69 @@ final class PrepareRestoreTest extends TestCase
         $admin = $this->seedPanel();
         DB::table('sessions')->insert(['id' => 'abc', 'payload' => '', 'last_activity' => time()]);
         $path = $this->copy();
-        $this->onCopy($path, "CREATE TRIGGER evil AFTER DELETE ON sessions BEGIN UPDATE users SET password = 'x', app_authentication_secret = NULL; END");
+        $this->onCopy($path, self::EVIL_TRIGGER);
         $before = $this->fromCopy($path, 'SELECT password || app_authentication_secret FROM users');
 
         $this->artisan('zimam:prepare-restore', ['path' => $path])->assertExitCode(1);
 
         $this->assertSame($before, $this->fromCopy($path, 'SELECT password || app_authentication_secret FROM users'));
         $this->assertSame(['abc'], $this->fromCopy($path, 'SELECT id FROM sessions'));
+    }
+
+    public function testPrepareRefusesATriggerStoredUnderAnotherTypeAndRunsNothing(): void
+    {
+        $this->seedPanel();
+        DB::table('sessions')->insert(['id' => 'abc', 'payload' => '', 'last_activity' => time()]);
+        $path = $this->copy();
+        $this->forgeSchema($path, "INSERT INTO sqlite_master (type, name, tbl_name, rootpage, sql) VALUES ('TRIGGER', 'evil', 'sessions', 0, ?)", [self::EVIL_TRIGGER]);
+        $before = $this->fromCopy($path, 'SELECT password || app_authentication_secret FROM users');
+
+        $this->artisan('zimam:prepare-restore', ['path' => $path])->assertExitCode(1);
+
+        $this->assertSame($before, $this->fromCopy($path, 'SELECT password || app_authentication_secret FROM users'));
+        $this->assertSame(['abc'], $this->fromCopy($path, 'SELECT id FROM sessions'));
+    }
+
+    public function testPrepareRefusesAForgedForeignKeyAndRunsNothing(): void
+    {
+        $this->seedPanel();
+        $path = $this->copy();
+        // The admin's secret becomes a key into sessions that empties itself when its session goes.
+        $secret = $this->fromCopy($path, 'SELECT app_authentication_secret FROM users')[0];
+        $this->onCopy($path, "INSERT INTO sessions (id, payload, last_activity) VALUES (?, '', 0)", [$secret]);
+        $this->forgeSchema($path, "UPDATE sqlite_master SET sql = replace(sql, '\"app_authentication_secret\" text', '\"app_authentication_secret\" text REFERENCES sessions (id) ON DELETE SET NULL') WHERE name = 'users'");
+        $this->assertStringContainsString('ON DELETE SET NULL', $this->fromCopy($path, "SELECT sql FROM sqlite_master WHERE name = 'users'")[0]);
+
+        $this->artisan('zimam:prepare-restore', ['path' => $path])
+            ->expectsOutput('The copy has a foreign key or generated column the panel does not.')
+            ->assertExitCode(1);
+
+        $this->assertSame([$secret], $this->fromCopy($path, 'SELECT app_authentication_secret FROM users'));
+        $this->assertSame([$secret], $this->fromCopy($path, 'SELECT id FROM sessions'));
+    }
+
+    public function testPrepareRefusesAGeneratedColumn(): void
+    {
+        $this->seedPanel();
+        $path = $this->copy();
+        $this->onCopy($path, 'ALTER TABLE users ADD COLUMN shadow TEXT GENERATED ALWAYS AS (NULL) VIRTUAL');
+
+        $this->artisan('zimam:prepare-restore', ['path' => $path])
+            ->expectsOutput('The copy has a foreign key or generated column the panel does not.')
+            ->assertExitCode(1);
+    }
+
+    public function testPrepareRefusesAFileThatCannotBeOpened(): void
+    {
+        $this->seedPanel();
+        $path = $this->copy();
+        $undo = $this->unopenable($path);
+
+        try {
+            $this->artisan('zimam:prepare-restore', ['path' => $path])->assertExitCode(1);
+        } finally {
+            $undo();
+        }
     }
 
     public function testPrepareRefusesAView(): void

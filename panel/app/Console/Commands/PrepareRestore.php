@@ -34,10 +34,10 @@ final class PrepareRestore extends Command
 
             return self::FAILURE;
         }
-        $db = RestoreConnection::open($path);
         try {
-            if (CheckRestore::hasTriggerOrView($db)) {
-                $this->line('The copy holds a trigger or a view.');
+            $db = RestoreConnection::open($path);
+            if (! RestoreConnection::onlyTablesAndIndexes($db)) {
+                $this->line('The copy holds more than tables and indexes.');
 
                 return self::FAILURE;
             }
@@ -47,13 +47,18 @@ final class PrepareRestore extends Command
 
                 return self::FAILURE;
             }
+            if (! RestoreConnection::schemaWithinLive($db)) {
+                $this->line('The copy has a foreign key or generated column the panel does not.');
+
+                return self::FAILURE;
+            }
             $this->clean($db);
         } catch (Throwable $e) {
             $this->line(trim(strtok($e->getMessage(), "\n")));
 
             return self::FAILURE;
         } finally {
-            DB::purge($db);
+            DB::purge(RestoreConnection::NAME);
         }
         $this->line('Prepared.');
 

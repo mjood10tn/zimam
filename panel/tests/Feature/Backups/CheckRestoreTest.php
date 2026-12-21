@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Backups;
 
+use App\Filament\Auth\LongSecretAppAuthentication;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
@@ -42,7 +43,7 @@ final class CheckRestoreTest extends TestCase
     {
         $this->seedPanel();
         $path = $this->copy();
-        $this->onCopy($path, 'UPDATE users SET app_authentication_secret = ?', [$this->sealedByAnotherKey('JBSWY3DPEHPK3PXP')]);
+        $this->onCopy($path, 'UPDATE users SET app_authentication_secret = ?', [$this->sealedByAnotherKey(LongSecretAppAuthentication::make()->generateSecret())]);
 
         $this->refused($path, 'foreign');
     }
@@ -107,7 +108,26 @@ final class CheckRestoreTest extends TestCase
     {
         $this->seedPanel();
         $path = $this->copy();
-        $this->onCopy($path, "CREATE TRIGGER evil AFTER DELETE ON sessions BEGIN UPDATE users SET password = 'x', app_authentication_secret = NULL; END");
+        $this->onCopy($path, self::EVIL_TRIGGER);
+
+        $this->refused($path, 'foreign');
+    }
+
+    public function testRefusesATriggerStoredUnderAnotherType(): void
+    {
+        $this->seedPanel();
+        $path = $this->copy();
+        // SQLite still makes it a trigger: it reads only the SQL, not the type.
+        $this->forgeSchema($path, "INSERT INTO sqlite_master (type, name, tbl_name, rootpage, sql) VALUES ('TRIGGER', 'evil', 'sessions', 0, ?)", [self::EVIL_TRIGGER]);
+
+        $this->refused($path, 'foreign');
+    }
+
+    public function testRefusesAVirtualTable(): void
+    {
+        $this->seedPanel();
+        $path = $this->copy();
+        $this->onCopy($path, 'CREATE VIRTUAL TABLE v USING fts5(a)');
 
         $this->refused($path, 'foreign');
     }
@@ -137,6 +157,29 @@ final class CheckRestoreTest extends TestCase
         $this->onCopy($path, 'UPDATE users SET app_authentication_secret = 1');
 
         $this->refused($path, 'foreign');
+    }
+
+    public function testRefusesASecretShorterThanThePanelMakes(): void
+    {
+        $this->seedPanel();
+        $path = $this->copy();
+        // Filament's own 16-character default, which this panel has never used.
+        $this->onCopy($path, 'UPDATE users SET app_authentication_secret = ?', [\Crypt::encryptString('JBSWY3DPEHPK3PXP')]);
+
+        $this->refused($path, 'foreign');
+    }
+
+    public function testRefusesAFileThatCannotBeOpened(): void
+    {
+        $this->seedPanel();
+        $path = $this->copy();
+        $undo = $this->unopenable($path);
+
+        try {
+            $this->refused($path, 'corrupt');
+        } finally {
+            $undo();
+        }
     }
 
     public function testRefusesAMovedCiphertext(): void
