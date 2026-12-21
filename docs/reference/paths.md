@@ -26,7 +26,7 @@ These live in `/run`, so a reboot clears them.
 | Path | What it is |
 | --- | --- |
 | `/run/zimam/agent.sock` | The socket the panel uses to reach the agent. |
-| `/run/zimam/locks/` | Lock files. Each job subject has `<subject>.lock`, such as `site:<name>.lock` or `server.lock`. Other locks: `submit`, `audit`, `reload`, `maintenance`, `apt-repo`, `composer`, `sites`, `logrotate`, `changes`, `agent-config`, `release-swap`, `rclone`, `backup-plans`, `backup-<plan>`, `valkey-acl` and `uid`. |
+| `/run/zimam/locks/` | Lock files. Each job subject has `<subject>.lock`, such as `site:<name>.lock` or `server.lock`. Other locks: `submit`, `audit`, `reload`, `maintenance`, `apt-repo`, `composer`, `sites`, `logrotate`, `changes`, `agent-config`, `release-swap`, `panel-restore`, `rclone`, `backup-plans`, `backup-<plan>`, `valkey-acl` and `uid`. |
 | `/run/zimam/fpm-reload/<v>` | A mark that says PHP-FPM `<v>` serves new code and needs a graceful reload. |
 | `/run/zimam-valkey-test/` | A scratch directory for testing a Valkey config before it goes live. |
 
@@ -53,6 +53,7 @@ These live in `/run`, so a reboot clears them.
 | `/var/lib/zimam/logrotate.state` | The state file for Zimam's logrotate run. |
 | `/var/lib/zimam/backups/` | Backup state (root only): `destinations.json`, `plans.json`, and for each plan `<plan>/runs/<backup id>.json` (root only). |
 | `/var/lib/zimam/restore-spool/` | A backup part held while a restore checks its hash, before anything is written (root only). |
+| `/var/lib/zimam/panel-restore.json` | The last panel restore: its backup, time, outcome and the database it kept (root only). It says `pending` while the database is being swapped; if the agent finds it so when it starts or in maintenance, it puts the database from before back. |
 | `/usr/local/lib/zimam/composer/composer-<version>.phar` | The pinned Composer. |
 | `/usr/local/lib/zimam/rclone/rclone-<version>` | The pinned rclone, downloaded on first backup use. |
 
@@ -110,6 +111,8 @@ These live in `/run`, so a reboot clears them.
 | `/home/zimam/panel/releases/` | Panel releases. |
 | `/home/zimam/panel/current` | The running panel release. |
 | `/home/zimam/panel/shared/` | Files that stay across panel releases. |
+| `/home/zimam/panel/shared/database.sqlite` | The panel's database. |
+| `/home/zimam/panel/shared/restore/` | A panel restore's work folder (zimam only): `<backup id>/` holds the downloaded copy while it is checked, and `before-<time>.sqlite` is the database from before the last restore, which **Undo restore** puts back. Only the newest is kept. |
 
 ## Per site
 

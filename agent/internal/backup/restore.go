@@ -40,6 +40,10 @@ type RestoreHelper interface {
 	Mkdir(ctx context.Context, a helper.Account, name string, mode fs.FileMode) error
 	ExtractTar(ctx context.Context, a helper.Account, dest string, tarball io.Reader, lim helper.ExtractLimits) error
 	RemoveTree(ctx context.Context, a helper.Account, name string) error
+	// A panel restore also moves and lists files in zimam's home (v0.9.0 D9).
+	Rename(ctx context.Context, a helper.Account, from, to string) error
+	Chmod(ctx context.Context, a helper.Account, name string, mode fs.FileMode) error
+	List(ctx context.Context, a helper.Account, dir string) (helper.Listing, error)
 }
 
 // RestoreEnv is what a restore needs besides Deps. A new database is made
@@ -51,6 +55,9 @@ type RestoreEnv struct {
 	CheckNew func(db contract.DatabaseName) error
 	Create   func(ctx context.Context, db contract.DatabaseName) error
 	Drop     func(ctx context.Context, db contract.DatabaseName) error
+	// Job is the running job, which a panel restore names to
+	// zimam:after-restore (v0.9.0 D9 step 7).
+	Job contract.JobID
 }
 
 // planDestination is a plan's destination, or not_found.
@@ -213,19 +220,33 @@ func checkDatabaseRestore(ctx context.Context, d sysexec.Deps, env RestoreEnv, s
 // and checks its size and SHA-256 against the manifest. done closes and
 // removes the file.
 func fetch(ctx context.Context, d sysexec.Deps, dest contract.DestinationID, plan contract.PlanID, id contract.BackupID, part contract.BackupPart) (*os.File, func(), error) {
-	dir := backupDir(dest, plan, id)
+	m, err := readManifest(ctx, d, dest, plan, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	return download(ctx, d, dest, plan, id, m, part)
+}
+
+// readManifest reads a complete backup's manifest.
+func readManifest(ctx context.Context, d sysexec.Deps, dest contract.DestinationID, plan contract.PlanID, id contract.BackupID) (Manifest, error) {
 	var buf bytes.Buffer
-	err := rcloneCat(ctx, d, &buf, "cat", dir+manifestName)
+	err := rcloneCat(ctx, d, &buf, "cat", backupDir(dest, plan, id)+manifestName)
 	if missing(err) {
-		return nil, nil, &contract.AgentError{Code: contract.ErrNotFound, Message: fmt.Sprintf("backup %s of %s doesn't exist or isn't complete", id, plan)}
+		return Manifest{}, &contract.AgentError{Code: contract.ErrNotFound, Message: fmt.Sprintf("backup %s of %s doesn't exist or isn't complete", id, plan)}
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("reading the manifest of %s: %w", id, err)
+		return Manifest{}, fmt.Errorf("reading the manifest of %s: %w", id, err)
 	}
 	var m Manifest
 	if err := contract.DecodeStrict(buf.Bytes(), &m); err != nil {
-		return nil, nil, fmt.Errorf("the manifest of %s: %w", id, err)
+		return Manifest{}, fmt.Errorf("the manifest of %s: %w", id, err)
 	}
+	return m, nil
+}
+
+// download is fetch's second half, for the manifest of backup id of plan.
+func download(ctx context.Context, d sysexec.Deps, dest contract.DestinationID, plan contract.PlanID, id contract.BackupID, m Manifest, part contract.BackupPart) (*os.File, func(), error) {
+	dir := backupDir(dest, plan, id)
 	i := slices.IndexFunc(m.Parts, func(x contract.BackupPartInfo) bool { return x.Part == part })
 	if m.Plan != plan || m.Backup != id || i < 0 {
 		return nil, nil, &contract.AgentError{Code: contract.ErrNotFound, Message: fmt.Sprintf("backup %s of %s has no part %s", id, plan, part)}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/mjood10tn/zimam/agent/contract"
 	"github.com/mjood10tn/zimam/agent/internal/audit"
+	"github.com/mjood10tn/zimam/agent/internal/backup"
 	"github.com/mjood10tn/zimam/agent/internal/config"
 	"github.com/mjood10tn/zimam/agent/internal/helper"
 	"github.com/mjood10tn/zimam/agent/internal/paths"
@@ -104,5 +105,22 @@ func recoverUpgrade(ctx context.Context, p paths.Paths, stderr io.Writer) {
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "checking for an interrupted upgrade: %v\n", err)
+	}
+}
+
+// recoverPanelRestore puts the panel's database from before back after a
+// panel restore a crash cut short mid-swap (v0.9.0 D9). serve and
+// maintenance run it as they start; it never stops them.
+func recoverPanelRestore(ctx context.Context, p paths.Paths, cfg config.Agent, stderr io.Writer) {
+	d := sysexec.Deps{
+		Paths:  p,
+		Run:    sysexec.ExecRunner{},
+		Config: cfg,
+		Logf:   func(format string, args ...any) { fmt.Fprintf(stderr, format+"\n", args...) },
+		Now:    time.Now,
+	}
+	env := backup.RestoreEnv{Helper: &helper.Client{AgentBinary: p.AgentBinary()}, Lookup: helper.LookupAccount}
+	if _, err := backup.RecoverPanelRestore(ctx, d, env); err != nil {
+		fmt.Fprintf(stderr, "checking for an interrupted panel restore: %v\n", err)
 	}
 }

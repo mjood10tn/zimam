@@ -25,10 +25,10 @@ const (
 // Host, and maintenance runs.
 func Healthy(d Deps) func(ctx context.Context, version string) error {
 	return func(ctx context.Context, version string) error {
-		if err := retry(ctx, func() error { return agentAnswers(ctx, d, version) }); err != nil {
+		if err := Retry(ctx, func() error { return agentAnswers(ctx, d, version) }); err != nil {
 			return fmt.Errorf("the agent: %w", err)
 		}
-		if err := retry(ctx, func() error { return bootstrap.PanelAnswers(ctx, d.Deps) }); err != nil {
+		if err := Retry(ctx, func() error { return bootstrap.PanelAnswers(ctx, d.Deps) }); err != nil {
 			return fmt.Errorf("the panel: %w", err)
 		}
 		if _, err := d.Run.Run(ctx, sysexec.Cmd{Path: systemctl, Args: []string{"start", "zimam-maintenance.service"}}); err != nil {
@@ -38,7 +38,9 @@ func Healthy(d Deps) func(ctx context.Context, version string) error {
 	}
 }
 
-func retry(ctx context.Context, f func() error) error {
+// Retry runs f every 2 s until it passes or 90 s are over; a panel restore
+// waits for the panel the same way (v0.9.0 D9).
+func Retry(ctx context.Context, f func() error) error {
 	deadline := time.Now().Add(healthWait)
 	for {
 		err := f()
