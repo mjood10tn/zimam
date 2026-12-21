@@ -3,6 +3,7 @@ package sites
 import (
 	"bytes"
 	"context"
+	"errors"
 	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 	"net"
 	"os"
@@ -394,5 +395,53 @@ func TestDomainsSameListHealsDriftedVhost(t *testing.T) {
 	got := e.callsSince(n)
 	if !bytes.Equal(e.read(e.p.NginxSiteAvailable("shop")), want) || !strings.Contains(certbotCall(got), "-d shop.example.com -d a.shop.example.com ") {
 		t.Errorf("vhost not healed or certbot missing; ran %q", got)
+	}
+}
+
+// Drift that leaves the certificate right costs no certbot run.
+func TestDomainsDriftWithMatchingCertSkipsCertbot(t *testing.T) {
+	e := certEnv(t)
+	if _, err := e.issue(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.domains(true, "a.shop.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	writeCertNames(t, e.p.LetsEncryptCert("zimam-shop"), "shop.example.com", "a.shop.example.com")
+	want := e.read(e.p.NginxSiteAvailable("shop"))
+	if err := os.WriteFile(e.p.NginxSiteAvailable("shop"), append(slices.Clone(want), "# hand edit\n"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	n := len(e.run.Calls())
+	if _, err := e.domains(true, "a.shop.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.callsSince(n); certbotCall(got) != "" || !bytes.Equal(e.read(e.p.NginxSiteAvailable("shop")), want) {
+		t.Errorf("ran %q, or the vhost wasn't restored", got)
+	}
+}
+
+type brokenResolver struct{}
+
+func (brokenResolver) LookupIPAddr(context.Context, string) ([]net.IPAddr, error) {
+	return nil, errors.New("server misbehaving")
+}
+
+// A lookup that fails for another reason than "no such host" stops the job
+// before anything changes.
+func TestDomainsLookupErrorChangesNothing(t *testing.T) {
+	e := certEnv(t)
+	if _, err := e.issue(); err != nil {
+		t.Fatal(err)
+	}
+	vhost, state := e.read(e.p.NginxSiteAvailable("shop")), e.read(e.p.SiteState("shop"))
+	e.d.DNS = brokenResolver{}
+	n := len(e.run.Calls())
+	_, err := e.domains(true, "a.shop.example.com")
+	if err == nil || err.Error() != "couldn't look up shop.example.com: server misbehaving" {
+		t.Fatalf("ApplyDomains = %v", err)
+	}
+	if len(e.callsSince(n)) != 0 || !bytes.Equal(e.read(e.p.NginxSiteAvailable("shop")), vhost) || !bytes.Equal(e.read(e.p.SiteState("shop")), state) {
+		t.Error("something changed or ran")
 	}
 }

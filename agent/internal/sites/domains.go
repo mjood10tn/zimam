@@ -52,6 +52,23 @@ func CheckDomains(d sysexec.Deps, p contract.SiteDomainsParams) error {
 	return nil
 }
 
+// certHasNames reports whether the site's certificate covers exactly the
+// names its state lists.
+func certHasNames(d sysexec.Deps, st State) bool {
+	got, err := acme.ReadNames(d.Paths.LetsEncryptCert("zimam-" + string(st.Name)))
+	if err != nil {
+		return false
+	}
+	want := make([]string, 0, len(st.Aliases)+1)
+	for _, n := range certNames(st.Domain, st.Aliases) {
+		want = append(want, string(n))
+	}
+	slices.Sort(want)
+	got = slices.Clone(got)
+	slices.Sort(got)
+	return slices.Equal(got, want)
+}
+
 // cleanupTimeout is how long putting a vhost back may take once the job's own
 // context has ended.
 const cleanupTimeout = time.Minute
@@ -128,7 +145,11 @@ func ApplyDomains(ctx context.Context, d sysexec.Deps, p contract.SiteDomainsPar
 			return result, nil
 		}
 		d.Logf("%s's vhost differs from its extra domains, so it is written again", p.Name)
-		if https {
+		// certbot runs only when the certificate itself lacks a name the
+		// state has (or holds one it doesn't): any other drift, such as a
+		// hand edit, costs no rate-limited issuance.
+		reissue := https && !certHasNames(d, st)
+		if reissue {
 			if _, err := acme.CheckNames(ctx, d, certNames(st.Domain, st.Aliases)); err != nil {
 				return contract.SiteDomainsResult{}, err
 			}
@@ -136,8 +157,8 @@ func ApplyDomains(ctx context.Context, d sysexec.Deps, p contract.SiteDomainsPar
 		if err := ensureVhost(ctx, d, st); err != nil {
 			return contract.SiteDomainsResult{}, err
 		}
-		if https {
-			expiry, err := acme.Issue(ctx, d, acme.Request{CertName: "zimam-" + string(p.Name), Domains: certNames(st.Domain, st.Aliases)})
+		if reissue {
+			expiry, err := acme.Issue(ctx, d, acme.Request{CertName: "zimam-" + string(p.Name), Domains: certNames(st.Domain, st.Aliases), NamesChecked: true})
 			if err != nil {
 				return contract.SiteDomainsResult{}, err
 			}
@@ -165,7 +186,7 @@ func ApplyDomains(ctx context.Context, d sysexec.Deps, p contract.SiteDomainsPar
 	if err := ensureVhost(ctx, d, next); err != nil {
 		return contract.SiteDomainsResult{}, err
 	}
-	expiry, err := acme.Issue(ctx, d, acme.Request{CertName: "zimam-" + string(p.Name), Domains: certNames(next.Domain, next.Aliases)})
+	expiry, err := acme.Issue(ctx, d, acme.Request{CertName: "zimam-" + string(p.Name), Domains: certNames(next.Domain, next.Aliases), NamesChecked: true})
 	if err != nil {
 		if adding {
 			// The job may be ending (its time is up, or it was cancelled),

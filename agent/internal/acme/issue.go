@@ -28,6 +28,9 @@ type Request struct {
 	CertName string            // zimam-panel, or zimam-<site>
 	Domains  []contract.Domain // the names on the certificate, the main name first
 	DryRun   bool              // certonly --dry-run: surfaces DNS and firewall problems, saves nothing
+	// NamesChecked says the caller ran CheckNames on Domains already, so Issue
+	// doesn't look the names up a second time.
+	NamesChecked bool
 }
 
 // Issue checks that every name resolves, then runs certbot certonly with
@@ -39,9 +42,16 @@ func Issue(ctx context.Context, d sysexec.Deps, r Request) (time.Time, error) {
 	if _, err := recordName(r.CertName); err != nil {
 		return time.Time{}, err
 	}
-	names, err := CheckNames(ctx, d, r.Domains)
-	if err != nil {
-		return time.Time{}, err
+	var names []string
+	if r.NamesChecked && len(r.Domains) > 0 {
+		for _, dom := range r.Domains {
+			names = append(names, string(dom))
+		}
+	} else {
+		var err error
+		if names, err = CheckNames(ctx, d, r.Domains); err != nil {
+			return time.Time{}, err
+		}
 	}
 	list := strings.Join(names, ", ")
 	args := []string{"certonly", "--webroot", "-w", d.Paths.ACMEWebroot(), "--cert-name", r.CertName}
@@ -118,19 +128,36 @@ func lastLines(out string, n int) string {
 	return strings.Join(lines[max(len(lines)-n, 0):], "\n")
 }
 
+// ReadNames returns the DNS names on the first certificate in a PEM file.
+func ReadNames(certPath string) ([]string, error) {
+	cert, err := readCert(certPath)
+	if err != nil {
+		return nil, err
+	}
+	return cert.DNSNames, nil
+}
+
 // ReadExpiry returns the expiry of the first certificate in a PEM file.
 func ReadExpiry(certPath string) (time.Time, error) {
-	b, err := os.ReadFile(certPath)
+	cert, err := readCert(certPath)
 	if err != nil {
 		return time.Time{}, err
 	}
+	return cert.NotAfter, nil
+}
+
+func readCert(certPath string) (*x509.Certificate, error) {
+	b, err := os.ReadFile(certPath)
+	if err != nil {
+		return nil, err
+	}
 	block, _ := pem.Decode(b)
 	if block == nil || block.Type != "CERTIFICATE" {
-		return time.Time{}, fmt.Errorf("%s holds no PEM certificate", certPath)
+		return nil, fmt.Errorf("%s holds no PEM certificate", certPath)
 	}
 	cert, err := x509.ParseCertificate(block.Bytes)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("%s: %w", certPath, err)
+		return nil, fmt.Errorf("%s: %w", certPath, err)
 	}
-	return cert.NotAfter, nil
+	return cert, nil
 }
