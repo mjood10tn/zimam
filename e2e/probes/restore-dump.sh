@@ -4,12 +4,15 @@
 # destination that scenarios/v05-backups.sh left. The probe backs the
 # database up once, puts test dumps on the destination in its place (the
 # manifest rewritten to their size and SHA-256), and restores each into a
-# new database. A dump runs as an account limited to the target database;
-# client commands are off. Dumps holding client command lines and SQL
-# outside the target database are each refused: the restore fails, audited
-# once as error:internal, the new database is dropped again, no file is
-# written, the other database and the grant tables are unchanged, and no
-# restore account is left.
+# new database. A dump runs as an account limited to the target database,
+# its DEFINER clauses removed; client commands are off. A dump with a
+# procedure in a DELIMITER block restores, and the procedure, run by
+# MySQL's root, can reach nothing outside its database (error 1142); db.drop
+# then removes that account with the database. Dumps holding client command
+# lines and SQL outside the target database are each refused: the restore
+# fails, audited once as error:internal, the new database is dropped again,
+# no file is written, the other database and the grant tables are unchanged,
+# and no restore account is left.
 # The plan, the site and the other database go at the end.
 # shellcheck source=lib.sh
 source "$(dirname "$0")/lib.sh"
@@ -102,6 +105,29 @@ if job backup.restore "$restore_params" >/dev/null && [[ $(mysql_q "SELECT x FRO
 	pass "a plain test dump put on the destination restores into $target"
 else
 	fail "a plain test dump on the destination didn't restore, so the cases below prove nothing"
+fi
+job db.drop "{\"site\":\"$site\",\"database\":\"$target\"}" >/dev/null || die "$target wasn't dropped"
+
+# A procedure in a DELIMITER block restores, defined by the database's own
+# account, which holds nothing outside it: root's CALL runs as that account
+# (SQL SECURITY DEFINER), so the insert into $other.t is refused, error 1142.
+forge "CREATE TABLE t (x INT);
+DELIMITER ;;
+CREATE DEFINER=\`root\`@\`localhost\` PROCEDURE \`p\`()
+INSERT INTO $other.t VALUES (2) ;;
+DELIMITER ;
+-- Dump completed on 2026-12-14  3:30:01
+"
+if job backup.restore "$restore_params" >/dev/null; then
+	pass "a dump with a procedure in a DELIMITER block restores into $target"
+	call=$(mysql_q "CALL $target.p()" 2>&1 || true)
+	if [[ $call == *"ERROR 1142"* && $(mysql_q "CHECKSUM TABLE $other.t") == "$other_before" ]]; then
+		pass "CALL p() as MySQL's root fails with 1142, and $other is unchanged"
+	else
+		fail "CALL p() as MySQL's root: ${call:0:200}; $other: $(mysql_q "SELECT * FROM $other.t" | tr '\n' ' ')"
+	fi
+else
+	fail "a dump with a procedure in a DELIMITER block didn't restore"
 fi
 job db.drop "{\"site\":\"$site\",\"database\":\"$target\"}" >/dev/null || die "$target wasn't dropped"
 
