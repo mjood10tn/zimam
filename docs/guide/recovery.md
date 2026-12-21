@@ -106,12 +106,46 @@ It goes back one step, to the release the last upgrade replaced, and only within
 While `/var/lib/zimam/panel-restore.json` says `"outcome": "pending"`, a restore of the panel's database was cut short. The agent puts the database from before back when it starts and in maintenance. Until then it refuses upgrades, rollbacks and other panel restores with "A panel restore didn't finish". If that message stays, fix it by hand:
 
 1. Read the record: `sudo cat /var/lib/zimam/panel-restore.json`. `kept` is the database from before the restore, `source` the one it was putting in place, and `aside` the databases moved aside.
-2. See which files exist: `sudo ls -l /home/zimam/panel/shared/database.sqlite /home/zimam/panel/shared/restore/`. The live database is `database.sqlite`. The others are in `restore/`.
-3. Stop the panel's jobs: `sudo systemctl stop zimam-panel-scheduler.timer zimam-panel-queue.service`.
-4. If the live database is the wrong one, move the right file in place as zimam, for example `sudo -u zimam mv /home/zimam/panel/shared/restore/<kept> /home/zimam/panel/shared/database.sqlite`. Move the wrong one into `restore/` first if you want to keep it. If `database.sqlite-wal` is next to it, wait until that file is gone.
-5. Check the mode and owner: `sudo -u zimam chmod 0600 /home/zimam/panel/shared/database.sqlite`. `ls -l` must show `-rw------- zimam zimam`.
-6. Edit the record and set `"outcome": "failed"`, or remove it with `sudo rm /var/lib/zimam/panel-restore.json`. Without the record, the panel has nothing to undo.
-7. Start the panel's jobs: `sudo systemctl start zimam-panel-scheduler.timer zimam-panel-queue.service`.
+2. See which files exist: `sudo ls -l /home/zimam/panel/shared/database.sqlite* /home/zimam/panel/shared/restore/`. The live database is `database.sqlite`. The others are in `restore/`. Choose the file that must go live.
+3. Edit the record and set `"outcome": "failed"`. Do this before you touch any file: the agent moves files only for a pending record, when it starts and in maintenance, so it then leaves them to you. Also stop maintenance until you are done: `sudo systemctl stop zimam-maintenance.timer`.
+4. Stop the panel's queue and scheduler, and take the panel down. The PHP version is the `panel_php` value in `/etc/zimam/agent.json`:
+
+   ```bash
+   sudo systemctl stop zimam-panel-scheduler.timer zimam-panel-scheduler.service zimam-panel-queue.service
+   cd / && sudo -u zimam /usr/bin/php<panel_php> /home/zimam/panel/current/artisan down
+   ```
+
+5. Move the live database aside, with its `-wal` and `-shm` files, under a new name in `restore/`. This step is required: never move a file onto `database.sqlite`, and never leave its `-wal` or `-shm` behind, because SQLite would apply them to the new file and damage it. `mv -n` refuses to replace a file:
+
+   ```bash
+   cd /home/zimam/panel/shared
+   n=before-$(date -u +%Y%m%dT%H%M%SZ).sqlite
+   for f in database.sqlite database.sqlite-wal database.sqlite-shm; do
+     [ -e "$f" ] && sudo -u zimam mv -n "$f" "restore/$n${f#database.sqlite}"
+   done
+   ls database.sqlite*
+   ```
+
+   `ls` must find no file. If one is still there, a file with the new name existed: wait one second and run the loop again.
+6. Move the chosen file in place, with its `-wal` and `-shm` files if it has any, and check its mode and owner:
+
+   ```bash
+   sudo -u zimam mv -n restore/<chosen> database.sqlite
+   sudo -u zimam chmod 0600 database.sqlite
+   ls -l database.sqlite
+   ```
+
+   `ls -l` must show `-rw------- zimam zimam`. For a `restore/<chosen>-wal` or `-shm` file, move it to `database.sqlite-wal` or `database.sqlite-shm` the same way.
+7. Bring the panel up, start its queue and scheduler, reload its PHP, and start maintenance again:
+
+   ```bash
+   cd / && sudo -u zimam /usr/bin/php<panel_php> /home/zimam/panel/current/artisan up
+   sudo systemctl start zimam-panel-scheduler.timer zimam-panel-queue.service
+   sudo systemctl reload php<panel_php>-fpm
+   sudo systemctl start zimam-maintenance.timer
+   ```
+
+The files you moved aside stay in `restore/` until the next panel restore succeeds, which removes them.
 
 ### After you are back in
 
