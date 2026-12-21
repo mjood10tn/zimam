@@ -1,0 +1,232 @@
+<?php
+
+namespace Tests\Feature\Backups;
+
+use App\Actions\SyncPhpVersions;
+use App\Agent\Exceptions\AgentException;
+use App\Models\AgentJob;
+use App\Models\BackupRun;
+use App\Models\Certificate;
+use App\Models\Database;
+use App\Models\Deployment;
+use App\Models\Domain;
+use App\Models\NotificationState;
+use App\Models\Site;
+use App\Models\SiteCredential;
+use App\Models\SiteCronJob;
+use App\Models\SiteRepository;
+use App\Models\SiteWorker;
+use App\Settings\PanelSettings;
+use Illuminate\Testing\PendingCommand;
+
+/** zimam:after-restore brings a restored panel database in line with the server (D9 step 7, D10). */
+final class AfterRestoreTest extends BackupsTestCase
+{
+    private const JOB = '01JBX7Q3A1B2C3D4E5F6G7H8J9';
+
+    private const BACKUP = '20261215T020000Z';
+
+    private const KEPT = 'before-20261222T100100Z.sqlite';
+
+    private function afterRestore(?string $backup = self::BACKUP): PendingCommand
+    {
+        return $this->artisan('zimam:after-restore', ['job' => self::JOB, '--kept' => self::KEPT] + ($backup === null ? [] : ['--backup' => $backup]));
+    }
+
+    /** @return list<string> */
+    private function changes(): array
+    {
+        return app(PanelSettings::class)->panelRestore()['changes'] ?? [];
+    }
+
+    /** No job of any kind went to the agent: the reconcile only reads. */
+    private function assertNothingSubmitted(): void
+    {
+        $this->assertSame([], array_values(array_filter($this->agent->calls(), fn (array $c): bool => $c['method'] === 'submit')));
+    }
+
+    public function testSiteOnServerOnlyIsImported(): void
+    {
+        $this->agent->installMysql()->database('blog', 's_blog_main', 2048)->connectRepository('blog', 'octo/blog', 'release')->certify('blog')
+            ->workers('blog', [
+                ['id' => 'queue', 'kind' => 'laravel-queue', 'processes' => 2, 'memory_mb' => 256, 'queues' => ['high', 'low'], 'tries' => 3],
+                ['id' => 'horizon', 'kind' => 'custom', 'processes' => 1, 'command' => 'php artisan horizon'],
+                ['id' => 'lost', 'kind' => 'custom', 'processes' => 1, 'command' => ''],
+            ])
+            ->siteOnServer('blog', [
+                'domain' => 'blog.com', 'aliases' => ['blog.net', 'www.blog.com'], 'redirect_aliases' => false, 'type' => 'laravel',
+                'security' => [
+                    'force_https' => true, 'hsts' => ['max_age' => 31536000, 'include_subdomains' => true], 'headers_preset' => false,
+                    'block_risky_functions' => true, 'restrict_to_site_folder' => true, 'ip_allow' => ['192.0.2.0/24'], 'ip_deny' => [], 'password_protection' => true,
+                ],
+                'db_user' => true,
+                'cron' => ['scheduler' => true, 'jobs' => [
+                    ['id' => 'report', 'schedule' => '@daily', 'command' => 'php artisan report', 'enabled' => true],
+                    ['id' => 'paused', 'schedule' => '@hourly', 'command' => '', 'enabled' => false],
+                ]],
+            ]);
+
+        $this->afterRestore()->assertSuccessful();
+
+        $site = Site::where('name', 'blog')->sole();
+        $this->assertSame([Site::LARAVEL, '8.5', Site::ACTIVE, false, true], [$site->type, $site->php_version, $site->status, $site->redirect_aliases, $site->scheduler_enabled]);
+        $this->assertSame('blog.com', $site->primaryDomain->hostname);
+        $this->assertSame(['blog.net', 'www.blog.com'], $site->aliasNames());
+        $security = $site->securitySettings;
+        $this->assertSame([true, 31536000, true, false, true, true, ['192.0.2.0/24'], [], true], [
+            $security->force_https, $security->hsts_max_age, $security->hsts_include_subdomains, $security->headers_preset,
+            $security->block_risky_functions, $security->restrict_to_site_folder, $security->ip_allow, $security->ip_deny, $security->password_protection,
+        ]);
+        $this->assertSame(Certificate::ISSUED, $site->certificate->status);
+        $this->assertSame(['s_blog_main'], $site->databases()->pluck('name')->all());
+        // SyncMysql runs after the sites and reads the size.
+        $this->assertSame(2048, $site->databases()->value('size_bytes'));
+        $this->assertSame('s_blog', $site->credentials()->where('kind', SiteCredential::MYSQL)->value('username'));
+        $repository = $site->repository;
+        $this->assertSame(['octo/blog', 'release'], [$repository->repository, $repository->branch]);
+        $this->assertSame(64, strlen($repository->webhook_secret));
+        $this->assertSame(0, $site->deployments()->count());
+        $this->assertSame(['horizon', 'queue'], $site->workers()->orderBy('worker_id')->pluck('worker_id')->all());
+        $queue = $site->workers()->where('worker_id', 'queue')->sole();
+        $this->assertSame([SiteWorker::LARAVEL_QUEUE, 2, 256, ['high', 'low'], 3, null], [$queue->kind, $queue->processes, $queue->memory_mb, $queue->queues, $queue->tries, $queue->command]);
+        $this->assertSame([SiteWorker::DEFAULT_MEMORY_MB, 'php artisan horizon'], [$site->workers()->where('worker_id', 'horizon')->value('memory_mb'), $site->workers()->where('worker_id', 'horizon')->value('command')]);
+        $this->assertSame(['report'], $site->cronJobs()->pluck('job_id')->all());
+        $this->assertSame([
+            __('zimam.panel_restore.change.site_added', ['site' => 'blog']),
+            __('zimam.panel_restore.change.password_users', ['site' => 'blog']),
+            __('zimam.panel_restore.change.webhook_new', ['site' => 'blog']),
+            __('zimam.panel_restore.change.worker_unread', ['site' => 'blog', 'worker' => 'lost']),
+            __('zimam.panel_restore.change.cron_unread', ['site' => 'blog', 'job' => 'paused']),
+        ], array_slice($this->changes(), 0, 5));
+        $this->assertNothingSubmitted();
+    }
+
+    public function testSiteInPanelOnlyIsRemovedWithoutAgentCommand(): void
+    {
+        $site = $this->site();
+        $this->database($site);
+        $site->workers()->create(['worker_id' => 'queue', 'kind' => SiteWorker::LARAVEL_QUEUE, 'processes' => 1, 'memory_mb' => 512, 'status' => SiteWorker::ACTIVE]);
+        SiteRepository::createFor($site, 'octo/shop', 'main');
+
+        $this->afterRestore()->assertSuccessful();
+
+        $this->assertSame(0, Site::count());
+        $this->assertSame([0, 0, 0, 0, 0], [Domain::count(), Database::count(), SiteWorker::count(), SiteRepository::count(), SiteCredential::count()]);
+        $this->assertSame([], $this->submitted('site.destroy'));
+        $this->assertNothingSubmitted();
+        $this->assertContains(__('zimam.panel_restore.change.site_removed', ['site' => 'shop']), $this->changes());
+    }
+
+    public function testServerValuesWin(): void
+    {
+        $site = $this->site('shop', Site::PHP);
+        $site->update(['php_version' => '8.4']);
+        $site->domains()->create(['hostname' => 'old.example.com']);
+        $site->workers()->create(['worker_id' => 'gone', 'kind' => SiteWorker::LARAVEL_QUEUE, 'processes' => 1, 'memory_mb' => 512, 'status' => SiteWorker::ACTIVE]);
+        $site->cronJobs()->create(['job_id' => 'paused', 'schedule' => '@daily', 'command' => 'php tidy.php', 'enabled' => false, 'status' => SiteCronJob::ACTIVE]);
+        $site->workers()->create(['worker_id' => 'custom', 'kind' => SiteWorker::CUSTOM, 'processes' => 1, 'memory_mb' => 512, 'command' => 'php worker.php', 'status' => SiteWorker::APPLYING]);
+        $repository = SiteRepository::createFor($site, 'octo/shop', 'main');
+        $secret = $repository->webhook_secret;
+        $job = AgentJob::create(['command' => 'site.deploy', 'subject' => 'site:shop', 'status' => AgentJob::SUCCEEDED, 'params' => []]);
+        Deployment::create(['site_id' => $site->id, 'agent_job_id' => $job->id, 'trigger' => 'manual', 'status' => Deployment::SUCCEEDED]);
+        $this->agent->connectRepository('shop', 'octo/shop', 'stable')
+            ->workers('shop', [['id' => 'custom', 'kind' => 'custom', 'processes' => 3, 'memory_mb' => 1024, 'command' => '']])
+            ->siteOnServer('shop', ['domain' => 'shop.example.com', 'aliases' => ['www.shop.example.com'], 'redirect_aliases' => true, 'php_version' => '8.5', 'cron' => [
+                'scheduler' => false, 'jobs' => [['id' => 'paused', 'schedule' => '@hourly', 'command' => '', 'enabled' => false]],
+            ]]);
+
+        $this->afterRestore()->assertSuccessful();
+
+        $site->refresh();
+        $this->assertSame('8.5', $site->php_version);
+        $this->assertSame(['www.shop.example.com'], $site->aliasNames());
+        $this->assertSame('stable', $site->repository->branch);
+        $this->assertSame($secret, $site->repository->webhook_secret);
+        $this->assertSame(1, $site->deployments()->count());
+        // A command the server couldn't read keeps the restored one.
+        $custom = $site->workers()->sole();
+        $this->assertSame(['custom', 3, 1024, 'php worker.php', SiteWorker::ACTIVE], [$custom->worker_id, $custom->processes, $custom->memory_mb, $custom->command, $custom->status]);
+        $paused = $site->cronJobs()->sole();
+        $this->assertSame(['@hourly', 'php tidy.php', false], [$paused->schedule, $paused->command, $paused->enabled]);
+        $this->assertSame(__('zimam.panel_restore.change.site_updated', ['site' => 'shop']), $this->changes()[0]);
+        $this->assertNothingSubmitted();
+    }
+
+    public function testDeletingSiteTakesServerState(): void
+    {
+        $this->site('shop')->update(['status' => Site::DELETING]);
+        $this->site('gone')->update(['status' => Site::DELETING]);
+        $this->agent->siteOnServer('shop', ['domain' => 'shop.example.com', 'type' => 'laravel']);
+
+        $this->afterRestore()->assertSuccessful();
+
+        $this->assertSame(['shop' => Site::ACTIVE], Site::pluck('status', 'name')->all());
+        $this->assertNothingSubmitted();
+    }
+
+    public function testRunsExistingSyncsInOrder(): void
+    {
+        $this->agent->installMysql()->installValkey();
+        $this->plan($this->destination());
+        // A run made after the backup: the panel that ran then told the owner already.
+        $this->agent->backupRunRecord(['plan' => 'nightly', 'backup' => now()->utc()->subHour()->format('Ymd\\THis\\Z')]);
+
+        $this->afterRestore()->assertSuccessful();
+
+        $read = array_column(array_filter($this->agent->calls(), fn (array $c): bool => $c['method'] === 'call'), 'command');
+        $this->assertSame(['site.list', 'system.status', 'system.status', 'db.list', 'system.status', 'backup.runs', 'backup.list'], $read);
+        // The panel had no PHP rows, MySQL or Valkey: the server has them.
+        $this->assertSame([
+            __('zimam.panel_restore.change.php_added', ['version' => '8.5']),
+            __('zimam.panel_restore.change.service_added', ['service' => 'MySQL']),
+            __('zimam.panel_restore.change.service_added', ['service' => 'Valkey']),
+            __('zimam.panel_restore.change.backup_runs', ['count' => 1]),
+        ], $this->changes());
+        $this->assertNotNull(BackupRun::sole()->notified_at);
+        $this->assertSame(0, NotificationState::count());
+    }
+
+    public function testNoChangesStillRecordsRestore(): void
+    {
+        app(SyncPhpVersions::class)->run();
+
+        $this->afterRestore()->assertSuccessful();
+
+        $restore = app(PanelSettings::class)->panelRestore();
+        $this->assertSame([self::JOB, self::BACKUP, false, [], self::KEPT], [$restore['job'], $restore['backup'], $restore['undo'], $restore['changes'], $restore['kept']]);
+        $this->assertNotNull($restore['date']);
+        $job = AgentJob::where('agent_job_id', self::JOB)->sole();
+        $this->assertSame(['panel.restore', 'panel', AgentJob::SUCCEEDED, ['backup' => self::BACKUP], ['backup' => self::BACKUP, 'kept' => self::KEPT]], [$job->command, $job->subject, $job->status, $job->params, $job->result]);
+        $this->assertNotNull($job->finished_at);
+    }
+
+    public function testUndoRecordsNoBackup(): void
+    {
+        $this->afterRestore(backup: null)->assertSuccessful();
+
+        $restore = app(PanelSettings::class)->panelRestore();
+        $this->assertSame([null, true, self::KEPT], [$restore['backup'], $restore['undo'], $restore['kept']]);
+        $this->assertSame(['undo' => true], AgentJob::where('agent_job_id', self::JOB)->value('params'));
+    }
+
+    /** A site list the agent can't give fails the command, so the agent puts the database from before back. */
+    public function testUnreadableSiteListFailsAndChangesNothing(): void
+    {
+        $this->site();
+        $this->agent->respond('site.list', new AgentException('reading site shop: permission denied'));
+
+        $this->afterRestore()->assertFailed();
+
+        $this->assertSame(1, Site::count());
+        $this->assertNull(app(PanelSettings::class)->panelRestore());
+        $this->assertSame(0, AgentJob::where('agent_job_id', self::JOB)->count());
+    }
+
+    public function testInvalidArgumentsFail(): void
+    {
+        $this->artisan('zimam:after-restore', ['job' => 'nope', '--kept' => self::KEPT])->assertFailed();
+        $this->artisan('zimam:after-restore', ['job' => self::JOB, '--kept' => '../database.sqlite'])->assertFailed();
+        $this->artisan('zimam:after-restore', ['job' => self::JOB, '--kept' => self::KEPT, '--backup' => 'x'])->assertFailed();
+        $this->assertSame([], $this->agent->calls());
+    }
+}

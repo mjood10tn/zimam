@@ -231,7 +231,7 @@ func RestorePanel(ctx context.Context, d sysexec.Deps, env RestoreEnv, p contrac
 		r.removeCopy(ctx, p.Backup)
 		return res, err
 	}
-	if err := r.swap(ctx, in); err != nil {
+	if err := r.swap(ctx, in, kept, p.Backup); err != nil {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), putBackTimeout)
 		defer cancel()
 		err = r.putBack(ctx, pending, err)
@@ -558,13 +558,20 @@ func outcomeText(out string, err error) string {
 }
 
 // swap puts in live (D9 steps 6 to 8): the swap, the reconcile, and the
-// panel answering.
-func (r *panelRestore) swap(ctx context.Context, in string) error {
+// panel answering. The reconcile gets the backup (empty for an undo) and
+// the kept file's name for the panel's restore banner (D7), which can't
+// read the root-only record.
+func (r *panelRestore) swap(ctx context.Context, in, kept string, backup contract.BackupID) error {
 	if err := r.swapIn(ctx, in, "", false); err != nil {
 		return err
 	}
 	r.d.Logf("Taking the panel's sites, databases and services from the server")
-	if res, err := r.artisan(ctx, "zimam:after-restore", string(r.job)); err != nil {
+	args := []string{"zimam:after-restore", string(r.job)}
+	if backup != "" {
+		args = append(args, "--backup="+string(backup))
+	}
+	args = append(args, "--kept="+kept)
+	if res, err := r.artisan(ctx, args...); err != nil {
 		return fmt.Errorf("zimam:after-restore failed: %s", outcomeText(strings.TrimSpace(string(res.Stdout)), err))
 	}
 	r.d.Logf("Waiting for the panel to answer")

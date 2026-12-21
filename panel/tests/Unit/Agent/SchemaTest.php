@@ -39,6 +39,7 @@ use App\Agent\Commands\LogsRead;
 use App\Agent\Commands\MysqlInstall;
 use App\Agent\Commands\NodeInstall;
 use App\Agent\Commands\NodeUninstall;
+use App\Agent\Commands\PanelRestore;
 use App\Agent\Commands\PhpDefault;
 use App\Agent\Commands\PhpInstall;
 use App\Agent\Commands\PhpUninstall;
@@ -49,6 +50,7 @@ use App\Agent\Commands\SiteDestroy;
 use App\Agent\Commands\SiteDomains;
 use App\Agent\Commands\SiteEnvRead;
 use App\Agent\Commands\SiteEnvWrite;
+use App\Agent\Commands\SiteList;
 use App\Agent\Commands\SitePhp;
 use App\Agent\Commands\SiteProvision;
 use App\Agent\Commands\SiteReleases;
@@ -131,6 +133,8 @@ final class SchemaTest extends TestCase
             new SiteDomains('shop', [], true),
             new SiteSecurity('shop', forceHttps: true, hstsMaxAge: 31536000, hstsIncludeSubdomains: true, ipAllow: ['192.0.2.0/24'], ipDeny: ['2001:db8::1'], passwordProtection: true, users: [['username' => 'alice', 'password_hash' => '$2y$12$Mda0LhSrcwEX8fAIrkvr/eP5OR7zhBWHVUNmE9n4xm8B76JOYiAI.']]),
             new SiteDestroy('shop'),
+            new SiteList,
+            new PanelRestore('nightly', '20261123T020000Z'),
             new MysqlInstall,
             new DbList,
             new DbCreate('shop', 's_shop_main'),
@@ -307,6 +311,49 @@ final class SchemaTest extends TestCase
             $final = $fake->follow($fake->submit($command)->id, 0, function (): void {});
             $this->assertResult($command->name(), $final->result, "fake {$command->name()} result");
         }
+    }
+
+    /**
+     * site.list from the fake, for a bare site and one with everything
+     * (v0.9.0, D10), and panel.restore's params and results, an undo's
+     * too.
+     */
+    public function testSiteListAndPanelRestoreMatchSchemas(): void
+    {
+        $fake = (new FakeAgentClient)->installMysql()->database('blog', 's_blog_main')->connectRepository('blog')->certify('blog')
+            ->workers('blog', self::workerSpecs())
+            ->siteOnServer('bare', ['type' => 'static'])
+            ->siteOnServer('blog', ['type' => 'laravel', 'aliases' => ['www.blog.example.com'], 'redirect_aliases' => true, 'db_user' => true, 'cron' => [
+                'scheduler' => true, 'jobs' => [['id' => 'tidy', 'schedule' => '@daily', 'command' => 'php artisan tidy', 'enabled' => true]],
+            ]]);
+        $sites = $fake->call(new SiteList)->data;
+        $this->assertResult('site.list', $sites, 'fake site.list');
+        $this->assertSame(['bare', 'blog'], array_column($sites['sites'], 'name'));
+
+        $this->assertParamsValid(PanelRestore::undoLast());
+        $this->assertSame(['undo' => true], PanelRestore::undoLast()->params());
+        foreach ([new PanelRestore('nightly', '20261123T020000Z'), PanelRestore::undoLast()] as $command) {
+            $final = $fake->follow($fake->submit($command)->id, 0, function (): void {});
+            $this->assertSame('succeeded', $final->status);
+            $this->assertResult('panel.restore', $final->result, 'fake panel.restore result');
+        }
+    }
+
+    /** A panel restore runs alone: no job starts beside it, and it waits for every other (D9 step 1). */
+    public function testFakePanelRestoreRunsAlone(): void
+    {
+        $fake = new FakeAgentClient;
+        $restore = $fake->submit(new PanelRestore('nightly', '20261123T020000Z'));
+        try {
+            $fake->submit(new PhpInstall('8.4'));
+            $this->fail('a job started beside a panel restore');
+        } catch (AgentException $e) {
+            $this->assertSame('busy', $e->agentCode());
+        }
+        $fake->follow($restore->id, 0, function (): void {});
+        $fake->submit(new E2eSleep(30, 'other'));
+        $this->expectException(AgentException::class);
+        $fake->submit(PanelRestore::undoLast());
     }
 
     /** The secret params are redacted in what the panel records. */

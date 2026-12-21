@@ -22,9 +22,13 @@ final class SyncBackupRuns
     public function __construct(private readonly Notify $notify) {}
 
     /**
+     * $quiet marks the finished runs notified without telling anyone: after
+     * a panel restore (D10), the panel that ran meanwhile told the owner of
+     * them already.
+     *
      * @return list<BackupRun> the runs that finished since the last sync, not yet notified
      */
-    public function run(): array
+    public function run(bool $quiet = false): array
     {
         $plans = BackupPlan::pluck('id', 'key')->all();
         if ($plans === []) {
@@ -57,6 +61,11 @@ final class SyncBackupRuns
             }
         }
         foreach ($finished as $run) {
+            if ($quiet) {
+                $run->update(['notified_at' => now()]);
+
+                continue;
+            }
             $this->notify->event("backup:{$run->backup_plan_id}:{$run->backup_id}", new PanelEvent(
                 'backup',
                 __("zimam.notify.events.backup_{$run->status}.title", ['plan' => $run->plan->key]),

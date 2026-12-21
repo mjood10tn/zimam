@@ -1,0 +1,141 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Actions\ReconcileSites;
+use App\Actions\SyncBackupList;
+use App\Actions\SyncBackupRuns;
+use App\Actions\SyncMysql;
+use App\Actions\SyncPhpVersions;
+use App\Actions\SyncValkey;
+use App\Agent\Exceptions\AgentException;
+use App\Models\AgentJob;
+use App\Models\BackupPlan;
+use App\Models\BackupRun;
+use App\Models\PhpVersion;
+use App\Models\ServerService;
+use App\Settings\PanelSettings;
+use Closure;
+use Illuminate\Console\Command;
+use Throwable;
+
+/**
+ * Brings a restored panel database in line with the server (D9 step 7,
+ * D10). The agent runs it right after the swap, while its panel.restore job
+ * holds every other job off, so only reads reach the agent. A non-zero exit
+ * makes the agent put the database from before back.
+ *
+ * The sites come first and must succeed. The existing syncs follow; one
+ * that can't read its part leaves it as restored, and its page or the
+ * minute's sync reads it again later. The restore is then recorded for the
+ * banner (D7) and as the job's own row, which the restored copy never had.
+ */
+final class AfterRestore extends Command
+{
+    protected $signature = 'zimam:after-restore
+        {job : the panel.restore job\'s id}
+        {--backup= : the backup restored; none for an undo}
+        {--kept= : the file the database from before is kept in}';
+
+    protected $description = 'Bring a restored panel database in line with the server';
+
+    private const JOB_PATTERN = '/^[0-9A-HJKMNP-TV-Z]{26}\z/';
+
+    /** The agent's names for kept databases: before-<UTC time>[-n].sqlite. */
+    private const KEPT_PATTERN = '/^before-[0-9]{8}T[0-9]{6}Z(-[0-9]+)?\.sqlite\z/';
+
+    public function handle(ReconcileSites $sites, PanelSettings $settings): int
+    {
+        $job = (string) $this->argument('job');
+        $backup = (string) $this->option('backup');
+        $kept = (string) $this->option('kept');
+        if (! preg_match(self::JOB_PATTERN, $job) || ($backup !== '' && ! preg_match(BackupRun::ID_PATTERN, $backup)) || ! preg_match(self::KEPT_PATTERN, $kept)) {
+            $this->line('The job, backup or kept file is not valid.');
+
+            return self::FAILURE;
+        }
+        try {
+            $changes = $sites->run();
+        } catch (Throwable $e) {
+            $this->line('The sites could not be taken from the server: '.trim(strtok($e->getMessage(), "\n")));
+
+            return self::FAILURE;
+        }
+        $changes = [...$changes, ...$this->syncs()];
+
+        $now = now()->utc();
+        AgentJob::updateOrCreate(['agent_job_id' => $job], [
+            'command' => 'panel.restore',
+            'subject' => 'panel',
+            'status' => AgentJob::SUCCEEDED,
+            'params' => $backup === '' ? ['undo' => true] : ['backup' => $backup],
+            'result' => ($backup === '' ? [] : ['backup' => $backup]) + ['kept' => $kept],
+            'finished_at' => $now,
+        ]);
+        $settings->setPanelRestore([
+            'job' => $job,
+            'backup' => $backup === '' ? null : $backup,
+            'undo' => $backup === '',
+            'date' => $now->toIso8601String(),
+            'changes' => $changes,
+            'kept' => $kept,
+        ]);
+        $this->line('Reconciled: '.count($changes).' changes.');
+
+        return self::SUCCESS;
+    }
+
+    /**
+     * The existing syncs in D10's order, with what each changed. Backup
+     * runs come before the backup lists, as SyncBackupList needs.
+     *
+     * @return list<string>
+     */
+    private function syncs(): array
+    {
+        $php = fn (): array => PhpVersion::where('status', PhpVersion::INSTALLED)->orderBy('version')->pluck('version')->all();
+        $services = fn (): array => ServerService::where('status', ServerService::INSTALLED)->pluck('name')->all();
+        $runs = fn (): array => BackupRun::pluck('id')->all();
+        [$phpBefore, $servicesBefore, $runsBefore] = [$php(), $services(), $runs()];
+
+        $this->attempt('PHP versions', fn () => app(SyncPhpVersions::class)->run());
+        $this->attempt('MySQL', fn () => app(SyncMysql::class)->run());
+        $this->attempt('Valkey', fn () => app(SyncValkey::class)->run());
+        $this->attempt('backup runs', fn () => app(SyncBackupRuns::class)->run(quiet: true));
+        foreach (BackupPlan::whereIn('status', [BackupPlan::ACTIVE, BackupPlan::FAILED])->orderBy('id')->get() as $plan) {
+            $this->attempt("backup plan {$plan->key}", fn () => app(SyncBackupList::class)->run($plan));
+        }
+
+        $changes = [];
+        [$phpAfter, $servicesAfter] = [$php(), $services()];
+        foreach (array_diff($phpAfter, $phpBefore) as $version) {
+            $changes[] = __('zimam.panel_restore.change.php_added', ['version' => $version]);
+        }
+        foreach (array_diff($phpBefore, $phpAfter) as $version) {
+            $changes[] = __('zimam.panel_restore.change.php_removed', ['version' => $version]);
+        }
+        foreach ([ServerService::MYSQL, ServerService::VALKEY] as $name) {
+            $was = in_array($name, $servicesBefore, true);
+            if ($was !== in_array($name, $servicesAfter, true)) {
+                $changes[] = __('zimam.panel_restore.change.service_'.($was ? 'removed' : 'added'), ['service' => __("zimam.server.{$name}")]);
+            }
+        }
+        if (($added = count(array_diff($runs(), $runsBefore))) > 0) {
+            $changes[] = __('zimam.panel_restore.change.backup_runs', ['count' => $added]);
+        }
+
+        return $changes;
+    }
+
+    /** Runs one sync; one that can't read its part is left for later. */
+    private function attempt(string $what, Closure $sync): void
+    {
+        try {
+            if ($sync() === false) {
+                $this->line("Left as restored, the agent couldn't read them: {$what}.");
+            }
+        } catch (AgentException $e) {
+            $this->line("Left as restored: {$what}: ".$e->getMessage());
+        }
+    }
+}

@@ -11,6 +11,7 @@ use App\Agent\Commands\SiteCron;
 use App\Agent\Commands\SiteDeploy;
 use App\Agent\Commands\SiteDomains;
 use App\Agent\Commands\SiteEnvWrite;
+use App\Agent\Commands\SiteList;
 use App\Agent\Commands\SiteProvision;
 use App\Agent\Commands\SiteRepo;
 use App\Agent\Commands\SiteRollback;
@@ -60,6 +61,24 @@ abstract class AgentClientContract extends TestCase
         $this->assertContainsOnlyInt($ssh['ports']);
         $this->assertIsInt($ssh['max_auth_tries']);
         $this->assertIsInt($ssh['login_grace_seconds']);
+    }
+
+    /** What the reconcile after a panel restore reads (v0.9.0, D10): every site, sorted by name, lists never null. */
+    public function testSiteListShape(): void
+    {
+        $sites = $this->client->call(new SiteList)->data['sites'];
+        $this->assertIsList($sites);
+        $names = array_column($sites, 'name');
+        $sorted = $names;
+        sort($sorted, SORT_STRING);
+        $this->assertSame($sorted, $names);
+        foreach ($sites as $site) {
+            foreach (['aliases', 'databases', 'workers'] as $list) {
+                $this->assertIsList($site[$list]);
+            }
+            $this->assertIsBool($site['https']);
+            $this->assertIsArray($site['security']);
+        }
     }
 
     public function testValidationErrorShape(): void

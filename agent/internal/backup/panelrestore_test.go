@@ -177,7 +177,7 @@ func (r *panelRunner) Run(_ context.Context, c sysexec.Cmd) (sysexec.Result, err
 	case c.Path == "/usr/sbin/runuser":
 		name = c.Args[5]
 		if name == "zimam:after-restore" {
-			name += " " + c.Args[6]
+			name += " " + strings.Join(c.Args[6:], " ")
 		}
 	}
 	res, ok := r.answers[name]
@@ -556,7 +556,7 @@ func TestPanelRestoreOrder(t *testing.T) {
 	kept := "before-20261222T100100Z.sqlite"
 	want := []string{"download", "extract", "zimam:check-restore", "zimam:prepare-restore", "zimam:snapshot-db",
 		"stop units", "down", "checkpoint", "rename " + string(panelID) + "/database.sqlite -> " + panelDatabase,
-		"up", "start units", "reload fpm", "zimam:after-restore " + string(f.env.Job), "health"}
+		"up", "start units", "reload fpm", "zimam:after-restore " + string(f.env.Job) + " --backup=" + string(panelID) + " --kept=" + kept, "health"}
 	if !slices.Equal(f.order, want) {
 		t.Errorf("steps\n%q\nwant\n%q", f.order, want)
 	}
@@ -592,6 +592,12 @@ func TestPanelRestoreOrder(t *testing.T) {
 	}
 }
 
+// afterRestore is the reconcile's step name in a first restore from
+// fromBackup(): it names the backup and the kept file for the banner (D7).
+func afterRestore(f *panelFixture) string {
+	return "zimam:after-restore " + string(f.env.Job) + " --backup=" + string(panelID) + " --kept=before-20261222T100100Z.sqlite"
+}
+
 // After the swap, a failed reconcile or health check puts the database
 // from before back by the same steps and checks the panel again (D9 step 9).
 func TestPanelRestoreHealthFailsSwapsBack(t *testing.T) {
@@ -602,7 +608,7 @@ func TestPanelRestoreHealthFailsSwapsBack(t *testing.T) {
 	}{
 		{"health", func(f *panelFixture) { f.healthy = []error{errors.New("GET /up: 500")} }, "the panel doesn't answer: GET /up: 500"},
 		{"after-restore", func(f *panelFixture) {
-			f.run.answers["zimam:after-restore "+string(f.env.Job)] = sysexec.Result{ExitCode: 1, Stdout: []byte("Command not found\n")}
+			f.run.answers[afterRestore(f)] = sysexec.Result{ExitCode: 1, Stdout: []byte("Command not found\n")}
 		}, "zimam:after-restore failed: Command not found"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -612,9 +618,9 @@ func TestPanelRestoreHealthFailsSwapsBack(t *testing.T) {
 			if err == nil || !strings.HasPrefix(err.Error(), tc.failed+"; the panel's database from before is back") {
 				t.Fatalf("restore = %v", err)
 			}
-			i := slices.Index(f.order, "zimam:after-restore "+string(f.env.Job))
+			i := slices.Index(f.order, afterRestore(f))
 			if tc.name == "after-restore" {
-				i = slices.Index(f.order, "zimam:after-restore "+string(f.env.Job)+" fails")
+				i = slices.Index(f.order, afterRestore(f)+" fails")
 			}
 			back := f.order[i+1:]
 			if tc.name == "health" {
@@ -708,6 +714,10 @@ func TestPanelRestoreUndo(t *testing.T) {
 		// Steps 3 and 4 run on the kept file too: an upgrade since may have
 		// left it behind the panel's migrations.
 		if !slices.Contains(f.order, "zimam:prepare-restore") || !slices.Contains(f.order, "zimam:check-restore") || slices.Contains(f.order, "download") {
+			t.Errorf("undo %d: steps %q", i+1, f.order)
+		}
+		// An undo restores no backup, so the reconcile names none.
+		if !slices.Contains(f.order, "zimam:after-restore "+string(f.env.Job)+" --kept="+res.Kept) {
 			t.Errorf("undo %d: steps %q", i+1, f.order)
 		}
 	}

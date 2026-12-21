@@ -161,6 +161,27 @@ class PanelSettings
         $this->set('cloudflare', ['enabled' => $enabled, 'restrict_origin' => $enabled && $restrictOrigin]);
     }
 
+    /**
+     * The last panel restore, for the banner after login (D7): the backup
+     * (null for an undo), when, what was taken from the server, and the
+     * kept file that Undo restore puts back. Each restore replaces it, so
+     * Undo restore is offered until the next one.
+     *
+     * @return array{job: string, backup: ?string, undo: bool, date: string, changes: list<string>, kept: string}|null
+     */
+    public function panelRestore(): ?array
+    {
+        $value = $this->get('panel_restore', null);
+
+        return is_array($value) ? $value : null;
+    }
+
+    /** @param array{job: string, backup: ?string, undo: bool, date: string, changes: list<string>, kept: string} $restore */
+    public function setPanelRestore(array $restore): void
+    {
+        $this->set('panel_restore', $restore);
+    }
+
     private function get(string $key, mixed $default): mixed
     {
         $setting = Setting::query()->where('key', $key)->first();

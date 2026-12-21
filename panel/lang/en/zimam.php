@@ -1907,5 +1907,20 @@ return [
         'no_2fa' => 'This backup can’t be checked: it was made before 2FA was set up, so nothing in it proves it came from this panel. Restore a newer backup.',
         'corrupt' => 'This backup can’t be used: the database file in it is damaged or isn’t a database. Restore another backup.',
         'lost_job' => 'Lost in the panel restore; check the server’s state',
+        // The banner's list after a restore (D7, D10): what the panel took from the server.
+        'change' => [
+            'site_added' => 'Site :site added from the server',
+            'site_removed' => 'Site :site removed: it isn’t on the server',
+            'site_updated' => 'Site :site updated from the server',
+            'webhook_new' => 'Site :site’s repository was added from the server with a new webhook secret and deploy URL. On its Deployments tab, connect the repository again, regenerate both, and update them at GitHub.',
+            'worker_unread' => 'Site :site’s worker :worker wasn’t added: its command couldn’t be read from the server. Add the worker again.',
+            'cron_unread' => 'Site :site’s cron job :job wasn’t added: its command couldn’t be read from the server. Add the job again.',
+            'password_users' => 'Site :site is password protected, but its users stay on the server. Add them again on its Security tab before you change its settings.',
+            'php_added' => 'PHP :version installed on the server',
+            'php_removed' => 'PHP :version removed: it isn’t on the server',
+            'service_added' => ':service installed on the server',
+            'service_removed' => ':service removed: it isn’t on the server',
+            'backup_runs' => 'Backup runs taken from the server: :count',
+        ],
     ],
 ];

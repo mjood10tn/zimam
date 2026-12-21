@@ -102,6 +102,9 @@ final class FakeAgentClient implements AgentClient
     /** @var array<string, array{scheduler: bool, jobs: list<array<string, mixed>>}> each site's cron setup, as succeeded site.cron jobs left them */
     private array $crons = [];
 
+    /** @var array<string, array<string, mixed>> each site's state on the fake's server (site.list's SiteSummary without its databases, repository, workers and cron), as succeeded site.* jobs or siteOnServer() left it */
+    private array $sites = [];
+
     /** How many deploys took the branch's head: each gets its own commit. */
     private int $heads = 0;
 
@@ -247,6 +250,57 @@ final class FakeAgentClient implements AgentClient
         $this->certified[$site] = true;
 
         return $this;
+    }
+
+    /**
+     * Puts a site on the fake's server as site.list reports it, as a
+     * succeeded site.provision would; $summary overrides SiteSummary's
+     * fields. The databases, repository, workers and cron come from the
+     * fake's own records unless $summary names them.
+     *
+     * @param  array<string, mixed>  $summary
+     */
+    public function siteOnServer(string $name, array $summary = []): static
+    {
+        $this->sites[$name] = array_replace($this->sites[$name] ?? [
+            'name' => $name, 'domain' => "{$name}.example.com", 'aliases' => [], 'redirect_aliases' => false,
+            'type' => 'php', 'php_version' => '8.5',
+            'security' => [
+                'force_https' => false, 'hsts' => ['max_age' => null, 'include_subdomains' => false], 'headers_preset' => true,
+                'block_risky_functions' => false, 'restrict_to_site_folder' => false, 'ip_allow' => [], 'ip_deny' => [], 'password_protection' => false,
+            ],
+        ], $summary);
+        if ($this->sites[$name]['type'] === 'static' || ($this->sites[$name]['php_version'] ?? null) === null) {
+            unset($this->sites[$name]['php_version']);
+        }
+
+        return $this;
+    }
+
+    /**
+     * site.list's data: every site on the fake's server, sorted by name,
+     * with what the fake's other records hold of it.
+     *
+     * @return array{sites: list<array<string, mixed>>}
+     */
+    private function siteList(): array
+    {
+        ksort($this->sites, SORT_STRING);
+        $list = [];
+        foreach ($this->sites as $name => $site) {
+            $name = (string) $name;
+            $repository = $this->repositories[$name] ?? null;
+            $cron = $this->crons[$name] ?? null;
+            $list[] = $site + [
+                'https' => isset($this->certified[$name]),
+                'databases' => array_keys(array_filter($this->databases, fn (array $d): bool => $d['site'] === $name)),
+                'db_user' => isset($this->dbUsers[$name]),
+                'workers' => $this->workers[$name] ?? [],
+            ] + ($repository === null ? [] : ['repository' => $repository['repository'], 'branch' => $repository['branch']])
+              + ($cron === null ? [] : ['cron' => $cron]);
+        }
+
+        return ['sites' => $list];
     }
 
     /** Connects a site to a repository on the fake's server, as a succeeded site.repo would. */
@@ -553,6 +607,7 @@ final class FakeAgentClient implements AgentClient
             $command->name() === 'site.releases' => $this->siteReleases($command->params()['name']),
             $command->name() === 'site.env.read' => $this->siteEnvRead($command->params()['name']),
             $command->name() === 'db.list' => $this->dbList($command->params()),
+            $command->name() === 'site.list' => $this->siteList(),
             $command->name() === 'site.workers.status' => $this->siteWorkersStatus($command->params()['name']),
             $command->name() === 'backup.destination.keys' => $this->backupKeys($command->params()['id']),
             $command->name() === 'backup.list' => $this->backupList($command->params()['plan']),
@@ -586,6 +641,14 @@ final class FakeAgentClient implements AgentClient
         $this->validate($command);
         $subject = self::subject($command);
         $unfinished = array_filter($this->jobs, fn (array $job): bool => ! in_array($job['status'], AgentJobStatus::FINISHED, true));
+        // A panel restore runs alone (D9 step 1), as the agent's panelAlone has it.
+        if (in_array('panel', array_column($unfinished, 'subject'), true)) {
+            throw new AgentBusy('The panel’s database is being restored');
+        }
+        if ($subject === 'panel' && $unfinished !== []) {
+            $first = reset($unfinished);
+            throw new AgentBusy("Wait for {$first['command']} on {$first['subject']} to finish");
+        }
         if (in_array($subject, array_column($unfinished, 'subject'), true)) {
             throw new AgentBusy("{$subject} already has a job running");
         }
@@ -720,6 +783,7 @@ final class FakeAgentClient implements AgentClient
             'backup.plan.delete' => ['id' => $params['plan']],
             'backup.run' => ['plan' => $params['plan'], 'backup' => CarbonImmutable::now('UTC')->format('Ymd\THis\Z'), 'parts' => $this->backupParts($this->plans[$params['plan']])],
             'backup.restore' => $this->restoreResult($params),
+            'panel.restore' => (isset($params['backup']) ? ['backup' => $params['backup']] : []) + ['kept' => 'before-'.CarbonImmutable::now('UTC')->format('Ymd\THis\Z').'.sqlite'],
             // Guarded changes (R06-D1, OQ2): 120 s for the firewall, 300 s for SSH.
             'firewall.rules' => $this->beginChange('firewall.rules', 120),
             'ssh.settings' => $this->beginChange('ssh.settings', 300),
@@ -963,6 +1027,13 @@ final class FakeAgentClient implements AgentClient
             'site.env.write' => $this->envs[$name] = $params['content'],
             'site.workers' => $this->workers[$name] = $params['workers'],
             'site.cron' => $this->crons[$name] = ['scheduler' => $params['scheduler'], 'jobs' => $params['jobs']],
+            'site.provision' => $this->siteOnServer($name, [
+                'domain' => $params['domain'], 'aliases' => $params['aliases'] ?? [], 'redirect_aliases' => $params['redirect_aliases'] ?? false,
+                'type' => $params['type'], 'php_version' => $params['php_version'] ?? null,
+            ]),
+            'site.php' => $this->siteOnServer($name, ['php_version' => $params['php_version']]),
+            'site.domains' => $this->siteOnServer($name, ['aliases' => $params['aliases'], 'redirect_aliases' => $result['redirect'] ?? false]),
+            'site.security' => $this->siteOnServer($name, ['security' => ['password_protection' => $params['password_protection']['enabled']] + array_diff_key($params, array_flip(['name', 'password_protection']))]),
             'site.destroy' => $this->forget($name),
             'mysql.install' => $this->installMysql($result['version'] ?? '8.4.13'),
             'db.create' => $this->database($params['site'], $params['database']),
@@ -1110,7 +1181,7 @@ final class FakeAgentClient implements AgentClient
 
     private function forget(string $name): void
     {
-        unset($this->repositories[$name], $this->releases[$name], $this->envs[$name], $this->dbUsers[$name], $this->cacheUsers[$name], $this->workers[$name], $this->crons[$name]);
+        unset($this->sites[$name], $this->repositories[$name], $this->releases[$name], $this->envs[$name], $this->dbUsers[$name], $this->cacheUsers[$name], $this->workers[$name], $this->crons[$name]);
         $this->databases = array_filter($this->databases, fn (array $database): bool => $database['site'] !== $name);
         $this->plans = array_map(fn (array $p): array => array_merge($p, ['sites' => array_values(array_diff($p['sites'] ?? [], [$name]))]), $this->plans);
     }
@@ -1663,6 +1734,7 @@ final class FakeAgentClient implements AgentClient
         return match (true) {
             $command->name() === 'e2e.sleep' => 'e2e:'.$params['subject'],
             $command->name() === 'security.check' => isset($params['name']) ? 'site:'.$params['name'] : 'server',
+            $command->name() === 'panel.restore' => 'panel',
             str_starts_with($command->name(), 'site.') || $command->name() === 'cert.issue' => 'site:'.($params['name'] ?? ''),
             in_array($command->name(), ['db.create', 'db.drop', 'db.user', 'backup.restore'], true) => 'site:'.($params['site'] ?? ''),
             $command->name() === 'backup.run' => 'backup:'.$params['plan'],
