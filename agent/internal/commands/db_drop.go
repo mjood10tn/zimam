@@ -44,8 +44,9 @@ func checkDbDrop(d sysexec.Deps, p contract.DbDropParams) (sites.State, error) {
 // dbDrop drops a site's database. It first revokes the grant from the
 // site's accounts, because a grant outlives its database and would let the
 // user create the database again; the revoke works whether or not the site
-// has a user. Then it drops the database and removes it from the state
-// file. A database that is already gone from MySQL is removed from the
+// has a user. It drops the database's definer account, which owns what a
+// restore made in it, for the same reason. Then it drops the database and
+// removes it from the state file. A database that is already gone from MySQL is removed from the
 // state file all the same, so running the command again converges.
 func dbDrop(ctx context.Context, j *jobs.Context, p contract.Params) (any, error) {
 	params := *p.(*contract.DbDropParams)
@@ -60,11 +61,12 @@ func dbDrop(ctx context.Context, j *jobs.Context, p contract.Params) (any, error
 	return contract.DatabaseResult{Site: params.Site, Database: params.Database}, nil
 }
 
-// dropDatabase revokes the database from the site's accounts, drops it, and
-// removes it from the site's state, which it saves and returns. site.destroy
-// drops each database of a site this way too.
+// dropDatabase revokes the database from the site's accounts, drops its
+// definer account, drops the database, and removes it from the site's
+// state, which it saves and returns. site.destroy drops each database of a
+// site this way too.
 func dropDatabase(ctx context.Context, d sysexec.Deps, st sites.State, db contract.DatabaseName) (sites.State, error) {
-	if _, err := mysql.Exec(ctx, d, mysql.RevokeAll(st.Name, db)); err != nil {
+	if _, err := mysql.Exec(ctx, d, mysql.RevokeAll(st.Name, db), mysql.DropDefinerUser(db)); err != nil {
 		return st, dbError(err)
 	}
 	if _, err := mysql.Exec(ctx, d, mysql.DropDatabase(db)); err != nil {

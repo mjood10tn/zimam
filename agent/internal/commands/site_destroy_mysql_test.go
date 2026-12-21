@@ -64,11 +64,12 @@ func TestDestroyRefusesWithDatabases(t *testing.T) {
 	}
 }
 
-// With drop_databases, each database is revoked then dropped, and the user,
+// With drop_databases, each database is revoked, its definer account dropped,
+// and then the database itself, and the user,
 // both accounts, goes after them; the site's own files go last.
 func TestDestroyDropsDatabasesWhenAsked(t *testing.T) {
 	e := shopWithUser(t, "s_shop_a", "s_shop_b")
-	for range 5 {
+	for range 7 {
 		e.answer("", "")
 	}
 	if err := e.precheck(t, "site.destroy", destroyParams(true)); err != nil {
@@ -85,8 +86,10 @@ func TestDestroyDropsDatabasesWhenAsked(t *testing.T) {
 	}
 	equalSQL(t, mysqlRuns, []string{
 		"REVOKE IF EXISTS ALL PRIVILEGES ON `s" + `\_shop\_a` + "`.* FROM " + both + " IGNORE UNKNOWN USER;",
+		dropDefiner("s_shop_a"),
 		"DROP DATABASE IF EXISTS `s_shop_a`;",
 		"REVOKE IF EXISTS ALL PRIVILEGES ON `s" + `\_shop\_b` + "`.* FROM " + both + " IGNORE UNKNOWN USER;",
+		dropDefiner("s_shop_b"),
 		"DROP DATABASE IF EXISTS `s_shop_b`;",
 		"DROP USER IF EXISTS " + both + ";",
 		dropRestoreShop,
@@ -169,7 +172,7 @@ func TestDestroyDropsTheUserEvenWhenTheStateHasNone(t *testing.T) {
 	st := e.site(t, "shop")
 	st.Databases = []contract.DatabaseName{"s_shop_a"}
 	e.saveSite(t, st)
-	for range 3 {
+	for range 4 {
 		e.answer("", "")
 	}
 	if _, err := e.job(t, "site.destroy", destroyParams(true)); err != nil {
@@ -177,6 +180,7 @@ func TestDestroyDropsTheUserEvenWhenTheStateHasNone(t *testing.T) {
 	}
 	equalSQL(t, e.sql(), []string{
 		"REVOKE IF EXISTS ALL PRIVILEGES ON `s" + `\_shop\_a` + "`.* FROM " + both + " IGNORE UNKNOWN USER;",
+		dropDefiner("s_shop_a"),
 		"DROP DATABASE IF EXISTS `s_shop_a`;",
 		"DROP USER IF EXISTS " + both + ";",
 		dropRestoreShop,
@@ -187,8 +191,9 @@ func TestDestroyDropsTheUserEvenWhenTheStateHasNone(t *testing.T) {
 // saying it still has a user; running the destroy again finishes it.
 func TestDestroyDropUserFailureLeavesAWorkingSite(t *testing.T) {
 	e := shopWithUser(t, "s_shop_a")
-	e.answer("", "")
-	e.answer("", "")
+	for range 3 {
+		e.answer("", "")
+	}
 	e.answer("", "ERROR 1396 (HY000) at line 1: Operation failed")
 	_, err := e.job(t, "site.destroy", destroyParams(true))
 	if err == nil || !strings.Contains(err.Error(), "drop user") {
@@ -251,6 +256,7 @@ func TestDestroyNeedsMySQLForASiteThatUsesIt(t *testing.T) {
 func TestDestroyFailureMidwayKeepsAWorkingSite(t *testing.T) {
 	e := shopWithUser(t, "s_shop_a", "s_shop_b")
 	e.answer("", "")                                               // revoke a
+	e.answer("", "")                                               // drop a's definer account
 	e.answer("", "")                                               // drop a
 	e.answer("", "ERROR 1396 (HY000) at line 1: Operation failed") // revoke b
 	if _, err := e.job(t, "site.destroy", destroyParams(true)); err == nil {

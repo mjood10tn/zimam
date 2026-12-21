@@ -11,6 +11,7 @@ import (
 	"github.com/mjood10tn/zimam/agent/contract"
 	"github.com/mjood10tn/zimam/agent/internal/commands"
 	"github.com/mjood10tn/zimam/agent/internal/jobs"
+	"github.com/mjood10tn/zimam/agent/internal/mysql"
 	"github.com/mjood10tn/zimam/agent/internal/paths"
 	"github.com/mjood10tn/zimam/agent/internal/services"
 	"github.com/mjood10tn/zimam/agent/internal/sites"
@@ -23,6 +24,12 @@ const (
 )
 
 var mysqlClientArgs = []string{"--protocol=socket", "--user=root", "--batch", "--skip-column-names"}
+
+// dropDefiner is the statement that drops the database's restore-owned
+// definer account.
+func dropDefiner(db contract.DatabaseName) string {
+	return "DROP USER IF EXISTS '" + mysql.DefinerUser(db) + "'@'localhost';"
+}
 
 // dbEnv is a server with MySQL installed and the sites shop, shop-x and
 // blog, none with a database.
@@ -384,8 +391,9 @@ func TestDropRevokesThenDrops(t *testing.T) {
 		st.Databases = []contract.DatabaseName{"s_shop_x_a", "s_shop_x_b"}
 		st.DBUser = hasUser
 		e.saveSite(t, st)
-		e.answer("", "")
-		e.answer("", "")
+		for range 3 {
+			e.answer("", "")
+		}
 		res, err := e.job(t, "db.drop", drop("shop-x", "s_shop_x_a"))
 		if err != nil {
 			t.Fatal(err)
@@ -395,7 +403,7 @@ func TestDropRevokesThenDrops(t *testing.T) {
 		}
 		got := e.sql()
 		wantRevoke := "REVOKE IF EXISTS ALL PRIVILEGES ON `s" + `\_shop\_x\_a` + "`.* FROM 's_shop-x'@'localhost', 's_shop-x'@'127.0.0.1' IGNORE UNKNOWN USER;"
-		if len(got) != 2 || got[0] != wantRevoke || got[1] != "DROP DATABASE IF EXISTS `s_shop_x_a`;" {
+		if len(got) != 3 || got[0] != wantRevoke || got[1] != dropDefiner("s_shop_x_a") || got[2] != "DROP DATABASE IF EXISTS `s_shop_x_a`;" {
 			t.Errorf("hasUser=%v: SQL = %q", hasUser, got)
 		}
 		if after := e.site(t, "shop-x"); len(after.Databases) != 1 || after.Databases[0] != "s_shop_x_b" || after.DBUser != hasUser {
@@ -412,8 +420,9 @@ func TestDropLastDatabaseLeavesNoField(t *testing.T) {
 	st := e.site(t, "blog")
 	st.Databases = []contract.DatabaseName{"s_blog_a"}
 	e.saveSite(t, st)
-	e.answer("", "")
-	e.answer("", "")
+	for range 3 {
+		e.answer("", "")
+	}
 	if _, err := e.job(t, "db.drop", drop("blog", "s_blog_a")); err != nil {
 		t.Fatal(err)
 	}
@@ -423,8 +432,8 @@ func TestDropLastDatabaseLeavesNoField(t *testing.T) {
 }
 
 // A drop whose state save failed left the database dropped and the state
-// listing it. Running the command again finishes: both statements are the
-// forms that accept a database that is already gone.
+// listing it. Running the command again finishes: every statement is a
+// form that accepts a database or account that is already gone.
 func TestDropConvergesAfterAFailedStateSave(t *testing.T) {
 	e := newDBEnv(t)
 	st := e.site(t, "blog")
@@ -432,11 +441,11 @@ func TestDropConvergesAfterAFailedStateSave(t *testing.T) {
 	e.saveSite(t, st)
 	listed := e.stateFile(t, "blog")
 	run := sysexec.NewFakeRunner()
-	for range 4 {
+	for range 6 {
 		run.Add(sysexec.Script{Path: mysqlClient, Args: mysqlClientArgs})
 	}
 	e.run = run
-	hook := &hookRunner{Runner: run, after: 2, do: func() {
+	hook := &hookRunner{Runner: run, after: 3, do: func() {
 		if err := os.Remove(e.p.SiteState("blog")); err != nil {
 			t.Fatal(err)
 		}
@@ -464,7 +473,7 @@ func TestDropConvergesAfterAFailedStateSave(t *testing.T) {
 		t.Errorf("databases %v", got.Databases)
 	}
 	got := e.sql()
-	if len(got) != 4 || !strings.Contains(got[2], "REVOKE IF EXISTS") || !strings.Contains(got[2], "IGNORE UNKNOWN USER") || got[3] != "DROP DATABASE IF EXISTS `s_blog_a`;" {
+	if len(got) != 6 || !strings.Contains(got[3], "REVOKE IF EXISTS") || !strings.Contains(got[3], "IGNORE UNKNOWN USER") || got[4] != dropDefiner("s_blog_a") || got[5] != "DROP DATABASE IF EXISTS `s_blog_a`;" {
 		t.Errorf("SQL = %q", got)
 	}
 }
@@ -477,6 +486,7 @@ func TestDropFailureAfterRevokeSaysRunAgain(t *testing.T) {
 	st.Databases = []contract.DatabaseName{"s_blog_a"}
 	e.saveSite(t, st)
 	before := e.stateFile(t, "blog")
+	e.answer("", "")
 	e.answer("", "")
 	e.answer("", "ERROR 1010 (HY000): Error dropping database")
 	_, err := e.job(t, "db.drop", drop("blog", "s_blog_a"))
@@ -504,6 +514,21 @@ func TestDropFailureKeepsTheStateAndStopsBeforeTheDrop(t *testing.T) {
 	}
 	if e.stateFile(t, "blog") != before {
 		t.Error("state changed")
+	}
+
+	// The definer account's drop fails: the database stays, and listed.
+	e1 := newDBEnv(t)
+	e1.saveSite(t, st)
+	e1.answer("", "")
+	e1.answer("", "ERROR 1396 (HY000) at line 1: Operation DROP USER failed")
+	if _, err := e1.job(t, "db.drop", drop("blog", "s_blog_a")); err == nil {
+		t.Fatal("no error")
+	}
+	if got := e1.sql(); len(got) != 2 || !strings.HasPrefix(got[0], "REVOKE") || got[1] != dropDefiner("s_blog_a") {
+		t.Errorf("SQL after a failed account drop: %q", got)
+	}
+	if e1.stateFile(t, "blog") != before {
+		t.Error("state changed after a failed account drop")
 	}
 
 	// MySQL down is a conflict, and nothing changes.

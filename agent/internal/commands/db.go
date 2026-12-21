@@ -113,8 +113,10 @@ func siteAccount(g mysql.Grantee) (contract.SiteName, bool) {
 //     its own): a conflict, and nothing is changed for it.
 //
 // The creating site's restore account, which a backup.restore stopped
-// before its cleanup leaves, is dropped with all it holds; the site's jobs
-// run one at a time, so no restore is using it.
+// before its cleanup leaves, and the database's own definer account, which
+// a database dropped by hand leaves, are dropped with all they hold; the
+// site's jobs run one at a time, so no restore is using them. Another
+// database's definer account is a conflict like any other.
 //
 // The query is asked again after the revokes, and anything left refuses.
 func clearStaleGrants(ctx context.Context, d sysexec.Deps, owner contract.SiteName, db contract.DatabaseName) error {
@@ -128,10 +130,14 @@ func clearStaleGrants(ctx context.Context, d sysexec.Deps, owner contract.SiteNa
 		escaped bool
 	}
 	var todo []leftover
-	restoreUser := false
+	restoreUser, definerUser := false, false
 	for _, g := range grantees {
 		if g.User == mysql.RestoreUser(owner) && g.Host == "localhost" {
 			restoreUser = true
+			continue
+		}
+		if g.User == mysql.DefinerUser(db) && g.Host == "localhost" {
+			definerUser = true
 			continue
 		}
 		site, ok := siteAccount(g)
@@ -143,12 +149,18 @@ func clearStaleGrants(ctx context.Context, d sysexec.Deps, owner contract.SiteNa
 			todo = append(todo, l)
 		}
 	}
-	if len(todo) == 0 && !restoreUser {
+	if len(todo) == 0 && !restoreUser && !definerUser {
 		return nil
 	}
 	if restoreUser {
 		d.Logf("Dropping site %s's restore account %s, which an earlier restore left", owner, mysql.RestoreUser(owner))
 		if _, err := mysql.Exec(ctx, d, mysql.DropRestoreUser(owner)); err != nil {
+			return dbError(err)
+		}
+	}
+	if definerUser {
+		d.Logf("Dropping the definer account %s that %s was left with", mysql.DefinerUser(db), db)
+		if _, err := mysql.Exec(ctx, d, mysql.DropDefinerUser(db)); err != nil {
 			return dbError(err)
 		}
 	}

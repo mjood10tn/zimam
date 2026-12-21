@@ -106,7 +106,8 @@ func checkSiteDestroy(d sysexec.Deps, p contract.SiteDestroyParams) (sites.State
 // again. A database that is already dropped stays dropped (and out of the
 // state file), and the rest are dropped when the command runs again. Once
 // the site's own files are gone nothing could tell what MySQL still held.
-// MySQL steps: for each database, revoke and drop it (as db.drop does),
+// MySQL steps: for each database, revoke it, drop its definer account and
+// drop it (as db.drop does),
 // then drop the user's two accounts and the site's restore account (left
 // by a restore stopped before its cleanup), which removes every privilege
 // row they hold, so a site made later with the same name starts with none. The
