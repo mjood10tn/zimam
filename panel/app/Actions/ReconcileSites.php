@@ -245,6 +245,8 @@ final class ReconcileSites
             $command = $custom ? (($spec['command'] ?? '') !== '' ? $spec['command'] : $row->command) : null;
             if ($custom && ($command ?? '') === '') {
                 $this->changes[] = __('zimam.panel_restore.change.worker_unread', ['site' => $site->name, 'worker' => $spec['id']]);
+                // A restored row without a command can't stand for it either.
+                $changed = ($row->exists && $row->delete()) || $changed;
 
                 continue;
             }
@@ -279,6 +281,7 @@ final class ReconcileSites
             $command = ($spec['command'] ?? '') !== '' ? $spec['command'] : $row->command;
             if (($command ?? '') === '') {
                 $this->changes[] = __('zimam.panel_restore.change.cron_unread', ['site' => $site->name, 'job' => $spec['id']]);
+                $changed = ($row->exists && $row->delete()) || $changed;
 
                 continue;
             }

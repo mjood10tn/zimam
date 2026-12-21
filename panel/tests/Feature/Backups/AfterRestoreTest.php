@@ -152,6 +152,27 @@ final class AfterRestoreTest extends BackupsTestCase
         $this->assertNothingSubmitted();
     }
 
+    /** With no command from the server or the restored row, the row goes, as the change line says. */
+    public function testUnreadableCommandWithoutRestoredOneDropsTheRow(): void
+    {
+        $site = $this->site('shop', Site::PHP);
+        $site->workers()->create(['worker_id' => 'lost', 'kind' => SiteWorker::LARAVEL_QUEUE, 'processes' => 1, 'memory_mb' => 512, 'status' => SiteWorker::APPLYING]);
+        $site->cronJobs()->create(['job_id' => 'paused', 'schedule' => '@daily', 'command' => '', 'enabled' => false, 'status' => SiteCronJob::APPLYING]);
+        $this->agent->workers('shop', [['id' => 'lost', 'kind' => 'custom', 'processes' => 1, 'command' => '']])
+            ->siteOnServer('shop', ['domain' => 'shop.example.com', 'cron' => [
+                'scheduler' => false, 'jobs' => [['id' => 'paused', 'schedule' => '@daily', 'command' => '', 'enabled' => false]],
+            ]]);
+
+        $this->afterRestore()->assertSuccessful();
+
+        $this->assertSame([0, 0], [$site->workers()->count(), $site->cronJobs()->count()]);
+        $this->assertSame([
+            __('zimam.panel_restore.change.site_updated', ['site' => 'shop']),
+            __('zimam.panel_restore.change.worker_unread', ['site' => 'shop', 'worker' => 'lost']),
+            __('zimam.panel_restore.change.cron_unread', ['site' => 'shop', 'job' => 'paused']),
+        ], array_slice($this->changes(), 0, 3));
+    }
+
     public function testDeletingSiteTakesServerState(): void
     {
         $this->site('shop')->update(['status' => Site::DELETING]);
