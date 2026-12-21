@@ -222,16 +222,21 @@ func RestoreUserObjects(site contract.SiteName, name contract.DatabaseName) Stat
 // with the dump's DEFINER clauses removed, so that account owns the views,
 // triggers, routines and events it makes. They stop working when it is
 // dropped, so it stays, locked, while it owns any, and goes with the
-// database. Its name is worked out from the database name alone, so nothing
-// is stored: zimam_d_ and the first 24 hex digits of the name's SHA-256, 32
-// characters, MySQL's limit on a user name.
+// database.
+
 const definerUserPrefix = "zimam_d_"
 
+// definerHashBytes is how much of the name's SHA-256 the account name
+// keeps: 12 bytes are 24 hex digits, and with the prefix 32 characters,
+// MySQL's limit on a user name.
+const definerHashBytes = 12
+
 // DefinerUser is the name of the database's definer account, for the
-// client's --user.
+// client's --user. It is worked out from the database name alone, so
+// nothing is stored.
 func DefinerUser(name contract.DatabaseName) string {
 	sum := sha256.Sum256([]byte(name))
-	return definerUserPrefix + fmt.Sprintf("%x", sum[:12])
+	return definerUserPrefix + fmt.Sprintf("%x", sum[:definerHashBytes])
 }
 
 func definerAccount(name contract.DatabaseName) string {
@@ -245,8 +250,8 @@ func definerAccount(name contract.DatabaseName) string {
 // owner who finds it in mysql.user; a validated name has no quote.
 func CreateDefinerUser(name contract.DatabaseName) Statement {
 	const kind = "create definer user"
-	if err := name.Validate(); err != nil {
-		return invalid(kind, "the database name", err)
+	if st, ok := checkDatabase(kind, name); !ok {
+		return st
 	}
 	return Statement{kind: kind, sql: "CREATE USER " + definerAccount(name) + " IDENTIFIED WITH auth_socket AS 'root' COMMENT 'Zimam: owns what a restore made in " + string(name) + "';"}
 }
@@ -266,8 +271,8 @@ func GrantDefiner(name contract.DatabaseName) Statement {
 // between restores. Its objects still run as it.
 func LockDefinerUser(name contract.DatabaseName) Statement {
 	const kind = "lock definer user"
-	if err := name.Validate(); err != nil {
-		return invalid(kind, "the database name", err)
+	if st, ok := checkDatabase(kind, name); !ok {
+		return st
 	}
 	return Statement{kind: kind, sql: "ALTER USER " + definerAccount(name) + " ACCOUNT LOCK;"}
 }
@@ -276,8 +281,8 @@ func LockDefinerUser(name contract.DatabaseName) Statement {
 // that doesn't exist is no error.
 func DropDefinerUser(name contract.DatabaseName) Statement {
 	const kind = "drop definer user"
-	if err := name.Validate(); err != nil {
-		return invalid(kind, "the database name", err)
+	if st, ok := checkDatabase(kind, name); !ok {
+		return st
 	}
 	return Statement{kind: kind, sql: "DROP USER IF EXISTS " + definerAccount(name) + ";"}
 }
@@ -287,8 +292,8 @@ func DropDefinerUser(name contract.DatabaseName) Statement {
 // events, as two numbers.
 func definerObjects(name contract.DatabaseName) Statement {
 	const kind = "count objects of the definer user"
-	if err := name.Validate(); err != nil {
-		return invalid(kind, "the database name", err)
+	if st, ok := checkDatabase(kind, name); !ok {
+		return st
 	}
 	n, definer := "'"+string(name)+"'", "'"+DefinerUser(name)+"@localhost'"
 	events := "(SELECT COUNT(*) FROM information_schema.events WHERE event_schema = " + n + " AND definer = " + definer + ")"

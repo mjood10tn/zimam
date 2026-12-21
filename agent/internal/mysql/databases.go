@@ -165,16 +165,16 @@ func DefinerObjectCount(ctx context.Context, d sysexec.Deps, name contract.Datab
 	if err != nil {
 		return 0, 0, err
 	}
-	if len(rows) == 1 && len(rows[0]) == 2 {
-		objects, err = strconv.ParseInt(rows[0][0], 10, 64)
-		if err == nil {
-			events, err = strconv.ParseInt(rows[0][1], 10, 64)
-		}
-		if err == nil && objects >= 0 && events >= 0 {
-			return objects, events, nil
-		}
+	if len(rows) != 1 || len(rows[0]) != 2 {
+		return 0, 0, fmt.Errorf("MySQL answered %v to the query to %s", rows, st.kind)
 	}
-	return 0, 0, fmt.Errorf("MySQL answered %v to the query to %s", rows, st.kind)
+	if objects, err = parseCount(rows[0][0], st.kind); err != nil {
+		return 0, 0, err
+	}
+	if events, err = parseCount(rows[0][1], st.kind); err != nil {
+		return 0, 0, err
+	}
+	return objects, events, nil
 }
 
 // count runs a statement that selects one number.
@@ -186,9 +186,14 @@ func count(ctx context.Context, d sysexec.Deps, st Statement) (int64, error) {
 	if len(rows) != 1 || len(rows[0]) != 1 {
 		return 0, fmt.Errorf("MySQL answered %v to the query to %s", rows, st.kind)
 	}
-	n, err := strconv.ParseInt(rows[0][0], 10, 64)
+	return parseCount(rows[0][0], st.kind)
+}
+
+// parseCount reads one number of a count, which can't be negative.
+func parseCount(s, kind string) (int64, error) {
+	n, err := strconv.ParseInt(s, 10, 64)
 	if err != nil || n < 0 {
-		return 0, fmt.Errorf("MySQL answered %q to the query to %s", rows[0][0], st.kind)
+		return 0, fmt.Errorf("MySQL answered %q to the query to %s", s, kind)
 	}
 	return n, nil
 }
@@ -225,10 +230,17 @@ func checkSiteAndDatabase(kind string, site contract.SiteName, name contract.Dat
 	return checkGrantDatabase(kind, name)
 }
 
-// checkGrantDatabase checks a database name that goes into a GRANT or REVOKE.
-func checkGrantDatabase(kind string, name contract.DatabaseName) (Statement, bool) {
+func checkDatabase(kind string, name contract.DatabaseName) (Statement, bool) {
 	if err := name.Validate(); err != nil {
 		return invalid(kind, "the database name", err), false
+	}
+	return Statement{}, true
+}
+
+// checkGrantDatabase checks a database name that goes into a GRANT or REVOKE.
+func checkGrantDatabase(kind string, name contract.DatabaseName) (Statement, bool) {
+	if st, ok := checkDatabase(kind, name); !ok {
+		return st, false
 	}
 	if n := len(name) + strings.Count(string(name), "_"); n > maxGrantNameLength {
 		return invalid(kind, "the database name", fmt.Errorf("is %d characters with its underscores escaped, over MySQL's limit of %d for a grant", n, maxGrantNameLength)), false
