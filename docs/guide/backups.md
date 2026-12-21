@@ -117,11 +117,17 @@ On a run that succeeded, press **Restore**:
 3. For files, the page tells you where they go: `/home/s_<site>/restores/<backup>/`. Move what you need from there. Zimam never restores over the live site. Links that point outside that folder, such as Laravel's `public/storage`, are left out, and the site's **Backups** tab lists them.
 4. Press **Restore**.
 
-To replace an existing database, press **Restore over…**. Pick the part and the **Database to replace**, confirm with your panel password, and press **Replace the database**. Everything in that database is replaced. This cannot be undone.
+To replace an existing database, press **Restore over…**. Pick the part and the **Database to replace**, confirm with your panel password, and press **Replace the database**. Each table, view, routine and event in the backup replaces the one of the same name. What the backup doesn't hold, such as a table made after the backup, stays. This cannot be undone.
 
-A database backup that holds views, triggers, stored routines or events doesn't restore. A restore into a new database then leaves nothing behind, but a restore over an existing database may leave it partly replaced, so restore into a new name first.
+A database restore runs as a MySQL account that belongs to the target database: `zimam_d_` and 24 hex digits. It has rights on that database only, nothing global, and only root on the server can log in as it. The backup's views, triggers, stored routines and events are restored with this account as their definer, the account they run as, in place of the one that made them. While the database holds any of them, Zimam keeps the account, locked. The restore's log names it and says how many objects it owns. Dropping the database drops the account too.
 
-A database restore runs as a temporary MySQL account, `zimam_r_<site>`, that has rights on the target database only. Zimam removes it when the restore ends.
+**What the site can do with restored objects.** The site's MySQL user can read the restored views, fire the triggers, call the routines, use `CREATE OR REPLACE VIEW`, turn events off and drop any of these objects. It can't use `ALTER VIEW` on a restored view (error 1227), and it can't see a restored routine's code: `SHOW CREATE PROCEDURE` shows `NULL`. Laravel's `php artisan schema:dump` runs `mysqldump --routines` as the site's user, so it fails on a restored routine. To fix it, drop the routine and create it again as the site's user, for example with a migration.
+
+**Events.** An event that was on in the backup is on after the restore, and starts at once, also in a copy restored under a new name. It can only reach that copy. To turn one off, run `ALTER EVENT <name> DISABLE;` as the site's user. A one-time event whose time has passed isn't restored. Events are restored before routines and views, so an event can run before something it needs exists; a repeating one works at its next run.
+
+**Objects that use another database.** The restore account has rights on the target database only, so a view, trigger, routine or event that uses another database can't work after a restore, even if both databases belong to the site. A view of another database makes the restore fail, and the log says the backup holds something that reaches outside the database. A trigger, routine or event like that is restored and fails when it runs. Such a trigger makes every write to its table fail until you drop it, or create it again as the site's user. The same happens when an object names its own database, such as `s_shop_main.log`, and you restore it under another name.
+
+**Look at a restored copy as the site's MySQL user**, not with `sudo mysql`. A routine or view with `SQL SECURITY INVOKER` runs with the rights of whoever uses it, so as MySQL's root it can change any database.
 
 Follow a restore on the site's **Backups** tab. It lists the plans that include the site, their runs, and its recent restores. The panel's own database cannot be restored from the panel in this version.
 

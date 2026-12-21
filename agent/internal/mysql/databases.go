@@ -26,8 +26,8 @@ func Installed(d sysexec.Deps) (bool, error) {
 // exists is an error (ErrDatabaseExists), never adopted.
 func CreateDatabase(name contract.DatabaseName) Statement {
 	const kind = "create database"
-	if err := name.Validate(); err != nil {
-		return invalid(kind, "the database name", err)
+	if st, ok := checkDatabase(kind, name); !ok {
+		return st
 	}
 	return Statement{kind: kind, sql: "CREATE DATABASE " + quote(string(name)) + " CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"}
 }
@@ -35,8 +35,8 @@ func CreateDatabase(name contract.DatabaseName) Statement {
 // DropDatabase drops a database; one that is already gone is no error.
 func DropDatabase(name contract.DatabaseName) Statement {
 	const kind = "drop database"
-	if err := name.Validate(); err != nil {
-		return invalid(kind, "the database name", err)
+	if st, ok := checkDatabase(kind, name); !ok {
+		return st
 	}
 	return Statement{kind: kind, sql: "DROP DATABASE IF EXISTS " + quote(string(name)) + ";"}
 }
@@ -86,8 +86,8 @@ func RevokeAllUnescaped(site contract.SiteName, name contract.DatabaseName) Stat
 // would stop matching.
 func DatabaseGrantees(name contract.DatabaseName) Statement {
 	const kind = "list grants on a database"
-	if err := name.Validate(); err != nil {
-		return invalid(kind, "the database name", err)
+	if st, ok := checkDatabase(kind, name); !ok {
+		return st
 	}
 	n := "'" + string(name) + "'"
 	return Statement{kind: kind, sql: "SET SESSION sql_mode = '';\n" +
@@ -135,8 +135,8 @@ func DatabaseSizes() Statement {
 // no quote, so it can sit in a single-quoted literal.
 func DatabaseObjects(name contract.DatabaseName) Statement {
 	const kind = "count database objects"
-	if err := name.Validate(); err != nil {
-		return invalid(kind, "the database name", err)
+	if st, ok := checkDatabase(kind, name); !ok {
+		return st
 	}
 	n := "'" + string(name) + "'"
 	return Statement{kind: kind, sql: "SELECT (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = " + n +
@@ -148,12 +148,6 @@ func DatabaseObjects(name contract.DatabaseName) Statement {
 // holds; 0 for an empty database and for one that doesn't exist.
 func ObjectCount(ctx context.Context, d sysexec.Deps, name contract.DatabaseName) (int64, error) {
 	return count(ctx, d, DatabaseObjects(name))
-}
-
-// RestoreUserObjectCount is how many views, routines, triggers and events
-// in the database the site's restore account defined.
-func RestoreUserObjectCount(ctx context.Context, d sysexec.Deps, site contract.SiteName, name contract.DatabaseName) (int64, error) {
-	return count(ctx, d, RestoreUserObjects(site, name))
 }
 
 // DefinerObjectCount is how many views, routines, triggers and events in
@@ -230,6 +224,7 @@ func checkSiteAndDatabase(kind string, site contract.SiteName, name contract.Dat
 	return checkGrantDatabase(kind, name)
 }
 
+// checkDatabase checks a database name that goes into any statement.
 func checkDatabase(kind string, name contract.DatabaseName) (Statement, bool) {
 	if err := name.Validate(); err != nil {
 		return invalid(kind, "the database name", err), false

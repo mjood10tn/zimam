@@ -152,48 +152,20 @@ func AccountPrivileges(ctx context.Context, d sysexec.Deps, site contract.SiteNa
 	return out, nil
 }
 
-// A database restore (backup.restore) runs the dump as an account of its
-// own, never as root: the dump comes from a backup destination, so it may
-// hold any SQL. The account is 'zimam_r_<site>'@'localhost'. The prefix
-// with a site name of at most 24 characters fits MySQL's limit of 32 on a
-// user name, and it doesn't start with s_, so no check takes it for a
-// site's account. The site's jobs run one at a time, so one name per site
-// is enough.
+// Releases 0.7.2 to 0.8.1 loaded a restore's dump as the site's restore
+// account, 'zimam_r_<site>'@'localhost', and dropped it afterwards. A
+// restore stopped under one of them can have left it, so a restore, db.create
+// and site.destroy still drop it.
 const restoreUserPrefix = "zimam_r_"
 
-// RestoreUser is the name of the site's restore account, for the client's
-// --user.
+// RestoreUser is the name of the site's old restore account.
 func RestoreUser(site contract.SiteName) string { return restoreUserPrefix + string(site) }
 
 func restoreAccount(site contract.SiteName) string { return "'" + RestoreUser(site) + "'@'localhost'" }
 
-// CreateRestoreUser creates the site's restore account, with no privileges.
-// It logs in with auth_socket as OS root only, so it has no password, and
-// no other OS user, the site's own processes included, can use it. It has
-// no IF NOT EXISTS: an account left by an earlier restore is dropped first
-// (DropRestoreUser), never adopted with whatever it holds.
-func CreateRestoreUser(site contract.SiteName) Statement {
-	const kind = "create restore user"
-	if err := site.Validate(); err != nil {
-		return invalid(kind, "the site name", err)
-	}
-	return Statement{kind: kind, sql: "CREATE USER " + restoreAccount(site) + " IDENTIFIED WITH auth_socket AS 'root';"}
-}
-
-// GrantRestore gives the site's restore account every privilege on the one
-// database and nothing global. Without SET_ANY_DEFINER it can create views,
-// triggers, routines and events only as itself.
-func GrantRestore(site contract.SiteName, name contract.DatabaseName) Statement {
-	const kind = "grant on a database to the restore user"
-	if st, ok := checkSiteAndDatabase(kind, site, name); !ok {
-		return st
-	}
-	return Statement{kind: kind, sql: "GRANT ALL PRIVILEGES ON " + grantTarget(name) + " TO " + restoreAccount(site) + ";"}
-}
-
-// DropRestoreUser drops the site's restore account and its grants; one that
-// doesn't exist is no error. A session already open runs on until it ends,
-// and only OS root can open one.
+// DropRestoreUser drops the site's old restore account and its grants; one
+// that doesn't exist is no error. A session already open runs on until it
+// ends, and only OS root can open one.
 func DropRestoreUser(site contract.SiteName) Statement {
 	const kind = "drop restore user"
 	if err := site.Validate(); err != nil {
@@ -202,27 +174,13 @@ func DropRestoreUser(site contract.SiteName) Statement {
 	return Statement{kind: kind, sql: "DROP USER IF EXISTS " + restoreAccount(site) + ";"}
 }
 
-// RestoreUserObjects selects how many views, routines, triggers and events
-// in the database the site's restore account defined, as one number. They
-// stop working when the account is dropped, so a restore that made any has
-// failed.
-func RestoreUserObjects(site contract.SiteName, name contract.DatabaseName) Statement {
-	const kind = "count objects of the restore user"
-	if st, ok := checkSiteAndDatabase(kind, site, name); !ok {
-		return st
-	}
-	n, definer := "'"+string(name)+"'", "'"+RestoreUser(site)+"@localhost'"
-	return Statement{kind: kind, sql: "SELECT (SELECT COUNT(*) FROM information_schema.views WHERE table_schema = " + n + " AND definer = " + definer +
-		") + (SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema = " + n + " AND definer = " + definer +
-		") + (SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema = " + n + " AND definer = " + definer +
-		") + (SELECT COUNT(*) FROM information_schema.events WHERE event_schema = " + n + " AND definer = " + definer + ");"}
-}
-
-// A restore loads the dump as an account that belongs to the one database,
-// with the dump's DEFINER clauses removed, so that account owns the views,
-// triggers, routines and events it makes. They stop working when it is
-// dropped, so it stays, locked, while it owns any, and goes with the
-// database.
+// A database restore (backup.restore) runs the dump as an account that
+// belongs to the one database, never as root: the dump comes from a backup
+// destination, so it may hold any SQL. The dump's DEFINER clauses are
+// removed on the way, so that account owns the views, triggers, routines and
+// events it makes. They stop working when it is dropped, so it stays, locked,
+// while it owns any, and goes with the database. Its name doesn't start with
+// s_, so no check takes it for a site's account.
 
 const definerUserPrefix = "zimam_d_"
 
@@ -244,8 +202,9 @@ func definerAccount(name contract.DatabaseName) string {
 }
 
 // CreateDefinerUser creates the database's definer account, with no
-// privileges. Like the restore account it logs in with auth_socket as OS
-// root only, and it has no IF NOT EXISTS: one that exists is dropped first
+// privileges. It logs in with auth_socket as OS root only, so it has no
+// password, and no other OS user, the site's own processes included, can
+// use it. It has no IF NOT EXISTS: one that exists is dropped first
 // (DropDefinerUser), never adopted. Its comment names the database for an
 // owner who finds it in mysql.user; a validated name has no quote.
 func CreateDefinerUser(name contract.DatabaseName) Statement {

@@ -41,11 +41,7 @@ func TestStatementsQuoteIdentifiers(t *testing.T) {
 		{"revoke", RevokeAll("my-shop", "s_my_shop_blog"),
 			"REVOKE IF EXISTS ALL PRIVILEGES ON `s" + `\_my\_shop\_blog` + "`.* FROM " + both + " IGNORE UNKNOWN USER;"},
 		{"drop user", DropUser("my-shop"), "DROP USER IF EXISTS " + both + ";"},
-		// The restore account: OS root only, one database, nothing global.
-		{"create restore user", CreateRestoreUser("my-shop"),
-			"CREATE USER 'zimam_r_my-shop'@'localhost' IDENTIFIED WITH auth_socket AS 'root';"},
-		{"grant to the restore user", GrantRestore("my-shop", "s_my_shop_blog"),
-			"GRANT ALL PRIVILEGES ON `s" + `\_my\_shop\_blog` + "`.* TO 'zimam_r_my-shop'@'localhost';"},
+		// The old restore account, dropped wherever an earlier release left it.
 		{"drop restore user", DropRestoreUser("my-shop"), "DROP USER IF EXISTS 'zimam_r_my-shop'@'localhost';"},
 		// The account that owns a database's restored objects: OS root only,
 		// one database, nothing global, locked between restores.
@@ -97,10 +93,7 @@ func TestStatementWithUnvalidatedValueIsRefused(t *testing.T) {
 		"quote in a site name":         DropUser("a'b"),
 		"bad grant database":           GrantAll("shop", "x' OR '1"),
 		"bad revoke site":              RevokeAll("Shop", "s_shop_x"),
-		"bad restore user site":        CreateRestoreUser("a'b"),
-		"bad restore grant database":   GrantRestore("shop", "x' OR '1"),
 		"bad restore drop site":        DropRestoreUser("a'b"),
-		"bad restore objects site":     RestoreUserObjects("a'b", "s_shop_x"),
 		"bad definer create database":  CreateDefinerUser("a`b"),
 		"bad definer grant database":   GrantDefiner("a`b"),
 		"bad definer lock database":    LockDefinerUser("a`b"),

@@ -19,6 +19,7 @@ import (
 
 	"github.com/mjood10tn/zimam/agent/contract"
 	"github.com/mjood10tn/zimam/agent/internal/helper"
+	"github.com/mjood10tn/zimam/agent/internal/mysql"
 	"github.com/mjood10tn/zimam/agent/internal/services"
 	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
@@ -119,7 +120,7 @@ type restoreFixture struct {
 // it with shop's database and files.
 func newRestore(t *testing.T, scripts ...sysexec.Script) *restoreFixture {
 	t.Helper()
-	e := planEnv(t, append(scripts, rootSQL("0"))...)
+	e := planEnv(t, append(scripts, rootSQL("0\t0"))...)
 	addSite(t, e, "blog", "s_blog_main")
 	if err := savePlans(e.d.Paths, []contract.BackupPlanParams{*nightlyPlan()}); err != nil {
 		t.Fatal(err)
@@ -145,7 +146,7 @@ func newRestore(t *testing.T, scripts ...sysexec.Script) *restoreFixture {
 		CheckNew: func(db contract.DatabaseName) error { f.checked = append(f.checked, db); return nil },
 		Create: func(_ context.Context, db contract.DatabaseName) error {
 			f.created = append(f.created, db)
-			f.stepsAtCreate = steps(f.e)
+			f.stepsAtCreate = steps(f.e, string(db))
 			return nil
 		},
 		Drop: func(_ context.Context, db contract.DatabaseName) error { f.dropped = append(f.dropped, db); return nil },
@@ -153,10 +154,10 @@ func newRestore(t *testing.T, scripts ...sysexec.Script) *restoreFixture {
 	return f
 }
 
-// The client a dump is loaded with: shop's restore account, not root, with
-// the client's own commands and LOAD DATA LOCAL off.
+// The client a dump is loaded with: the database's own account, not root,
+// with the client's own commands and LOAD DATA LOCAL off.
 func restoreClient(db string) []string {
-	return []string{"--protocol=socket", "--user=zimam_r_shop", "--binary-mode", "--commands=OFF", "--system-command=OFF", "--local-infile=0", db}
+	return []string{"--protocol=socket", "--user=" + mysql.DefinerUser(contract.DatabaseName(db)), "--binary-mode", "--commands=OFF", "--system-command=OFF", "--local-infile=0", db}
 }
 
 func mysqlRestore(db string, exit int) sysexec.Script {
@@ -184,17 +185,35 @@ func rootSQLFails() sysexec.Script {
 	return s
 }
 
-// The statements around a restore into s_shop_copy.
-const (
-	dropRestoreUser   = "DROP USER IF EXISTS 'zimam_r_shop'@'localhost';"
-	createRestoreUser = "CREATE USER 'zimam_r_shop'@'localhost' IDENTIFIED WITH auth_socket AS 'root';"
-	grantCopy         = "GRANT ALL PRIVILEGES ON `s" + `\_shop\_copy` + "`.* TO 'zimam_r_shop'@'localhost';"
-)
+// countAfter answers n root statements with nothing, then the count of the
+// account's objects with out.
+func countAfter(n int, out string) []sysexec.Script {
+	s := make([]sysexec.Script, n, n+1)
+	for i := range s {
+		s[i] = rootSQL("")
+	}
+	return append(s, rootSQL(out))
+}
 
-// steps are the MySQL runs so far, in order: a root statement as its SQL
-// (the count of the restore account's objects as "count"), the restore
-// client as "client".
-func steps(e env) []string {
+// stepNames names the statements of a restore into db: the drop of shop's
+// old restore account is "old", the statements on db's own account are
+// "drop", "create", "grant" and "lock".
+func stepNames(db string) map[string]string {
+	a := "'" + mysql.DefinerUser(contract.DatabaseName(db)) + "'@'localhost'"
+	return map[string]string{
+		"DROP USER IF EXISTS 'zimam_r_shop'@'localhost';": "old",
+		"DROP USER IF EXISTS " + a + ";":                  "drop",
+		"CREATE USER " + a + " IDENTIFIED WITH auth_socket AS 'root' COMMENT 'Zimam: owns what a restore made in " + db + "';": "create",
+		"GRANT ALL PRIVILEGES ON `" + strings.ReplaceAll(db, "_", `\_`) + "`.* TO " + a + ";":                                  "grant",
+		"ALTER USER " + a + " ACCOUNT LOCK;": "lock",
+	}
+}
+
+// steps are the MySQL runs so far, in order: a root statement by its name
+// in stepNames, or as its SQL, the count of the account's objects as
+// "count", and the restore client as "client".
+func steps(e env, db string) []string {
+	names := stepNames(db)
 	var out []string
 	for _, c := range mysqlCalls(e) {
 		sql := strings.TrimSpace(string(c.Stdin))
@@ -203,6 +222,8 @@ func steps(e env) []string {
 			out = append(out, "client")
 		case strings.Contains(sql, "information_schema.views"):
 			out = append(out, "count")
+		case names[sql] != "":
+			out = append(out, names[sql])
 		default:
 			out = append(out, sql)
 		}
@@ -257,6 +278,15 @@ func TestListOffersOnlyCompleteBackups(t *testing.T) {
 	}
 }
 
+// setDump replaces the backup's database part with dump, as it is on the
+// destination, and the manifest with one that matches it.
+func (f *restoreFixture) setDump(t *testing.T, dump []byte) {
+	t.Helper()
+	dir := "cat offsite:nightly/" + string(restoreID) + "/"
+	f.cat.objects[dir+"db-s_shop_main.sql.gz"] = dump
+	f.cat.objects[dir+"manifest.json"] = manifestJSON(t, restoreID, partInfo("db-s_shop_main", dump), partInfo("files-shop", f.cat.objects[dir+"files-shop.tar.gz"]))
+}
+
 func TestRestoreDatabaseIntoNewDatabase(t *testing.T) {
 	f := newRestore(t, mysqlRestore("s_shop_copy", 0))
 	res, err := Restore(context.Background(), f.e.d, f.re, restoreParams("db-s_shop_main", "s_shop_copy", false))
@@ -272,31 +302,199 @@ func TestRestoreDatabaseIntoNewDatabase(t *testing.T) {
 	if calls := restoreClientCalls(f.e); len(calls) != 1 || string(calls[0].Stdin) != goodDump {
 		t.Errorf("the client got %d runs, stdin %q", len(calls), calls)
 	}
-	// The leftover account goes before the database is made, the account is
-	// made with only the database's grant before the client runs, and it is
-	// dropped again afterwards.
-	if !slices.Equal(f.stepsAtCreate, []string{dropRestoreUser}) {
+	// The old restore account goes before the database is made. The
+	// database's account is made afresh with only the database's grant
+	// before the client runs, then locked, and dropped as it owns nothing.
+	if !slices.Equal(f.stepsAtCreate, []string{"old"}) {
 		t.Errorf("before the create: %q", f.stepsAtCreate)
 	}
-	want := []string{dropRestoreUser, createRestoreUser, grantCopy, "client", "count", dropRestoreUser}
-	if got := steps(f.e); !slices.Equal(got, want) {
+	want := []string{"old", "drop", "create", "grant", "client", "lock", "count", "drop"}
+	if got := steps(f.e, "s_shop_copy"); !slices.Equal(got, want) {
 		t.Errorf("steps:\n got %q\nwant %q", got, want)
 	}
 	spoolEmpty(t, f.e)
 }
 
-// A failed create or grant of the restore account runs no client and still
-// drops the account, and the new database.
-func TestRestoreAccountDroppedWhenCreateFails(t *testing.T) {
-	f := newRestore(t, rootSQL("0"), rootSQLFails())
-	if _, err := Restore(context.Background(), f.e.d, f.re, restoreParams("db-s_shop_main", "s_shop_copy", false)); err == nil || !strings.Contains(err.Error(), "1396") {
-		t.Fatalf("err = %v, want MySQL's error", err)
+// An account that owns objects after the restore stays, locked, and the log
+// says what it owns.
+func TestRestoreKeepsTheAccountThatOwnsObjects(t *testing.T) {
+	f := newRestore(t, append(countAfter(5, "4\t1"), mysqlRestore("s_shop_copy", 0))...)
+	if _, err := Restore(context.Background(), f.e.d, f.re, restoreParams("db-s_shop_main", "s_shop_copy", false)); err != nil {
+		t.Fatal(err)
 	}
-	if got, want := steps(f.e), []string{dropRestoreUser, createRestoreUser, dropRestoreUser}; !slices.Equal(got, want) {
+	if got, want := steps(f.e, "s_shop_copy"), []string{"old", "drop", "create", "grant", "client", "lock", "count"}; !slices.Equal(got, want) {
 		t.Errorf("steps:\n got %q\nwant %q", got, want)
+	}
+	for _, want := range []string{mysql.DefinerUser("s_shop_copy"), "4 ", "1 event"} {
+		if !strings.Contains(f.e.logs.String(), want) {
+			t.Errorf("the log lacks %q:\n%s", want, f.e.logs)
+		}
+	}
+}
+
+// An overwritten database stays whether the load passed or failed, and the
+// account that owns objects in it stays, locked.
+func TestOverwriteKeepsTheAccountThatOwnsObjects(t *testing.T) {
+	for name, exit := range map[string]int{"loaded": 0, "failed": 1} {
+		t.Run(name, func(t *testing.T) {
+			f := newRestore(t, append(countAfter(5, "2\t0"), mysqlRestore("s_shop_main", exit))...)
+			_, err := Restore(context.Background(), f.e.d, f.re, restoreParams("db-s_shop_main", "s_shop_main", true))
+			if exit == 0 && err != nil {
+				t.Fatal(err)
+			}
+			if exit != 0 && (err == nil || !strings.Contains(err.Error(), "may hold part of the backup") || !strings.Contains(err.Error(), "1064")) {
+				t.Fatalf("err = %v", err)
+			}
+			if len(f.dropped) != 0 || len(f.created) != 0 {
+				t.Errorf("an overwrite created %v, dropped %v", f.created, f.dropped)
+			}
+			if got, want := steps(f.e, "s_shop_main"), []string{"old", "drop", "create", "grant", "client", "lock", "count"}; !slices.Equal(got, want) {
+				t.Errorf("steps:\n got %q\nwant %q", got, want)
+			}
+			if !strings.Contains(f.e.logs.String(), mysql.DefinerUser("s_shop_main")) {
+				t.Errorf("the log doesn't name the account:\n%s", f.e.logs)
+			}
+		})
+	}
+}
+
+// A restore into a new database that MySQL rejects halfway drops that
+// database, and its account with it, so nothing stays.
+func TestFailedRestoreDropsNewDatabase(t *testing.T) {
+	f := newRestore(t, mysqlRestore("s_shop_copy", 1))
+	_, err := Restore(context.Background(), f.e.d, f.re, restoreParams("db-s_shop_main", "s_shop_copy", false))
+	if err == nil || !strings.Contains(err.Error(), "1064") || !strings.Contains(err.Error(), "nothing was kept") {
+		t.Fatalf("err = %v, want MySQL's error", err)
 	}
 	if !slices.Equal(f.dropped, []contract.DatabaseName{"s_shop_copy"}) {
 		t.Errorf("dropped %v, want the new database", f.dropped)
+	}
+	if got, want := steps(f.e, "s_shop_copy"), []string{"old", "drop", "create", "grant", "client"}; !slices.Equal(got, want) {
+		t.Errorf("steps:\n got %q\nwant %q", got, want)
+	}
+}
+
+// When the new database can't be dropped again either, it stays, and so
+// its account is settled as for a kept database.
+func TestFailedRestoreWhoseDropFailsLocksTheAccount(t *testing.T) {
+	f := newRestore(t, mysqlRestore("s_shop_copy", 1))
+	f.re.Drop = func(context.Context, contract.DatabaseName) error {
+		return errors.New("drop database: MySQL went away")
+	}
+	_, err := Restore(context.Background(), f.e.d, f.re, restoreParams("db-s_shop_main", "s_shop_copy", false))
+	if err == nil || !strings.Contains(err.Error(), "1064") || !strings.Contains(err.Error(), "MySQL went away") {
+		t.Fatalf("err = %v, want both failures", err)
+	}
+	if got, want := steps(f.e, "s_shop_copy"), []string{"old", "drop", "create", "grant", "client", "lock", "count", "drop"}; !slices.Equal(got, want) {
+		t.Errorf("steps:\n got %q\nwant %q", got, want)
+	}
+}
+
+// A failed lock or count leaves the account as it is and doesn't fail the
+// restore: only OS root can log in as it, and the next restore or the
+// database's drop cleans up.
+func TestRestoreSurvivesAFailedLockOrCount(t *testing.T) {
+	for name, okBefore := range map[string]int{"lock": 4, "count": 5} {
+		t.Run(name, func(t *testing.T) {
+			f := newRestore(t, append(countAfter(okBefore-1, ""), rootSQLFails(), mysqlRestore("s_shop_copy", 0))...)
+			if _, err := Restore(context.Background(), f.e.d, f.re, restoreParams("db-s_shop_main", "s_shop_copy", false)); err != nil {
+				t.Fatal(err)
+			}
+			all := []string{"old", "drop", "create", "grant", "client", "lock", "count"}
+			if got, want := steps(f.e, "s_shop_copy"), all[:slices.Index(all, name)+1]; !slices.Equal(got, want) {
+				t.Errorf("steps:\n got %q\nwant %q", got, want)
+			}
+			if !strings.Contains(f.e.logs.String(), mysql.DefinerUser("s_shop_copy")) {
+				t.Errorf("the log doesn't name the account:\n%s", f.e.logs)
+			}
+		})
+	}
+}
+
+// When the account can't be made for an overwrite, no client runs, and the
+// account is made again before it is settled: objects from an earlier
+// restore work only while it exists with its grant. If that fails too, the
+// error says so.
+func TestOverwriteMakesTheAccountAgainWhenItsCreateFails(t *testing.T) {
+	for name, tc := range map[string]struct {
+		scripts []sysexec.Script
+		want    []string
+	}{
+		"once": {[]sysexec.Script{rootSQL(""), rootSQL(""), rootSQLFails()},
+			[]string{"old", "drop", "create", "drop", "create", "grant", "lock", "count", "drop"}},
+		"twice": {[]sysexec.Script{rootSQL(""), rootSQL(""), rootSQLFails(), rootSQL(""), rootSQLFails()},
+			[]string{"old", "drop", "create", "drop", "create", "lock", "count", "drop"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newRestore(t, tc.scripts...)
+			_, err := Restore(context.Background(), f.e.d, f.re, restoreParams("db-s_shop_main", "s_shop_main", true))
+			if err == nil || !strings.Contains(err.Error(), "1396") {
+				t.Fatalf("err = %v, want MySQL's error", err)
+			}
+			const broken = "objects from an earlier restore don't work until the restore is run again"
+			if strings.Contains(err.Error(), broken) != (name == "twice") {
+				t.Errorf("err = %v", err)
+			}
+			if got := steps(f.e, "s_shop_main"); !slices.Equal(got, tc.want) {
+				t.Errorf("steps:\n got %q\nwant %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// A job stopped while the account is being made over an existing database
+// still makes it, grants it and settles it: until then, objects from an
+// earlier restore don't work.
+func TestOverwriteStoppedWhileTheAccountIsMadeFinishesIt(t *testing.T) {
+	f := newRestore(t, mysqlRestore("s_shop_main", 0))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	names := stepNames("s_shop_main")
+	var ran []string
+	f.e.d.Run = runnerFunc(func(rctx context.Context, c sysexec.Cmd) (sysexec.Result, error) {
+		in, _ := io.ReadAll(c.Stdin)
+		c.Stdin = bytes.NewReader(in)
+		name := names[strings.TrimSpace(string(in))]
+		if !slices.Contains(c.Args, "--user=root") {
+			name = "client"
+		} else if strings.Contains(string(in), "information_schema.views") {
+			name = "count"
+		}
+		if name == "drop" {
+			cancel()
+		}
+		ran = append(ran, name)
+		if rctx.Err() != nil {
+			if name != "client" {
+				t.Errorf("%s ran under a cancelled context", name)
+			}
+			return sysexec.Result{}, rctx.Err()
+		}
+		return f.e.fake.Run(rctx, c)
+	})
+	if _, err := Restore(ctx, f.e.d, f.re, restoreParams("db-s_shop_main", "s_shop_main", true)); err == nil {
+		t.Fatal("a stopped job passed")
+	}
+	for _, want := range []string{"create", "grant", "lock", "count"} {
+		if !slices.Contains(ran, want) {
+			t.Errorf("%s didn't run: %q", want, ran)
+		}
+	}
+}
+
+// A part that isn't gzip fails before any MySQL statement runs, so there is
+// nothing to undo.
+func TestRestoreOfADumpThatIsNotGzipChangesNothing(t *testing.T) {
+	for _, overwrite := range []bool{false, true} {
+		f := newRestore(t)
+		f.setDump(t, []byte("-- MySQL dump, not compressed\n"))
+		db := map[bool]contract.DatabaseName{false: "s_shop_copy", true: "s_shop_main"}[overwrite]
+		if _, err := Restore(context.Background(), f.e.d, f.re, restoreParams("db-s_shop_main", db, overwrite)); err == nil {
+			t.Errorf("overwrite %v: restored", overwrite)
+		}
+		if len(mysqlCalls(f.e)) != 0 || len(f.created) != 0 {
+			t.Errorf("overwrite %v: %d MySQL runs, created %v", overwrite, len(mysqlCalls(f.e)), f.created)
+		}
 	}
 }
 
@@ -315,72 +513,40 @@ func TestRestoreWithMySQLDownIsConflict(t *testing.T) {
 	}
 }
 
-// A dump whose views, triggers, routines or events name another definer
-// can't be loaded by the restore account; the failure says so and keeps
-// nothing.
-func TestRestoreOfObjectsWithAnotherDefinerFailsClean(t *testing.T) {
-	f := newRestore(t, mysqlRestoreErr("s_shop_copy", 1, "ERROR 1227 (42000) at line 40: Access denied; you need (at least one of) the SUPER or SET_ANY_DEFINER privilege(s) for this operation"))
-	_, err := Restore(context.Background(), f.e.d, f.re, restoreParams("db-s_shop_main", "s_shop_copy", false))
-	if err == nil || !strings.Contains(err.Error(), "defined by another MySQL account") || !strings.Contains(err.Error(), "nothing was kept") {
-		t.Fatalf("err = %v", err)
-	}
-	var ae *contract.AgentError
-	if errors.As(err, &ae) {
-		t.Errorf("an AgentError (%s); a failed restore stays internal", ae.Code)
-	}
-	if !slices.Equal(f.dropped, []contract.DatabaseName{"s_shop_copy"}) {
-		t.Errorf("dropped %v, want the new database", f.dropped)
-	}
-	if got := steps(f.e); got[len(got)-1] != dropRestoreUser {
-		t.Errorf("the account wasn't dropped last: %q", got)
-	}
-}
-
-// Objects the restore account defined would stop working when it goes, so
-// a dump that made any fails.
-func TestRestoreOfObjectsDefinedByTheRestoreAccountFails(t *testing.T) {
-	f := newRestore(t, mysqlRestore("s_shop_copy", 0), rootSQL("0"), rootSQL("0"), rootSQL("0"), rootSQL("2"))
-	_, err := Restore(context.Background(), f.e.d, f.re, restoreParams("db-s_shop_main", "s_shop_copy", false))
-	if err == nil || !strings.Contains(err.Error(), "the database holds 2 views") {
-		t.Fatalf("err = %v", err)
-	}
-	if !slices.Equal(f.dropped, []contract.DatabaseName{"s_shop_copy"}) {
-		t.Errorf("dropped %v, want the new database", f.dropped)
-	}
-	if got, want := steps(f.e), []string{dropRestoreUser, createRestoreUser, grantCopy, "client", "count", dropRestoreUser}; !slices.Equal(got, want) {
-		t.Errorf("steps:\n got %q\nwant %q", got, want)
+// MySQL's refusals of what the account may not do are explained: an object
+// that reaches another database, and a definer the restore couldn't
+// remove. The new database is dropped, so nothing is kept.
+func TestRestoreExplainsRefusals(t *testing.T) {
+	for stderr, want := range map[string]string{
+		"ERROR 1142 (42000) at line 40: SELECT command denied to user 'x'@'localhost' for table 't'":                                            "reaches outside the database",
+		"ERROR 1143 (42000) at line 40: SELECT command denied to user 'x'@'localhost' for column 'a' in table 't'":                              "reaches outside the database",
+		"ERROR 1044 (42000) at line 40: Access denied for user 'x'@'localhost' to database 's_shop_main'":                                       "reaches outside the database",
+		"ERROR 1227 (42000) at line 40: Access denied; you need (at least one of) the SUPER or SET_ANY_DEFINER privilege(s) for this operation": "defined by another MySQL account",
+	} {
+		f := newRestore(t, mysqlRestoreErr("s_shop_copy", 1, stderr))
+		_, err := Restore(context.Background(), f.e.d, f.re, restoreParams("db-s_shop_main", "s_shop_copy", false))
+		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), stderr[:20]) || !strings.Contains(err.Error(), "nothing was kept") {
+			t.Errorf("%s: err = %v", stderr[:10], err)
+		}
+		var ae *contract.AgentError
+		if errors.As(err, &ae) {
+			t.Errorf("an AgentError (%s); a failed restore stays internal", ae.Code)
+		}
+		if !slices.Equal(f.dropped, []contract.DatabaseName{"s_shop_copy"}) {
+			t.Errorf("dropped %v, want the new database", f.dropped)
+		}
 	}
 }
 
-// An overwritten database stays, so objects the restore account defined in
-// it are counted before the account goes, whether the load passed or
-// failed, and the error names them and what to do. A load that passed isn't
-// called a failed restore.
-func TestOverwriteNamesObjectsOfTheRestoreAccount(t *testing.T) {
-	grantMain := "GRANT ALL PRIVILEGES ON `s" + `\_shop\_main` + "`.* TO 'zimam_r_shop'@'localhost';"
-	for name, exit := range map[string]int{"loaded": 0, "failed": 1} {
-		t.Run(name, func(t *testing.T) {
-			f := newRestore(t, mysqlRestore("s_shop_main", exit), rootSQL("0"), rootSQL("0"), rootSQL("0"), rootSQL("2"))
-			_, err := Restore(context.Background(), f.e.d, f.re, restoreParams("db-s_shop_main", "s_shop_main", true))
-			if err == nil || !strings.Contains(err.Error(), "the database holds 2 views") || !strings.Contains(err.Error(), "; drop them, or drop the database") {
-				t.Fatalf("err = %v", err)
-			}
-			if failed := strings.Contains(err.Error(), "may hold part of the backup"); failed != (exit != 0) {
-				t.Errorf("err = %v; a failed load says it may hold part of the backup, a passed one doesn't", err)
-			}
-			if exit == 0 && !strings.HasPrefix(err.Error(), "restored db-s_shop_main into s_shop_main, but ") {
-				t.Errorf("err = %v", err)
-			}
-			if exit != 0 && !strings.Contains(err.Error(), "1064") {
-				t.Errorf("err = %v, want MySQL's error too", err)
-			}
-			if len(f.dropped) != 0 {
-				t.Errorf("an overwrite dropped %v", f.dropped)
-			}
-			if got, want := steps(f.e), []string{dropRestoreUser, createRestoreUser, grantMain, "client", "count", dropRestoreUser}; !slices.Equal(got, want) {
-				t.Errorf("steps:\n got %q\nwant %q", got, want)
-			}
-		})
+// The dump reaches the client without its definers.
+func TestRestoreRemovesDefinersFromTheDump(t *testing.T) {
+	f := newRestore(t, mysqlRestore("s_shop_copy", 0))
+	f.setDump(t, gz(t, []byte("DELIMITER ;;\nCREATE DEFINER=`s_shop`@`localhost` PROCEDURE p() SELECT 1 ;;\nDELIMITER ;\n")))
+	if _, err := Restore(context.Background(), f.e.d, f.re, restoreParams("db-s_shop_main", "s_shop_copy", false)); err != nil {
+		t.Fatal(err)
+	}
+	if calls := restoreClientCalls(f.e); len(calls) != 1 || bytes.Contains(calls[0].Stdin, []byte("DEFINER")) {
+		t.Errorf("the client got %q", calls)
 	}
 }
 
@@ -404,9 +570,23 @@ func TestRestoreOverwriteNeedsFlag(t *testing.T) {
 	if len(restoreClientCalls(f.e)) != 1 || len(f.created) != 0 || len(f.checked) != 0 {
 		t.Errorf("overwrite: %d client runs, created %v", len(restoreClientCalls(f.e)), f.created)
 	}
-	grantMain := "GRANT ALL PRIVILEGES ON `s" + `\_shop\_main` + "`.* TO 'zimam_r_shop'@'localhost';"
-	if got, want := steps(f.e), []string{dropRestoreUser, createRestoreUser, grantMain, "client", "count", dropRestoreUser}; !slices.Equal(got, want) {
+	if got, want := steps(f.e, "s_shop_main"), []string{"old", "drop", "create", "grant", "client", "lock", "count", "drop"}; !slices.Equal(got, want) {
 		t.Errorf("steps:\n got %q\nwant %q", got, want)
+	}
+}
+
+// A failed create or grant of the account runs no client, and the new
+// database is dropped with it.
+func TestRestoreAccountDroppedWhenCreateFails(t *testing.T) {
+	f := newRestore(t, rootSQL(""), rootSQL(""), rootSQLFails())
+	if _, err := Restore(context.Background(), f.e.d, f.re, restoreParams("db-s_shop_main", "s_shop_copy", false)); err == nil || !strings.Contains(err.Error(), "1396") {
+		t.Fatalf("err = %v, want MySQL's error", err)
+	}
+	if got, want := steps(f.e, "s_shop_copy"), []string{"old", "drop", "create"}; !slices.Equal(got, want) {
+		t.Errorf("steps:\n got %q\nwant %q", got, want)
+	}
+	if !slices.Equal(f.dropped, []contract.DatabaseName{"s_shop_copy"}) {
+		t.Errorf("dropped %v, want the new database", f.dropped)
 	}
 }
 
@@ -521,29 +701,5 @@ func TestRestoreOtherSitesPartRefused(t *testing.T) {
 	other := &contract.BackupRestoreParams{Plan: "nightly", Backup: restoreID, Part: "files-blog", Site: "shop"}
 	if err := other.Validate(); err == nil {
 		t.Error("another site's files part passed validation")
-	}
-}
-
-// A restore into a new database that MySQL rejects halfway drops that
-// database, so no half-restored copy stays.
-func TestFailedRestoreDropsNewDatabase(t *testing.T) {
-	f := newRestore(t, mysqlRestore("s_shop_copy", 1))
-	_, err := Restore(context.Background(), f.e.d, f.re, restoreParams("db-s_shop_main", "s_shop_copy", false))
-	if err == nil || !strings.Contains(err.Error(), "1064") {
-		t.Fatalf("err = %v, want MySQL's error", err)
-	}
-	if !slices.Equal(f.dropped, []contract.DatabaseName{"s_shop_copy"}) {
-		t.Errorf("dropped %v, want the new database", f.dropped)
-	}
-	if got, want := steps(f.e), []string{dropRestoreUser, createRestoreUser, grantCopy, "client", dropRestoreUser}; !slices.Equal(got, want) {
-		t.Errorf("steps:\n got %q\nwant %q", got, want)
-	}
-	// An overwrite never drops: the database was the site's before.
-	g := newRestore(t, mysqlRestore("s_shop_main", 1))
-	if _, err := Restore(context.Background(), g.e.d, g.re, restoreParams("db-s_shop_main", "s_shop_main", true)); err == nil {
-		t.Fatal("a failed overwrite passed")
-	}
-	if len(g.dropped) != 0 {
-		t.Errorf("an overwrite dropped %v", g.dropped)
 	}
 }
