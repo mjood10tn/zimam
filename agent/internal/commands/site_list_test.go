@@ -154,3 +154,18 @@ func TestSiteListHasNoSecrets(t *testing.T) {
 		t.Errorf("password_protection missing: %s", out)
 	}
 }
+
+func TestSiteListKeepsAWorkerWhoseScriptIsGone(t *testing.T) {
+	d := listTestDeps(t)
+	saveListSite(t, d, sites.State{
+		Name: "shop", Domain: "shop.example.com", Type: contract.SiteLaravel, PHPVersion: "8.4", TemplateVersion: 3, Security: sites.DefaultSecurity(),
+		Workers: []sites.WorkerState{{ID: "ws", Kind: contract.WorkerCustom, Processes: 1}},
+	})
+	res, err := listSites(context.Background(), d, listScripts{}, listLookup)
+	if err != nil || len(res.Sites) != 1 || len(res.Sites[0].Workers) != 1 {
+		t.Fatalf("res = %+v, %v; want the worker listed", res, err)
+	}
+	if w := res.Sites[0].Workers[0]; w.ID != "ws" || w.Command != "" {
+		t.Errorf("worker = %+v, want id ws and an empty command", w)
+	}
+}

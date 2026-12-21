@@ -32,7 +32,7 @@ func listSites(ctx context.Context, d sysexec.Deps, h siteprocs.ScriptReader, lo
 	}
 	res := contract.SiteListResult{Sites: make([]contract.SiteSummary, 0, len(all))}
 	for _, st := range all {
-		s, err := summarize(ctx, d, h, lookup, st)
+		s, err := siteSummary(ctx, d, h, lookup, st)
 		if err != nil {
 			return contract.SiteListResult{}, err
 		}
@@ -41,7 +41,7 @@ func listSites(ctx context.Context, d sysexec.Deps, h siteprocs.ScriptReader, lo
 	return res, nil
 }
 
-func summarize(ctx context.Context, d sysexec.Deps, h siteprocs.ScriptReader, lookup sites.Lookup, st sites.State) (contract.SiteSummary, error) {
+func siteSummary(ctx context.Context, d sysexec.Deps, h siteprocs.ScriptReader, lookup sites.Lookup, st sites.State) (contract.SiteSummary, error) {
 	sec := st.Security
 	hsts := contract.HSTS{IncludeSubdomains: sec.HSTSIncludeSubdomains}
 	if sec.HSTSMaxAge != 0 {
