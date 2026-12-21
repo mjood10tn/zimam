@@ -58,6 +58,12 @@ class BackupRun extends Model
         return $this->belongsTo(BackupPlan::class, 'backup_plan_id');
     }
 
+    /** Whether the run saved the panel's own database, which panel.restore can put back. */
+    public function hasPanelPart(): bool
+    {
+        return in_array(self::PANEL_PART, array_column($this->parts ?? [], 'part'), true);
+    }
+
     /**
      * The parts the agent can restore: databases and site files.
      *

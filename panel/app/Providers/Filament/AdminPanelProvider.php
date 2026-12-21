@@ -8,6 +8,7 @@ use App\Filament\AvatarProviders\InitialAvatarProvider;
 use App\Filament\Pages\Auth\Login;
 use App\Filament\Palette;
 use App\Http\Middleware\NoStorePanelPages;
+use App\Settings\PanelSettings;
 use Filament\Auth\MultiFactor\Http\Middleware\EnsureMultiFactorAuthenticationIsEnabled;
 use Filament\FontProviders\LocalFontProvider;
 use Filament\Http\Middleware\Authenticate;
@@ -23,6 +24,7 @@ use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 
 class AdminPanelProvider extends PanelProvider
@@ -68,6 +70,10 @@ class AdminPanelProvider extends PanelProvider
             ->renderHook(PanelsRenderHook::CONTENT_START, fn (): string => app(AgentHealth::class)->isReachable()
                 ? ''
                 : view('filament.agent-banner', ['since' => app(AgentHealth::class)->lastAnswer()])->render())
+            // After a panel restore: what changed and Undo restore (v0.9.0, D7).
+            ->renderHook(PanelsRenderHook::CONTENT_START, fn (): string => auth()->check() && app(PanelSettings::class)->panelRestore() !== null
+                ? Blade::render('<livewire:panel-restore-banner />')
+                : '')
             // A beta label and a link to the known issues, on every page (R08-D9).
             ->renderHook(PanelsRenderHook::FOOTER, fn (): string => view('filament.beta-footer')->render())
             ->middleware([

@@ -5,8 +5,10 @@ namespace App\Filament\Pages\Backups;
 use App\Actions\SubmitAgentCommand;
 use App\Agent\AgentHealth;
 use App\Agent\Commands\BackupRestore;
+use App\Agent\Commands\PanelRestore;
 use App\Agent\Exceptions\AgentException;
 use App\Filament\Actions\ConfirmsPassword;
+use App\Filament\Pages\PanelRestoring;
 use App\Models\BackupRun;
 use App\Models\Database;
 use App\Models\Site;
@@ -193,7 +195,34 @@ class RunsTable extends Component implements HasActions, HasSchemas, HasTable
                         ],
                     ),
                 ),
+                AgentHealth::guard(
+                    ConfirmsPassword::apply(
+                        Action::make('restorePanel')
+                            ->label(__('zimam.backups.panel_restore.label'))
+                            ->color('danger')
+                            ->visible(fn (BackupRun $record): bool => $this->site === null && $record->status === BackupRun::SUCCEEDED && $record->hasPanelPart())
+                            ->modalHeading(fn (BackupRun $record): string => __('zimam.backups.panel_restore.heading', ['backup' => $record->backup_id]))
+                            ->modalDescription(__('zimam.backups.panel_restore.description'))
+                            ->modalSubmitActionLabel(__('zimam.backups.panel_restore.submit'))
+                            ->action(fn (BackupRun $record) => $this->restorePanel($record)),
+                    ),
+                ),
             ]);
+    }
+
+    /** The agent holds every other job off while it runs; its page follows the log and the restart. */
+    private function restorePanel(BackupRun $run): void
+    {
+        try {
+            $job = app(SubmitAgentCommand::class)->run(new PanelRestore($run->plan->key, $run->backup_id), waitWhenBusy: false);
+        } catch (Halt) {
+            return;
+        } catch (AgentException $e) {
+            Notification::make()->title(__('zimam.backups.panel_restore.refused', ['reason' => DestinationsTable::reason($e)]))->danger()->send();
+
+            return;
+        }
+        $this->redirect(PanelRestoring::getUrl(['job' => $job->id]));
     }
 
     private function restore(BackupRun $run, string $part, ?Site $site, ?string $database, bool $overwrite): void
