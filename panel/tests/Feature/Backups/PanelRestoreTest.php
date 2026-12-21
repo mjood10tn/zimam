@@ -74,7 +74,7 @@ final class PanelRestoreTest extends BackupsTestCase
         Livewire::test(PanelRestoring::class, ['job' => $job->id])->assertSee('The panel is restarting…');
         // @script bodies don't reach a Livewire test's html.
         $view = file_get_contents(resource_path('views/filament/panel-restarting.blade.php'));
-        $this->assertStringContainsString("Livewire.interceptRequest(", $view);
+        $this->assertStringContainsString('Livewire.interceptRequest(', $view);
         $this->assertStringNotContainsString('$wire.interceptRequest', $view);
         $this->assertStringContainsString('[401, 404, 419, 503]', $view);
         $this->assertStringContainsString("fetch('/up'", $view);
