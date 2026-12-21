@@ -52,6 +52,22 @@ func CheckDomains(d sysexec.Deps, p contract.SiteDomainsParams) error {
 	return nil
 }
 
+// cleanupTimeout is how long putting a vhost back may take once the job's own
+// context has ended.
+const cleanupTimeout = time.Minute
+
+// lockSites takes the sites lock, which keeps a name check and the state file
+// that records the name together. It is held across certbot (up to the job's
+// time limit) on purpose: letting go in between would let another site take a
+// name this job has already put in a vhost. The job log says when it waits.
+func lockSites(ctx context.Context, d sysexec.Deps) (func(), error) {
+	if unlock, ok, err := sysexec.TryLock(d.Paths.SitesLock()); err != nil || ok {
+		return unlock, err
+	}
+	d.Logf("Waiting for another site change to finish.")
+	return sysexec.Lock(ctx, d.Paths.SitesLock())
+}
+
 // ApplyDomains sets a site's extra domains (D6). Without a certificate it
 // writes the vhost and the state file. With one, the names on the
 // certificate follow:
@@ -75,7 +91,7 @@ func CheckDomains(d sysexec.Deps, p contract.SiteDomainsParams) error {
 // takes a name between the check and the state file. certbot's deploy hook
 // takes the reload lock, so that lock is not held here while it runs.
 func ApplyDomains(ctx context.Context, d sysexec.Deps, p contract.SiteDomainsParams) (contract.SiteDomainsResult, error) {
-	unlock, err := sysexec.Lock(ctx, d.Paths.SitesLock())
+	unlock, err := lockSites(ctx, d)
 	if err != nil {
 		return contract.SiteDomainsResult{}, err
 	}
@@ -103,8 +119,35 @@ func ApplyDomains(ctx context.Context, d sysexec.Deps, p contract.SiteDomainsPar
 		}
 	}
 	if reflect.DeepEqual(st, next) {
-		d.Logf("%s's extra domains are already as asked", p.Name)
-		return result, ensureVhost(ctx, d, st)
+		// Nothing to change, unless a run that was killed after certbot and
+		// before the state file left the vhost with other names than the
+		// state's (D6): then the state's list is put back, vhost first and
+		// certbot after, as for a removal, so the site converges.
+		if vhostInSync(d, st) {
+			d.Logf("%s's extra domains are already as asked", p.Name)
+			return result, nil
+		}
+		d.Logf("%s's vhost differs from its extra domains, so it is written again", p.Name)
+		if https {
+			if _, err := acme.CheckNames(ctx, d, certNames(st.Domain, st.Aliases)); err != nil {
+				return contract.SiteDomainsResult{}, err
+			}
+		}
+		if err := ensureVhost(ctx, d, st); err != nil {
+			return contract.SiteDomainsResult{}, err
+		}
+		if https {
+			expiry, err := acme.Issue(ctx, d, acme.Request{CertName: "zimam-" + string(p.Name), Domains: certNames(st.Domain, st.Aliases)})
+			if err != nil {
+				return contract.SiteDomainsResult{}, err
+			}
+			if err := acme.WriteRecord(d, string(p.Name), expiry); err != nil {
+				return contract.SiteDomainsResult{}, err
+			}
+			expiry = expiry.UTC()
+			result.CertificateExpires = &expiry
+		}
+		return result, nil
 	}
 	if !https || slices.Equal(st.Aliases, next.Aliases) {
 		// No certificate to change, or only the redirect setting.
@@ -114,6 +157,10 @@ func ApplyDomains(ctx context.Context, d sysexec.Deps, p contract.SiteDomainsPar
 		return result, Save(d.Paths, next)
 	}
 	adding := slices.ContainsFunc(next.Aliases, func(n contract.Domain) bool { return !slices.Contains(st.Aliases, n) })
+	// Every name on the new list must resolve before anything changes (D2).
+	if _, err := acme.CheckNames(ctx, d, certNames(next.Domain, next.Aliases)); err != nil {
+		return contract.SiteDomainsResult{}, err
+	}
 	d.Logf("Writing %s's vhost with its new names", p.Name)
 	if err := ensureVhost(ctx, d, next); err != nil {
 		return contract.SiteDomainsResult{}, err
@@ -121,8 +168,13 @@ func ApplyDomains(ctx context.Context, d sysexec.Deps, p contract.SiteDomainsPar
 	expiry, err := acme.Issue(ctx, d, acme.Request{CertName: "zimam-" + string(p.Name), Domains: certNames(next.Domain, next.Aliases)})
 	if err != nil {
 		if adding {
+			// The job may be ending (its time is up, or it was cancelled),
+			// which is why certbot failed: the vhost still goes back, or it
+			// would serve names the state file doesn't hold.
 			d.Logf("Putting %s's vhost back", p.Name)
-			if rerr := ensureVhost(ctx, d, st); rerr != nil {
+			rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+			defer cancel()
+			if rerr := ensureVhost(rctx, d, st); rerr != nil {
 				err = errors.Join(err, fmt.Errorf("putting the vhost back: %w", rerr))
 			}
 		}

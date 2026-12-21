@@ -3,6 +3,8 @@ package sites
 import (
 	"bytes"
 	"context"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
+	"net"
 	"os"
 	"slices"
 	"strings"
@@ -277,20 +279,6 @@ func TestProvisionAliasConflicts(t *testing.T) {
 	wantConflict(t, Check(e.d, p), "Site blog already uses www.shop.example.com.")
 }
 
-func TestIssueCertificateCoversAliases(t *testing.T) {
-	e := certEnv(t)
-	if _, err := e.domains(true, "www.shop.example.com"); err != nil {
-		t.Fatal(err)
-	}
-	n := len(e.run.Calls())
-	if _, err := e.issue(); err != nil {
-		t.Fatal(err)
-	}
-	if c := certbotCall(e.callsSince(n)); !strings.Contains(c, "-d shop.example.com -d www.shop.example.com ") {
-		t.Errorf("certbot ran as %q", c)
-	}
-}
-
 func TestLoadV08StateHasNoAliases(t *testing.T) {
 	e := newEnv(t)
 	old := `{"name":"shop","domain":"shop.example.com","type":"static","template_version":1,"security":{"force_https":false,"hsts_max_age":0,"hsts_include_subdomains":false,"headers_preset":true,"block_risky_functions":false,"restrict_to_site_folder":false,"ip_allow":[],"ip_deny":[],"password_protection":false}}`
@@ -311,5 +299,100 @@ func wantConflict(t *testing.T, err error, msg string) {
 	t.Helper()
 	if ae := wantCode(t, err, contract.ErrConflict); ae != nil && ae.Message != msg {
 		t.Errorf("message = %q, want %q", ae.Message, msg)
+	}
+}
+
+// ctxRunner fails every command once ctx has ended, as exec does, and has
+// certbot end ctx while it runs.
+type ctxRunner struct {
+	sysexec.Runner
+	cancel context.CancelFunc
+}
+
+func (r ctxRunner) Run(ctx context.Context, c sysexec.Cmd) (sysexec.Result, error) {
+	if ctx.Err() != nil {
+		return sysexec.Result{}, ctx.Err()
+	}
+	if c.Path == "/usr/bin/certbot" && r.cancel != nil {
+		r.Runner.Run(ctx, c) // recorded like any call
+		r.cancel()
+		return sysexec.Result{}, ctx.Err()
+	}
+	return r.Runner.Run(ctx, c)
+}
+
+// When the job's time ends during certbot, the old vhost still goes back.
+func TestDomainsAddRollbackWhenJobEnds(t *testing.T) {
+	e := certEnv(t)
+	if _, err := e.issue(); err != nil {
+		t.Fatal(err)
+	}
+	vhost, state := e.read(e.p.NginxSiteAvailable("shop")), e.read(e.p.SiteState("shop"))
+	ctx, cancel := context.WithCancel(context.Background())
+	e.d.Run = ctxRunner{Runner: e.d.Run, cancel: cancel}
+	_, err := ApplyDomains(ctx, e.d, contract.SiteDomainsParams{Name: "shop", Aliases: contract.Aliases{"www.shop.example.com"}, Redirect: true})
+	if err == nil {
+		t.Fatal("ApplyDomains passed")
+	}
+	if !bytes.Equal(e.read(e.p.NginxSiteAvailable("shop")), vhost) || !bytes.Equal(e.read(e.p.SiteState("shop")), state) {
+		t.Error("the vhost or state differ from before")
+	}
+}
+
+type failingNames struct{ bad string }
+
+func (r failingNames) LookupIPAddr(ctx context.Context, host string) ([]net.IPAddr, error) {
+	if host == r.bad {
+		return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+	}
+	return oneAddress{}.LookupIPAddr(ctx, host)
+}
+
+// Every name on the new list resolves before anything changes.
+func TestDomainsRemoveChecksDNSFirst(t *testing.T) {
+	e := certEnv(t)
+	if _, err := e.issue(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.domains(true, "a.shop.example.com", "b.shop.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	vhost, state := e.read(e.p.NginxSiteAvailable("shop")), e.read(e.p.SiteState("shop"))
+	e.d.DNS = failingNames{bad: "a.shop.example.com"}
+	n := len(e.run.Calls())
+	_, err := e.domains(true, "a.shop.example.com")
+	if err == nil || !strings.Contains(err.Error(), "a.shop.example.com has no DNS record") {
+		t.Fatalf("ApplyDomains = %v", err)
+	}
+	if len(e.callsSince(n)) != 0 || !bytes.Equal(e.read(e.p.NginxSiteAvailable("shop")), vhost) || !bytes.Equal(e.read(e.p.SiteState("shop")), state) {
+		t.Error("something changed or ran")
+	}
+}
+
+// A run killed after certbot and before the state file leaves the vhost
+// ahead of the state; asking for the state's list again puts it right.
+func TestDomainsSameListHealsDriftedVhost(t *testing.T) {
+	e := certEnv(t)
+	if _, err := e.issue(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.domains(true, "a.shop.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	want := e.read(e.p.NginxSiteAvailable("shop"))
+	st, _ := Load(e.p, "shop")
+	drift := st
+	drift.Aliases = []contract.Domain{"a.shop.example.com", "b.shop.example.com"}
+	_, vhost, _, _ := siteFiles(e.d, drift)
+	if err := os.WriteFile(e.p.NginxSiteAvailable("shop"), vhost, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	n := len(e.run.Calls())
+	if _, err := e.domains(true, "a.shop.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	got := e.callsSince(n)
+	if !bytes.Equal(e.read(e.p.NginxSiteAvailable("shop")), want) || !strings.Contains(certbotCall(got), "-d shop.example.com -d a.shop.example.com ") {
+		t.Errorf("vhost not healed or certbot missing; ran %q", got)
 	}
 }

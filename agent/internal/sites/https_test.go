@@ -166,3 +166,18 @@ func TestIssueCheck(t *testing.T) {
 		t.Errorf("a provisioned site: %v", err)
 	}
 }
+
+// A site's extra domains go on its certificate with the main one.
+func TestIssueCertificateCoversAliases(t *testing.T) {
+	e := certEnv(t)
+	if _, err := e.domains(true, "www.shop.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	n := len(e.run.Calls())
+	if _, err := e.issue(); err != nil {
+		t.Fatal(err)
+	}
+	if c := certbotCall(e.callsSince(n)); !strings.Contains(c, "-d shop.example.com -d www.shop.example.com ") {
+		t.Errorf("certbot ran as %q", c)
+	}
+}

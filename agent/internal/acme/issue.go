@@ -39,31 +39,9 @@ func Issue(ctx context.Context, d sysexec.Deps, r Request) (time.Time, error) {
 	if _, err := recordName(r.CertName); err != nil {
 		return time.Time{}, err
 	}
-	if len(r.Domains) == 0 {
-		return time.Time{}, errors.New("no domain to issue a certificate for")
-	}
-	names := make([]string, len(r.Domains))
-	for i, dom := range r.Domains {
-		if err := dom.Validate(); err != nil {
-			return time.Time{}, fmt.Errorf("domain %q %v", dom, err)
-		}
-		names[i] = string(dom)
-	}
-	for _, name := range names {
-		addrs, err := d.DNSResolver().LookupIPAddr(ctx, name)
-		var dnsErr *net.DNSError
-		if err != nil && !(errors.As(err, &dnsErr) && dnsErr.IsNotFound) {
-			return time.Time{}, fmt.Errorf("couldn't look up %s: %w", name, err)
-		}
-		if err != nil || len(addrs) == 0 {
-			return time.Time{}, fmt.Errorf("%s has no DNS record. Add one that points at this server, wait for it to spread, then add the name again.", name)
-		}
-		for _, a := range addrs {
-			if a.IP.To4() == nil {
-				d.Logf("%s has an AAAA record, so Let's Encrypt may validate it over IPv6: port 80 must answer there too", name)
-				break
-			}
-		}
+	names, err := CheckNames(ctx, d, r.Domains)
+	if err != nil {
+		return time.Time{}, err
 	}
 	list := strings.Join(names, ", ")
 	args := []string{"certonly", "--webroot", "-w", d.Paths.ACMEWebroot(), "--cert-name", r.CertName}
@@ -100,6 +78,38 @@ func Issue(ctx context.Context, d sysexec.Deps, r Request) (time.Time, error) {
 		return time.Time{}, nil
 	}
 	return ReadExpiry(d.Paths.LetsEncryptCert(r.CertName))
+}
+
+// CheckNames validates every name and checks that each one resolves, before
+// anything is changed for a certificate. It returns the names as strings.
+func CheckNames(ctx context.Context, d sysexec.Deps, domains []contract.Domain) ([]string, error) {
+	if len(domains) == 0 {
+		return nil, errors.New("no domain to issue a certificate for")
+	}
+	names := make([]string, len(domains))
+	for i, dom := range domains {
+		if err := dom.Validate(); err != nil {
+			return nil, fmt.Errorf("domain %q %v", dom, err)
+		}
+		names[i] = string(dom)
+	}
+	for _, name := range names {
+		addrs, err := d.DNSResolver().LookupIPAddr(ctx, name)
+		var dnsErr *net.DNSError
+		if err != nil && !(errors.As(err, &dnsErr) && dnsErr.IsNotFound) {
+			return nil, fmt.Errorf("couldn't look up %s: %w", name, err)
+		}
+		if err != nil || len(addrs) == 0 {
+			return nil, fmt.Errorf("%s has no DNS record. Add one that points at this server, wait for it to spread, then add the name again.", name)
+		}
+		for _, a := range addrs {
+			if a.IP.To4() == nil {
+				d.Logf("%s has an AAAA record, so Let's Encrypt may validate it over IPv6: port 80 must answer there too", name)
+				break
+			}
+		}
+	}
+	return names, nil
 }
 
 // lastLines is the last n non-empty lines of out.

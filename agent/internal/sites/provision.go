@@ -157,7 +157,7 @@ func Provision(ctx context.Context, d sysexec.Deps, h Helper, lookup Lookup, p c
 	// Held until the state file is saved: a provision of another site with
 	// the same domain runs under another subject, and checking first and
 	// saving last would let both take the domain (R07-D13).
-	unlock, err := sysexec.Lock(ctx, d.Paths.SitesLock())
+	unlock, err := lockSites(ctx, d)
 	if err != nil {
 		return contract.SiteProvisionResult{}, err
 	}
@@ -537,8 +537,8 @@ func ensureVhost(ctx context.Context, d sysexec.Deps, st State) error {
 	if err != nil {
 		return err
 	}
-	avail, enabled, secPath := d.Paths.NginxSiteAvailable(st.Name), d.Paths.NginxSiteEnabled(st.Name), d.Paths.SiteSecurityConf(st.Name)
-	if target, err := os.Readlink(enabled); err == nil && target == avail && fileIs(avail, vhost) && fileIs(secPath, secConf) {
+	avail, enabled := d.Paths.NginxSiteAvailable(st.Name), d.Paths.NginxSiteEnabled(st.Name)
+	if vhostFilesMatch(d, st, secConf, vhost) {
 		return nil
 	}
 	if err := os.MkdirAll(d.Paths.SiteNginxDir(st.Name), 0o755); err != nil {
@@ -560,6 +560,19 @@ func ensureVhost(ctx context.Context, d sysexec.Deps, st State) error {
 func unitActive(ctx context.Context, d sysexec.Deps, unit string) bool {
 	_, err := d.Run.Run(ctx, sysexec.Cmd{Path: systemctl, Args: []string{"is-active", "--quiet", unit}})
 	return err == nil
+}
+
+// vhostInSync reports whether the site's vhost and security.conf on disk are
+// what its state renders to.
+func vhostInSync(d sysexec.Deps, st State) bool {
+	secConf, vhost, _, err := siteFiles(d, st)
+	return err == nil && vhostFilesMatch(d, st, secConf, vhost)
+}
+
+func vhostFilesMatch(d sysexec.Deps, st State, secConf, vhost []byte) bool {
+	avail := d.Paths.NginxSiteAvailable(st.Name)
+	target, err := os.Readlink(d.Paths.NginxSiteEnabled(st.Name))
+	return err == nil && target == avail && fileIs(avail, vhost) && fileIs(d.Paths.SiteSecurityConf(st.Name), secConf)
 }
 
 func fileIs(path string, content []byte) bool {
