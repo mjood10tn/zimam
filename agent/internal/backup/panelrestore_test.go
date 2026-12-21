@@ -469,7 +469,10 @@ func TestPanelRestoreRefusesLowDisk(t *testing.T) {
 	}
 	// Databases earlier failures moved aside count against the room, and
 	// the refusal says where they are.
+	// The kept file the record names, the undo's, isn't counted.
 	f.home.files[inRestore("before-20261201T000000Z.sqlite")] = strings.Repeat("a", 2<<20)
+	f.home.files[inRestore("before-20261210T000000Z.sqlite")] = strings.Repeat("k", 4<<20)
+	saveJSON(f.d.Paths, f.d.Paths.PanelRestoreRecord(), PanelRestoreRecord{Outcome: outcomeDone, Kept: "before-20261210T000000Z.sqlite"})
 	_, err = f.restore(t, fromBackup())
 	if message(err) != "The panel's restore needs 6 MB free in /home/zimam; 5 MB are free. /home/zimam/panel/shared/restore holds 2 MB of earlier databases." {
 		t.Fatalf("restore = %v", err)

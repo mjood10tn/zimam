@@ -194,7 +194,7 @@ func RestorePanel(ctx context.Context, d sysexec.Deps, env RestoreEnv, p contrac
 	if err != nil {
 		return res, err
 	}
-	r := &panelRestore{d: d, h: env.Helper, a: a, job: env.Job}
+	r := &panelRestore{d: d, h: env.Helper, a: a, job: env.Job, kept: rec.Kept}
 	if err := r.h.Mkdir(ctx, a, panelRestoreDir, 0o700); err != nil {
 		return res, err
 	}
@@ -315,6 +315,9 @@ type panelRestore struct {
 	h   RestoreHelper
 	a   helper.Account
 	job contract.JobID
+	// kept is the kept file the record names when the run starts, which
+	// an undo needs.
+	kept string
 	// settled says putBack left the files as they should be and the record
 	// saying failed.
 	settled bool
@@ -457,10 +460,12 @@ func (r *panelRestore) roomFor(ctx context.Context, extra int64) error {
 	}
 	msg := fmt.Sprintf("The panel's restore needs %d MB free in /home/zimam; %d MB are free.", (need+mb-1)/mb, free/mb)
 	// Databases earlier failures moved aside stay until a restore succeeds.
+	// The kept file the record names isn't counted: it is the undo's, not
+	// one to delete.
 	var held int64
 	if l, err := r.h.List(ctx, r.a, panelRestoreDir); err == nil {
 		for _, e := range l.Entries {
-			if e.Mode.IsRegular() {
+			if e.Mode.IsRegular() && e.Name != r.kept {
 				held += e.Size
 			}
 		}
