@@ -195,6 +195,12 @@ func countAfter(n int, out string) []sysexec.Script {
 	return append(s, rootSQL(out))
 }
 
+// noRootObjects answers an overwrite's first statement, the count of the
+// target's objects that MySQL's root made, with none, then runs scripts.
+func noRootObjects(scripts ...sysexec.Script) []sysexec.Script {
+	return append([]sysexec.Script{rootSQL("0")}, scripts...)
+}
+
 // stepNames names the statements of a restore into db: the drop of shop's
 // old restore account is "old", the statements on db's definer account are
 // "drop", "create", "grant" and "lock".
@@ -210,8 +216,9 @@ func stepNames(db string) map[string]string {
 }
 
 // steps are the MySQL runs so far, in order: a root statement by its name
-// in stepNames, or as its SQL, the count of the account's objects as
-// "count", and the restore client as "client".
+// in stepNames, or as its SQL, the count of root's objects as "roots", the
+// count of the account's objects as "count", and the restore client as
+// "client".
 func steps(e env, db string) []string {
 	names := stepNames(db)
 	var out []string
@@ -220,6 +227,8 @@ func steps(e env, db string) []string {
 		switch {
 		case !slices.Contains(c.Args, "--user=root"):
 			out = append(out, "client")
+		case strings.Contains(sql, "global_grants"):
+			out = append(out, "roots")
 		case strings.Contains(sql, "information_schema.views"):
 			out = append(out, "count")
 		case names[sql] != "":
@@ -337,7 +346,7 @@ func TestRestoreKeepsTheAccountThatOwnsObjects(t *testing.T) {
 func TestOverwriteKeepsTheAccountThatOwnsObjects(t *testing.T) {
 	for name, exit := range map[string]int{"loaded": 0, "failed": 1} {
 		t.Run(name, func(t *testing.T) {
-			f := newRestore(t, append(countAfter(5, "2\t0"), mysqlRestore("s_shop_main", exit))...)
+			f := newRestore(t, noRootObjects(append(countAfter(5, "2\t0"), mysqlRestore("s_shop_main", exit))...)...)
 			_, err := Restore(context.Background(), f.e.d, f.re, restoreParams("db-s_shop_main", "s_shop_main", true))
 			if exit == 0 && err != nil {
 				t.Fatal(err)
@@ -348,7 +357,7 @@ func TestOverwriteKeepsTheAccountThatOwnsObjects(t *testing.T) {
 			if len(f.dropped) != 0 || len(f.created) != 0 {
 				t.Errorf("an overwrite created %v, dropped %v", f.created, f.dropped)
 			}
-			if got, want := steps(f.e, "s_shop_main"), []string{"old", "drop", "create", "grant", "client", "lock", "count"}; !slices.Equal(got, want) {
+			if got, want := steps(f.e, "s_shop_main"), []string{"roots", "old", "drop", "create", "grant", "client", "lock", "count"}; !slices.Equal(got, want) {
 				t.Errorf("steps:\n got %q\nwant %q", got, want)
 			}
 			if !strings.Contains(f.e.logs.String(), mysql.DefinerUser("s_shop_main")) {
@@ -421,12 +430,12 @@ func TestOverwriteMakesTheAccountAgainWhenItsCreateFails(t *testing.T) {
 		want    []string
 	}{
 		"once": {[]sysexec.Script{rootSQL(""), rootSQL(""), rootSQLFails()},
-			[]string{"old", "drop", "create", "drop", "create", "grant", "lock", "count", "drop"}},
+			[]string{"roots", "old", "drop", "create", "drop", "create", "grant", "lock", "count", "drop"}},
 		"twice": {[]sysexec.Script{rootSQL(""), rootSQL(""), rootSQLFails(), rootSQL(""), rootSQLFails()},
-			[]string{"old", "drop", "create", "drop", "create", "lock", "count", "drop"}},
+			[]string{"roots", "old", "drop", "create", "drop", "create", "lock", "count", "drop"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			f := newRestore(t, tc.scripts...)
+			f := newRestore(t, noRootObjects(tc.scripts...)...)
 			_, err := Restore(context.Background(), f.e.d, f.re, restoreParams("db-s_shop_main", "s_shop_main", true))
 			if err == nil || !strings.Contains(err.Error(), "1396") {
 				t.Fatalf("err = %v, want MySQL's error", err)
@@ -446,7 +455,7 @@ func TestOverwriteMakesTheAccountAgainWhenItsCreateFails(t *testing.T) {
 // still makes it, grants it and settles it: until then, objects from an
 // earlier restore don't work.
 func TestOverwriteStoppedWhileTheAccountIsMadeFinishesIt(t *testing.T) {
-	f := newRestore(t, mysqlRestore("s_shop_main", 0))
+	f := newRestore(t, noRootObjects(mysqlRestore("s_shop_main", 0))...)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	names := stepNames("s_shop_main")
@@ -457,6 +466,8 @@ func TestOverwriteStoppedWhileTheAccountIsMadeFinishesIt(t *testing.T) {
 		name := names[strings.TrimSpace(string(in))]
 		if !slices.Contains(c.Args, "--user=root") {
 			name = "client"
+		} else if strings.Contains(string(in), "global_grants") {
+			name = "roots"
 		} else if strings.Contains(string(in), "information_schema.views") {
 			name = "count"
 		}
@@ -486,14 +497,15 @@ func TestOverwriteStoppedWhileTheAccountIsMadeFinishesIt(t *testing.T) {
 // nothing to undo.
 func TestRestoreOfADumpThatIsNotGzipChangesNothing(t *testing.T) {
 	for _, overwrite := range []bool{false, true} {
-		f := newRestore(t)
+		f := newRestore(t, noRootObjects()...)
 		f.setDump(t, []byte("-- MySQL dump, not compressed\n"))
 		db := map[bool]contract.DatabaseName{false: "s_shop_copy", true: "s_shop_main"}[overwrite]
 		if _, err := Restore(context.Background(), f.e.d, f.re, restoreParams("db-s_shop_main", db, overwrite)); err == nil {
 			t.Errorf("overwrite %v: restored", overwrite)
 		}
-		if len(mysqlCalls(f.e)) != 0 || len(f.created) != 0 {
-			t.Errorf("overwrite %v: %d MySQL runs, created %v", overwrite, len(mysqlCalls(f.e)), f.created)
+		want := map[bool][]string{false: nil, true: {"roots"}}[overwrite]
+		if got := steps(f.e, string(db)); !slices.Equal(got, want) || len(f.created) != 0 {
+			t.Errorf("overwrite %v: MySQL steps %q, created %v", overwrite, got, f.created)
 		}
 	}
 }
@@ -510,6 +522,35 @@ func TestRestoreWithMySQLDownIsConflict(t *testing.T) {
 	}
 	if len(f.created) != 0 || len(restoreClientCalls(f.e)) != 0 {
 		t.Errorf("created %v, %d client runs", f.created, len(restoreClientCalls(f.e)))
+	}
+	// An overwrite finds it down in its count of root's objects, before the
+	// download.
+	f = newRestore(t, down)
+	if _, err := Restore(context.Background(), f.e.d, f.re, restoreParams("db-s_shop_main", "s_shop_main", true)); !errors.As(err, &ae) || ae.Code != contract.ErrConflict || !strings.Contains(ae.Message, "MySQL isn't running") {
+		t.Fatalf("overwrite: err = %v, want conflict", err)
+	}
+	if got := steps(f.e, "s_shop_main"); !slices.Equal(got, []string{"roots"}) || len(f.cat.calls) != 0 {
+		t.Errorf("overwrite: steps %q, %d downloads", got, len(f.cat.calls))
+	}
+}
+
+// An overwrite can't replace views, routines or events whose definer holds
+// SYSTEM_USER, such as MySQL's root, so it is refused before the download
+// (spec D6).
+func TestOverwriteOfRootsObjectsIsRefused(t *testing.T) {
+	f := newRestore(t, rootSQL("2"))
+	_, err := Restore(context.Background(), f.e.d, f.re, restoreParams("db-s_shop_main", "s_shop_main", true))
+	var ae *contract.AgentError
+	if !errors.As(err, &ae) || ae.Code != contract.ErrConflict {
+		t.Fatalf("err = %v, want conflict", err)
+	}
+	for _, want := range []string{"2 ", "s_shop_main", "restore into a new name", "drop them as root"} {
+		if !strings.Contains(ae.Message, want) {
+			t.Errorf("the message lacks %q: %s", want, ae.Message)
+		}
+	}
+	if got := steps(f.e, "s_shop_main"); !slices.Equal(got, []string{"roots"}) || len(f.cat.calls) != 0 {
+		t.Errorf("steps %q, %d downloads; want only the count", got, len(f.cat.calls))
 	}
 }
 
@@ -553,7 +594,7 @@ func TestRestoreRemovesDefinersFromTheDump(t *testing.T) {
 // A database that exists is overwritten only with the flag, and only one
 // the site lists.
 func TestRestoreOverwriteNeedsFlag(t *testing.T) {
-	f := newRestore(t, mysqlRestore("s_shop_main", 0))
+	f := newRestore(t, noRootObjects(mysqlRestore("s_shop_main", 0))...)
 	var ae *contract.AgentError
 	if _, err := Restore(context.Background(), f.e.d, f.re, restoreParams("db-s_shop_main", "s_shop_main", false)); !errors.As(err, &ae) || ae.Code != contract.ErrConflict {
 		t.Errorf("into an existing database without overwrite: %v, want conflict", err)
@@ -570,7 +611,7 @@ func TestRestoreOverwriteNeedsFlag(t *testing.T) {
 	if len(restoreClientCalls(f.e)) != 1 || len(f.created) != 0 || len(f.checked) != 0 {
 		t.Errorf("overwrite: %d client runs, created %v", len(restoreClientCalls(f.e)), f.created)
 	}
-	if got, want := steps(f.e, "s_shop_main"), []string{"old", "drop", "create", "grant", "client", "lock", "count", "drop"}; !slices.Equal(got, want) {
+	if got, want := steps(f.e, "s_shop_main"), []string{"roots", "old", "drop", "create", "grant", "client", "lock", "count", "drop"}; !slices.Equal(got, want) {
 		t.Errorf("steps:\n got %q\nwant %q", got, want)
 	}
 }

@@ -131,7 +131,7 @@ func Restore(ctx context.Context, d sysexec.Deps, env RestoreEnv, p *contract.Ba
 	folder := "restores/" + string(p.Backup)
 	if isDB {
 		res.Database = p.Database
-		if err := checkDatabaseRestore(d, env, st, db, p); err != nil {
+		if err := checkDatabaseRestore(ctx, d, env, st, db, p); err != nil {
 			return res, err
 		}
 	} else {
@@ -164,8 +164,10 @@ func conflict(format string, args ...any) error {
 
 // checkDatabaseRestore refuses a database restore before anything is
 // downloaded: the part must be this site's database, and the target a new
-// name db.create accepts, or with overwrite one the site has.
-func checkDatabaseRestore(d sysexec.Deps, env RestoreEnv, st sites.State, db contract.DatabaseName, p *contract.BackupRestoreParams) error {
+// name db.create accepts, or with overwrite one the site has and that holds
+// no views, routines or events by MySQL's root, which the restore couldn't
+// replace (spec D6).
+func checkDatabaseRestore(ctx context.Context, d sysexec.Deps, env RestoreEnv, st sites.State, db contract.DatabaseName, p *contract.BackupRestoreParams) error {
 	all, err := sites.All(d.Paths)
 	if err != nil {
 		return err
@@ -190,6 +192,15 @@ func checkDatabaseRestore(d sysexec.Deps, env RestoreEnv, st sites.State, db con
 		}
 		if !ok {
 			return conflict("MySQL isn't installed on this server")
+		}
+		n, err := mysql.RootObjectCount(ctx, d, p.Database)
+		switch {
+		case mysql.IsDown(err):
+			return conflict("MySQL isn't running. Start it and try again.")
+		case err != nil:
+			return err
+		case n > 0:
+			return conflict("the database %s holds %d views, routines or events made by MySQL's root (or another account with SYSTEM_USER), which a restore can't replace; restore into a new name, or drop them as root first", p.Database, n)
 		}
 		return nil
 	case st.HasDatabase(p.Database):

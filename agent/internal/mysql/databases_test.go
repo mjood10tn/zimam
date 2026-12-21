@@ -92,3 +92,26 @@ func TestDefinerObjectCount(t *testing.T) {
 		}
 	}
 }
+
+// Views, routines and events of the database whose definer holds
+// SYSTEM_USER count; triggers don't, as they go with their table.
+func TestRootObjectCount(t *testing.T) {
+	run := sysexec.NewFakeRunner(sysexec.Script{Path: clientPath, Args: clientArgs, Result: sysexec.Result{Stdout: []byte("2\n")}})
+	d := sysexec.Deps{Run: run}
+	if n, err := RootObjectCount(context.Background(), d, "s_shop_main"); err != nil || n != 2 {
+		t.Fatalf("RootObjectCount = %d, %v", n, err)
+	}
+	sql := string(run.Calls()[0].Stdin)
+	const root = " AND definer IN (SELECT CONCAT(USER, '@', HOST) FROM mysql.global_grants WHERE PRIV = 'SYSTEM_USER')"
+	for _, table := range []string{"views WHERE table_schema", "routines WHERE routine_schema", "events WHERE event_schema"} {
+		if want := "information_schema." + table + " = 's_shop_main'" + root; !strings.Contains(sql, want) {
+			t.Errorf("SQL lacks %q:\n%s", want, sql)
+		}
+	}
+	if strings.Contains(sql, "triggers") {
+		t.Errorf("triggers count:\n%s", sql)
+	}
+	if _, err := RootObjectCount(context.Background(), d, "a'b"); err == nil || len(run.Calls()) != 1 {
+		t.Errorf("a bad name reached the client: %v", err)
+	}
+}

@@ -263,6 +263,37 @@ func TestObjectCountAgainstRealMySQL(t *testing.T) {
 	}
 }
 
+// Root's view, procedure and event count; its trigger and an ordinary
+// account's view don't.
+func TestRootObjectCountAgainstRealMySQL(t *testing.T) {
+	d := rootDeps(t)
+	ctx := context.Background()
+	if _, err := Install(ctx, d); err != nil {
+		t.Fatalf("Install: %v", err)
+	}
+	cleanup := func() {
+		Exec(ctx, d, DropDatabase("s_aa_root"))
+		mustQuery(t, d, "DROP USER IF EXISTS 'zimam_test_plain'@'localhost';")
+	}
+	cleanup()
+	t.Cleanup(cleanup)
+	if _, err := Exec(ctx, d, CreateDatabase("s_aa_root")); err != nil {
+		t.Fatal(err)
+	}
+	mustQuery(t, d, "CREATE TABLE s_aa_root.t (id INT);"+
+		" CREATE VIEW s_aa_root.v AS SELECT 1 AS one;"+
+		" CREATE PROCEDURE s_aa_root.p() SELECT 1;"+
+		" CREATE EVENT s_aa_root.ev ON SCHEDULE EVERY 1 DAY DISABLE DO SELECT 1;"+
+		" CREATE TRIGGER s_aa_root.tr BEFORE INSERT ON s_aa_root.t FOR EACH ROW SET NEW.id = NEW.id;"+
+		" CREATE USER 'zimam_test_plain'@'localhost' ACCOUNT LOCK;"+
+		" GRANT ALL PRIVILEGES ON `s\\_aa\\_root`.* TO 'zimam_test_plain'@'localhost';"+
+		" CREATE DEFINER = 'zimam_test_plain'@'localhost' VIEW s_aa_root.w AS SELECT 2 AS two;")
+	n, err := RootObjectCount(ctx, d, "s_aa_root")
+	if err != nil || n != 3 {
+		t.Errorf("RootObjectCount = %d, %v; want 3", n, err)
+	}
+}
+
 // Every privilege column of mysql.user is one the account check reads.
 func TestGlobalPrivilegeColumnsMatchTheServer(t *testing.T) {
 	d := rootDeps(t)
