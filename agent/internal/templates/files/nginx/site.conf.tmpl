@@ -2,7 +2,7 @@
 server {
     listen 80;
     listen [::]:80;
-    server_name {{safe .Domain}};{{template "nginx/site.conf logs" .}}
+    server_name {{template "nginx/site.conf names" .}};{{template "nginx/site.conf logs" .}}
 {{- /* With a certificate, a password-protected site redirects too, so its
 password never crosses HTTP (R07-D14). */}}
 {{if and .HTTPS (or .ForceHTTPS .PasswordProtection) -}}
@@ -20,7 +20,7 @@ server {
     listen 443 ssl;
     listen [::]:443 ssl;
     http2 on;
-    server_name {{safe .Domain}};{{template "nginx/site.conf logs" .}}
+    server_name {{template "nginx/site.conf names" .}};{{template "nginx/site.conf logs" .}}
 
     ssl_certificate     /etc/letsencrypt/live/zimam-{{safe .Name}}/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/zimam-{{safe .Name}}/privkey.pem;
@@ -30,6 +30,38 @@ server {
 {{- end}}
 {{template "nginx/site.conf app" .}}}
 {{end -}}
+{{- /* Extra names that redirect get servers of their own, without
+security.conf: no password and no HSTS on a pure redirect. With a certificate
+the HTTP one goes straight to https, one hop. */ -}}
+{{if and .Aliases .RedirectAliases}}
+server {
+    listen 80;
+    listen [::]:80;
+    server_name {{template "nginx/site.conf alias names" .}};{{template "nginx/site.conf logs" .}}
+{{template "nginx/site.conf acme"}}
+
+    return 301 {{if .HTTPS}}https{{else}}http{{end}}://{{safe .Domain}}$request_uri;
+}
+{{if .HTTPS}}
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name {{template "nginx/site.conf alias names" .}};{{template "nginx/site.conf logs" .}}
+
+    ssl_certificate     /etc/letsencrypt/live/zimam-{{safe .Name}}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/zimam-{{safe .Name}}/privkey.pem;
+    include /etc/nginx/zimam/tls.conf;
+{{template "nginx/site.conf acme"}}
+
+    return 301 https://{{safe .Domain}}$request_uri;
+}
+{{end -}}
+{{end -}}
+
+{{- /* The main name, then the extra names when they serve the site. */ -}}
+{{define "nginx/site.conf names"}}{{safe .Domain}}{{if not .RedirectAliases}}{{range .Aliases}} {{safe .}}{{end}}{{end}}{{end}}
+{{- define "nginx/site.conf alias names"}}{{range $i, $a := .Aliases}}{{if $i}} {{end}}{{safe $a}}{{end}}{{end}}
 
 {{- define "nginx/site.conf logs"}}
     access_log /var/log/zimam/sites/{{safe .Name}}/access.log;

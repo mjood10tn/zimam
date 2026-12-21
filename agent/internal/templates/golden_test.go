@@ -134,6 +134,14 @@ var goldenCases = map[string][]goldenFile{
 	"site-php-http":     site(SiteVhost{Name: "shop", Domain: "shop.example.com", PHPVersion: "8.4"}),
 	"site-static-https": site(SiteVhost{Name: "shop", Domain: "shop.example.com", HTTPS: true, ForceHTTPS: true}),
 	"site-php-https":    site(SiteVhost{Name: "blog", Domain: "blog.example.com", PHPVersion: "8.5", HTTPS: true}),
+	// Extra names (v0.9.0, D5): served by the same blocks, or redirected by
+	// servers of their own.
+	"site-php-http-aliases-serve":                 site(SiteVhost{Name: "shop", Domain: "shop.example.com", PHPVersion: "8.4", Aliases: goldenAliases}),
+	"site-php-http-aliases-redirect":              site(SiteVhost{Name: "shop", Domain: "shop.example.com", PHPVersion: "8.4", Aliases: goldenAliases, RedirectAliases: true}),
+	"site-php-https-aliases-serve":                site(SiteVhost{Name: "shop", Domain: "shop.example.com", PHPVersion: "8.4", HTTPS: true, Aliases: goldenAliases}),
+	"site-php-https-aliases-redirect":             site(SiteVhost{Name: "shop", Domain: "shop.example.com", PHPVersion: "8.4", HTTPS: true, Aliases: goldenAliases, RedirectAliases: true}),
+	"site-php-https-aliases-redirect-force":       site(SiteVhost{Name: "shop", Domain: "shop.example.com", PHPVersion: "8.4", HTTPS: true, ForceHTTPS: true, Aliases: goldenAliases, RedirectAliases: true}),
+	"site-static-https-aliases-redirect-password": site(SiteVhost{Name: "shop", Domain: "shop.example.com", HTTPS: true, PasswordProtection: true, Aliases: goldenAliases, RedirectAliases: true}),
 	// One case per row of §9.6, each on a PHP site over HTTPS with the
 	// redirect: every HSTS max-age with and without include_subdomains,
 	// the header preset off, an allow list, a deny list and both, password
@@ -207,9 +215,13 @@ func valkeyACLFile(sites []ValkeySite) goldenFile {
 
 func site(v SiteVhost) []goldenFile {
 	var p paths.Paths
+	sec := SiteSecurity{Name: v.Name, HeadersPreset: true, PasswordProtection: v.PasswordProtection}
 	files := []goldenFile{
 		{path: p.NginxSiteAvailable(v.Name), tmpl: "nginx/site.conf", data: func() any { return v }},
-		{path: p.SiteSecurityConf(v.Name), tmpl: "nginx/security.conf", data: func() any { return SiteSecurity{HeadersPreset: true} }},
+		{path: p.SiteSecurityConf(v.Name), tmpl: "nginx/security.conf", data: func() any { return sec }},
+	}
+	if v.PasswordProtection {
+		files = append(files, goldenFile{path: p.SiteHtpasswd(v.Name), tmpl: "nginx/htpasswd", data: func() any { return Htpasswd{Users: testUsers} }})
 	}
 	if v.HTTPS {
 		files = append(files, goldenFile{path: "/etc/nginx/zimam/tls.conf", tmpl: "nginx/tls.conf"})
@@ -571,3 +583,6 @@ func fail2banFiles(ignore contract.IPList, all bool) []goldenFile {
 		{path: paths.Paths{}.Fail2banPanelFilter(), tmpl: "fail2ban/zimam-panel.conf"},
 	}
 }
+
+// goldenAliases are sorted, as contract.Aliases must be.
+var goldenAliases = []contract.Domain{"shop.example.net", "www.shop.example.com"}
