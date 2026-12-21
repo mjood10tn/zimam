@@ -154,7 +154,7 @@ func newRestore(t *testing.T, scripts ...sysexec.Script) *restoreFixture {
 	return f
 }
 
-// The client a dump is loaded with: the database's own account, not root,
+// The client a dump is loaded with: the database's definer account, not root,
 // with the client's own commands and LOAD DATA LOCAL off.
 func restoreClient(db string) []string {
 	return []string{"--protocol=socket", "--user=" + mysql.DefinerUser(contract.DatabaseName(db)), "--binary-mode", "--commands=OFF", "--system-command=OFF", "--local-infile=0", db}
@@ -196,7 +196,7 @@ func countAfter(n int, out string) []sysexec.Script {
 }
 
 // stepNames names the statements of a restore into db: the drop of shop's
-// old restore account is "old", the statements on db's own account are
+// old restore account is "old", the statements on db's definer account are
 // "drop", "create", "grant" and "lock".
 func stepNames(db string) map[string]string {
 	a := "'" + mysql.DefinerUser(contract.DatabaseName(db)) + "'@'localhost'"
@@ -303,7 +303,7 @@ func TestRestoreDatabaseIntoNewDatabase(t *testing.T) {
 		t.Errorf("the client got %d runs, stdin %q", len(calls), calls)
 	}
 	// The old restore account goes before the database is made. The
-	// database's account is made afresh with only the database's grant
+	// database's definer account is made afresh with only the database's grant
 	// before the client runs, then locked, and dropped as it owns nothing.
 	if !slices.Equal(f.stepsAtCreate, []string{"old"}) {
 		t.Errorf("before the create: %q", f.stepsAtCreate)

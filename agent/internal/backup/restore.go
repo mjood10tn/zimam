@@ -250,14 +250,14 @@ func fetch(ctx context.Context, d sysexec.Deps, dest contract.DestinationID, pla
 	return f, done, nil
 }
 
-// restoreDatabase loads the dump into the database as the database's own
-// account (mysql.DefinerUser), made afresh for it, so that account owns the
-// views, triggers, routines and events the dump makes (spec D2). The site's
-// restore account an earlier release left is dropped first, and before the
-// create, whose grant check would refuse a database it holds a grant on. A
-// new database is made first and dropped again, with its account, when the
-// restore fails; a database that stays has its account settled
-// (settleDefiner).
+// restoreDatabase loads the dump into the database as the database's
+// definer account (mysql.DefinerUser), made afresh for it, so that account
+// owns the views, triggers, routines and events the dump makes (spec D2).
+// The site's old restore account, which an earlier release can have left,
+// is dropped first, and before the create, whose grant check would refuse a
+// database it holds a grant on. A new database is made first and dropped
+// again, with its definer account, when the restore fails; a database that
+// stays has its definer account settled (settleDefiner).
 func restoreDatabase(ctx context.Context, d sysexec.Deps, env RestoreEnv, spool io.Reader, p *contract.BackupRestoreParams) error {
 	zr, err := gzip.NewReader(spool)
 	if err != nil {
@@ -273,11 +273,12 @@ func restoreDatabase(ctx context.Context, d sysexec.Deps, env RestoreEnv, spool 
 			return err
 		}
 	}
-	aerr := makeDefiner(ctx, d, p.Database)
-	if aerr == nil {
+	makeErr := makeDefiner(ctx, d, p.Database)
+	accountMade := makeErr == nil
+	if accountMade {
 		err = loadDump(ctx, d, zr, p)
 	} else {
-		err = fmt.Errorf("making the account %s for the restore failed, so nothing was loaded: %w", mysql.DefinerUser(p.Database), aerr)
+		err = fmt.Errorf("making the definer account %s failed, so nothing was loaded: %w", mysql.DefinerUser(p.Database), makeErr)
 	}
 	if err == nil {
 		d.Logf("Restored %s into %s", p.Part, p.Database)
@@ -292,24 +293,24 @@ func restoreDatabase(ctx context.Context, d sysexec.Deps, env RestoreEnv, spool 
 			d.Logf("Dropped the new database %s again", p.Database)
 			return fmt.Errorf("restoring into %s failed, and the new database was dropped, so nothing was kept: %w", p.Database, err)
 		}
-		if rerr := settleDefiner(ctx, d, p.Database, aerr == nil); rerr != nil {
-			d.Logf("Could not make the account %s again: %v", mysql.DefinerUser(p.Database), rerr)
+		if rerr := settleDefiner(ctx, d, p.Database, accountMade); rerr != nil {
+			d.Logf("Could not make the definer account %s again: %v", mysql.DefinerUser(p.Database), rerr)
 		}
 		return fmt.Errorf("restoring into %s failed: %w; dropping it again failed too, drop it with db.drop: %v", p.Database, err, derr)
 	}
-	if aerr == nil {
+	if accountMade {
 		err = fmt.Errorf("restoring into %s failed; it may hold part of the backup: %w", p.Database, err)
 	}
-	if rerr := settleDefiner(ctx, d, p.Database, aerr == nil); rerr != nil {
-		return fmt.Errorf("%w; objects from an earlier restore don't work until the restore is run again: making the account %s again failed: %v", err, mysql.DefinerUser(p.Database), rerr)
+	if rerr := settleDefiner(ctx, d, p.Database, accountMade); rerr != nil {
+		return fmt.Errorf("%w; objects from an earlier restore don't work until the restore is run again: making the definer account %s again failed: %v", err, mysql.DefinerUser(p.Database), rerr)
 	}
 	return err
 }
 
-// makeDefiner drops the database's account if it exists, creates it and
-// grants it the database. Over an existing database, objects from an earlier
-// restore don't work from the drop until the grant, so nothing else sits
-// between them, and they run to the end even when the job is stopped.
+// makeDefiner drops the database's definer account if it exists, creates it
+// and grants it the database. Over an existing database, objects from an
+// earlier restore don't work from the drop until the grant, so nothing else
+// sits between them, and they run to the end even when the job is stopped.
 func makeDefiner(ctx context.Context, d sysexec.Deps, db contract.DatabaseName) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 	defer cancel()
@@ -317,44 +318,45 @@ func makeDefiner(ctx context.Context, d sysexec.Deps, db contract.DatabaseName) 
 	return err
 }
 
-// settleDefiner leaves the account of a database that stays as it should
-// be, even when the job was stopped: made again if makeDefiner didn't finish
-// (ready false), then locked, and dropped if it owns nothing. A failed lock
-// or count leaves it and is only logged: only OS root can log in as it, and
-// the next restore or the database's drop cleans up. Its error is a failed
-// making again, after which objects of an earlier restore don't work.
-func settleDefiner(ctx context.Context, d sysexec.Deps, db contract.DatabaseName, ready bool) error {
+// settleDefiner leaves the definer account of a database that stays as it
+// should be, even when the job was stopped: made again unless accountMade,
+// then locked, and dropped if it owns nothing. A failed lock or count leaves
+// it and is only logged: only OS root can log in as it, and the next restore
+// or the database's drop cleans up. Its error is a failed making again,
+// after which objects of an earlier restore don't work.
+func settleDefiner(ctx context.Context, d sysexec.Deps, db contract.DatabaseName, accountMade bool) error {
 	var rerr error
-	if !ready {
+	if !accountMade {
 		rerr = makeDefiner(ctx, d, db)
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 	defer cancel()
 	user := mysql.DefinerUser(db)
+	later := fmt.Sprintf("the next restore into %s or its drop cleans it up", db)
 	if _, err := mysql.Exec(ctx, d, mysql.LockDefinerUser(db)); err != nil {
-		d.Logf("Could not lock %s, the account that owns what a restore made in %s (only OS root can log in as it); the next restore into %s or its drop cleans it up: %v", user, db, db, err)
+		d.Logf("Could not lock the definer account %s of %s (only OS root can log in as it); %s: %v", user, db, later, err)
 		return rerr
 	}
 	objects, events, err := mysql.DefinerObjectCount(ctx, d, db)
 	switch {
 	case err != nil:
-		d.Logf("Could not count what %s owns in %s, so it stays, locked; the next restore into %s or its drop cleans it up: %v", user, db, db, err)
+		d.Logf("Could not count what the definer account %s owns in %s, so it stays, locked; %s: %v", user, db, later, err)
 	case objects == 0:
 		if _, err := mysql.Exec(ctx, d, mysql.DropDefinerUser(db)); err != nil {
-			d.Logf("Could not drop %s, which owns nothing in %s and is locked; the next restore into %s or its drop cleans it up: %v", user, db, db, err)
+			d.Logf("Could not drop the definer account %s, which owns nothing in %s and is locked; %s: %v", user, db, later, err)
 		}
 	default:
-		ev := fmt.Sprintf("%d events", events)
-		if events == 1 {
-			ev = "1 event"
+		ev := "1 event"
+		if events != 1 {
+			ev = fmt.Sprintf("%d events", events)
 		}
-		d.Logf("Kept %s, locked: it owns %d views, triggers, routines or events in %s, %s among them, and they run as it. A restored event that is on runs at once.", user, objects, db, ev)
+		d.Logf("Kept the definer account %s, locked: it owns %d views, triggers, routines or events in %s, %s among them. A restored event that is on runs at once.", user, objects, db, ev)
 	}
 	return rerr
 }
 
-// restoreClientArgs run the client as the database's own account with the
-// client's commands off, so the dump is read as SQL only: --binary-mode
+// restoreClientArgs run the client as the database's definer account with
+// the client's commands off, so the dump is read as SQL only: --binary-mode
 // keeps only DELIMITER and \C (mysqldump's routines and triggers need
 // DELIMITER), --commands=OFF and --system-command=OFF turn client commands
 // and \! off as well, and --local-infile=0 refuses LOAD DATA LOCAL.
@@ -364,18 +366,18 @@ func restoreClientArgs(db contract.DatabaseName) []string {
 }
 
 // reachOut are MySQL's refusals of a table, a column or a database the
-// account has no rights on: in a dump of one database, an object that uses
-// another one (spec D7).
+// definer account has no rights on: a statement or object of the dump that
+// uses another database (spec D7).
 var reachOut = [][]byte{[]byte("ERROR 1044 "), []byte("ERROR 1142 "), []byte("ERROR 1143 ")}
 
-// loadDump pipes the dump into the client as the database's account,
-// which holds privileges on that database only and nothing global. Its
-// DEFINER clauses are removed on the way (newDefinerFilter), so the account
-// defines what the dump makes. The filter is not a security check: MySQL
-// refuses whatever the account may not do, a definer the filter missed
-// included.
+// loadDump pipes the dump into the client as the database's definer
+// account, which holds privileges on that database only and nothing global.
+// Its DEFINER clauses are removed on the way (newDefinerFilter, spec D3), so
+// the account defines what the dump makes. The filter is not a security
+// check: MySQL refuses whatever the account may not do, a definer the filter
+// missed included.
 func loadDump(ctx context.Context, d sysexec.Deps, dump io.Reader, p *contract.BackupRestoreParams) error {
-	d.Logf("Restoring %s into %s as %s, an account limited to that database", p.Part, p.Database, mysql.DefinerUser(p.Database))
+	d.Logf("Restoring %s into %s as %s, its definer account, limited to that database", p.Part, p.Database, mysql.DefinerUser(p.Database))
 	_, err := d.Run.Run(ctx, sysexec.Cmd{Path: mysqlPath, Args: restoreClientArgs(p.Database), Stdin: newDefinerFilter(dump)})
 	var exit *sysexec.ExitError
 	switch {
@@ -383,7 +385,7 @@ func loadDump(ctx context.Context, d sysexec.Deps, dump io.Reader, p *contract.B
 	case bytes.Contains(exit.Stderr, []byte("SET_ANY_DEFINER")):
 		err = fmt.Errorf("the backup holds views, triggers, routines or events defined by another MySQL account in a form the restore doesn't recognise: %w", err)
 	case slices.ContainsFunc(reachOut, func(code []byte) bool { return bytes.Contains(exit.Stderr, code) }):
-		err = fmt.Errorf("the backup holds a view, trigger, routine or event that reaches outside the database, which a restore can't recreate: %w", err)
+		err = fmt.Errorf("the backup holds something that reaches outside the database, which a restore can't recreate: %w", err)
 	}
 	return err
 }

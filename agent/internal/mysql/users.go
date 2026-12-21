@@ -152,7 +152,7 @@ func AccountPrivileges(ctx context.Context, d sysexec.Deps, site contract.SiteNa
 	return out, nil
 }
 
-// Releases 0.7.2 to 0.8.1 loaded a restore's dump as the site's restore
+// Releases 0.7.2 to 0.8.1 loaded a restore's dump as the site's old restore
 // account, 'zimam_r_<site>'@'localhost', and dropped it afterwards. A
 // restore stopped under one of them can have left it, so a restore, db.create
 // and site.destroy still drop it.
@@ -160,8 +160,6 @@ const restoreUserPrefix = "zimam_r_"
 
 // RestoreUser is the name of the site's old restore account.
 func RestoreUser(site contract.SiteName) string { return restoreUserPrefix + string(site) }
-
-func restoreAccount(site contract.SiteName) string { return "'" + RestoreUser(site) + "'@'localhost'" }
 
 // DropRestoreUser drops the site's old restore account and its grants; one
 // that doesn't exist is no error. A session already open runs on until it
@@ -171,17 +169,17 @@ func DropRestoreUser(site contract.SiteName) Statement {
 	if err := site.Validate(); err != nil {
 		return invalid(kind, "the site name", err)
 	}
-	return Statement{kind: kind, sql: "DROP USER IF EXISTS " + restoreAccount(site) + ";"}
+	return Statement{kind: kind, sql: "DROP USER IF EXISTS '" + RestoreUser(site) + "'@'localhost';"}
 }
 
-// A database restore (backup.restore) runs the dump as an account that
+// definerUserPrefix starts the name of a database's definer account. A
+// database restore (backup.restore) runs the dump as that account, which
 // belongs to the one database, never as root: the dump comes from a backup
 // destination, so it may hold any SQL. The dump's DEFINER clauses are
-// removed on the way, so that account owns the views, triggers, routines and
-// events it makes. They stop working when it is dropped, so it stays, locked,
-// while it owns any, and goes with the database. Its name doesn't start with
-// s_, so no check takes it for a site's account.
-
+// removed on the way, so the definer account owns the views, triggers,
+// routines and events it makes. They stop working when it is dropped, so it
+// stays, locked, while it owns any, and goes with the database. Its name
+// doesn't start with s_, so no check takes it for a site's account.
 const definerUserPrefix = "zimam_d_"
 
 // definerHashBytes is how much of the name's SHA-256 the account name

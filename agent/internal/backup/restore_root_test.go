@@ -68,7 +68,7 @@ func grantState(t *testing.T) string {
 }
 
 // rootRestoreEnv makes and drops a new database as db.create and db.drop
-// do, the database's account included.
+// do, the database's definer account included.
 func rootRestoreEnv(d sysexec.Deps) RestoreEnv {
 	return RestoreEnv{
 		Create: func(ctx context.Context, db contract.DatabaseName) error {
@@ -102,7 +102,7 @@ func realDump(t *testing.T, db string) string {
 
 const definerAccountsLeft = "SELECT COUNT(*) FROM mysql.user WHERE User LIKE 'zimam\\_d\\_%';"
 
-// A dump loads as the database's account with the client's commands off.
+// A dump loads as the database's definer account with the client's commands off.
 // What a dump may not do is refused, a refused restore keeps nothing, and
 // the account is gone afterwards unless it owns objects.
 func TestRestoreAgainstRealMySQL(t *testing.T) {
@@ -133,7 +133,7 @@ func TestRestoreAgainstRealMySQL(t *testing.T) {
 
 	// A dump in mysqldump's form with a view, a trigger and a procedure
 	// under DELIMITER and no definer: the whole dump loads (DELIMITER
-	// works), and the database's account becomes their definer.
+	// works), and the database's definer account becomes their definer.
 	own := "CREATE TABLE t (x INT);\nINSERT INTO t VALUES (1), (2);\n" +
 		"/*!50001 CREATE VIEW v AS SELECT x FROM t */;\n" +
 		"DELIMITER ;;\n/*!50003 CREATE*/ /*!50003 TRIGGER tr BEFORE INSERT ON t FOR EACH ROW SET NEW.x = NEW.x + 1 */;;\n" +
@@ -197,7 +197,7 @@ func TestRestoreAgainstRealMySQL(t *testing.T) {
 		t.Errorf("the grant tables changed:\n%s\nwere\n%s", got, grantsBefore)
 	}
 	if got := asRoot(t, definerAccountsLeft); got != "0" {
-		t.Errorf("a database's account is still there")
+		t.Errorf("a database's definer account is still there")
 	}
 	// A trigger that writes to another database is made, and the insert
 	// that fires it fails, even as root: it runs as the account.
@@ -247,7 +247,7 @@ func TestRestoreAgainstRealMySQL(t *testing.T) {
 	asRoot(t, "DROP TRIGGER "+target+".tr; DROP VIEW "+target+".v; DROP PROCEDURE "+target+".p; DROP TABLE "+target+".t;")
 
 	// A real dump names its objects' definer (root here); the restore
-	// removes it, so the database's account becomes the definer, over the
+	// removes it, so the database's definer account becomes the definer, over the
 	// copy and into a new database.
 	asRoot(t, "CREATE TABLE s_rt_main.c (x INT); INSERT INTO s_rt_main.c VALUES (5);"+
 		"CREATE TRIGGER s_rt_main.tr BEFORE INSERT ON s_rt_main.a FOR EACH ROW SET NEW.note = NEW.note;")
@@ -266,7 +266,7 @@ func TestRestoreAgainstRealMySQL(t *testing.T) {
 	}
 	dropTarget()
 	if got := asRoot(t, definerAccountsLeft); got != "0" {
-		t.Errorf("a database's account is still there after the drop")
+		t.Errorf("a database's definer account is still there after the drop")
 	}
 }
 

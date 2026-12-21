@@ -64,7 +64,7 @@ A non-root login on the server, such as `ubuntu`, can't use them. A name you add
 ### Backups
 
 **A restored view, trigger, routine or event that uses another database doesn't work.**
-A restore's MySQL account has rights on the target database only. A view of another database makes the restore fail. A trigger, routine or event like that is restored and fails when it runs, and such a trigger makes every write to its table fail. Drop it, or create it again as the site's MySQL user. The same applies to an object that names its own database when you restore it under another name. See [Backups](guide/backups.md#restore).
+A restore runs as the target database's definer account, which has rights on that database only. A view of another database makes the restore fail. A trigger, routine or event like that is restored and fails when it runs, and such a trigger makes every write to its table fail. Drop it, or create it again as the site's MySQL user. The same applies to an object that names its own database when you restore it under another name. See [Backups](guide/backups.md#restore).
 
 **`schema:dump` fails on a restored routine.**
 Laravel's `php artisan schema:dump` runs `mysqldump --routines` as the site's MySQL user, which can't read the code of a routine a restore made. Drop the routine and create it again as the site's user. See [Backups](guide/backups.md#restore).
