@@ -64,9 +64,9 @@ func TestDestroyRefusesWithDatabases(t *testing.T) {
 	}
 }
 
-// With drop_databases, each database is revoked, its definer account dropped,
-// and then the database itself, and the user,
-// both accounts, goes after them; the site's own files go last.
+// With drop_databases, each database is revoked, its definer account
+// dropped, and then the database itself. The user, both accounts, goes after
+// them; the site's own files go last.
 func TestDestroyDropsDatabasesWhenAsked(t *testing.T) {
 	e := shopWithUser(t, "s_shop_a", "s_shop_b")
 	for range 7 {

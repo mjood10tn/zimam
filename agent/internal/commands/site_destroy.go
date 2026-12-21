@@ -106,13 +106,13 @@ func checkSiteDestroy(d sysexec.Deps, p contract.SiteDestroyParams) (sites.State
 // again. A database that is already dropped stays dropped (and out of the
 // state file), and the rest are dropped when the command runs again. Once
 // the site's own files are gone nothing could tell what MySQL still held.
-// MySQL steps: for each database, revoke it, drop its definer account and
-// drop it (as db.drop does),
-// then drop the user's two accounts and the site's restore account (left
-// by a restore stopped before its cleanup), which removes every privilege
-// row they hold, so a site made later with the same name starts with none. The
-// accounts are dropped whenever MySQL is installed, even for a site whose
-// state lists neither databases nor a user; then a failure is only logged.
+// MySQL steps: for each database, revoke the database, drop its definer
+// account, then drop the database (as db.drop does); then drop the user's
+// two accounts and the site's restore account (left by a restore stopped
+// before its cleanup), which removes every privilege row they hold, so a
+// site made later with the same name starts with none. The accounts are
+// dropped whenever MySQL is installed, even for a site whose state lists
+// neither databases nor a user; then a failure is only logged.
 func destroySite(ctx context.Context, j *jobs.Context, p contract.Params) (any, error) {
 	params := *p.(*contract.SiteDestroyParams)
 	d := j.Deps()

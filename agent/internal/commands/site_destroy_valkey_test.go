@@ -186,9 +186,9 @@ func TestDestroyValkeyThenMySQL(t *testing.T) {
 	e.addPurge("shop")
 	e.run.Add(cliLoad)
 	e.answer("", "") // MySQL answers a ping first
-	for range 3 {    // revoke, drop the definer account, drop s_shop_a
-		e.answer("", "")
-	}
+	e.answer("", "") // revoke s_shop_a
+	e.answer("", "") // drop s_shop_a's definer account
+	e.answer("", "") // drop s_shop_a
 	e.answer("", "ERROR 1396 (HY000) at line 1: Operation failed")
 	if _, err := e.job(t, "site.destroy", destroyParams(true)); err == nil {
 		t.Fatal("the destroy passed")

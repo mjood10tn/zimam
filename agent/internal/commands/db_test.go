@@ -26,7 +26,8 @@ const (
 var mysqlClientArgs = []string{"--protocol=socket", "--user=root", "--batch", "--skip-column-names"}
 
 // dropDefiner is the statement that drops the database's restore-owned
-// definer account.
+// definer account. The db and site.destroy tests share it; it must match
+// what mysql.DropDefinerUser writes.
 func dropDefiner(db contract.DatabaseName) string {
 	return "DROP USER IF EXISTS '" + mysql.DefinerUser(db) + "'@'localhost';"
 }
@@ -521,8 +522,8 @@ func TestDropFailureKeepsTheStateAndStopsBeforeTheDrop(t *testing.T) {
 	e1.saveSite(t, st)
 	e1.answer("", "")
 	e1.answer("", "ERROR 1396 (HY000) at line 1: Operation DROP USER failed")
-	if _, err := e1.job(t, "db.drop", drop("blog", "s_blog_a")); err == nil {
-		t.Fatal("no error")
+	if _, err := e1.job(t, "db.drop", drop("blog", "s_blog_a")); err == nil || !strings.Contains(err.Error(), "run the command again") || !strings.Contains(err.Error(), "no longer has access") {
+		t.Fatalf("err = %v", err)
 	}
 	if got := e1.sql(); len(got) != 2 || !strings.HasPrefix(got[0], "REVOKE") || got[1] != dropDefiner("s_blog_a") {
 		t.Errorf("SQL after a failed account drop: %q", got)
