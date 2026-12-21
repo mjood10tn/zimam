@@ -15,20 +15,26 @@
         @endif
         <div wire:ignore hidden data-restarting>
             <p class="font-semibold">{{ __('zimam.backups.panel_restore.restarting') }}</p>
-            <p class="text-sm">{{ __('zimam.backups.panel_restore.restarting_help') }}</p>
+            <p class="text-sm">{{ __('zimam.backups.panel_restore.'.(($agentJob->params['undo'] ?? false) ? 'restarting_help_undo' : 'restarting_help')) }}</p>
         </div>
     </div>
 
     @script
     <script>
-        // The swap takes the panel offline and the database the job lives in
-        // with it, so any failed request means the restart: wait for /up,
-        // then reload; the old session is gone and the reload lands on login.
+        // The swap takes the panel offline, and the database the job lives in
+        // with it. Every Livewire request on this page ends in one of the
+        // answers below then (the job log polls on its own, so the
+        // interceptor is global): 503 while the panel is down, 419, 401 or
+        // 404 once the new database has no session or job row. Any of them,
+        // or no answer at all, means the restart: wait for /up, then go on;
+        // the old session is gone and /admin lands on login. Any other
+        // error (a 500 before the swap) leaves the restore running.
+        const restartStatuses = [401, 404, 419, 503]
         let waiting = false
         const waitForPanel = async () => {
             if (waiting) return
             waiting = true
-            $wire.$el.querySelector('[data-restarting]').hidden = false
+            document.querySelector('[data-restarting]').hidden = false
             for (;;) {
                 await new Promise((resolve) => setTimeout(resolve, 3000))
                 try {
@@ -39,10 +45,12 @@
                 } catch {}
             }
         }
-        $wire.interceptRequest(({ onError, onFailure }) => {
-            onError(({ preventDefault }) => {
-                preventDefault()
-                waitForPanel()
+        Livewire.interceptRequest(({ onError, onFailure }) => {
+            onError(({ response, preventDefault }) => {
+                if (restartStatuses.includes(response.status)) {
+                    preventDefault()
+                    waitForPanel()
+                }
             })
             onFailure(() => waitForPanel())
         })

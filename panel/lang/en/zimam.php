@@ -1464,6 +1464,7 @@ return [
             'refused' => 'The panel was not restored: :reason',
             'restarting' => 'The panel is restarting…',
             'restarting_help' => 'This page opens the login page when the panel answers again. Log in with the password and 2FA you had at the time of the backup.',
+            'restarting_help_undo' => 'This page opens the login page when the panel answers again. Log in with the password and 2FA you had before the last restore.',
             'failed' => 'The restore stopped and the panel stays as it was: :error',
             'back' => 'Back to Backups',
             'banner' => [
@@ -1471,6 +1472,7 @@ return [
                 'undone' => '{0} The panel’s database was put back to how it was before the last restore, on :date. Nothing needed changing from the server.|{1} The panel’s database was put back to how it was before the last restore, on :date. One change was taken from the server:|[2,*] The panel’s database was put back to how it was before the last restore, on :date. :count changes were taken from the server:',
                 'undo' => 'Undo restore',
                 'undo_heading' => 'Undo the restore?',
+                'undo_description_undone' => 'The panel goes back to the database it had before this undo, and is offline for about a minute. Confirm with your password.',
                 'undo_description' => 'The panel goes back to the database it had before the last restore, and is offline for about a minute. Confirm with your password.',
             ],
         ],

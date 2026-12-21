@@ -74,6 +74,9 @@ final class PanelRestoreTest extends BackupsTestCase
         Livewire::test(PanelRestoring::class, ['job' => $job->id])->assertSee('The panel is restarting…');
         // @script bodies don't reach a Livewire test's html.
         $view = file_get_contents(resource_path('views/filament/panel-restarting.blade.php'));
+        $this->assertStringContainsString("Livewire.interceptRequest(", $view);
+        $this->assertStringNotContainsString('$wire.interceptRequest', $view);
+        $this->assertStringContainsString('[401, 404, 419, 503]', $view);
         $this->assertStringContainsString("fetch('/up'", $view);
         $this->assertStringContainsString("window.location.href = '/admin'", $view);
     }
@@ -107,6 +110,13 @@ final class PanelRestoreTest extends BackupsTestCase
         Livewire::test(PanelRestoreBanner::class)->callAction('undo', ['current_password' => self::PASSWORD])->assertRedirect(PanelRestoring::getUrl(['job' => AgentJob::sole()->id]));
 
         $this->assertSame([['undo' => true]], $this->submitted('panel.restore'));
+    }
+
+    public function testRestartingPageAfterAnUndoSaysWhichLogin(): void
+    {
+        $job = AgentJob::create(['agent_job_id' => '01HZZZZZZZZZZZZZZZZZZZZZZZ', 'command' => 'panel.restore', 'subject' => 'panel', 'status' => AgentJob::RUNNING, 'params' => ['undo' => true]]);
+
+        Livewire::test(PanelRestoring::class, ['job' => $job->id])->assertSee('before the last restore');
     }
 
     public function testBannerAfterAnUndoSaysSo(): void

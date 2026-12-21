@@ -3,6 +3,7 @@
 namespace App\Livewire;
 
 use App\Actions\SubmitAgentCommand;
+use App\Agent\AgentHealth;
 use App\Agent\Commands\PanelRestore;
 use App\Agent\Exceptions\AgentException;
 use App\Filament\Actions\ConfirmsPassword;
@@ -33,13 +34,13 @@ class PanelRestoreBanner extends Component implements HasActions, HasSchemas
 
     public function undoAction(): Action
     {
-        return ConfirmsPassword::apply(
+        return AgentHealth::guard(ConfirmsPassword::apply(
             Action::make('undo')
                 ->label(__('zimam.backups.panel_restore.banner.undo'))
                 ->link()
                 ->color('danger')
                 ->modalHeading(__('zimam.backups.panel_restore.banner.undo_heading'))
-                ->modalDescription(__('zimam.backups.panel_restore.banner.undo_description'))
+                ->modalDescription(__('zimam.backups.panel_restore.banner.undo_description'.((app(PanelSettings::class)->panelRestore()['undo'] ?? false) ? '_undone' : '')))
                 ->modalSubmitActionLabel(__('zimam.backups.panel_restore.banner.undo'))
                 ->action(function (): void {
                     try {
@@ -53,7 +54,7 @@ class PanelRestoreBanner extends Component implements HasActions, HasSchemas
                     }
                     $this->redirect(PanelRestoring::getUrl(['job' => $job->id]));
                 }),
-        );
+        ));
     }
 
     public function render(): View
