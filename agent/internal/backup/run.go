@@ -122,12 +122,12 @@ func runParts(ctx context.Context, d sysexec.Deps, env RunEnv, plan contract.Bac
 	// and would hold the run to its 6-hour limit, so every database is asked
 	// first. An event made after this check can still do it.
 	for _, db := range plan.Databases {
-		n, err := mysql.UndumpableEventCount(ctx, d, db)
+		n, cerr := mysql.UndumpableEventCount(ctx, d, db)
 		switch {
-		case mysql.IsDown(err):
+		case mysql.IsDown(cerr):
 			return false, conflict("MySQL isn't running. Start it and try again.")
-		case err != nil:
-			return false, err
+		case cerr != nil:
+			return false, cerr
 		case n > 0:
 			return false, conflict("the database %s has %d event(s) whose code, name or comment has ;;, which mysqldump never finishes dumping: change or drop the event, then run the backup again", db, n)
 		}

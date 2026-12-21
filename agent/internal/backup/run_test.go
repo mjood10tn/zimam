@@ -189,9 +189,8 @@ func TestRunRefusesAnEventMysqldumpCantDump(t *testing.T) {
 	}
 }
 
-// MySQL that isn't running fails the run before any upload; a plan with no
-// database never asks it.
-func TestRunChecksEventsOnlyWithDatabases(t *testing.T) {
+// MySQL that isn't running fails the run before any upload.
+func TestRunWithMySQLDownIsConflict(t *testing.T) {
 	down := rootSQL("")
 	down.Result = sysexec.Result{ExitCode: 1, Stderr: []byte("ERROR 2002 (HY000): Can't connect to local MySQL server through socket")}
 	e, re := runEnv(t, dumpScript(goodDump, 0), down)
@@ -203,8 +202,11 @@ func TestRunChecksEventsOnlyWithDatabases(t *testing.T) {
 	if len(dumps(e)) != 0 || len(rcats(e)) != 0 {
 		t.Errorf("dumped or uploaded %q with MySQL down", rcats(e))
 	}
+}
 
-	e, re = runEnv(t, dumpScript(goodDump, 0), down)
+// A plan without databases never asks MySQL about events.
+func TestRunWithoutDatabasesChecksNoEvents(t *testing.T) {
+	e, re := runEnv(t, dumpScript(goodDump, 0))
 	plan := nightlyPlan()
 	plan.Databases = nil
 	if err := savePlans(e.d.Paths, []contract.BackupPlanParams{*plan}); err != nil {
@@ -213,10 +215,8 @@ func TestRunChecksEventsOnlyWithDatabases(t *testing.T) {
 	if _, err := RunPlan(context.Background(), e.d, re, "nightly", contract.TriggerTimer); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range e.fake.Calls() {
-		if c.Path == "/usr/bin/mysql" {
-			t.Errorf("a plan without databases ran %q", c.Stdin)
-		}
+	if got := mysqlCalls(e); len(got) != 0 {
+		t.Errorf("a plan without databases ran %q", got[0].Stdin)
 	}
 }
 
