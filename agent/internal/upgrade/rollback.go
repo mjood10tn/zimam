@@ -19,7 +19,7 @@ import (
 // floor stays: this is the one way below it. A failure after the swap puts
 // the newer release back.
 func Rollback(ctx context.Context, d Deps) (contract.UpgradeResult, error) {
-	unlock, err := sysexec.Lock(ctx, d.Paths.UpgradeLock())
+	unlock, err := d.locked(ctx)
 	if err != nil {
 		return contract.UpgradeResult{}, err
 	}

@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/mjood10tn/zimam/agent/contract"
-	"github.com/mjood10tn/zimam/agent/internal/jobs"
 	"github.com/mjood10tn/zimam/agent/internal/paths"
 	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
@@ -23,7 +22,8 @@ func TestPanelRestoreHasAHandlerAndAPrecheck(t *testing.T) {
 }
 
 // Neither an upgrade nor a rollback starts while a panel restore's record
-// says pending (v0.9.0 D9).
+// says pending (v0.9.0 D9). The job checks again under the upgrade lock:
+// see upgrade's TestPrecheckRunsUnderTheLock.
 func TestUpgradeRefusedWhilePanelRestorePending(t *testing.T) {
 	p := paths.Paths{Root: t.TempDir()}
 	if err := os.MkdirAll(filepath.Dir(p.PanelRestoreRecord()), 0o700); err != nil {
@@ -37,9 +37,6 @@ func TestUpgradeRefusedWhilePanelRestorePending(t *testing.T) {
 		var ae *contract.AgentError
 		if err := pre[name](context.Background(), nil); !errors.As(err, &ae) || ae.Code != contract.ErrConflict {
 			t.Errorf("%s precheck = %v", name, err)
-		}
-		if _, err := JobHandlers()[name](context.Background(), &jobs.Context{Paths: p}, &contract.ZimamUpgradeParams{}); !errors.As(err, &ae) {
-			t.Errorf("%s job = %v", name, err)
 		}
 	}
 }

@@ -16,32 +16,29 @@ import (
 // replacing its file and restarting the agent's service doesn't stop it.
 func init() {
 	// Neither swaps the panel while a panel restore's record says pending
-	// (v0.9.0 D9): recovery puts the database from before back first.
+	// (v0.9.0 D9): recovery puts the database from before back first. The
+	// precheck refuses early; Deps.Precheck checks again under the lock.
 	for _, name := range []string{"zimam.upgrade", "zimam.rollback"} {
 		jobPrechecks[name] = func(d sysexec.Deps) jobs.Precheck {
 			return func(context.Context, contract.Params) error { return backup.CheckPanelRestoreFinished(d.Paths) }
 		}
 	}
 	jobHandlers["zimam.upgrade"] = func(ctx context.Context, j *jobs.Context, p contract.Params) (any, error) {
-		if err := backup.CheckPanelRestoreFinished(j.Paths); err != nil {
-			return nil, err
-		}
 		d, err := upgrade.SystemDeps(j.Deps(), j.Helper)
 		if err != nil {
 			return nil, err
 		}
+		d.Precheck = func() error { return backup.CheckPanelRestoreFinished(j.Paths) }
 		return upgrade.Run(ctx, d, p.(*contract.ZimamUpgradeParams).Version)
 	}
 	// zimam.rollback (R07-D9): one step back, to what the last upgrade
 	// replaced.
 	jobHandlers["zimam.rollback"] = func(ctx context.Context, j *jobs.Context, _ contract.Params) (any, error) {
-		if err := backup.CheckPanelRestoreFinished(j.Paths); err != nil {
-			return nil, err
-		}
 		d, err := upgrade.SystemDeps(j.Deps(), j.Helper)
 		if err != nil {
 			return nil, err
 		}
+		d.Precheck = func() error { return backup.CheckPanelRestoreFinished(j.Paths) }
 		return upgrade.Rollback(ctx, d)
 	}
 	// zimam.refresh_updates (R07-D6): download the signed channel now.
