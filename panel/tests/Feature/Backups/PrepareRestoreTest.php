@@ -61,8 +61,8 @@ final class PrepareRestoreTest extends TestCase
         $this->assertSame([str_repeat('b', 64)], $this->fromCopy($path, 'SELECT token_hash FROM setup_tokens'));
     }
 
-    /** A kept file holds the restore that kept it as running; it did not get lost. */
-    public function testPrepareLeavesAPanelRestoreRowRunning(): void
+    /** A restore still running when the backup was taken is lost like any other job; an undo settles it in after-restore. */
+    public function testPrepareFailsAPanelRestoreRowAsLost(): void
     {
         $this->seedPanel();
         AgentJob::create(['command' => 'panel.restore', 'subject' => 'panel', 'status' => AgentJob::RUNNING, 'params' => []]);
@@ -71,7 +71,7 @@ final class PrepareRestoreTest extends TestCase
 
         $this->artisan('zimam:prepare-restore', ['path' => $path])->assertSuccessful();
 
-        $this->assertSame(['running', 'failed'], $this->fromCopy($path, 'SELECT status FROM agent_jobs ORDER BY id'));
+        $this->assertSame(['failed', 'failed'], $this->fromCopy($path, 'SELECT status FROM agent_jobs ORDER BY id'));
     }
 
     public function testPrepareMigratesAnOlderCopy(): void

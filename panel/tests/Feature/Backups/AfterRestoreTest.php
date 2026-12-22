@@ -279,11 +279,21 @@ final class AfterRestoreTest extends BackupsTestCase
     /** The row of the restore being undone is still running in the file the undo puts back. */
     public function testUndoFinishesTheEarlierRestoresRow(): void
     {
-        AgentJob::forceCreate(['agent_job_id' => '01JBX7Q3A1B2C3D4E5F6G7H8JA', 'command' => 'panel.restore', 'subject' => 'panel', 'status' => AgentJob::RUNNING, 'params' => []]);
+        AgentJob::forceCreate(['agent_job_id' => '01JBX7Q3A1B2C3D4E5F6G7H8JA', 'command' => 'panel.restore', 'subject' => 'panel', 'status' => AgentJob::FAILED, 'error_message' => __('zimam.panel_restore.lost_job'), 'params' => []]);
 
         $this->afterRestore(backup: null)->assertSuccessful();
 
         $this->assertSame(AgentJob::SUCCEEDED, AgentJob::where('agent_job_id', '01JBX7Q3A1B2C3D4E5F6G7H8JA')->value('status'));
+    }
+
+    /** A normal restore keeps the lost row as failed: only an undo knows the row is the restore it undoes. */
+    public function testRestoreLeavesALostPanelRestoreRowFailed(): void
+    {
+        AgentJob::forceCreate(['agent_job_id' => '01JBX7Q3A1B2C3D4E5F6G7H8JA', 'command' => 'panel.restore', 'subject' => 'panel', 'status' => AgentJob::FAILED, 'error_message' => __('zimam.panel_restore.lost_job'), 'params' => []]);
+
+        $this->afterRestore()->assertSuccessful();
+
+        $this->assertSame(AgentJob::FAILED, AgentJob::where('agent_job_id', '01JBX7Q3A1B2C3D4E5F6G7H8JA')->value('status'));
     }
 
     public function testUndoRecordsNoBackup(): void

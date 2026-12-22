@@ -77,9 +77,13 @@ final class AfterRestore extends Command
         }
 
         $now = now()->utc();
-        // An undo's file is the one the restore it undoes began in: that restore's own row is still running there.
-        AgentJob::where('command', PanelRestore::NAME)->where('agent_job_id', '!=', $job)->whereNotIn('status', AgentJob::FINISHED)
-            ->update(['status' => AgentJob::SUCCEEDED, 'finished_at' => $now]);
+        // An undo's file is the one the restore it undoes began in, so that restore's own row
+        // is there as running, and prepare-restore has failed it as lost. It did finish.
+        if ($backup === '') {
+            AgentJob::where('command', PanelRestore::NAME)->where('agent_job_id', '!=', $job)
+                ->where(fn ($q) => $q->whereNotIn('status', AgentJob::FINISHED)->orWhere('error_message', __('zimam.panel_restore.lost_job')))
+                ->update(['status' => AgentJob::SUCCEEDED, 'error_message' => null, 'finished_at' => $now]);
+        }
         AgentJob::updateOrCreate(['agent_job_id' => $job], [
             'command' => PanelRestore::NAME,
             'subject' => PanelRestore::SUBJECT,
