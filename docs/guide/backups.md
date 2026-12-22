@@ -140,7 +140,7 @@ A run whose plan included the panel's database has a `panel` part. On **Backups*
 3. A progress page follows the job's log. When the swap is done it shows **The panel is restarting…** and opens the login page as soon as the panel answers.
 4. Log in with the password and the two-factor code you had **at the time of the backup**. Every session ends, yours too. If you no longer have that password or device, see [Recovery](recovery.md#get-a-new-setup-link).
 
-**What comes back, and what doesn't.** The panel's own data goes back to how it was: settings, notification channels, deploy history, your account, password and 2FA. The server is not touched. Sites, databases, PHP versions, services and backup runs stay as they are on the server now, and the panel takes them from the server, so a site made after the backup is there and a site deleted since is gone. The panel's job queue, cache and sessions start empty.
+**What comes back, and what doesn't.** The panel's own data goes back to how it was: settings, notification channels, deploy history, your account, password and 2FA. The server is not touched. Sites, databases, PHP versions, services, backup destinations, backup plans and backup runs stay as they are on the server now, and the panel takes them from the server, so a site or plan made after the backup is there and one deleted since is gone. A plan's sites and databases are the server's too. The panel never held a destination's access keys or encryption keys: they stay on the server, so a destination taken from the server works as it is, and **Show keys again** still shows its keys. The panel's job queue, cache and sessions start empty.
 
 **The banner.** After a restore, the panel shows a banner that names the backup and lists what it took from the server. You can't dismiss it. It stays until the next restore. Expect lines like these:
 
@@ -149,6 +149,7 @@ A run whose plan included the panel's database has a `panel` part. On **Backups*
 - A worker or cron job that wasn't added because its command couldn't be read from the server. Add it again.
 - A password-protected site whose users stay on the server. Add them again on its **Security** tab before you change its settings.
 - A PHP version or a service that was added or removed to match the server, and how many backup runs were taken from the server.
+- A backup destination or plan added from the server, removed because it isn't on the server any more, or updated to match the server.
 
 **Undo.** The banner has **Undo restore**. Zimam keeps the panel's database from just before the restore as `before-<time>.sqlite` in the panel's restore folder (see [Paths](../reference/paths.md)). **Undo restore** asks for your password and puts that database back, with the same offline minute and the same reconcile with the server. Log in with the password and 2FA that were in use just before the restore. After an undo the banner offers **Undo restore** again, and pressing it goes forward to the database you restored. Only one database is kept, so an undo works until the next restore, which replaces the kept database.
 

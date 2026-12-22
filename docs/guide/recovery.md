@@ -155,12 +155,16 @@ While `/var/lib/zimam/panel-restore.json` says `"outcome": "pending"`, a restore
 1. Read the record: `sudo cat /var/lib/zimam/panel-restore.json`. `kept` is the database from before the restore, `source` the one it was putting in place, and `aside` the databases moved aside.
 2. See which files exist: `sudo ls -l /home/zimam/panel/shared/database.sqlite* /home/zimam/panel/shared/restore/`. The live database is `database.sqlite`. The others are in `restore/`. Choose the file that must go live.
 3. Edit the record and set `"outcome": "failed"`. Do this before you touch any file: the agent moves files only for a pending record, when it starts and in maintenance, so it then leaves them to you. Also stop maintenance until you are done: `sudo systemctl stop zimam-maintenance.timer`.
-4. Stop the panel's queue and scheduler, and take the panel down. The PHP version is the `panel_php` value in `/etc/zimam/agent.json`:
+4. Stop the panel's queue and scheduler, take the panel down, and let the requests still running finish. The PHP version is the `panel_php` value in `/etc/zimam/agent.json`:
 
    ```bash
    sudo systemctl stop zimam-panel-scheduler.timer zimam-panel-scheduler.service zimam-panel-queue.service
    cd / && sudo -u zimam /usr/bin/php<panel_php> /home/zimam/panel/current/artisan down
+   sudo systemctl reload php<panel_php>-fpm
+   sleep 15
    ```
+
+   The reload gives each request that is still running up to 10 seconds, then stops it. A request still running when you move the database could write into the old file and delete the new one's `-wal` file.
 
 5. Move the live database aside, with its `-wal` and `-shm` files, under a new name in `restore/`. This step is required: never move a file onto `database.sqlite`, and never leave its `-wal` or `-shm` behind, because SQLite would apply them to the new file and damage it. `mv -n` refuses to replace a file:
 
