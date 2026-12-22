@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Actions\ReconcileBackupPlans;
 use App\Actions\ReconcileSites;
 use App\Actions\SyncBackupList;
 use App\Actions\SyncBackupRuns;
@@ -97,8 +98,9 @@ final class AfterRestore extends Command
     }
 
     /**
-     * The existing syncs in D10's order, with what each changed. Backup
-     * runs come before the backup lists, as SyncBackupList needs.
+     * The existing syncs in D10's order, with what each changed. The backup
+     * destinations and plans come before the backup runs, and the runs
+     * before the backup lists, since each keys on what comes before it.
      *
      * @return list<string>
      */
@@ -112,6 +114,10 @@ final class AfterRestore extends Command
         $this->attempt('PHP versions', fn () => app(SyncPhpVersions::class)->run());
         $this->attempt('MySQL', fn () => app(SyncMysql::class)->run());
         $this->attempt('Valkey', fn () => app(SyncValkey::class)->run());
+        $backups = [];
+        $this->attempt('backup destinations and plans', function () use (&$backups): void {
+            $backups = app(ReconcileBackupPlans::class)->run();
+        });
         $this->attempt('backup runs', fn () => app(SyncBackupRuns::class)->run(quiet: true));
         foreach (BackupPlan::whereIn('status', [BackupPlan::ACTIVE, BackupPlan::FAILED])->orderBy('id')->get() as $plan) {
             $this->attempt("backup plan {$plan->key}", fn () => app(SyncBackupList::class)->run($plan));
@@ -131,6 +137,7 @@ final class AfterRestore extends Command
                 $changes[] = __('zimam.panel_restore.change.service_'.($was ? 'removed' : 'added'), ['service' => __("zimam.server.{$name}")]);
             }
         }
+        array_push($changes, ...$backups);
         if (($added = count(array_diff($runs(), $runsBefore))) > 0) {
             $changes[] = __('zimam.panel_restore.change.backup_runs', ['count' => $added]);
         }

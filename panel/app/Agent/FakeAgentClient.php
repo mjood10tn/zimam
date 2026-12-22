@@ -108,7 +108,7 @@ final class FakeAgentClient implements AgentClient
     /** How many deploys took the branch's head: each gets its own commit. */
     private int $heads = 0;
 
-    /** @var array<string, array{type: string, password: string, salt: string, fingerprint: ?string, server?: ?string}> each backup destination, as succeeded backup.destination jobs left it */
+    /** @var array<string, array{type: string, password: string, salt: string, fingerprint: ?string, server?: ?string, settings: array<string, mixed>}> each backup destination, its settings without the S3 credentials or the fingerprint, as succeeded backup.destination jobs left it */
     private array $destinations = [];
 
     /** @var array<string, array<string, mixed>> each backup plan's params, as succeeded backup.plan jobs left them */
@@ -355,10 +355,19 @@ final class FakeAgentClient implements AgentClient
         return array_keys($this->databases);
     }
 
-    /** Puts a backup destination on the fake's server, as a succeeded backup.destination would. */
-    public function backupDestination(string $id, string $type = 's3', ?string $password = null, ?string $salt = null): static
+    /**
+     * Puts a backup destination on the fake's server, as a succeeded
+     * backup.destination would; $settings are its s3 or sftp fields without
+     * credentials.
+     *
+     * @param  array<string, mixed>|null  $settings
+     */
+    public function backupDestination(string $id, string $type = 's3', ?string $password = null, ?string $salt = null, ?array $settings = null): static
     {
-        $this->destinations[$id] = ['type' => $type, 'password' => $password ?? str_repeat('p', 43), 'salt' => $salt ?? str_repeat('s', 43), 'fingerprint' => null];
+        $this->destinations[$id] = ['type' => $type, 'password' => $password ?? str_repeat('p', 43), 'salt' => $salt ?? str_repeat('s', 43), 'fingerprint' => null,
+            'settings' => $settings ?? ($type === 's3'
+                ? ['endpoint' => 'https://s3.example.com', 'region' => 'us-east-1', 'bucket' => 'zimam-backups', 'prefix' => 'one']
+                : ['host' => 'backup.example.com', 'port' => 22, 'user' => 'zimam'])];
 
         return $this;
     }
@@ -611,6 +620,7 @@ final class FakeAgentClient implements AgentClient
             $command->name() === 'site.workers.status' => $this->siteWorkersStatus($command->params()['name']),
             $command->name() === 'backup.destination.keys' => $this->backupKeys($command->params()['id']),
             $command->name() === 'backup.list' => $this->backupList($command->params()['plan']),
+            $command->name() === 'backup.plans' => $this->backupPlansList(),
             $command->name() === 'firewall.status' => $this->firewall,
             $command->name() === 'fail2ban.status' => $this->fail2ban,
             $command->name() === 'ssh.status' => $this->sshStatus(),
@@ -1100,8 +1110,29 @@ final class FakeAgentClient implements AgentClient
         $given = ($sftp['host_key_fingerprint'] ?? '') ?: null;
         $keeps = $old !== null && $server !== null && ($old['server'] ?? null) === $server && ($given === null || $given === $old['fingerprint']);
 
-        return $this->destinations[$params['id']] = ['fingerprint' => $keeps ? $old['fingerprint'] : $given, 'server' => $server]
+        $settings = array_diff_key($params[$params['type']] ?? [], array_flip(['access_key_id', 'secret_access_key', 'host_key_fingerprint']));
+
+        return $this->destinations[$params['id']] = ['fingerprint' => $keeps ? $old['fingerprint'] : $given, 'server' => $server, 'settings' => $settings]
             + ($old ?? ['type' => $params['type'], 'password' => $params['encryption_password'], 'salt' => $params['encryption_salt']]);
+    }
+
+    /**
+     * backup.plans' data: the destinations without their secrets, an SFTP
+     * one with its fingerprint and public key, and the plans.
+     *
+     * @return array{destinations: list<array<string, mixed>>, plans: list<array<string, mixed>>}
+     */
+    private function backupPlansList(): array
+    {
+        $destinations = [];
+        foreach ($this->destinations as $id => $d) {
+            $id = (string) $id;
+            $destinations[] = ['id' => $id, 'type' => $d['type']] + ($d['type'] === 's3'
+                ? ['s3' => $d['settings']]
+                : ['sftp' => $d['settings'] + array_filter(['host_key_fingerprint' => $d['fingerprint']]), 'public_key' => self::deployKey('backup/'.$id)['public_key'].' zimam-backup-'.$id]);
+        }
+
+        return ['destinations' => $destinations, 'plans' => array_values($this->plans)];
     }
 
     /** @return array{id: string, encryption_password: string, encryption_salt: string} backup.destination.keys' data */

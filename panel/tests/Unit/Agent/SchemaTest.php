@@ -12,6 +12,7 @@ use App\Agent\Commands\BackupDestinationTest;
 use App\Agent\Commands\BackupList;
 use App\Agent\Commands\BackupPlan;
 use App\Agent\Commands\BackupPlanDelete;
+use App\Agent\Commands\BackupPlans;
 use App\Agent\Commands\BackupRestore;
 use App\Agent\Commands\BackupRun;
 use App\Agent\Commands\BackupRuns;
@@ -134,6 +135,7 @@ final class SchemaTest extends TestCase
             new SiteSecurity('shop', forceHttps: true, hstsMaxAge: 31536000, hstsIncludeSubdomains: true, ipAllow: ['192.0.2.0/24'], ipDeny: ['2001:db8::1'], passwordProtection: true, users: [['username' => 'alice', 'password_hash' => '$2y$12$Mda0LhSrcwEX8fAIrkvr/eP5OR7zhBWHVUNmE9n4xm8B76JOYiAI.']]),
             new SiteDestroy('shop'),
             new SiteList,
+            new BackupPlans,
             new PanelRestore('nightly', '20261123T020000Z'),
             new MysqlInstall,
             new DbList,
@@ -311,6 +313,16 @@ final class SchemaTest extends TestCase
             $final = $fake->follow($fake->submit($command)->id, 0, function (): void {});
             $this->assertResult($command->name(), $final->result, "fake {$command->name()} result");
         }
+    }
+
+    /** backup.plans from the fake, with an S3 and an SFTP destination and a plan (v0.9.0, D10). */
+    public function testBackupPlansMatchesSchema(): void
+    {
+        $fake = (new FakeAgentClient)->backupDestination('offsite')->backupDestination('box', 'sftp')
+            ->backupPlan('nightly', ['destination' => 'box', 'sites' => ['shop'], 'panel' => true]);
+        $plans = $fake->call(new BackupPlans)->data;
+        $this->assertResult('backup.plans', $plans, 'fake backup.plans');
+        $this->assertSame(['offsite', 'box'], array_column($plans['destinations'], 'id'));
     }
 
     /**

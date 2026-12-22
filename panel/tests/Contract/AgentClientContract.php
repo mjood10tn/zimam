@@ -5,6 +5,7 @@ namespace Tests\Contract;
 use App\Agent\AgentClient;
 use App\Agent\AgentJobStatus;
 use App\Agent\Commands\AgentVersion;
+use App\Agent\Commands\BackupPlans;
 use App\Agent\Commands\E2eSleep;
 use App\Agent\Commands\JobCancel;
 use App\Agent\Commands\SiteCron;
@@ -78,6 +79,19 @@ abstract class AgentClientContract extends TestCase
             }
             $this->assertIsBool($site['https']);
             $this->assertIsArray($site['security']);
+        }
+    }
+
+    /** What the reconcile after a panel restore reads of the backups (v0.9.0, D10): lists never null, no secret. */
+    public function testBackupPlansShape(): void
+    {
+        $data = $this->client->call(new BackupPlans)->data;
+        $this->assertIsList($data['destinations']);
+        $this->assertIsList($data['plans']);
+        foreach ($data['destinations'] as $destination) {
+            $this->assertIsString($destination['id']);
+            $this->assertArrayNotHasKey('access_key_id', $destination['s3'] ?? []);
+            $this->assertArrayNotHasKey('encryption_password', $destination);
         }
     }
 

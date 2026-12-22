@@ -1942,6 +1942,12 @@ return [
             'service_added' => ':service installed on the server',
             'service_removed' => ':service removed: it isn’t on the server',
             'backup_runs' => 'Backup runs taken from the server: :count',
+            'backup_destination_added' => 'Backup destination :destination added from the server. Its keys stay on the server: “Show keys again” reads them from there.',
+            'backup_destination_removed' => 'Backup destination :destination removed: it isn’t on the server',
+            'backup_destination_updated' => 'Backup destination :destination updated from the server',
+            'backup_plan_added' => 'Backup plan :plan added from the server',
+            'backup_plan_removed' => 'Backup plan :plan removed: it isn’t on the server',
+            'backup_plan_updated' => 'Backup plan :plan updated from the server',
         ],
     ],
 ];

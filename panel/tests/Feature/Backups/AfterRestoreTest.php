@@ -5,6 +5,8 @@ namespace Tests\Feature\Backups;
 use App\Actions\SyncPhpVersions;
 use App\Agent\Exceptions\AgentException;
 use App\Models\AgentJob;
+use App\Models\BackupDestination;
+use App\Models\BackupPlan;
 use App\Models\BackupRun;
 use App\Models\Certificate;
 use App\Models\Database;
@@ -195,7 +197,7 @@ final class AfterRestoreTest extends BackupsTestCase
         $this->afterRestore()->assertSuccessful();
 
         $read = array_column(array_filter($this->agent->calls(), fn (array $c): bool => $c['method'] === 'call'), 'command');
-        $this->assertSame(['site.list', 'system.status', 'system.status', 'db.list', 'system.status', 'backup.runs', 'backup.list'], $read);
+        $this->assertSame(['site.list', 'system.status', 'system.status', 'db.list', 'system.status', 'backup.plans', 'backup.runs', 'backup.list'], $read);
         // The panel had no PHP rows, MySQL or Valkey: the server has them.
         $this->assertSame([
             __('zimam.panel_restore.change.php_added', ['version' => '8.5']),
@@ -205,6 +207,59 @@ final class AfterRestoreTest extends BackupsTestCase
         ], $this->changes());
         $this->assertNotNull(BackupRun::sole()->notified_at);
         $this->assertSame(0, NotificationState::count());
+    }
+
+    /**
+     * Destinations and plans follow the server (D10): one made after the
+     * backup is added, one deleted since is removed, and a plan's settings,
+     * sites and databases are the server's. No job goes to the agent.
+     */
+    public function testBackupDestinationsAndPlansFollowTheServer(): void
+    {
+        $this->agent->installMysql()->database('shop', 's_shop_main')->siteOnServer('shop', ['domain' => 'shop.example.com']);
+        $kept = $this->destination('offsite');
+        $this->plan($kept, 'nightly');
+        // Deleted on the server after the backup: only the restored rows have them.
+        $gone = BackupDestination::create(['key' => 'old', 'type' => BackupDestination::S3, 'settings' => self::S3, 'status' => BackupDestination::ACTIVE]);
+        BackupPlan::create(['key' => 'weekly', 'backup_destination_id' => $gone->id, 'schedule' => 'hourly', 'retention' => ['keep_last' => 1], 'status' => BackupPlan::ACTIVE]);
+        // Made on the server after the backup, and an edit of nightly.
+        $this->agent->backupDestination('box', BackupDestination::SFTP)
+            ->backupPlan('hourly', ['destination' => 'box', 'sites' => ['shop'], 'databases' => ['s_shop_main'], 'panel' => true, 'schedule' => 'hourly', 'retention' => ['keep_last' => 24, 'keep_daily' => 7]])
+            ->backupPlan('nightly', ['destination' => 'offsite', 'sites' => ['shop'], 'schedule' => 'daily 03:00', 'retention' => ['keep_last' => 7]]);
+
+        $this->afterRestore()->assertSuccessful();
+
+        $this->assertSame(['box', 'offsite'], BackupDestination::orderBy('key')->pluck('key')->all());
+        $box = BackupDestination::where('key', 'box')->sole();
+        $this->assertSame([BackupDestination::SFTP, ['host' => 'backup.example.com', 'port' => 22, 'user' => 'zimam'], BackupDestination::ACTIVE], [$box->type, $box->settings, $box->status]);
+        $this->assertStringStartsWith('ssh-ed25519 ', $box->public_key);
+        $this->assertSame(['hourly', 'nightly'], BackupPlan::orderBy('key')->pluck('key')->all());
+        $hourly = BackupPlan::where('key', 'hourly')->sole();
+        $this->assertSame(['box', 'hourly', ['keep_last' => 24, 'keep_daily' => 7, 'keep_weekly' => 0, 'keep_monthly' => 0], true, BackupPlan::ACTIVE, ['shop'], ['s_shop_main']], [
+            $hourly->destination->key, $hourly->schedule, $hourly->retention, $hourly->include_panel, $hourly->status,
+            $hourly->sites()->pluck('name')->all(), $hourly->databases()->pluck('name')->all(),
+        ]);
+        $nightly = BackupPlan::where('key', 'nightly')->sole();
+        $this->assertSame(['daily 03:00', ['shop']], [$nightly->schedule, $nightly->sites()->pluck('name')->all()]);
+        $this->assertSame([
+            __('zimam.panel_restore.change.backup_plan_removed', ['plan' => 'weekly']),
+            __('zimam.panel_restore.change.backup_destination_added', ['destination' => 'box']),
+            __('zimam.panel_restore.change.backup_plan_updated', ['plan' => 'nightly']),
+            __('zimam.panel_restore.change.backup_plan_added', ['plan' => 'hourly']),
+            __('zimam.panel_restore.change.backup_destination_removed', ['destination' => 'old']),
+        ], array_values(array_filter($this->changes(), fn (string $c): bool => str_contains($c, 'Backup '))));
+        $this->assertNothingSubmitted();
+    }
+
+    /** A backup list the agent can't give leaves the rows as restored; the restore still goes on. */
+    public function testUnreadableBackupPlansAreLeftAsRestored(): void
+    {
+        $this->plan($this->destination());
+        $this->agent->respond('backup.plans', new AgentException('reading plans.json: permission denied'));
+
+        $this->afterRestore()->assertSuccessful();
+
+        $this->assertSame([1, 1], [BackupDestination::count(), BackupPlan::count()]);
     }
 
     public function testNoChangesStillRecordsRestore(): void

@@ -14,12 +14,13 @@ abstract class BackupsTestCase extends DatabasesTestCase
     /** A destination on the fake's server and in the panel, as a saved one is. */
     protected function destination(string $key = 'offsite', string $type = BackupDestination::S3): BackupDestination
     {
-        $this->agent->backupDestination($key, $type);
+        $settings = $type === BackupDestination::S3 ? self::S3 : ['host' => 'backup.example.com', 'port' => 22, 'user' => 'zimam', 'path' => ''];
+        $this->agent->backupDestination($key, $type, settings: array_filter($settings, fn ($v): bool => $v !== ''));
 
         return BackupDestination::create([
             'key' => $key,
             'type' => $type,
-            'settings' => $type === BackupDestination::S3 ? self::S3 : ['host' => 'backup.example.com', 'port' => 22, 'user' => 'zimam', 'path' => ''],
+            'settings' => $settings,
             'status' => BackupDestination::ACTIVE,
         ]);
     }
