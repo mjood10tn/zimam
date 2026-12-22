@@ -419,6 +419,7 @@ return [
             'too_many' => 'A site can have at most :max extra domains.',
         ],
         'submitted' => 'Updating the domains of :name',
+        'submitted_body' => 'The job runs in the background. Follow it under Jobs.',
         'refused' => 'The domains weren’t changed.',
         'cancelled' => 'Changing the domains was cancelled before it finished. The previous domains still apply.',
     ],

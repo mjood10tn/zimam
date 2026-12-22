@@ -2,8 +2,10 @@
 
 namespace App\Console\Commands;
 
+use App\Agent\Commands\PanelRestore;
 use App\Models\AgentJob;
 use App\Models\SetupToken;
+use App\Support\FirstLine;
 use App\Support\RestoreConnection;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Artisan;
@@ -54,7 +56,7 @@ final class PrepareRestore extends Command
             }
             $this->clean($db);
         } catch (Throwable $e) {
-            $this->line(trim(strtok($e->getMessage(), "\n")));
+            $this->line(FirstLine::of($e));
 
             return self::FAILURE;
         } finally {
@@ -76,8 +78,11 @@ final class PrepareRestore extends Command
                 }
             }
             // A job that was waiting for the agent never was sent, and now never will be.
+            // A panel.restore row is the exception: on the file an undo keeps, it is the
+            // restore that put it there, which afterRestore marks itself.
             $connection->table((new AgentJob)->getTable())
                 ->whereIn('status', [AgentJob::WAITING, AgentJob::QUEUED, AgentJob::RUNNING])
+                ->where('command', '!=', PanelRestore::NAME)
                 ->update([
                     'status' => AgentJob::FAILED,
                     'error_message' => __('zimam.panel_restore.lost_job'),

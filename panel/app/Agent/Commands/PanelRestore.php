@@ -12,6 +12,11 @@ use App\Agent\AgentCommandKind;
  */
 final class PanelRestore extends AgentCommand
 {
+    public const NAME = 'panel.restore';
+
+    /** The job's subject: a restore runs alone, against the whole panel. */
+    public const SUBJECT = 'panel';
+
     public function __construct(
         public readonly ?string $plan = null,
         public readonly ?string $backup = null,
@@ -26,7 +31,7 @@ final class PanelRestore extends AgentCommand
 
     public function name(): string
     {
-        return 'panel.restore';
+        return self::NAME;
     }
 
     public function kind(): AgentCommandKind

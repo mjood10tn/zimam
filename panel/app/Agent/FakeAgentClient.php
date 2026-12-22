@@ -5,6 +5,7 @@ namespace App\Agent;
 use App\Agent\Commands\JobCancel;
 use App\Agent\Commands\JobFollow;
 use App\Agent\Commands\JobStatus;
+use App\Agent\Commands\PanelRestore;
 use App\Agent\Commands\ZimamAutoPatch;
 use App\Agent\Commands\ZimamUpgrade;
 use App\Agent\Exceptions\AgentBusy;
@@ -15,6 +16,7 @@ use App\Agent\Exceptions\AgentNotFound;
 use App\Agent\Exceptions\AgentUnknownCommand;
 use App\Agent\Exceptions\AgentValidationFailed;
 use App\Models\SecurityFinding;
+use App\Models\Site;
 use App\Models\SiteBasicAuthUser;
 use App\Models\SiteRepository;
 use App\Models\SiteWorker;
@@ -652,10 +654,10 @@ final class FakeAgentClient implements AgentClient
         $subject = self::subject($command);
         $unfinished = array_filter($this->jobs, fn (array $job): bool => ! in_array($job['status'], AgentJobStatus::FINISHED, true));
         // A panel restore runs alone (D9 step 1), as the agent's panelAlone has it.
-        if (in_array('panel', array_column($unfinished, 'subject'), true)) {
+        if (in_array(PanelRestore::SUBJECT, array_column($unfinished, 'subject'), true)) {
             throw new AgentBusy('The panel’s database is being restored');
         }
-        if ($subject === 'panel' && $unfinished !== []) {
+        if ($subject === PanelRestore::SUBJECT && $unfinished !== []) {
             $first = reset($unfinished);
             throw new AgentBusy("Wait for {$first['command']} on {$first['subject']} to finish");
         }
@@ -793,7 +795,7 @@ final class FakeAgentClient implements AgentClient
             'backup.plan.delete' => ['id' => $params['plan']],
             'backup.run' => ['plan' => $params['plan'], 'backup' => CarbonImmutable::now('UTC')->format('Ymd\THis\Z'), 'parts' => $this->backupParts($this->plans[$params['plan']])],
             'backup.restore' => $this->restoreResult($params),
-            'panel.restore' => (isset($params['backup']) ? ['backup' => $params['backup']] : []) + ['kept' => 'before-'.CarbonImmutable::now('UTC')->format('Ymd\THis\Z').'.sqlite'],
+            PanelRestore::NAME => (isset($params['backup']) ? ['backup' => $params['backup']] : []) + ['kept' => 'before-'.CarbonImmutable::now('UTC')->format('Ymd\THis\Z').'.sqlite'],
             // Guarded changes (R06-D1, OQ2): 120 s for the firewall, 300 s for SSH.
             'firewall.rules' => $this->beginChange('firewall.rules', 120),
             'ssh.settings' => $this->beginChange('ssh.settings', 300),
@@ -1747,7 +1749,7 @@ final class FakeAgentClient implements AgentClient
         sort($sorted, SORT_STRING);
         $error = match (true) {
             ! preg_match(self::SITE_NAME, $name) => ['name' => 'must be 2–24 lowercase letters, digits or hyphens, start with a letter and not end with a hyphen'],
-            count($aliases) > 20 => ['aliases' => 'must have at most 20 names'],
+            count($aliases) > Site::MAX_ALIASES => ['aliases' => 'must have at most '.Site::MAX_ALIASES.' names'],
             array_filter($aliases, fn (string $a): bool => strlen($a) > 253 || ! preg_match(self::DOMAIN, $a)) !== [] => ['aliases' => 'must be lowercase ASCII labels of letters, digits and inner hyphens'],
             $aliases !== $sorted => ['aliases' => 'must be sorted, without repeats'],
             $main !== null && in_array($main, $aliases, true) => ['aliases' => 'must not repeat the main domain'],
@@ -1765,7 +1767,7 @@ final class FakeAgentClient implements AgentClient
         return match (true) {
             $command->name() === 'e2e.sleep' => 'e2e:'.$params['subject'],
             $command->name() === 'security.check' => isset($params['name']) ? 'site:'.$params['name'] : 'server',
-            $command->name() === 'panel.restore' => 'panel',
+            $command->name() === PanelRestore::NAME => PanelRestore::SUBJECT,
             str_starts_with($command->name(), 'site.') || $command->name() === 'cert.issue' => 'site:'.($params['name'] ?? ''),
             in_array($command->name(), ['db.create', 'db.drop', 'db.user', 'backup.restore'], true) => 'site:'.($params['site'] ?? ''),
             $command->name() === 'backup.run' => 'backup:'.$params['plan'],

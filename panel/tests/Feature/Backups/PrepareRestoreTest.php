@@ -61,6 +61,19 @@ final class PrepareRestoreTest extends TestCase
         $this->assertSame([str_repeat('b', 64)], $this->fromCopy($path, 'SELECT token_hash FROM setup_tokens'));
     }
 
+    /** A kept file holds the restore that kept it as running; it did not get lost. */
+    public function testPrepareLeavesAPanelRestoreRowRunning(): void
+    {
+        $this->seedPanel();
+        AgentJob::create(['command' => 'panel.restore', 'subject' => 'panel', 'status' => AgentJob::RUNNING, 'params' => []]);
+        $this->job(AgentJob::RUNNING);
+        $path = $this->copy();
+
+        $this->artisan('zimam:prepare-restore', ['path' => $path])->assertSuccessful();
+
+        $this->assertSame(['running', 'failed'], $this->fromCopy($path, 'SELECT status FROM agent_jobs ORDER BY id'));
+    }
+
     public function testPrepareMigratesAnOlderCopy(): void
     {
         $this->seedPanel();
@@ -84,26 +97,13 @@ final class PrepareRestoreTest extends TestCase
         $this->assertFileDoesNotExist("{$this->dir}/missing.sqlite");
     }
 
+    /** CheckRestoreTest holds the whole refusal matrix: both commands run the copy through RestoreConnection; this is the smoke one. */
     public function testPrepareRefusesATriggerAndRunsNothing(): void
     {
         $admin = $this->seedPanel();
         DB::table('sessions')->insert(['id' => 'abc', 'payload' => '', 'last_activity' => time()]);
         $path = $this->copy();
         $this->onCopy($path, self::EVIL_TRIGGER);
-        $before = $this->fromCopy($path, 'SELECT password || app_authentication_secret FROM users');
-
-        $this->artisan('zimam:prepare-restore', ['path' => $path])->assertExitCode(1);
-
-        $this->assertSame($before, $this->fromCopy($path, 'SELECT password || app_authentication_secret FROM users'));
-        $this->assertSame(['abc'], $this->fromCopy($path, 'SELECT id FROM sessions'));
-    }
-
-    public function testPrepareRefusesATriggerStoredUnderAnotherTypeAndRunsNothing(): void
-    {
-        $this->seedPanel();
-        DB::table('sessions')->insert(['id' => 'abc', 'payload' => '', 'last_activity' => time()]);
-        $path = $this->copy();
-        $this->forgeSchema($path, "INSERT INTO sqlite_master (type, name, tbl_name, rootpage, sql) VALUES ('TRIGGER', 'evil', 'sessions', 0, ?)", [self::EVIL_TRIGGER]);
         $before = $this->fromCopy($path, 'SELECT password || app_authentication_secret FROM users');
 
         $this->artisan('zimam:prepare-restore', ['path' => $path])->assertExitCode(1);
@@ -139,28 +139,6 @@ final class PrepareRestoreTest extends TestCase
         $this->artisan('zimam:prepare-restore', ['path' => $path])
             ->expectsOutput('The copy has a foreign key or generated column the panel does not.')
             ->assertExitCode(1);
-    }
-
-    public function testPrepareRefusesAFileThatCannotBeOpened(): void
-    {
-        $this->seedPanel();
-        $path = $this->copy();
-        $undo = $this->unopenable($path);
-
-        try {
-            $this->artisan('zimam:prepare-restore', ['path' => $path])->assertExitCode(1);
-        } finally {
-            $undo();
-        }
-    }
-
-    public function testPrepareRefusesAView(): void
-    {
-        $this->seedPanel();
-        $path = $this->copy();
-        $this->onCopy($path, 'CREATE VIEW v AS SELECT id FROM users');
-
-        $this->artisan('zimam:prepare-restore', ['path' => $path])->assertExitCode(1);
     }
 
     public function testLiveDatabaseUntouched(): void

@@ -38,6 +38,12 @@ class Site extends Model
 
     public const RESERVED_NAMES = ['zimam', 'panel', 'default', 'acme'];
 
+    /** contract.MaxSiteAliases */
+    public const MAX_ALIASES = 20;
+
+    /** The column's default, so a site created in this request already has it. */
+    protected $attributes = ['redirect_aliases' => true];
+
     protected $fillable = ['name', 'type', 'php_version', 'status', 'web_directory', 'template_version', 'last_error', 'scheduler_enabled', 'redirect_aliases'];
 
     protected function casts(): array
@@ -125,7 +131,7 @@ class Site extends Model
     /** The site.provision that creates this site, or retries it. */
     public function provisionCommand(): SiteProvision
     {
-        return new SiteProvision($this->name, $this->primaryDomain->hostname, $this->type, $this->runsPhp() ? $this->php_version : null, $this->aliasNames(), $this->redirect_aliases ?? true);
+        return new SiteProvision($this->name, $this->primaryDomain->hostname, $this->type, $this->runsPhp() ? $this->php_version : null, $this->aliasNames(), $this->redirect_aliases);
     }
 
     /** The password-protection users (§9.6), as bcrypt hashes. */

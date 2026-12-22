@@ -6,9 +6,11 @@ use App\Actions\SyncMysql;
 use App\Agent\AgentJobStatus;
 use App\Agent\JobOutcomes;
 use App\Models\AgentJob;
+use App\Models\Certificate;
 use App\Models\Site;
 use App\Models\SiteBasicAuthUser;
 use App\Models\SiteCredential;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
 /** What site.provision's, site.domains', site.php's, site.security's and site.destroy's outcomes change in sites (§7.4, §9.2, §9.5, §9.6, §9.8). */
@@ -47,6 +49,11 @@ final class SiteOutcomes
             }
             if ($status->status === AgentJob::SUCCEEDED && is_array($status->result) && is_array($status->result['aliases'] ?? null)) {
                 self::storeAliases($site, $status->result['aliases'], $status->result['redirect'] ?? null);
+                // A reissue (or a read of the certificate on the server) says when it now ends.
+                $expiresAt = $status->result['certificate_expires'] ?? null;
+                if (is_string($expiresAt) && $site->certificate?->status === Certificate::ISSUED) {
+                    $site->certificate->update(['expires_at' => CarbonImmutable::parse($expiresAt)]);
+                }
                 $site->update(['last_error' => null]);
 
                 return;

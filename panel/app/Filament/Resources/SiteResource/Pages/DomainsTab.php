@@ -33,9 +33,6 @@ class DomainsTab extends Component implements HasActions, HasSchemas
     use InteractsWithSchemas;
     use SubmitsSiteJobs;
 
-    /** contract.MaxSiteAliases */
-    public const MAX_ALIASES = 20;
-
     #[Locked]
     public Site $site;
 
@@ -118,18 +115,18 @@ class DomainsTab extends Component implements HasActions, HasSchemas
     {
         $aliases = array_values(array_unique($aliases));
         sort($aliases, SORT_STRING);
-        $command = new SiteDomains($this->site->name, $aliases, $redirect ?? $this->site->redirect_aliases ?? true);
+        $command = new SiteDomains($this->site->name, $aliases, $redirect ?? $this->site->redirect_aliases);
         if (! $this->submit($command, __('zimam.domains.refused'))) {
             return;
         }
         $this->site->update(['last_error' => null]);
-        Notification::make()->title(__('zimam.domains.submitted', ['name' => $this->site->name]))->body(__('zimam.php.submitted_body'))->success()->send();
+        Notification::make()->title(__('zimam.domains.submitted', ['name' => $this->site->name]))->body(__('zimam.domains.submitted_body'))->success()->send();
     }
 
     /** Why no more names can be added, or null. */
     private function tooMany(): ?string
     {
-        return $this->site->aliases()->count() >= self::MAX_ALIASES ? __('zimam.domains.validation.too_many', ['max' => self::MAX_ALIASES]) : null;
+        return $this->site->aliases()->count() >= Site::MAX_ALIASES ? __('zimam.domains.validation.too_many', ['max' => Site::MAX_ALIASES]) : null;
     }
 
     /** What a typed name must be: a valid name that no site uses yet, and not the panel's. */
@@ -155,7 +152,7 @@ class DomainsTab extends Component implements HasActions, HasSchemas
 
     private function wwwName(): string
     {
-        return 'www.'.$this->main();
+        return Domain::wwwOf($this->main());
     }
 
     private function hasCertificate(): bool

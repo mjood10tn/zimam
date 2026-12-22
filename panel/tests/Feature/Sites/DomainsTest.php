@@ -3,6 +3,7 @@
 namespace Tests\Feature\Sites;
 
 use App\Agent\AgentClient;
+use App\Agent\Exceptions\AgentUnavailable;
 use App\Agent\FakeAgentClient;
 use App\Filament\Resources\SiteResource\Pages\DomainsTab;
 use App\Jobs\TrackAgentJob;
@@ -14,6 +15,7 @@ use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /** A site's Domains tab (v0.9.0, D1, D4): extra names, sent as the whole list. */
@@ -113,7 +115,7 @@ final class DomainsTest extends TestCase
 
     public function testRefusesThe21stName(): void
     {
-        $site = $this->site(array_map(fn (int $i): string => sprintf('d%02d.example.net', $i), range(1, 20)));
+        $site = $this->site(array_map(fn (int $i): string => sprintf('d%02d.example.net', $i), range(1, Site::MAX_ALIASES)));
 
         Livewire::test(DomainsTab::class, ['site' => $site])
             ->assertActionDisabled('add')
@@ -187,6 +189,27 @@ final class DomainsTest extends TestCase
         $this->assertFalse($site->fresh()->redirect_aliases);
     }
 
+    public function testRedirectSwitchIsRefusedWhileTheAgentIsDown(): void
+    {
+        $site = $this->site();
+        $this->agent->respond('agent.version', new AgentUnavailable('connect: no such file'));
+
+        Livewire::test(DomainsTab::class, ['site' => $site])->call('setRedirect', false)->assertNotified(__('zimam.agent.paused'));
+
+        $this->assertSame([], $this->submitted());
+        $this->assertTrue($site->fresh()->redirect_aliases);
+    }
+
+    public function testRedirectSwitchIsRefusedWhileTheSiteIsBeingDeleted(): void
+    {
+        $site = $this->site();
+        $site->update(['status' => Site::DELETING]);
+
+        Livewire::test(DomainsTab::class, ['site' => $site])->call('setRedirect', false)->assertNotified(__('zimam.sites.not_ready.deleting'));
+
+        $this->assertSame([], $this->submitted());
+    }
+
     /** D4: what the agent reports is what is stored. */
     public function testOutcomeWritesAgentsList(): void
     {
@@ -199,6 +222,19 @@ final class DomainsTest extends TestCase
         $site->refresh();
         $this->assertSame(['shop.org', 'www.shop.com'], $site->aliasNames());
         $this->assertFalse($site->redirect_aliases);
+    }
+
+    /** A reissue's new expiry is stored on the site's certificate. */
+    public function testOutcomeStoresTheCertificatesNewExpiry(): void
+    {
+        $site = $this->site(['shop.net'], true);
+        $expires = now()->addDays(90)->startOfSecond();
+        $this->agent->scriptJob('site.domains', ['running', 'succeeded'], result: ['name' => 'shop', 'aliases' => ['shop.net', 'www.shop.com'], 'redirect' => true, 'certificate_expires' => $expires->toIso8601String()]);
+
+        Livewire::test(DomainsTab::class, ['site' => $site])->callAction('addWww');
+        $this->trackToTheEnd(AgentJob::sole());
+
+        $this->assertTrue($site->certificate()->first()->expires_at->equalTo($expires));
     }
 
     /** With no extra names the agent says redirect is false; the owner's choice stays. */
@@ -230,22 +266,18 @@ final class DomainsTest extends TestCase
         Livewire::test(DomainsTab::class, ['site' => $site])->assertSee('Site blog already uses www.shop.com.');
     }
 
-    public function testHttpsSiteWarnsBeforeReissue(): void
-    {
-        $site = $this->site(['shop.net'], true);
-
-        Livewire::test(DomainsTab::class, ['site' => $site])
-            ->mountAction('addWww')
-            ->assertMountedActionModalSee(__('zimam.domains.reissue_warning'))
-            ->callMountedAction();
-        $this->assertCount(1, $this->submitted());
-    }
-
-    public function testAddFormWarnsToo(): void
+    #[DataProvider('reissuingActions')]
+    public function testHttpsSiteWarnsBeforeReissue(string $action): void
     {
         Livewire::test(DomainsTab::class, ['site' => $this->site(['shop.net'], true)])
-            ->mountAction('add')
+            ->mountAction($action)
             ->assertMountedActionModalSee(__('zimam.domains.reissue_warning'));
+    }
+
+    /** @return array<string, array{string}> */
+    public static function reissuingActions(): array
+    {
+        return ['the add form' => ['add'], 'the www button' => ['addWww']];
     }
 
     public function testNoWarningWithoutHttps(): void

@@ -1,6 +1,6 @@
 {{-- A site's Domains tab (v0.9.0, D1): the main domain, the extra ones, and what the extra ones do. --}}
 <div class="zimam-stack">
-    <x-filament::section :heading="__('zimam.domains.heading')" :description="__('zimam.domains.lede', ['max' => \App\Filament\Resources\SiteResource\Pages\DomainsTab::MAX_ALIASES])">
+    <x-filament::section :heading="__('zimam.domains.heading')" :description="__('zimam.domains.lede', ['max' => \App\Models\Site::MAX_ALIASES])">
         <ul class="grid gap-2 text-sm">
             <li class="flex flex-wrap items-center justify-between gap-2">
                 <span class="font-medium">{{ $main }}</span>

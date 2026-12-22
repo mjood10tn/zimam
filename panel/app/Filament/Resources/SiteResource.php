@@ -103,9 +103,9 @@ class SiteResource extends Resource
                     if (! $value || ! Domain::isValid($hostname)) {
                         return; // the domain field says what is wrong
                     }
-                    if (! Domain::isValid('www.'.$hostname)) {
+                    if (! Domain::isValid(Domain::wwwOf($hostname))) {
                         $fail(__('zimam.sites.validation.domain'));
-                    } elseif (Domain::where('hostname', 'www.'.$hostname)->exists()) {
+                    } elseif (Domain::where('hostname', Domain::wwwOf($hostname))->exists()) {
                         $fail(__('zimam.sites.validation.www_taken', ['domain' => $hostname]));
                     }
                 }),

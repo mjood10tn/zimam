@@ -8,6 +8,7 @@ use App\Agent\Exceptions\AgentException;
 use App\Agent\Exceptions\AgentValidationFailed;
 use App\Agent\ServerStatus;
 use App\Filament\Resources\SiteResource;
+use App\Models\Domain;
 use App\Models\Site;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
@@ -64,7 +65,7 @@ class CreateSite extends CreateRecord
             $site->domains()->create(['hostname' => $data['domain'], 'is_primary' => true]);
             // The www name starts as a redirecting extra name, one provision job (D1).
             if ($data['www'] ?? false) {
-                $site->domains()->create(['hostname' => 'www.'.$data['domain'], 'is_primary' => false]);
+                $site->domains()->create(['hostname' => Domain::wwwOf($data['domain']), 'is_primary' => false]);
             }
             $site->securitySettings()->create();
 

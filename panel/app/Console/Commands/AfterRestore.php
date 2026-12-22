@@ -9,13 +9,16 @@ use App\Actions\SyncBackupRuns;
 use App\Actions\SyncMysql;
 use App\Actions\SyncPhpVersions;
 use App\Actions\SyncValkey;
+use App\Agent\Commands\PanelRestore;
 use App\Agent\Exceptions\AgentException;
+use App\Agent\FileJobLogReader;
 use App\Models\AgentJob;
 use App\Models\BackupPlan;
 use App\Models\BackupRun;
 use App\Models\PhpVersion;
 use App\Models\ServerService;
 use App\Settings\PanelSettings;
+use App\Support\FirstLine;
 use Closure;
 use Illuminate\Console\Command;
 use Throwable;
@@ -42,8 +45,6 @@ final class AfterRestore extends Command
 
     protected $description = 'Bring a restored panel database in line with the server';
 
-    private const JOB_PATTERN = '/^[0-9A-HJKMNP-TV-Z]{26}\z/';
-
     /** The agent's names for kept databases: before-<UTC time>[-n].sqlite. */
     private const KEPT_PATTERN = '/^before-[0-9]{8}T[0-9]{6}Z(-[0-9]+)?\.sqlite\z/';
 
@@ -52,7 +53,7 @@ final class AfterRestore extends Command
         $job = (string) $this->argument('job');
         $backup = (string) $this->option('backup');
         $kept = (string) $this->option('kept');
-        if (! preg_match(self::JOB_PATTERN, $job) || ($backup !== '' && ! preg_match(BackupRun::ID_PATTERN, $backup)) || ! preg_match(self::KEPT_PATTERN, $kept)) {
+        if (! preg_match(FileJobLogReader::JOB_ID, $job) || ($backup !== '' && ! preg_match(BackupRun::ID_PATTERN, $backup)) || ! preg_match(self::KEPT_PATTERN, $kept)) {
             $this->line('The job, backup or kept file is not valid.');
 
             return self::FAILURE;
@@ -60,7 +61,7 @@ final class AfterRestore extends Command
         try {
             $changes = $sites->run();
         } catch (Throwable $e) {
-            $this->line('The sites could not be taken from the server: '.trim(strtok($e->getMessage(), "\n")));
+            $this->line('The sites could not be taken from the server: '.FirstLine::of($e));
 
             return self::FAILURE;
         }
@@ -70,15 +71,18 @@ final class AfterRestore extends Command
         try {
             $changes = [...$changes, ...$this->syncs()];
         } catch (Throwable $e) {
-            $this->line('The panel could not be brought in line with the server: '.trim(strtok($e->getMessage(), "\n")));
+            $this->line('The panel could not be brought in line with the server: '.FirstLine::of($e));
 
             return self::FAILURE;
         }
 
         $now = now()->utc();
+        // An undo's file is the one the restore it undoes began in: that restore's own row is still running there.
+        AgentJob::where('command', PanelRestore::NAME)->where('agent_job_id', '!=', $job)->whereNotIn('status', AgentJob::FINISHED)
+            ->update(['status' => AgentJob::SUCCEEDED, 'finished_at' => $now]);
         AgentJob::updateOrCreate(['agent_job_id' => $job], [
-            'command' => 'panel.restore',
-            'subject' => 'panel',
+            'command' => PanelRestore::NAME,
+            'subject' => PanelRestore::SUBJECT,
             'status' => AgentJob::SUCCEEDED,
             'params' => $backup === '' ? ['undo' => true] : ['backup' => $backup],
             'result' => ($backup === '' ? [] : ['backup' => $backup]) + ['kept' => $kept],

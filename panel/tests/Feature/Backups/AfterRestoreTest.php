@@ -276,6 +276,16 @@ final class AfterRestoreTest extends BackupsTestCase
         $this->assertNotNull($job->finished_at);
     }
 
+    /** The row of the restore being undone is still running in the file the undo puts back. */
+    public function testUndoFinishesTheEarlierRestoresRow(): void
+    {
+        AgentJob::forceCreate(['agent_job_id' => '01JBX7Q3A1B2C3D4E5F6G7H8JA', 'command' => 'panel.restore', 'subject' => 'panel', 'status' => AgentJob::RUNNING, 'params' => []]);
+
+        $this->afterRestore(backup: null)->assertSuccessful();
+
+        $this->assertSame(AgentJob::SUCCEEDED, AgentJob::where('agent_job_id', '01JBX7Q3A1B2C3D4E5F6G7H8JA')->value('status'));
+    }
+
     public function testUndoRecordsNoBackup(): void
     {
         $this->afterRestore(backup: null)->assertSuccessful();

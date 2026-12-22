@@ -36,6 +36,12 @@ class Domain extends Model
         return strtolower($ascii === false ? $domain : $ascii);
     }
 
+    /** The www name of a main domain. */
+    public static function wwwOf(string $hostname): string
+    {
+        return 'www.'.$hostname;
+    }
+
     public static function isValid(string $hostname): bool
     {
         return strlen($hostname) <= 253 && preg_match(self::PATTERN, $hostname) === 1;
