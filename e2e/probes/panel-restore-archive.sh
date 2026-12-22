@@ -29,9 +29,9 @@ dir=$E2E_WORK/panel-restore-archive
 rm -rf "$dir"
 mkdir -p "$dir"
 
-job backup.plan "{\"id\":\"$plan\",\"destination\":\"s3\",\"panel\":true,\"schedule\":\"weekly sun 05:30\",\"retention\":{\"keep_last\":1}}" >/dev/null ||
+e2e_job backup.plan "{\"id\":\"$plan\",\"destination\":\"s3\",\"panel\":true,\"schedule\":\"weekly sun 05:30\",\"retention\":{\"keep_last\":1}}" >/dev/null ||
 	die "the probe plan wasn't saved"
-backup=$(job backup.run "{\"plan\":\"$plan\"}" 1800 | jq_py 'd["backup"]') || die "the probe plan's run failed"
+backup=$(e2e_job backup.run "{\"plan\":\"$plan\"}" 1800 | e2e_jq 'd["backup"]') || die "the probe plan's run failed"
 
 # archive <kind> <file> writes a gzip tarball with a database file and the
 # member that breaks the rule.
@@ -98,6 +98,6 @@ else
 	fail "the panel's /up answers $up"
 fi
 
-job backup.plan.delete "{\"plan\":\"$plan\"}" >/dev/null || fail "the probe plan wasn't deleted"
+e2e_job backup.plan.delete "{\"plan\":\"$plan\"}" >/dev/null || fail "the probe plan wasn't deleted"
 rm -rf "$dir"
 exit "$failed"

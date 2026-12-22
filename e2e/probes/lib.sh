@@ -121,28 +121,28 @@ probe() {
 	fi
 }
 
-# jq_py <expression> [args...] evaluates the expression on the JSON on
+# e2e_jq <expression> [args...] evaluates the expression on the JSON on
 # stdin, as d; the arguments are sys.argv[2:].
-jq_py() {
+e2e_jq() {
 	python3 -I -c 'import json, sys; d = json.load(sys.stdin); print(eval(sys.argv[1]))' "$@"
 }
 
-# data <command> <params> sends a read and prints its data, or dies.
-data() {
+# e2e_data <command> <params> sends a read and prints its data, or dies.
+e2e_data() {
 	local reply
 	reply=$(request "$1" "$2")
 	python3 -I -c 'import json, sys; r = json.load(sys.stdin); assert r["type"] == "result", r; print(json.dumps(r["data"]))' <<<"$reply" ||
 		die "FAIL $1 answered: ${reply:0:300}"
 }
 
-# job <command> <params> [seconds] runs a job, dies unless it succeeds, and
+# e2e_job <command> <params> [seconds] runs a job, dies unless it succeeds, and
 # prints its result as JSON.
-job() {
+e2e_job() {
 	local id status
 	id=$(submit "$1" "$2") || die "FAIL $1 wasn't accepted"
 	status=$(job_end "$id" "${3:-900}")
 	job_ok "$status" "$id" "FAIL $1 ended $status"
-	request job.status "{\"job\":\"$id\"}" | jq_py 'json.dumps(d["data"]["result"])'
+	request job.status "{\"job\":\"$id\"}" | e2e_jq 'json.dumps(d["data"]["result"])'
 }
 
 # rcl runs the agent's pinned rclone in the container, with its config and

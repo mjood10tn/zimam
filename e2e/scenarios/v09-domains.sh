@@ -73,11 +73,11 @@ done
 in_c bash -c "echo '$CIP $main $www $second $tag' >>/etc/hosts"
 
 # 1. The site and its certificate. A site an earlier, failed run left goes first.
-if [[ $(data site.list '{}' | jq_py 'any(s["name"] == sys.argv[2] for s in d["sites"])' "$site") == True ]]; then
-	job site.destroy "{\"name\":\"$site\"}" >/dev/null
+if [[ $(e2e_data site.list '{}' | e2e_jq 'any(s["name"] == sys.argv[2] for s in d["sites"])' "$site") == True ]]; then
+	e2e_job site.destroy "{\"name\":\"$site\"}" >/dev/null
 fi
-job site.provision "{\"name\":\"$site\",\"domain\":\"$main\",\"type\":\"static\"}" >/dev/null
-job cert.issue "{\"name\":\"$site\"}" >/dev/null
+e2e_job site.provision "{\"name\":\"$site\",\"domain\":\"$main\",\"type\":\"static\"}" >/dev/null
+e2e_job cert.issue "{\"name\":\"$site\"}" >/dev/null
 serial0=$(serial)
 [[ $(sans) == "$main " ]] || die "FAIL the first certificate's names: $(sans)"
 pass "site $site provisioned with a certificate for $main alone"
@@ -89,12 +89,12 @@ domains() { # <redirect> <names...>
 	shift
 	# The panel sends the whole list, sorted.
 	((${#} == 0)) || list=$(printf '"%s"\n' "$@" | LC_ALL=C sort | paste -sd, -)
-	job site.domains "{\"name\":\"$site\",\"aliases\":[$list],\"redirect\":$redirect}"
+	e2e_job site.domains "{\"name\":\"$site\",\"aliases\":[$list],\"redirect\":$redirect}"
 }
 result=$(domains true "$www" "$second")
-[[ $(jq_py 'sorted(d["aliases"]) == sorted(sys.argv[2:])' "$www" "$second" <<<"$result") == True ]] ||
+[[ $(e2e_jq 'sorted(d["aliases"]) == sorted(sys.argv[2:])' "$www" "$second" <<<"$result") == True ]] ||
 	die "FAIL site.domains answered other names: $result"
-[[ $(jq_py 'd["redirect"]' <<<"$result") == True && $(serial) != "$serial0" ]] ||
+[[ $(e2e_jq 'd["redirect"]' <<<"$result") == True && $(serial) != "$serial0" ]] ||
 	die "FAIL site.domains (redirect) didn't report a redirect and reissue the certificate (serial $serial0, now $(serial)): $result"
 serial1=$(serial)
 [[ $(sans) == "$want_all" ]] || die "FAIL the certificate's names after adding: $(sans), want $want_all"
@@ -112,7 +112,7 @@ pass "$main still answers 200 over HTTPS"
 
 # 3. The same names, serving: no new certificate.
 result=$(domains false "$www" "$second")
-[[ $(jq_py 'd["redirect"]' <<<"$result") == False && $(serial) == "$serial1" ]] ||
+[[ $(e2e_jq 'd["redirect"]' <<<"$result") == False && $(serial) == "$serial1" ]] ||
 	die "FAIL site.domains (serve) kept the redirect or reissued the certificate (serial $serial1, now $(serial)): $result"
 [[ $(sans) == "$want_all" ]] || die "FAIL the certificate's names after serving: $(sans)"
 for name in "$main" "$www" "$second"; do
@@ -134,22 +134,23 @@ in_c nginx -t >/dev/null 2>&1 || die "FAIL nginx -t fails after removing $second
 got=$(head_of https "$www") || die "FAIL https://$www: curl failed"
 [[ $got == "301 https://$main/path?q=1" ]] || die "FAIL https://$www answered '$got' after the removal"
 removed=$(curl -sS -m 15 -o /dev/null -w '%{http_code}' --cacert "$E2E_CA" --resolve "$second:80:$CIP" "http://$second/" 2>/dev/null || true)
+[[ $removed == 000 ]] || die "FAIL $second is still served after it was removed: HTTP $removed"
 pass "$second removed: the certificate lists $(sans), nginx -t passes, $www still redirects, $second answers $removed (the default server closes the connection)"
 
 # 5. What the agent holds.
-list=$(request site.list '{}' | jq_py 'json.dumps([s for s in d["data"]["sites"] if s["name"] == sys.argv[2]])' "$site")
-[[ $(jq_py 'd[0]["aliases"] == [sys.argv[2]] and d[0]["redirect_aliases"]' "$www" <<<"$list") == True ]] ||
+list=$(request site.list '{}' | e2e_jq 'json.dumps([s for s in d["data"]["sites"] if s["name"] == sys.argv[2]])' "$site")
+[[ $(e2e_jq 'd[0]["aliases"] == [sys.argv[2]] and d[0]["redirect_aliases"]' "$www" <<<"$list") == True ]] ||
 	die "FAIL site.list for $site: $list"
 pass "site.list reports $site with $www as its extra name, redirecting"
 
 # 6. No extra names: one name on the certificate again.
 result=$(domains true)
-[[ $(jq_py 'd["aliases"] == []' <<<"$result") == True ]] || die "FAIL site.domains with no names answered: $result"
+[[ $(e2e_jq 'd["aliases"] == []' <<<"$result") == True ]] || die "FAIL site.domains with no names answered: $result"
 [[ $(sans) == "$main " ]] || die "FAIL the certificate's names after removing every extra name: $(sans)"
 in_c nginx -t >/dev/null 2>&1 || die "FAIL nginx -t fails with no extra names"
 pass "every extra name removed: the certificate lists $main alone"
 
-job site.destroy "{\"name\":\"$site\"}" >/dev/null
+e2e_job site.destroy "{\"name\":\"$site\"}" >/dev/null
 ! in_c test -e "/etc/letsencrypt/live/zimam-$site" || die "FAIL the site's certificate lineage is still there"
 pass "site $site destroyed with its lineage"
 exit "$failed"

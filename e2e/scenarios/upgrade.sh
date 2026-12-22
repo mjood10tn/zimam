@@ -184,8 +184,8 @@ if [[ $E2E_TARGET == lxd ]]; then
 	secret() { python3 -I -c 'import secrets; print(secrets.token_urlsafe(32)[:43])'; }
 	run_job backup.destination "{\"id\":\"s3\",\"type\":\"s3\",\"s3\":{\"endpoint\":\"$S3_ENDPOINT\",\"region\":\"us-east-1\",\"bucket\":\"$S3_BUCKET\",\"prefix\":\"servers/up\",\"access_key_id\":\"$S3_ACCESS\",\"secret_access_key\":\"$S3_SECRET\"},\"encryption_password\":\"$(secret)\",\"encryption_salt\":\"$(secret)\"}"
 	run_job backup.plan "{\"id\":\"$bk_plan\",\"destination\":\"s3\",\"sites\":[\"up-static\"],\"panel\":true,\"schedule\":\"weekly sun 03:00\",\"retention\":{\"keep_last\":3}}"
-	bk_old=$(job backup.run "{\"plan\":\"$bk_plan\"}" 1800 | jq_py 'd["backup"]') || die "FAIL backup: the run on $old failed"
-	made_by=$(rcl cat "s3:$bk_plan/$bk_old/manifest.json" | jq_py 'd["agent_version"]') || die "FAIL backup: the manifest of $bk_old can't be read"
+	bk_old=$(e2e_job backup.run "{\"plan\":\"$bk_plan\"}" 1800 | e2e_jq 'd["backup"]') || die "FAIL backup: the run on $old failed"
+	made_by=$(rcl cat "s3:$bk_plan/$bk_old/manifest.json" | e2e_jq 'd["agent_version"]') || die "FAIL backup: the manifest of $bk_old can't be read"
 	[[ $made_by == "$old" ]] || die "FAIL backup: $bk_old was made by agent $made_by, not $old"
 	echo "PASS  backup: $bk_old holds the panel and up-static, made by agent $made_by"
 fi
@@ -410,8 +410,8 @@ if [[ -n $bk_old ]]; then
 	else
 		fail "restore: panel.restore of $bk_old, made by $old, ended $status on $new"
 	fi
-	names=$(panel_sql 'select name from sites order by name' | jq_py '" ".join(r["name"] for r in d)')
-	column=$(panel_sql "select dflt_value from pragma_table_info('sites') where name = 'redirect_aliases'" | jq_py 'd[0]["dflt_value"].strip(chr(39)) if d else "none"')
+	names=$(panel_sql 'select name from sites order by name' | e2e_jq '" ".join(r["name"] for r in d)')
+	column=$(panel_sql "select dflt_value from pragma_table_info('sites') where name = 'redirect_aliases'" | e2e_jq 'd[0]["dflt_value"].strip(chr(39)) if d else "none"')
 	code=$(curl -sS -m 10 -o /dev/null -w '%{http_code}' --cacert "$E2E_CA" --resolve "$E2E_PANEL:443:$CIP" "https://$E2E_PANEL/admin/login") || code=none
 	if [[ $names == *up-new* && $names == *up-static* && $names == *up-php* && $column == 1 && $code == 200 ]]; then
 		pass "restore: the panel lists $names, sites.redirect_aliases (default $column) is there, and /admin/login answers 200"

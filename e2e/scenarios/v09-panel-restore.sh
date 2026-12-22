@@ -56,10 +56,10 @@ panel_run() {
 		'require "vendor/autoload.php"; $app = require "bootstrap/app.php"; $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();'"$1" -- "${@:2}"
 }
 
-channels() { panel_sql 'select name from notification_channels order by name' | jq_py '" ".join(r["name"] for r in d)'; }
-sites() { panel_sql 'select name from sites order by name' | jq_py '" ".join(r["name"] for r in d)'; }
-banner() { panel_sql "select value from settings where key = 'panel_restore'" | jq_py 'd[0]["value"] if d else ""'; }
-runs() { panel_sql 'select backup_id from backup_runs order by backup_id' | jq_py '" ".join(r["backup_id"] for r in d)'; }
+channels() { panel_sql 'select name from notification_channels order by name' | e2e_jq '" ".join(r["name"] for r in d)'; }
+sites() { panel_sql 'select name from sites order by name' | e2e_jq '" ".join(r["name"] for r in d)'; }
+banner() { panel_sql "select value from settings where key = 'panel_restore'" | e2e_jq 'd[0]["value"] if d else ""'; }
+runs() { panel_sql 'select backup_id from backup_runs order by backup_id' | e2e_jq '" ".join(r["backup_id"] for r in d)'; }
 # fingerprint is what a failed or refused restore must leave as it was.
 fingerprint() {
 	channels
@@ -107,18 +107,18 @@ prepare() {
 		App\Models\BackupPlan::updateOrCreate(["key" => "pr"], ["backup_destination_id" => $dest->id, "schedule" => "weekly sun 06:00",
 			"retention" => ["keep_last" => 6], "include_panel" => true, "status" => "active"]);
 		App\Models\Site::updateOrCreate(["name" => "pr-ghost"], ["type" => "static", "status" => "active"]);' "$S3_ENDPOINT" "$S3_BUCKET"
-	job backup.plan "{\"id\":\"$plan\",\"destination\":\"s3\",\"panel\":true,\"schedule\":\"weekly sun 06:00\",\"retention\":{\"keep_last\":6}}" >/dev/null
+	e2e_job backup.plan "{\"id\":\"$plan\",\"destination\":\"s3\",\"panel\":true,\"schedule\":\"weekly sun 06:00\",\"retention\":{\"keep_last\":6}}" >/dev/null
 	local result backup
-	result=$(job backup.run "{\"plan\":\"$plan\"}" 1800)
-	backup=$(jq_py 'd["backup"]' <<<"$result")
-	[[ $(jq_py '",".join(p["part"] for p in d["parts"])' <<<"$result") == panel ]] || die "FAIL the plan's run holds: $result"
+	result=$(e2e_job backup.run "{\"plan\":\"$plan\"}" 1800)
+	backup=$(e2e_jq 'd["backup"]' <<<"$result")
+	[[ $(e2e_jq '",".join(p["part"] for p in d["parts"])' <<<"$result") == panel ]] || die "FAIL the plan's run holds: $result"
 	printf '%s\n' "$backup" >"$dir/backup"
 	pass "plan $plan ran: backup $backup holds the panel part"
 
 	# What B1 knows nothing of.
 	# shellcheck disable=SC2016 # PHP's variables
 	panel_run 'App\Models\NotificationChannel::create(["type" => "email", "name" => $argv[1], "settings" => ["to" => "owner@zimam.test"], "events" => ["backup"], "enabled" => true]);' "$channel"
-	job site.provision "{\"name\":\"$new\",\"domain\":\"$new.$E2E_DOMAIN\",\"type\":\"static\"}" >/dev/null
+	e2e_job site.provision "{\"name\":\"$new\",\"domain\":\"$new.$E2E_DOMAIN\",\"type\":\"static\"}" >/dev/null
 	[[ $(channels) == *"$channel"* && $(sites) != *"$new"* && $(sites) == *"$ghost"* ]] || die "FAIL the panel before the restore: channels '$(channels)', sites '$(sites)'"
 	pass "after $backup: the panel has the channel $channel and the site $ghost, and doesn't know the site $new that the server has"
 }
@@ -126,13 +126,16 @@ prepare() {
 # during_loop <file> <job> reads site.list and offers a job for as long as
 # the restore job runs: what the agent answers while the restore holds its
 # lock. An answer counts only if the restore was still running after it.
+# This relies on the restore lasting long enough for one pass of the loop
+# (8 s on the test VM): a restore that ends first fails the check below
+# that site.list was answered at least once.
 during_loop() {
 	local file=$1 job=$2 reply
-	while [[ $(request job.status "{\"job\":\"$job\"}" | jq_py 'd["data"]["status"]') == running ]]; do
+	while [[ $(request job.status "{\"job\":\"$job\"}" | e2e_jq 'd["data"]["status"]') == running ]]; do
 		reply=$(request site.list '{}' 2>&1) || reply=failed
 		echo "list $(field type <<<"$reply" 2>/dev/null || echo unparsed)" >>"$file"
 		reply=$(request e2e.sleep '{"seconds":1,"subject":"v09-during"}' 2>&1) || reply=failed
-		if [[ $(request job.status "{\"job\":\"$job\"}" | jq_py 'd["data"]["status"]') == running ]]; then
+		if [[ $(request job.status "{\"job\":\"$job\"}" | e2e_jq 'd["data"]["status"]') == running ]]; then
 			echo "job $(field type <<<"$reply" 2>/dev/null || echo unparsed) $(field code <<<"$reply" 2>/dev/null || true)" >>"$file"
 		fi
 		sleep 0.2
@@ -176,8 +179,8 @@ socket() {
 
 	assert_restored "$backup"
 	record=$(in_c cat /var/lib/zimam/panel-restore.json)
-	kept=$(request job.status "{\"job\":\"$id\"}" | jq_py 'd["data"]["result"]["kept"]')
-	[[ $(jq_py 'd["outcome"] + " " + d["backup"] + " " + d["kept"]' <<<"$record") == "done $backup $kept" ]] || die "FAIL the record: $record, want done $backup $kept"
+	kept=$(request job.status "{\"job\":\"$id\"}" | e2e_jq 'd["data"]["result"]["kept"]')
+	[[ $(e2e_jq 'd["outcome"] + " " + d["backup"] + " " + d["kept"]' <<<"$record") == "done $backup $kept" ]] || die "FAIL the record: $record, want done $backup $kept"
 	[[ $(in_c ls "$restore_dir" | tr '\n' ' ') == "$kept " ]] || die "FAIL the restore folder holds: $(in_c ls "$restore_dir" | tr '\n' ' '), want $kept alone"
 	pass "the record says done with $kept, which alone is in the restore folder"
 	panel_ok "after the restore"
@@ -189,7 +192,7 @@ socket() {
 	job_ok "$status" "$id" "FAIL the undo ended $status"
 	pass "the undo succeeded in $((SECONDS - start)) s"
 	assert_original
-	[[ $(jq_py 'd["outcome"]' <<<"$(in_c cat /var/lib/zimam/panel-restore.json)") == undone ]] || die "FAIL the record after the undo: $(in_c cat /var/lib/zimam/panel-restore.json)"
+	[[ $(e2e_jq 'd["outcome"]' <<<"$(in_c cat /var/lib/zimam/panel-restore.json)") == undone ]] || die "FAIL the record after the undo: $(in_c cat /var/lib/zimam/panel-restore.json)"
 	panel_ok "after the undo"
 	before=$(fingerprint)
 
@@ -206,7 +209,7 @@ socket() {
 	untamper
 	[[ $status == failed* && $status == *"e2e: forced failure"* && $status == *"database from before is back"* ]] || die "FAIL the restore with a failing after-restore ended: $status"
 	[[ $(fingerprint | grep -v '^before-') == "$(grep -v '^before-' <<<"$before")" ]] || die "FAIL the failed restore changed the panel"
-	[[ $(jq_py 'd["outcome"]' <<<"$(in_c cat /var/lib/zimam/panel-restore.json)") == failed ]] || die "FAIL the record after the failed restore: $(in_c cat /var/lib/zimam/panel-restore.json)"
+	[[ $(e2e_jq 'd["outcome"]' <<<"$(in_c cat /var/lib/zimam/panel-restore.json)") == failed ]] || die "FAIL the record after the failed restore: $(in_c cat /var/lib/zimam/panel-restore.json)"
 	panel_ok "after the failed restore"
 	pass "a restore whose after-restore failed ended failed ($status), the database from before is back, and the record says failed"
 }
@@ -218,7 +221,7 @@ assert_restored() {
 	[[ $(channels) != *"$channel"* ]] || die "FAIL the channel $channel is still there after the restore: $(channels)"
 	[[ $(sites) == *"$new"* && $(sites) != *"$ghost"* ]] || die "FAIL the sites after the restore: $(sites), want $new and not $ghost"
 	b=$(banner)
-	[[ $(jq_py 'd["backup"] + " " + str(d["undo"])' <<<"$b") == "$backup False" ]] || die "FAIL the banner: $b"
+	[[ $(e2e_jq 'd["backup"] + " " + str(d["undo"])' <<<"$b") == "$backup False" ]] || die "FAIL the banner: $b"
 	[[ $b == *"$new"* && $b == *"$ghost"* ]] || die "FAIL the banner doesn't name $new and $ghost: $b"
 	[[ $(runs) == *"$backup"* ]] || die "FAIL the restored panel doesn't list the run $backup: $(runs)"
 	pass "restored: no channel, $new imported, $ghost removed, the banner names $backup and both sites, run $backup listed"
@@ -252,9 +255,9 @@ untamper() {
 # key (a reinstalled panel) is refused before anything changes.
 foreign() {
 	local result backup id status other=pr-foreign
-	job backup.plan "{\"id\":\"$other\",\"destination\":\"s3\",\"panel\":true,\"schedule\":\"weekly sun 06:30\",\"retention\":{\"keep_last\":1}}" >/dev/null
-	result=$(job backup.run "{\"plan\":\"$other\"}" 1800)
-	backup=$(jq_py 'd["backup"]' <<<"$result")
+	e2e_job backup.plan "{\"id\":\"$other\",\"destination\":\"s3\",\"panel\":true,\"schedule\":\"weekly sun 06:30\",\"retention\":{\"keep_last\":1}}" >/dev/null
+	result=$(e2e_job backup.run "{\"plan\":\"$other\"}" 1800)
+	backup=$(e2e_jq 'd["backup"]' <<<"$result")
 	in_c rm -rf /tmp/v09-foreign
 	in_c install -d -o zimam -m 0700 /tmp/v09-foreign
 	artisan zimam:snapshot-db /tmp/v09-foreign/database.sqlite >/dev/null
@@ -277,7 +280,7 @@ foreign() {
 	status=$(job_end "$id" 600)
 	[[ $status == failed* && $status == *"another Zimam install"* ]] || die "FAIL the restore of a backup from another install ended: $status"
 	[[ $(fingerprint) == "$1" ]] || die "FAIL the refused restore changed the panel"
-	job backup.plan.delete "{\"plan\":\"$other\"}" >/dev/null
+	e2e_job backup.plan.delete "{\"plan\":\"$other\"}" >/dev/null
 	panel_ok "after the refused foreign backup"
 	pass "backup $backup, whose panel database another key sealed, is refused: ${status:0:200}"
 }
@@ -286,8 +289,8 @@ case ${1:-all} in
 reset)
 	# For a rerun after the panel was left restored: drop what the last run
 	# made, then prepare again.
-	if [[ $(data site.list '{}' | jq_py 'any(s["name"] == sys.argv[2] for s in d["sites"])' "$new") == True ]]; then
-		job site.destroy "{\"name\":\"$new\"}" >/dev/null
+	if [[ $(e2e_data site.list '{}' | e2e_jq 'any(s["name"] == sys.argv[2] for s in d["sites"])' "$new") == True ]]; then
+		e2e_job site.destroy "{\"name\":\"$new\"}" >/dev/null
 	fi
 	# shellcheck disable=SC2016 # PHP's variables
 	panel_run 'App\Models\NotificationChannel::where("name", $argv[1])->delete(); App\Models\Site::where("name", $argv[2])->delete();' "$channel" "$new"
