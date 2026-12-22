@@ -45,6 +45,7 @@ func New(d sysexec.Deps, m *jobs.Manager) Handlers {
 		"backup.destination.keys": backupDestinationKeys(d),
 		"backup.runs":             backupRuns(d),
 		"backup.list":             backupList(d),
+		"backup.plans":            backupPlans(d),
 		"change.confirm":          changeConfirm(d),
 		"change.revert":           changeRevert(d),
 		"firewall.status":         firewallStatus(d),

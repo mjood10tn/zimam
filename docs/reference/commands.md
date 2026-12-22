@@ -98,6 +98,12 @@ Params:
 
 - `plan` (string, required): pattern `^[a-z][a-z0-9-]{0,22}[a-z0-9]$`
 
+### `backup.plans`
+
+Kind: read. Audited: no.
+
+Params: none.
+
 ### `backup.restore`
 
 Kind: job. Audited: yes.
