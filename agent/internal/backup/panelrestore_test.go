@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -20,6 +22,7 @@ import (
 	"github.com/mjood10tn/zimam/agent/contract"
 	"github.com/mjood10tn/zimam/agent/internal/helper"
 	"github.com/mjood10tn/zimam/agent/internal/jobs"
+	"github.com/mjood10tn/zimam/agent/internal/paths"
 	"github.com/mjood10tn/zimam/agent/internal/release"
 	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
@@ -207,6 +210,7 @@ type panelFixture struct {
 	order   []string
 	free    uint64
 	healthy []error // health's answers in turn; nil once used up
+	workers [][]int // the panel's PHP workers in turn, the last one kept; none when empty
 }
 
 // newPanelRestore has the nightly plan with the panel, its run panelID with
@@ -236,9 +240,20 @@ func newPanelRestore(t *testing.T) *panelFixture {
 		Status: contract.BackupSucceeded, Parts: []contract.BackupPartInfo{partInfo(contract.PanelPart, f.cat.objects["cat offsite:nightly/"+string(panelID)+"/panel.tar.gz"])}}); err != nil {
 		t.Fatal(err)
 	}
-	oldVersion, oldFree, oldHealthy := release.Version, freeSpace, panelHealthy
+	oldVersion, oldFree, oldHealthy, oldWorkers := release.Version, freeSpace, panelHealthy, panelWorkers
 	release.Version = "0.9.0"
 	freeSpace = func(string) (uint64, error) { return f.free, nil }
+	panelWorkers = func(paths.Paths, uint32) ([]int, error) {
+		if len(f.workers) == 0 {
+			return nil, nil
+		}
+		f.order = append(f.order, "workers")
+		w := f.workers[0]
+		if len(f.workers) > 1 {
+			f.workers = f.workers[1:]
+		}
+		return w, nil
+	}
 	panelHealthy = func(context.Context, sysexec.Deps) error {
 		f.order = append(f.order, "health")
 		if len(f.healthy) == 0 {
@@ -248,7 +263,9 @@ func newPanelRestore(t *testing.T) *panelFixture {
 		f.healthy = f.healthy[1:]
 		return err
 	}
-	t.Cleanup(func() { release.Version, freeSpace, panelHealthy = oldVersion, oldFree, oldHealthy })
+	t.Cleanup(func() {
+		release.Version, freeSpace, panelHealthy, panelWorkers = oldVersion, oldFree, oldHealthy, oldWorkers
+	})
 	return f
 }
 
@@ -555,7 +572,7 @@ func TestPanelRestoreOrder(t *testing.T) {
 	}
 	kept := "before-20261222T100100Z.sqlite"
 	want := []string{"download", "extract", "zimam:check-restore", "zimam:prepare-restore", "zimam:snapshot-db",
-		"stop units", "down", "checkpoint", "rename " + string(panelID) + "/database.sqlite -> " + panelDatabase,
+		"stop units", "down", "reload fpm", "checkpoint", "rename " + string(panelID) + "/database.sqlite -> " + panelDatabase,
 		"zimam:after-restore " + string(f.env.Job) + " --backup=" + string(panelID) + " --kept=" + kept, "up", "start units", "reload fpm", "health"}
 	if !slices.Equal(f.order, want) {
 		t.Errorf("steps\n%q\nwant\n%q", f.order, want)
@@ -631,7 +648,7 @@ func TestPanelRestoreHealthFailsSwapsBack(t *testing.T) {
 				back = back[4:]
 			}
 			kept, aside := "before-20261222T100100Z.sqlite", "before-20261222T100300Z.sqlite"
-			want := []string{"stop units", "down", "checkpoint", "rename " + panelDatabase + " -> " + aside,
+			want := []string{"stop units", "down", "reload fpm", "checkpoint", "rename " + panelDatabase + " -> " + aside,
 				"rename " + kept + " -> " + panelDatabase, "up", "start units", "reload fpm", "health"}
 			if !slices.Equal(back, want) {
 				t.Errorf("putting back\n%q\nwant\n%q", back, want)
@@ -644,6 +661,64 @@ func TestPanelRestoreHealthFailsSwapsBack(t *testing.T) {
 				t.Errorf("record %+v", rec)
 			}
 		})
+	}
+}
+
+// The panel's PHP workers from before the reload are gone before the
+// checkpoint: a request in flight can't close its connection after the
+// move (D9 step 6).
+func TestPanelRestoreDrainsPHPBeforeTheCheckpoint(t *testing.T) {
+	f := newPanelRestore(t)
+	f.workers = [][]int{{10, 11}, {11, 12}, {12}}
+	if _, err := f.restore(t, fromBackup()); err != nil {
+		t.Fatal(err)
+	}
+	i := slices.Index(f.order, "down")
+	if want := []string{"down", "workers", "reload fpm", "workers", "workers", "checkpoint"}; i < 0 || !slices.Equal(f.order[i:i+len(want)], want) {
+		t.Errorf("steps %q, want %q in them", f.order, want)
+	}
+}
+
+// Workers that outlast the wait fail the restore before anything moved.
+func TestPanelRestoreDrainTimesOut(t *testing.T) {
+	f := newPanelRestore(t)
+	f.workers = [][]int{{10}}
+	old := drainTimeout
+	drainTimeout = 0
+	t.Cleanup(func() { drainTimeout = old })
+	_, err := f.restore(t, fromBackup())
+	if err == nil || !strings.Contains(err.Error(), "still run") || !strings.Contains(err.Error(), "the panel's database from before is back") {
+		t.Fatalf("restore = %v", err)
+	}
+	if f.home.live() != "live" || slices.ContainsFunc(f.order, func(s string) bool { return strings.HasPrefix(s, "rename") || s == "checkpoint" }) {
+		t.Errorf("live %q, steps %q", f.home.live(), f.order)
+	}
+}
+
+// Only processes zimam runs count as the panel's workers: a site user can
+// title its own process the same.
+func TestProcPanelWorkers(t *testing.T) {
+	p := paths.Paths{Root: t.TempDir()}
+	for pid, proc := range map[string][2]string{
+		"10":   {"php-fpm: pool zimam-panel\x00\x00\x00", "Uid:\t999\t999\t999\t999\n"},
+		"11":   {"php-fpm: pool zimam-panel", "Uid:\t1001\t999\t999\t999\n"},
+		"12":   {"php-fpm: pool zimam-shop", "Uid:\t999\t999\t999\t999\n"},
+		"13":   {"php-fpm: master process (/etc/php/8.4/fpm/php-fpm.conf)", "Uid:\t0\t0\t0\t0\n"},
+		"self": {"php-fpm: pool zimam-panel", "Uid:\t999\t999\t999\t999\n"},
+	} {
+		dir := p.ProcPID(pid)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "cmdline"), []byte(proc[0]), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "status"), []byte("Name:\tphp-fpm\n"+proc[1]), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if pids, err := procPanelWorkers(p, 999); err != nil || !slices.Equal(pids, []int{10}) {
+		t.Errorf("workers = %v, %v; want [10]", pids, err)
 	}
 }
 

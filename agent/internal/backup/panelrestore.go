@@ -9,7 +9,9 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -596,8 +598,8 @@ const checkpointCode = `foreach (array_slice($argv, 1) as $f) { if ($f === '--' 
 	`if ($db->query('PRAGMA wal_checkpoint(TRUNCATE)')->fetch(PDO::FETCH_NUM)[0] != 0) exit(1); $db = null; }`
 
 // swapIn puts the file in, of the restore folder, live in the order of D9
-// step 6: the panel's units stop, it goes down, both databases are
-// checkpointed and their -wal and -shm removed, the live database moves to
+// step 6: the panel's units stop, it goes down, its PHP workers drain, both
+// databases are checkpointed and their -wal and -shm removed, the live database moves to
 // out (or is dropped when out is empty) and in takes its place, then the
 // panel comes up, its units start and its PHP pool reloads. An empty in
 // moves nothing. A non-nil reconcile runs between the move and the panel
@@ -631,6 +633,9 @@ func (r *panelRestore) swapIn(ctx context.Context, in, out string, lenient bool,
 		return err
 	}
 	if in != "" {
+		if err := step("letting the panel's PHP requests finish", r.drainPHP(ctx)); err != nil {
+			return err
+		}
 		live := r.d.Paths.PanelDatabase()
 		// Artisan runs PHP as zimam; -r runs checkpointCode instead of a script.
 		_, err := bootstrap.Artisan(ctx, r.d, "-r", checkpointCode, "--", live, r.abs(in))
@@ -671,6 +676,88 @@ func (r *panelRestore) swapIn(ctx context.Context, in, out string, lenient bool,
 		return err
 	}
 	return errors.Join(errs...)
+}
+
+var (
+	// panelWorkers lists the panel's PHP-FPM workers; drainTimeout and
+	// drainPoll bound and pace drainPHP's wait. Tests replace them.
+	panelWorkers = procPanelWorkers
+	drainTimeout = 20 * time.Second
+	drainPoll    = 100 * time.Millisecond
+)
+
+// drainPHP reloads the panel's PHP-FPM and waits until every panel worker
+// from before the reload is gone. A request in flight holds its SQLite
+// connection across the checkpoint and the move, and on closing would
+// checkpoint into the old file and remove the new database's -wal by name.
+// The reload lets a request finish for process_control_timeout (10 s), then
+// stops it, so the wait is bounded. It reloads the PHP version's other pools
+// too, as bringing the panel up does.
+func (r *panelRestore) drainPHP(ctx context.Context) error {
+	before, err := panelWorkers(r.d.Paths, r.a.UID)
+	if err != nil {
+		return err
+	}
+	if err := systemd.Systemctl(ctx, r.d, "reload", "php"+string(r.d.Config.PanelPHP)+"-fpm"); err != nil {
+		return err
+	}
+	deadline := time.Now().Add(drainTimeout)
+	for {
+		now, err := panelWorkers(r.d.Paths, r.a.UID)
+		if err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(before, func(pid int) bool { return slices.Contains(now, pid) }) {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("the panel's PHP workers from before the reload still run after %s", drainTimeout)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(drainPoll):
+		}
+	}
+}
+
+// procPanelWorkers is the pids of the panel pool's PHP-FPM workers in /proc:
+// processes titled "php-fpm: pool zimam-panel" whose real user is uid. The
+// user matters: a site user can give its own process that title. A process
+// that ends while it is read is skipped.
+func procPanelWorkers(p paths.Paths, uid uint32) ([]int, error) {
+	entries, err := os.ReadDir(p.ProcPID(""))
+	if err != nil {
+		return nil, err
+	}
+	var pids []int
+	for _, e := range entries {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil {
+			continue
+		}
+		dir := p.ProcPID(e.Name())
+		title, err := os.ReadFile(filepath.Join(dir, "cmdline"))
+		if err != nil || strings.TrimRight(string(title), " \x00") != "php-fpm: pool zimam-panel" {
+			continue
+		}
+		if status, err := os.ReadFile(filepath.Join(dir, "status")); err == nil && realUID(string(status)) == strconv.FormatUint(uint64(uid), 10) {
+			pids = append(pids, pid)
+		}
+	}
+	return pids, nil
+}
+
+// realUID is the real user id in a /proc status file, or "".
+func realUID(status string) string {
+	for line := range strings.Lines(status) {
+		if rest, ok := strings.CutPrefix(line, "Uid:"); ok {
+			if f := strings.Fields(rest); len(f) > 0 {
+				return f[0]
+			}
+		}
+	}
+	return ""
 }
 
 // putBack puts the database from before the pending swap rec back (D9 step
