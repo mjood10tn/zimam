@@ -40,6 +40,14 @@ func backupRuns(d sysexec.Deps) Handler {
 	}
 }
 
+// backupPlans answers backup.plans: the destinations, without their
+// secrets, and the plans, for the panel's reconcile (v0.9.0, D10).
+func backupPlans(d sysexec.Deps) Handler {
+	return func(context.Context, contract.Params) (any, error) {
+		return backup.Plans(d.Paths)
+	}
+}
+
 // backupDestinationKeys answers backup.destination.keys: a destination's
 // crypt keys, read back from rclone.conf for "Show keys again" (OQ2). It
 // returns secrets, so the dispatcher audits it with the keys redacted.

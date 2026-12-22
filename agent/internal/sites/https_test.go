@@ -47,13 +47,16 @@ func (e *env) issue() (contract.CertIssueResult, error) {
 
 // writeCert writes cert.pem for certName, valid until certNotAfter, as
 // certbot leaves it in the lineage.
-func writeCert(t *testing.T, path string) {
+func writeCert(t *testing.T, path string) { writeCertNames(t, path) }
+
+// writeCertNames is writeCert with DNS names on the certificate.
+func writeCertNames(t *testing.T, path string, names ...string) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "shop.example.com"}, NotBefore: certNotAfter.AddDate(0, -3, 0), NotAfter: certNotAfter}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "shop.example.com"}, NotBefore: certNotAfter.AddDate(0, -3, 0), NotAfter: certNotAfter, DNSNames: names}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	if err != nil {
 		t.Fatal(err)
@@ -164,5 +167,20 @@ func TestIssueCheck(t *testing.T) {
 	}
 	if err := CheckCertificate(e.d, "shop"); err != nil {
 		t.Errorf("a provisioned site: %v", err)
+	}
+}
+
+// A site's extra domains go on its certificate with the main one.
+func TestIssueCertificateCoversAliases(t *testing.T) {
+	e := certEnv(t)
+	if _, err := e.domains(true, "www.shop.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	n := len(e.run.Calls())
+	if _, err := e.issue(); err != nil {
+		t.Fatal(err)
+	}
+	if c := certbotCall(e.callsSince(n)); !strings.Contains(c, "-d shop.example.com -d www.shop.example.com ") {
+		t.Errorf("certbot ran as %q", c)
 	}
 }

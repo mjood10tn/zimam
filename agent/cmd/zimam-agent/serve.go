@@ -66,6 +66,9 @@ func serve(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	// An upgrade a crash cut short mid-swap: put the installed release
 	// back (R07-D7). Its restart of this service comes after we serve.
 	recoverUpgrade(ctx, p, os.Stderr)
+	// A panel restore a crash cut short mid-swap: put the database from
+	// before back (v0.9.0 D9).
+	recoverPanelRestore(ctx, p, cfg, os.Stderr)
 	// The read commands' view of the system. system.status reads agent.json
 	// itself on each call, since jobs change it while serve runs.
 	d := sysexec.Deps{Paths: p, Run: sysexec.ExecRunner{}, Logf: log.Printf, Now: time.Now}

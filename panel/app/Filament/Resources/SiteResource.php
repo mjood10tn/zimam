@@ -7,6 +7,7 @@ use App\Filament\Resources\SiteResource\Pages\CacheTab;
 use App\Filament\Resources\SiteResource\Pages\CreateSite;
 use App\Filament\Resources\SiteResource\Pages\DatabaseTab;
 use App\Filament\Resources\SiteResource\Pages\DeploymentsTab;
+use App\Filament\Resources\SiteResource\Pages\DomainsTab;
 use App\Filament\Resources\SiteResource\Pages\EnvironmentTab;
 use App\Filament\Resources\SiteResource\Pages\ListSites;
 use App\Filament\Resources\SiteResource\Pages\ScheduleTab;
@@ -21,6 +22,7 @@ use App\Models\Site;
 use App\Support\DisplayTime;
 use BackedEnum;
 use Closure;
+use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\ToggleButtons;
@@ -30,10 +32,13 @@ use Filament\Schemas\Components\Livewire;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Str;
 
 /** Sites: the list, the create form and each site's page with its tabs (§7.3, §9). */
 class SiteResource extends Resource
@@ -85,7 +90,25 @@ class SiteResource extends Resource
                         $fail(__('zimam.sites.validation.domain_taken'));
                     }
                 })
-                ->dehydrateStateUsing(fn (?string $state): string => Domain::normalize((string) $state)),
+                ->dehydrateStateUsing(fn (?string $state): string => Domain::normalize((string) $state))
+                ->live(onBlur: true)
+                // Offered by default for a name like shop.com, not for blog.shop.com.
+                ->afterStateUpdated(fn (Set $set, ?string $state) => $set('www', self::offersWww((string) $state))),
+            Checkbox::make('www')
+                ->label(fn (Get $get): string => __('zimam.sites.fields.www', ['domain' => filled($get('domain')) ? Domain::normalize((string) $get('domain')) : __('zimam.sites.fields.www_blank')]))
+                ->helperText(__('zimam.sites.fields.www_help'))
+                ->default(false)
+                ->rule(fn (Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get): void {
+                    $hostname = Domain::normalize((string) $get('domain'));
+                    if (! $value || ! Domain::isValid($hostname)) {
+                        return; // the domain field says what is wrong
+                    }
+                    if (! Domain::isValid(Domain::wwwOf($hostname))) {
+                        $fail(__('zimam.sites.validation.domain'));
+                    } elseif (Domain::where('hostname', Domain::wwwOf($hostname))->exists()) {
+                        $fail(__('zimam.sites.validation.www_taken', ['domain' => $hostname]));
+                    }
+                }),
             ToggleButtons::make('type')
                 ->label(__('zimam.sites.fields.type'))
                 ->options([Site::PHP => __('zimam.sites.types.php'), Site::LARAVEL => __('zimam.sites.types.laravel'), Site::STATIC => __('zimam.sites.types.static')])
@@ -152,6 +175,9 @@ class SiteResource extends Resource
                 Tab::make(__('zimam.sites.tabs.security'))->schema([
                     Livewire::make(SecurityTab::class, fn (Site $record): array => ['site' => $record])->key('site-security'),
                 ]),
+                Tab::make(__('zimam.sites.tabs.domains'))->schema([
+                    Livewire::make(DomainsTab::class, fn (Site $record): array => ['site' => $record])->key('site-domains'),
+                ]),
                 Tab::make(__('zimam.sites.tabs.deployments'))->schema([
                     Livewire::make(DeploymentsTab::class, fn (Site $record): array => ['site' => $record])->key('site-deployments'),
                 ]),
@@ -188,6 +214,7 @@ class SiteResource extends Resource
     {
         return $table
             ->defaultSort('name')
+            ->modifyQueryUsing(fn (Builder $query) => $query->withCount('aliases'))
             ->emptyStateHeading(__('zimam.sites.empty'))
             ->columns([
                 TextColumn::make('name')
@@ -195,7 +222,8 @@ class SiteResource extends Resource
                     ->weight('bold')
                     ->searchable(),
                 TextColumn::make('primaryDomain.hostname')
-                    ->label(__('zimam.sites.fields.domain')),
+                    ->label(__('zimam.sites.fields.domain'))
+                    ->formatStateUsing(fn (?string $state, Site $record): string => $record->aliases_count > 0 ? $state.' '.__('zimam.sites.fields.more_domains', ['count' => $record->aliases_count]) : (string) $state),
                 TextColumn::make('type')
                     ->label(__('zimam.sites.fields.type'))
                     ->formatStateUsing(fn (string $state): string => __("zimam.sites.types.{$state}")),
@@ -208,6 +236,14 @@ class SiteResource extends Resource
                     ->formatStateUsing(fn (string $state): string => __("zimam.sites.status.{$state}"))
                     ->color(fn (string $state): string => self::statusColor($state)),
             ]);
+    }
+
+    /** Whether www.<domain> is offered by default: only a name with exactly two labels. */
+    public static function offersWww(string $domain): bool
+    {
+        $hostname = Domain::normalize($domain);
+
+        return Domain::isValid($hostname) && ! Str::startsWith($hostname, 'www.') && substr_count($hostname, '.') === 1;
     }
 
     public static function statusColor(string $status): string

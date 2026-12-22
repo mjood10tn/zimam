@@ -50,13 +50,6 @@ mysql_q() {
 	in_c mysql --protocol=socket --user=root -N -B -e "$1"
 }
 
-# rcl runs the agent's pinned rclone with its config and its environment.
-rcl() {
-	# shellcheck disable=SC2016 # expanded by the container's bash
-	in_c env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8 bash -c \
-		'r=(/usr/local/lib/zimam/rclone/rclone-*); exec "${r[0]}" --config /etc/zimam/backup/rclone.conf --low-level-retries 3 "$@"' rcl "$@"
-}
-
 # grants is everything MySQL's accounts hold.
 grants() {
 	mysql_q "SELECT * FROM mysql.user ORDER BY User, Host; SELECT * FROM mysql.db ORDER BY User, Host, Db;

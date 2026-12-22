@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -626,5 +627,56 @@ func TestObscuredKeysAreRclones(t *testing.T) {
 	}
 	if plain, err := rclone.Reveal(obscured[0]); err != nil || plain != string(testPassword) {
 		t.Errorf("reveal = %q, %v", plain, err)
+	}
+}
+
+// backup.plans lists both destinations and the plan, with the pinned host
+// key and the public key, and nothing secret (D10).
+func TestPlansListsWithoutSecrets(t *testing.T) {
+	line, fp := hostKey("server")
+	e := newEnv(t, keyscanScript(line))
+	ctx := context.Background()
+	empty, err := Plans(e.d.Paths)
+	if err != nil || empty.Destinations == nil || empty.Plans == nil || len(empty.Destinations)+len(empty.Plans) != 0 {
+		t.Fatalf("no state = %+v, %v; want empty lists", empty, err)
+	}
+	for _, p := range []*contract.BackupDestinationParams{s3Params(), sftpParams()} {
+		if _, err := SetDestination(ctx, e.d, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.rclone.answer = probeAnswer(e.rclone)
+	if _, err := TestDestination(ctx, e.d, "box"); err != nil {
+		t.Fatal(err)
+	}
+	plan := contract.BackupPlanParams{ID: "nightly", Destination: "offsite", Sites: []contract.SiteName{"shop"}, Panel: true, Schedule: "hourly", Retention: contract.Retention{KeepLast: 3}}
+	if err := savePlans(e.d.Paths, []contract.BackupPlanParams{plan}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Plans(e.d.Paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Plans) != 1 || res.Plans[0].ID != "nightly" || !slices.Equal(res.Plans[0].Sites, plan.Sites) || !res.Plans[0].Panel {
+		t.Errorf("plans = %+v", res.Plans)
+	}
+	if len(res.Destinations) != 2 {
+		t.Fatalf("destinations = %+v", res.Destinations)
+	}
+	s3, box := res.Destinations[0], res.Destinations[1]
+	if s3.ID != "offsite" || s3.S3 == nil || s3.S3.Bucket != "backups" || s3.S3.Prefix != "zimam" || s3.SFTP != nil || s3.PublicKey != "" {
+		t.Errorf("s3 = %+v", s3)
+	}
+	if box.ID != "box" || box.SFTP == nil || box.SFTP.Host != "backup.example.com" || box.SFTP.HostKeyFingerprint != fp || !strings.HasPrefix(box.PublicKey, "ssh-ed25519 ") {
+		t.Errorf("box = %+v", box)
+	}
+	out, err := json.Marshal(res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{string(testAccess), string(testSecret), string(testPassword), string(testSalt), "PRIVATE KEY"} {
+		if strings.Contains(string(out), bad) {
+			t.Errorf("backup.plans' JSON holds %q: %s", bad, out)
+		}
 	}
 }

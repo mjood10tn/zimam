@@ -20,7 +20,7 @@ A backup counts only when every step succeeded. A run that fails deletes what it
 |---|---|
 | `db-<name>` | One MySQL database, dumped with `mysqldump` as a single consistent snapshot, with its routines, events and triggers, and compressed |
 | `files-<site>` | The site's `shared` folder (which holds its `.env`) and its live release, as a compressed archive |
-| `panel` | A copy of the panel's own database: settings and history |
+| `panel` | A copy of the panel's own database: settings and history. [Restore the panel](#restore-the-panel) puts it back |
 
 A files part does not hold the site's logs or its older releases. It does not hold the site's databases: pick those on the plan.
 
@@ -129,7 +129,41 @@ A database restore runs as the target database's definer account: a MySQL accoun
 
 **Look at a restored copy as the site's MySQL user**, not with `sudo mysql`. A routine or view with `SQL SECURITY INVOKER` runs with the rights of whoever uses it, so as MySQL's root it can change any database.
 
-Follow a restore on the site's **Backups** tab. It lists the plans that include the site, their runs, and its recent restores. The panel's own database cannot be restored from the panel in this version.
+Follow a restore on the site's **Backups** tab. It lists the plans that include the site, their runs, and its recent restores.
+
+### Restore the panel
+
+A run whose plan included the panel's database has a `panel` part. On **Backups**, under **Runs**, a run that succeeded and holds that part has **Restore the panel**. The site's **Backups** tab doesn't offer it.
+
+1. Press **Restore the panel** on the run. The dialog says what comes back, and that the panel is offline for about a minute.
+2. Enter your panel password under **Current password** and press **Restore the panel**.
+3. A progress page follows the job's log. When the swap is done it shows **The panel is restarting…** and opens the login page as soon as the panel answers.
+4. Log in with the password and the two-factor code you had **at the time of the backup**. Every session ends, yours too. If you no longer have that password or device, see [Recovery](recovery.md#get-a-new-setup-link).
+
+**What comes back, and what doesn't.** The panel's own data goes back to how it was: settings, notification channels, deploy history, your account, password and 2FA. The server is not touched. Sites, databases, PHP versions, services, backup destinations, backup plans and backup runs stay as they are on the server now, and the panel takes them from the server, so a site or plan made after the backup is there and one deleted since is gone. A plan's sites and databases are the server's too. The panel never held a destination's access keys or encryption keys: they stay on the server, so a destination taken from the server works as it is, and **Show keys again** still shows its keys. The panel's job queue, cache and sessions start empty.
+
+**The banner.** After a restore, the panel shows a banner that names the backup and lists what it took from the server. You can't dismiss it. It stays until the next restore. Expect lines like these:
+
+- A site added from the server, removed because it isn't on the server any more, or updated to match the server.
+- A site's repository added from the server **with a new webhook secret and deploy URL**. Open the site's **Deployments** tab, connect the repository again, regenerate both, and update them at GitHub. Until then its pushes don't deploy.
+- A worker or cron job that wasn't added because its command couldn't be read from the server. Add it again.
+- A password-protected site whose users stay on the server. Add them again on its **Security** tab before you change its settings.
+- A PHP version or a service that was added or removed to match the server, and how many backup runs were taken from the server.
+- A backup destination or plan added from the server, removed because it isn't on the server any more, or updated to match the server.
+
+**Undo.** The banner has **Undo restore**. Zimam keeps the panel's database from just before the restore as `before-<time>.sqlite` in the panel's restore folder (see [Paths](../reference/paths.md)). **Undo restore** asks for your password and puts that database back, with the same offline minute and the same reconcile with the server. Log in with the password and 2FA that were in use just before the restore. After an undo the banner offers **Undo restore** again, and pressing it goes forward to the database you restored. Only one database is kept, so an undo works until the next restore, which replaces the kept database.
+
+**What Zimam checks first.** All of this happens before the panel stops. If a check fails, nothing changes.
+
+- The part must match the SHA-256 and size in its manifest.
+- The database must come from this panel: its admin's 2FA secret and its other encrypted values (notification channels, repository tokens) must open with this panel's key. The key, `APP_KEY`, and the panel's `.env` are never in a backup. A backup made by another install is refused, and this version restores a backup only on the server that made it. See [Recovery](recovery.md#restore-the-panels-database-by-hand).
+- The database's admin must have a 2FA secret. A backup made before 2FA was set up is refused: restore a newer one.
+- The backup must come from this release or an older one. If a newer Zimam made it, upgrade first.
+- `/home/zimam` needs room for the copy and for the database that is kept.
+
+Zimam then migrates the copy to this release's tables, keeps the current database, stops the panel's queue and scheduler, takes the panel down, reloads its PHP and waits up to 20 seconds for requests in flight to finish, swaps the database, takes sites and services from the server, brings the panel up and waits for it to answer. If a step fails after that point, the database from before is put back and the log says why. If the agent or the server stops in the middle, the agent puts it back when it starts and in its maintenance runs. Until it has, upgrades, rollbacks and other panel restores are refused with "A panel restore didn't finish". If that message stays, see [Clear a panel restore that didn't finish](recovery.md#clear-a-panel-restore-that-didnt-finish).
+
+A panel restore runs alone: it is refused while another job runs, and every other job is refused while it runs. A backup run that reaches its panel part waits for it.
 
 ## What Zimam changes on the server
 
@@ -142,6 +176,8 @@ Follow a restore on the site's **Backups** tab. It lists the plans that include 
 | A run's record | `/var/lib/zimam/backups/<plan>/runs/<backup>.json` |
 | A run's log | `/var/log/zimam/backups/<plan>/<backup>.log` |
 | A plan's timer and service | `/etc/systemd/system/zimam-backup-<plan>.timer` and `.service` |
+| A panel restore's work folder, with the database kept from before | `/home/zimam/panel/shared/restore/` |
+| The last panel restore's record | `/var/lib/zimam/panel-restore.json` |
 
 `/etc/zimam/backup` is readable by root only, because it holds every destination's secrets.
 
@@ -244,10 +280,25 @@ The server stopped, or the run was killed. Zimam marked the run failed the next 
 **A restore is refused.**
 The message says why. Common cases: the target database name already exists; the files folder `~/restores/<backup>` is already in the site's home, so move or delete it first; the site has a job that is not finished; the part's site no longer exists.
 
+**"This backup was made by another Zimam install ..."**
+The database in that backup has values sealed with another panel's key, so this panel can't open it. A backup is restored only on the server that made it. See [Recovery](recovery.md#restore-the-panels-database-by-hand).
+
+**"This backup can't be checked: it was made before 2FA was set up ..." or "... holds no admin account".**
+Nothing in the backup proves it came from this panel, or it has no account to log in with. Restore a newer backup of the panel.
+
+**"The panel was not restored: ..." right after you press the button.**
+The message says why. Common cases: another job is running (wait for it), an upgrade or rollback is running, or an earlier panel restore was cut short and the agent hasn't put the database back yet.
+
+**A panel restore stopped and says the panel stays as it was.**
+The log on the progress page names the step. Zimam put the database from before back. Fix what the log says, such as free disk space, and try again.
+
+**The restore page keeps saying the panel is restarting.**
+Give it a few minutes: the swap, the reconcile and the health check take a while. If the login page never opens, see [Troubleshooting](troubleshooting.md#the-panel-says-it-cant-reach-the-agent) and [Clear a panel restore that didn't finish](recovery.md#clear-a-panel-restore-that-didnt-finish).
+
 **You lost the encryption keys.**
 Without the keys, nobody can read those backups, Zimam included. While the server still has the destination, press **Show keys again** and store the keys safely. If both the keys and the server are gone, the backups cannot be recovered.
 
 **You want to know when a backup fails.**
 Add a channel for the **Backups** event: see [Notifications](notifications.md).
 
-Last checked against v0.8.2.
+Last checked against v0.9.0.

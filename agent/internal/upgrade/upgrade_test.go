@@ -565,3 +565,34 @@ func TestDownloadRefusesHTTPRedirect(t *testing.T) {
 	}
 	w.unchanged()
 }
+
+// The precheck runs under the upgrade lock: what it refuses changes nothing.
+func TestPrecheckRunsUnderTheLock(t *testing.T) {
+	refused := &contract.AgentError{Code: contract.ErrConflict, Message: "A panel restore didn't finish"}
+	for name, tc := range map[string]struct {
+		world func(*testing.T) *world
+		do    func(*world) (contract.UpgradeResult, error)
+	}{
+		"upgrade":  {newWorld, (*world).upgrade},
+		"rollback": {upgraded, (*world).rollback},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := tc.world(t)
+			w.d.Precheck = func() error {
+				if unlock, ok, err := sysexec.TryLock(w.p.UpgradeLock()); err != nil || ok {
+					if ok {
+						unlock()
+					}
+					t.Errorf("TryLock = %v, %v; want the lock already held", ok, err)
+				}
+				return refused
+			}
+			if _, err := tc.do(w); !errors.Is(err, refused) {
+				t.Fatalf("err = %v, want the precheck's refusal", err)
+			}
+			if n := len(w.run.commands()); n != 0 || strings.Contains(w.logs.String(), "== ") {
+				t.Errorf("ran %q, logged %q; want nothing", w.run.commands(), w.logs.String())
+			}
+		})
+	}
+}

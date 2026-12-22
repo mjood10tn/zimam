@@ -5,11 +5,14 @@ namespace Tests\Contract;
 use App\Agent\AgentClient;
 use App\Agent\AgentJobStatus;
 use App\Agent\Commands\AgentVersion;
+use App\Agent\Commands\BackupPlans;
 use App\Agent\Commands\E2eSleep;
 use App\Agent\Commands\JobCancel;
 use App\Agent\Commands\SiteCron;
 use App\Agent\Commands\SiteDeploy;
+use App\Agent\Commands\SiteDomains;
 use App\Agent\Commands\SiteEnvWrite;
+use App\Agent\Commands\SiteList;
 use App\Agent\Commands\SiteProvision;
 use App\Agent\Commands\SiteRepo;
 use App\Agent\Commands\SiteRollback;
@@ -61,6 +64,37 @@ abstract class AgentClientContract extends TestCase
         $this->assertIsInt($ssh['login_grace_seconds']);
     }
 
+    /** What the reconcile after a panel restore reads (v0.9.0, D10): every site, sorted by name, lists never null. */
+    public function testSiteListShape(): void
+    {
+        $sites = $this->client->call(new SiteList)->data['sites'];
+        $this->assertIsList($sites);
+        $names = array_column($sites, 'name');
+        $sorted = $names;
+        sort($sorted, SORT_STRING);
+        $this->assertSame($sorted, $names);
+        foreach ($sites as $site) {
+            foreach (['aliases', 'databases', 'workers'] as $list) {
+                $this->assertIsList($site[$list]);
+            }
+            $this->assertIsBool($site['https']);
+            $this->assertIsArray($site['security']);
+        }
+    }
+
+    /** What the reconcile after a panel restore reads of the backups (v0.9.0, D10): lists never null, no secret. */
+    public function testBackupPlansShape(): void
+    {
+        $data = $this->client->call(new BackupPlans)->data;
+        $this->assertIsList($data['destinations']);
+        $this->assertIsList($data['plans']);
+        foreach ($data['destinations'] as $destination) {
+            $this->assertIsString($destination['id']);
+            $this->assertArrayNotHasKey('access_key_id', $destination['s3'] ?? []);
+            $this->assertArrayNotHasKey('encryption_password', $destination);
+        }
+    }
+
     public function testValidationErrorShape(): void
     {
         try {
@@ -69,6 +103,20 @@ abstract class AgentClientContract extends TestCase
         } catch (AgentValidationFailed $e) {
             $this->assertArrayHasKey('name', $e->fields());
             $this->assertArrayNotHasKey('domain', $e->fields());
+        }
+    }
+
+    /** The extra names' validation (v0.9.0): an unsorted list is refused on `aliases` alone, by both commands. */
+    public function testAliasesValidationShape(): void
+    {
+        $unsorted = ['b.example.com', 'a.example.com'];
+        foreach ([new SiteDomains('contract-dom', $unsorted, true), new SiteProvision('contract-dom', 'contract.example.com', 'static', null, $unsorted)] as $command) {
+            try {
+                $this->client->submit($command);
+                $this->fail("{$command->name()} accepted an unsorted list");
+            } catch (AgentValidationFailed $e) {
+                $this->assertSame(['aliases'], array_keys($e->fields()), $command->name());
+            }
         }
     }
 

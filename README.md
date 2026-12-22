@@ -42,7 +42,7 @@ It has two parts:
 - Each site runs on its own PHP version. You can switch a site's version with no failed requests.
 
 **Sites**
-- Static sites, generic PHP sites and Laravel sites, each with a primary domain.
+- Static sites, generic PHP sites and Laravel sites, each with a primary domain and up to 20 extra domains, served or redirected to the primary one, on one certificate.
 - Each site runs as its own Linux user (`s_<name>`) with its own PHP-FPM pool, so one site can't read another's files.
 - Let's Encrypt certificates over HTTP-01, with automatic renewal and an HTTP-to-HTTPS redirect.
 - Per-site security settings:
@@ -99,6 +99,7 @@ It has two parts:
 - A backup counts only when every step succeeded: the database dump is checked to its last line, every program's exit status is checked, and a manifest is written last. A failed run leaves nothing behind.
 - Restore a database into a new database, or over an existing one with your password; restore a site's files into `~/restores/<backup>/` in its home, never over the live site. Each part's checksum is verified before anything is written.
 - A database's views, triggers, stored routines and events are restored too, owned by a locked account that has rights on that one database. Objects that use another database don't work after a restore.
+- Restore the panel itself from a backup that holds its database. The panel checks the copy first, keeps the database it replaces for an undo, and brings sites, services, backup plans and destinations in line with the server. Same server only.
 - A run fails within seconds, naming the database, when an event holds `;;` in its code, name or comment, because `mysqldump` can't finish dumping it.
 - SFTP servers get a key pair made on the server, and their host key is pinned on the first test (or the fingerprint you give).
 - Edit a destination's settings, or pin a new SFTP host key, without losing its encryption keys.
@@ -204,10 +205,10 @@ Found a security issue? Please report it privately, not in a public issue. See t
 
 ## Not yet
 
-These are planned but not in v0.8.2:
+These are planned but not in v0.9.0:
 
-- Restoring the panel's own database from a backup, and backups to Google Drive or Dropbox.
-- Extra domains per site, www redirects, wildcard certificates and DNS-01.
+- Backups to Google Drive or Dropbox.
+- Wildcard certificates and DNS-01.
 - Teams (one admin account for now).
 
 ## How it fits together

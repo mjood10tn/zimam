@@ -38,11 +38,17 @@ class Site extends Model
 
     public const RESERVED_NAMES = ['zimam', 'panel', 'default', 'acme'];
 
-    protected $fillable = ['name', 'type', 'php_version', 'status', 'web_directory', 'template_version', 'last_error', 'scheduler_enabled'];
+    /** contract.MaxSiteAliases */
+    public const MAX_ALIASES = 20;
+
+    /** The column's default, so a site created in this request already has it. */
+    protected $attributes = ['redirect_aliases' => true];
+
+    protected $fillable = ['name', 'type', 'php_version', 'status', 'web_directory', 'template_version', 'last_error', 'scheduler_enabled', 'redirect_aliases'];
 
     protected function casts(): array
     {
-        return ['template_version' => 'integer', 'scheduler_enabled' => 'boolean'];
+        return ['template_version' => 'integer', 'scheduler_enabled' => 'boolean', 'redirect_aliases' => 'boolean'];
     }
 
     public function domains(): HasMany
@@ -53,6 +59,21 @@ class Site extends Model
     public function primaryDomain(): HasOne
     {
         return $this->hasOne(Domain::class)->where('is_primary', true);
+    }
+
+    /** The site's extra domains (v0.9.0). */
+    public function aliases(): HasMany
+    {
+        return $this->hasMany(Domain::class)->where('is_primary', false);
+    }
+
+    /** @return list<string> the extra domains, sorted as the agent sorts them */
+    public function aliasNames(): array
+    {
+        $names = $this->aliases()->pluck('hostname')->all();
+        sort($names, SORT_STRING);
+
+        return $names;
     }
 
     /** Whether the site has a PHP version and pool: PHP and Laravel sites. */
@@ -110,7 +131,7 @@ class Site extends Model
     /** The site.provision that creates this site, or retries it. */
     public function provisionCommand(): SiteProvision
     {
-        return new SiteProvision($this->name, $this->primaryDomain->hostname, $this->type, $this->runsPhp() ? $this->php_version : null);
+        return new SiteProvision($this->name, $this->primaryDomain->hostname, $this->type, $this->runsPhp() ? $this->php_version : null, $this->aliasNames(), $this->redirect_aliases);
     }
 
     /** The password-protection users (§9.6), as bcrypt hashes. */

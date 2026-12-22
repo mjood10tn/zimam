@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"time"
 
 	"github.com/mjood10tn/zimam/agent/contract"
 	"github.com/mjood10tn/zimam/agent/internal/acme"
@@ -36,8 +37,7 @@ func IssueCertificate(ctx context.Context, d sysexec.Deps, name contract.SiteNam
 	if err != nil {
 		return contract.CertIssueResult{}, err
 	}
-	certName := "zimam-" + string(name)
-	expiry, err := acme.Issue(ctx, d, acme.Request{CertName: certName, Domain: st.Domain})
+	expiry, err := issueAndRecord(ctx, d, name, certNames(st.Domain, st.Aliases), false)
 	if err != nil {
 		return contract.CertIssueResult{}, err
 	}
@@ -50,9 +50,23 @@ func IssueCertificate(ctx context.Context, d sysexec.Deps, name contract.SiteNam
 	if err := Save(d.Paths, next); err != nil {
 		return contract.CertIssueResult{}, err
 	}
-	if err := acme.WriteRecord(d, string(name), expiry); err != nil {
-		return contract.CertIssueResult{}, err
+	d.Logf("%s's certificate expires on %s", name, expiry.Format(time.DateOnly))
+	return contract.CertIssueResult{ExpiresAt: expiry}, nil
+}
+
+// CertName is the certbot lineage of a site's certificate.
+func CertName(name contract.SiteName) string { return "zimam-" + string(name) }
+
+// issueAndRecord gets the site's certificate for names, as soon as it can,
+// and writes its expiry record. checked says acme.CheckNames already passed.
+// It returns the expiry in UTC.
+func issueAndRecord(ctx context.Context, d sysexec.Deps, name contract.SiteName, names []contract.Domain, checked bool) (time.Time, error) {
+	expiry, err := acme.Issue(ctx, d, acme.Request{CertName: CertName(name), Domains: names, NamesChecked: checked})
+	if err != nil {
+		return time.Time{}, err
 	}
-	d.Logf("%s's certificate expires on %s", name, expiry.UTC().Format("2006-01-02"))
-	return contract.CertIssueResult{ExpiresAt: expiry.UTC()}, nil
+	if err := acme.WriteRecord(d, string(name), expiry); err != nil {
+		return time.Time{}, err
+	}
+	return expiry.UTC(), nil
 }

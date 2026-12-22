@@ -91,6 +91,12 @@ jobs:
         run: bash e2e/scenarios/v06-security.sh
       - name: v0.6.0, the Server security page, in the browser
         run: bash e2e/scripts/browser.sh --project v06-security
+      - name: v0.9.0, extra domains on one certificate, redirecting and serving, against Pebble
+        run: bash e2e/scenarios/v09-domains.sh
+      - name: v0.9.0, the panel restored from a backup through the socket, undone, a foreign backup refused, a failing after-restore put back
+        run: bash e2e/scenarios/v09-panel-restore.sh
+      - name: v0.9.0, the panel restore in the browser, its restart page, the login, a stale tab and the undo
+        run: bash e2e/scripts/browser.sh --project v09-restore
       - name: done-when 12, every root-escalation probe in one pass between two identical snapshots
         run: bash e2e/probes/run-all.sh
       - name: done-when 11, the audit re-check (every command, the redaction, the cli:root runs, certbot renew)

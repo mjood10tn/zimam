@@ -6,6 +6,7 @@ Zimam gets HTTPS certificates from Let's Encrypt with Certbot, over HTTP-01. Let
 
 - The panel's certificate is made during the install.
 - A site's certificate is made when you press **Issue certificate** on the site's page. A new site starts on HTTP.
+- One certificate covers the site's main domain and all its extra domains. Adding or removing an extra domain on the **Domains** tab asks for the certificate again. See [Sites](sites.md).
 - Once a certificate is issued, Zimam turns on the redirect from HTTP to HTTPS for that site.
 - Certbot renews each certificate on its own. After each renewal Zimam reloads Nginx and updates the certificate's expiry record.
 
@@ -13,7 +14,7 @@ Zimam gets HTTPS certificates from Let's Encrypt with Certbot, over HTTP-01. Let
 
 ### Issue a certificate
 
-1. Point the site's domain at the server (`A` and, if you use IPv6, `AAAA` records).
+1. Point the site's domain, and each extra domain, at the server (`A` and, if you use IPv6, `AAAA` records).
 2. Open the site and press **Issue certificate**.
 3. Read the dialog (**Get a certificate for** the domain) and press **Issue certificate**.
 4. Watch **Certificate** on the **Overview** tab:
@@ -52,9 +53,9 @@ Deleting a site deletes its lineage and its record.
 
 ## Limits and defaults
 
-- **One domain per certificate:** the site's primary domain. A `www` name or a wildcard is not covered.
-- **Check before the request:** the agent looks the domain up from the server. It stops if there is no `A` or `AAAA` record.
-- **Time limit:** a certificate request is a job that is stopped after 5 minutes.
+- **Names on a certificate:** a site's main domain and its extra domains, at most 21. A wildcard is not covered. The panel's certificate has one name.
+- **Every name must resolve.** Before a request, the agent looks up each name from the server. It stops if one has no `A` or `AAAA` record. It checks that a record exists, not that it points at this server: a name that points elsewhere fails at Let's Encrypt, and the old certificate stays.
+- **Time limit:** a certificate request, and a change of domains, is a job that is stopped after 5 minutes.
 - **Renewal:** Certbot's own timer, `certbot.timer`, renews certificates with Certbot's defaults. Zimam sets no renewal schedule.
 - **Expiry warning:** 14 days.
 - **Certificate authority:** Let's Encrypt production. The installer's `--acme-server` option points the server at another ACME server. That is for tests.
@@ -65,7 +66,9 @@ See [Limits](../reference/limits.md).
 
 Open the site's **Jobs** tab and read the log. The **Certificate error** field on the **Overview** tab shows the last 20 lines of Certbot's output.
 
-- **`doesn't resolve` or `has no A or AAAA record`.** The domain has no DNS record that this server can see. Add it and wait for DNS to spread, then press **Retry certificate**.
+- **`has no DNS record`.** The name has no DNS record that this server can see. Add one and wait for DNS to spread, then press **Retry certificate**.
+- **A renewal fails because one name no longer resolves.** Certbot renews the whole certificate or none of it, so one name that stopped pointing at this server stops it for all names. The **Dashboard** warns as the expiry gets close. Open the site's **Domains** tab and remove that name. Zimam then asks for the certificate again with the names that are left.
+- **`couldn't look up`.** The DNS lookup itself failed, for example with a timeout. The cause follows the message. Check the server's resolver, then press **Retry certificate**.
 - **Let's Encrypt can't fetch the challenge.** Port 80 must be reachable from the internet. The installer opens `80/tcp` and `443/tcp` in UFW. Check **Server security** if you changed the firewall, and your provider's firewall. See [Server security](server-security.md).
 - **The domain has an `AAAA` record.** Let's Encrypt may check over IPv6, so port 80 must answer on IPv6 too. Zimam logs this as a note.
 - **Another site or a proxy answers for the domain.** The domain's `A` record must point at this server. If you use Cloudflare, see [Cloudflare](cloudflare.md).
@@ -75,4 +78,4 @@ Open the site's **Jobs** tab and read the log. The **Certificate error** field o
 
 More: [Troubleshooting](troubleshooting.md).
 
-Last checked against v0.8.2.
+Last checked against v0.9.0.

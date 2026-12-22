@@ -48,6 +48,10 @@ type SiteVhost struct {
 	HSTSMaxAge            contract.HSTSMaxAge // 0 is off
 	HSTSIncludeSubdomains bool
 	PasswordProtection    bool
+	// Aliases are the extra names, sorted. They serve the site, or with
+	// RedirectAliases get a 301 to Domain (v0.9.0, D5).
+	Aliases         []contract.Domain
+	RedirectAliases bool
 }
 
 // SiteSecurity fills nginx/security.conf (§9.6). IP entries are the parsed

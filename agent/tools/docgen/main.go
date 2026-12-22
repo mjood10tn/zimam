@@ -56,7 +56,7 @@ This page lists the schema rules. The agent also applies checks a schema cannot 
 
 `
 
-const footer = "\nLast checked against v0.8.2.\n"
+const footer = "\nLast checked against v0.9.0.\n"
 
 // render returns the page for descs (skipping E2EOnly ones), reading each
 // command's params schema from schemas.

@@ -97,8 +97,8 @@ Every change to the code runs the agent's unit and fuzz tests, then a full end-t
 
 These are planned, and not available now:
 
-- restoring the panel's own database from a backup, and backups to Google Drive or Dropbox;
-- extra domains per site, www redirects, wildcard certificates and DNS-01;
+- backups to Google Drive or Dropbox;
+- wildcard certificates and DNS-01;
 - teams, with more than one admin account.
 
 See [Known issues](known-issues.md) for limits of the beta.
@@ -119,4 +119,4 @@ Privately, not in a public issue. Follow the [security policy](../SECURITY.md).
 
 Yes. See [Contributing](../CONTRIBUTING.md). Zimam is licensed under the Apache License 2.0.
 
-Last checked against v0.8.2.
+Last checked against v0.9.0.

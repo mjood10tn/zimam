@@ -6,6 +6,7 @@ use App\Agent\AgentClient;
 use App\Agent\Exceptions\AgentConflict;
 use App\Agent\FakeAgentClient;
 use App\Filament\Resources\SiteResource\Pages\CreateSite;
+use App\Jobs\TrackAgentJob;
 use App\Models\AgentJob;
 use App\Models\Domain;
 use App\Models\Site;
@@ -87,7 +88,7 @@ final class CreateSiteTest extends TestCase
     public function testIdnConverted(): void
     {
         Livewire::test(CreateSite::class)
-            ->fillForm(['name' => 'books', 'domain' => 'Bücher.Example', 'type' => 'static'])
+            ->fillForm(['name' => 'books', 'domain' => 'Bücher.Example', 'type' => 'static', 'www' => false])
             ->call('create')
             ->assertHasNoFormErrors();
 
@@ -192,5 +193,69 @@ final class CreateSiteTest extends TestCase
         $this->assertSame(0, Site::count());
         $this->assertSame(0, Domain::count());
         $this->assertSame(0, AgentJob::count());
+    }
+
+    /** D1: offered by default for a two-label name, not for a subdomain. */
+    public function testWwwCheckboxOnForTwoLabels(): void
+    {
+        Livewire::test(CreateSite::class)
+            ->set('data.domain', 'shop.com')
+            ->assertSet('data.www', true)
+            ->set('data.domain', 'blog.shop.com')
+            ->assertSet('data.www', false)
+            ->set('data.domain', 'Bücher.De')
+            ->assertSet('data.www', true);
+    }
+
+    public function testCheckedWwwSendsItAsARedirectingName(): void
+    {
+        Livewire::test(CreateSite::class)
+            ->fillForm(['name' => 'shop', 'domain' => 'Shop.COM', 'type' => 'static', 'www' => true])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame([['name' => 'shop', 'domain' => 'shop.com', 'type' => 'static', 'aliases' => ['www.shop.com'], 'redirect_aliases' => true]], $this->provisions());
+        $this->assertSame(['www.shop.com'], Site::sole()->aliasNames());
+    }
+
+    public function testUncheckedWwwSendsNoAliases(): void
+    {
+        Livewire::test(CreateSite::class)
+            ->fillForm(['name' => 'shop', 'domain' => 'shop.com', 'type' => 'static', 'www' => false])
+            ->call('create');
+
+        $this->assertSame([['name' => 'shop', 'domain' => 'shop.com', 'type' => 'static']], $this->provisions());
+        $this->assertSame([], Site::sole()->aliasNames());
+    }
+
+    public function testWwwNameAnotherSiteHasIsRefused(): void
+    {
+        $other = Site::create(['name' => 'other', 'type' => Site::STATIC, 'status' => Site::ACTIVE]);
+        $other->domains()->create(['hostname' => 'other.net', 'is_primary' => true]);
+        $other->domains()->create(['hostname' => 'www.shop.com', 'is_primary' => false]);
+
+        Livewire::test(CreateSite::class)
+            ->fillForm(['name' => 'shop', 'domain' => 'shop.com', 'type' => 'static', 'www' => true])
+            ->call('create')
+            ->assertHasFormErrors(['www']);
+
+        $this->assertSame([], $this->provisions());
+    }
+
+    /** The site keeps the extra name the agent was given once it is ready. */
+    public function testProvisionOutcomeKeepsTheWwwName(): void
+    {
+        Livewire::test(CreateSite::class)
+            ->fillForm(['name' => 'shop', 'domain' => 'shop.com', 'type' => 'static', 'www' => true])
+            ->call('create');
+        $job = AgentJob::sole();
+        for ($i = 0; $i < 10 && ! $job->refresh()->isFinished(); $i++) {
+            app()->call([(new TrackAgentJob($job->fresh()))->withFakeQueueInteractions(), 'handle']);
+        }
+
+        $site = Site::sole();
+        $this->assertSame(Site::ACTIVE, $site->status);
+        $this->assertSame(['www.shop.com'], $site->aliasNames());
+        $this->assertTrue($site->redirect_aliases);
     }
 }

@@ -1,0 +1,366 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "sites": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "aliases": {
+            "items": {
+              "maxLength": 253,
+              "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+([a-z]{1,63}|xn--[a-z0-9-]{0,58}[a-z0-9])$",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "branch": {
+            "not": {
+              "pattern": "^[-/]|\\.\\.|//|(^|/)\\.|[/.]$|\\.lock(/|$)"
+            },
+            "pattern": "^[A-Za-z0-9._/-]{1,200}$",
+            "type": "string"
+          },
+          "cron": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "jobs": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "command": {
+                          "maxLength": 4096,
+                          "pattern": "^[^\\x00\\r\\n]*$",
+                          "type": "string"
+                        },
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "id": {
+                          "not": {
+                            "enum": [
+                              "scheduler"
+                            ]
+                          },
+                          "pattern": "^[a-z][a-z0-9-]{0,15}$",
+                          "type": "string"
+                        },
+                        "schedule": {
+                          "maxLength": 200,
+                          "pattern": "^(@(hourly|daily|weekly|monthly|yearly)|[0-9A-Za-z*/,-]+( [0-9A-Za-z*/,-]+){4})$",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "command",
+                        "enabled",
+                        "id",
+                        "schedule"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 50,
+                    "type": "array"
+                  },
+                  "scheduler": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "jobs",
+                  "scheduler"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "databases": {
+            "items": {
+              "not": {
+                "enum": [
+                  "mysql",
+                  "sys",
+                  "information_schema",
+                  "performance_schema",
+                  "zimam"
+                ]
+              },
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "db_user": {
+            "type": "boolean"
+          },
+          "domain": {
+            "maxLength": 253,
+            "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+([a-z]{1,63}|xn--[a-z0-9-]{0,58}[a-z0-9])$",
+            "type": "string"
+          },
+          "https": {
+            "type": "boolean"
+          },
+          "name": {
+            "not": {
+              "enum": [
+                "zimam",
+                "panel",
+                "default",
+                "acme"
+              ]
+            },
+            "pattern": "^[a-z][a-z0-9-]{0,22}[a-z0-9]$",
+            "type": "string"
+          },
+          "php_version": {
+            "enum": [
+              "8.2",
+              "8.3",
+              "8.4",
+              "8.5"
+            ],
+            "type": "string"
+          },
+          "redirect_aliases": {
+            "type": "boolean"
+          },
+          "repository": {
+            "not": {
+              "pattern": "\\.[gG][iI][tT]$|/\\.\\.?$"
+            },
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$",
+            "type": "string"
+          },
+          "security": {
+            "additionalProperties": false,
+            "properties": {
+              "block_risky_functions": {
+                "type": "boolean"
+              },
+              "force_https": {
+                "type": "boolean"
+              },
+              "headers_preset": {
+                "type": "boolean"
+              },
+              "hsts": {
+                "additionalProperties": false,
+                "properties": {
+                  "include_subdomains": {
+                    "type": "boolean"
+                  },
+                  "max_age": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          86400,
+                          2592000,
+                          31536000
+                        ],
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "include_subdomains",
+                  "max_age"
+                ],
+                "type": "object"
+              },
+              "ip_allow": {
+                "items": {
+                  "pattern": "^[0-9A-Fa-f.:]+(/[0-9]{1,3})?$",
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              "ip_deny": {
+                "items": {
+                  "pattern": "^[0-9A-Fa-f.:]+(/[0-9]{1,3})?$",
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              "password_protection": {
+                "type": "boolean"
+              },
+              "restrict_to_site_folder": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "block_risky_functions",
+              "force_https",
+              "headers_preset",
+              "hsts",
+              "ip_allow",
+              "ip_deny",
+              "password_protection",
+              "restrict_to_site_folder"
+            ],
+            "type": "object"
+          },
+          "type": {
+            "enum": [
+              "static",
+              "php",
+              "laravel"
+            ],
+            "type": "string"
+          },
+          "workers": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "backoff": {
+                  "anyOf": [
+                    {
+                      "maximum": 3600,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "command": {
+                  "maxLength": 4096,
+                  "pattern": "^[^\\x00\\r\\n]*$",
+                  "type": "string"
+                },
+                "connection": {
+                  "pattern": "^[a-z0-9_-]{1,32}$",
+                  "type": "string"
+                },
+                "id": {
+                  "pattern": "^[a-z][a-z0-9-]{0,15}$",
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "laravel-queue",
+                    "custom"
+                  ],
+                  "type": "string"
+                },
+                "max_time": {
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        {
+                          "const": 0
+                        },
+                        {
+                          "maximum": 86400,
+                          "minimum": 60,
+                          "type": "integer"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "memory_mb": {
+                  "maximum": 4096,
+                  "minimum": 64,
+                  "type": "integer"
+                },
+                "processes": {
+                  "maximum": 10,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "queues": {
+                  "items": {
+                    "pattern": "^[A-Za-z0-9_.:-]{1,64}$",
+                    "type": "string"
+                  },
+                  "maxItems": 10,
+                  "type": "array"
+                },
+                "sleep": {
+                  "anyOf": [
+                    {
+                      "maximum": 60,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "timeout": {
+                  "anyOf": [
+                    {
+                      "maximum": 86400,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "tries": {
+                  "anyOf": [
+                    {
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "processes"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "aliases",
+          "databases",
+          "db_user",
+          "domain",
+          "https",
+          "name",
+          "redirect_aliases",
+          "security",
+          "type",
+          "workers"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "sites"
+  ],
+  "title": "site.list result",
+  "type": "object"
+}

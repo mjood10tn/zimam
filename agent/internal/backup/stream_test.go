@@ -188,6 +188,18 @@ func (f *fakeHelper) ArchiveTree(_ context.Context, a helper.Account, w io.Write
 	return f.err
 }
 
+// A files restore never moves, chmods or lists; a panel restore has its own
+// fake (panelHome).
+func (f *fakeHelper) Rename(context.Context, helper.Account, string, string) error {
+	return errors.New("unexpected rename")
+}
+func (f *fakeHelper) Chmod(context.Context, helper.Account, string, fs.FileMode) error {
+	return errors.New("unexpected chmod")
+}
+func (f *fakeHelper) List(context.Context, helper.Account, string) (helper.Listing, error) {
+	return helper.Listing{}, errors.New("unexpected list")
+}
+
 func (f *fakeHelper) Stat(_ context.Context, _ helper.Account, name string) (helper.FileInfo, error) {
 	fi, ok := f.stats[name]
 	if !ok {

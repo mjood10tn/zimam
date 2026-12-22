@@ -34,6 +34,26 @@ type Deps struct {
 	// migration that outlasts it is stopped before anything is swapped.
 	// Zero means defaultMigrateTimeout.
 	MigrateTimeout time.Duration
+	// Precheck, if set, runs once the upgrade lock is held and before the
+	// first step: a refusal changes nothing. The caller's own check before
+	// the lock can't see what changed while it waited, such as a panel
+	// restore that stopped and left its swap to undo (v0.9.0 D9).
+	Precheck func() error
+}
+
+// locked takes the upgrade lock and runs the precheck under it.
+func (d Deps) locked(ctx context.Context) (unlock func(), err error) {
+	unlock, err = sysexec.Lock(ctx, d.Paths.UpgradeLock())
+	if err != nil {
+		return nil, err
+	}
+	if d.Precheck != nil {
+		if err := d.Precheck(); err != nil {
+			unlock()
+			return nil, err
+		}
+	}
+	return unlock, nil
 }
 
 // defaultMigrateTimeout leaves the 1800 s job room for everything else.
@@ -59,7 +79,7 @@ func conflict(format string, args ...any) error {
 // this (old) binary after its file is replaced (Task 1's spike).
 func Run(ctx context.Context, d Deps, to contract.ReleaseVersion) (contract.UpgradeResult, error) {
 	p := d.Paths
-	unlock, err := sysexec.Lock(ctx, p.UpgradeLock())
+	unlock, err := d.locked(ctx)
 	if err != nil {
 		return contract.UpgradeResult{}, err
 	}

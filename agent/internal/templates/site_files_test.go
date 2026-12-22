@@ -57,6 +57,24 @@ func TestSiteVhostHTTPS(t *testing.T) {
 	lacks(t, "the HTTP server with force_https", http, "root /home/")
 }
 
+// A server that redirects extra names answers ACME first: its redirect is a
+// location, since a return at server level runs before any location (D5).
+func TestSiteVhostAliasRedirectsLeaveACME(t *testing.T) {
+	for _, https := range []bool{false, true} {
+		out := mustRender(t, "nginx/site.conf", SiteVhost{Name: "shop", Domain: "shop.example.com", HTTPS: https,
+			Aliases: goldenAliases, RedirectAliases: true})
+		scheme := map[bool]string{false: "http", true: "https"}[https]
+		for _, alias := range strings.Split(out, "server {")[1:] {
+			if !strings.Contains(alias, "server_name shop.example.net www.shop.example.com;") {
+				continue
+			}
+			contains(t, "an alias redirect server", alias, acmeLocation,
+				"    location / {\n        return 301 "+scheme+"://shop.example.com$request_uri;\n    }\n")
+			lacks(t, "an alias redirect server", alias, "\n    return ")
+		}
+	}
+}
+
 // security.conf holds §9.6's defaults until Task 33: the header preset on.
 func TestSecurityConfDefaults(t *testing.T) {
 	out := mustRender(t, "nginx/security.conf", SiteSecurity{HeadersPreset: true})

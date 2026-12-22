@@ -9,6 +9,8 @@
 #      project);
 #   3. provision up-static and up-php (on the default PHP) through the
 #      socket, and check both answer;
+#   3b. in LXD, the sinks play a backup destination, and the old agent
+#      backs up the panel and up-static (the manifest names the previous release);
 #   4. serve this tree's release and run the installer again. Then the agent
 #      reports the new version, bootstrap installed the new panel release,
 #      both sites still answer 200 with their placeholder, a new static
@@ -24,6 +26,9 @@
 #      With an IP allowlist that leaves out 127.0.0.1, the server's own
 #      GET /up answers 200, /admin/login answers 403, and panel setup-link
 #      --clear-ip-allowlist exits 0 and empties the list;
+#   4b. in LXD, panel.restore of that backup succeeds on the new release: the
+#      panel database is migrated, up-new is taken from the server, the
+#      login page answers and the sites answer;
 #   5. serve the previous release again and run its installer: D25 refuses
 #      the downgrade and changes nothing.
 # shellcheck source=../probes/lib.sh
@@ -167,6 +172,23 @@ for site in up-static up-php; do
 	tv_before[$site]=$(in_c python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["template_version"])' "/var/lib/zimam/sites/$site.json") || die "FAIL sites: $site's state file can't be read on $old"
 	[[ ${tv_before[$site]} =~ ^[0-9]+$ ]] || die "FAIL sites: $site's template_version on $old is '${tv_before[$site]}'"
 done
+
+# 3b. A backup of the panel and a site, made by $old's agent, for the restore
+# after the upgrade (v0.9.0 D9). The sinks play the destination; a VPS has none.
+bk_old=
+bk_plan=up-pr
+if [[ $E2E_TARGET == lxd ]]; then
+	bash "$E2E_ROOT/e2e/sinks/sinks.sh" up
+	# shellcheck source=/dev/null
+	source "$E2E_WORK/sinks/sinks.env"
+	secret() { python3 -I -c 'import secrets; print(secrets.token_urlsafe(32)[:43])'; }
+	run_job backup.destination "{\"id\":\"s3\",\"type\":\"s3\",\"s3\":{\"endpoint\":\"$S3_ENDPOINT\",\"region\":\"us-east-1\",\"bucket\":\"$S3_BUCKET\",\"prefix\":\"servers/up\",\"access_key_id\":\"$S3_ACCESS\",\"secret_access_key\":\"$S3_SECRET\"},\"encryption_password\":\"$(secret)\",\"encryption_salt\":\"$(secret)\"}"
+	run_job backup.plan "{\"id\":\"$bk_plan\",\"destination\":\"s3\",\"sites\":[\"up-static\"],\"panel\":true,\"schedule\":\"weekly sun 03:00\",\"retention\":{\"keep_last\":3}}"
+	bk_old=$(e2e_job backup.run "{\"plan\":\"$bk_plan\"}" 1800 | e2e_jq 'd["backup"]') || die "FAIL backup: the run on $old failed"
+	made_by=$(rcl cat "s3:$bk_plan/$bk_old/manifest.json" | e2e_jq 'd["agent_version"]') || die "FAIL backup: the manifest of $bk_old can't be read"
+	[[ $made_by == "$old" ]] || die "FAIL backup: $bk_old was made by agent $made_by, not $old"
+	echo "PASS  backup: $bk_old holds the panel and up-static, made by agent $made_by"
+fi
 
 # 4. The upgrade: this tree's release, through the installer again.
 mark=$(audit_lines)
@@ -375,6 +397,28 @@ elif [[ $errors == 0 ]]; then
 	pass "audit: no cli:root entry of the upgrade failed"
 else
 	fail "audit: $errors cli:root entries of the upgrade failed: $(audit_since "$mark")"
+fi
+
+# 4b. The panel backup $old made restores on $new (v0.9.0 D9): the panel
+# database lacks this release's tables, which the restore migrates, and the
+# site up-new that came after the backup is taken from the server.
+if [[ -n $bk_old ]]; then
+	id=$(submit panel.restore "{\"plan\":\"$bk_plan\",\"backup\":\"$bk_old\"}") || die "FAIL restore: panel.restore wasn't accepted on $new"
+	status=$(job_end "$id" 1800)
+	if [[ $status == succeeded* ]]; then
+		pass "restore: panel.restore of $bk_old, made by $old, succeeded on $new"
+	else
+		fail "restore: panel.restore of $bk_old, made by $old, ended $status on $new"
+	fi
+	names=$(panel_sql 'select name from sites order by name' | e2e_jq '" ".join(r["name"] for r in d)')
+	column=$(panel_sql "select dflt_value from pragma_table_info('sites') where name = 'redirect_aliases'" | e2e_jq 'd[0]["dflt_value"].strip(chr(39)) if d else "none"')
+	code=$(curl -sS -m 10 -o /dev/null -w '%{http_code}' --cacert "$E2E_CA" --resolve "$E2E_PANEL:443:$CIP" "https://$E2E_PANEL/admin/login") || code=none
+	if [[ $names == *up-new* && $names == *up-static* && $names == *up-php* && $column == 1 && $code == 200 ]]; then
+		pass "restore: the panel lists $names, sites.redirect_aliases (default $column) is there, and /admin/login answers 200"
+	else
+		fail "restore: the panel lists '$names', redirect_aliases default '$column', /admin/login answered $code"
+	fi
+	check_sites "after the restore on $new"
 fi
 
 # 5. The previous release again: D25 refuses to move the server back.

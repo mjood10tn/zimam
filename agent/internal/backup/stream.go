@@ -76,9 +76,15 @@ const panelSnapshot = "panel/shared/zimam-backup.sqlite"
 // PanelSource is the panel's database: zimam:snapshot-db makes a consistent
 // copy (VACUUM INTO) as zimam, the helper archives it, and the copy is
 // removed again (R05-D5). VACUUM INTO refuses an existing file, so a copy a
-// killed run left is removed first (Task 1).
+// killed run left is removed first (Task 1). It waits while a panel restore
+// swaps the database (v0.9.0 D9).
 func PanelSource(d sysexec.Deps, h Helper, zimam helper.Account) Source {
 	return Source{Part: contract.PanelPart, write: func(ctx context.Context, w io.Writer) error {
+		unlock, err := WaitPanelRestore(ctx, d)
+		if err != nil {
+			return fmt.Errorf("waiting for the panel's restore: %w", err)
+		}
+		defer unlock()
 		if err := h.RemoveTree(ctx, zimam, panelSnapshot); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}

@@ -15,6 +15,7 @@ import (
 
 	"github.com/mjood10tn/zimam/agent/contract"
 	"github.com/mjood10tn/zimam/agent/internal/audit"
+	"github.com/mjood10tn/zimam/agent/internal/backup"
 	"github.com/mjood10tn/zimam/agent/internal/bootstrap"
 	"github.com/mjood10tn/zimam/agent/internal/helper"
 	"github.com/mjood10tn/zimam/agent/internal/release"
@@ -69,6 +70,19 @@ func runBootstrap(args []string, stdin io.Reader, stdout, stderr io.Writer) int 
 		Keys:         keys,
 		BaseURL:      release.BaseURL,
 		AgentVersion: release.Version,
+	}
+	if o.Repair {
+		// A repair migrates the panel's database and restarts its units: it
+		// waits while a panel restore swaps them (v0.9.0 D9). An upgrade's
+		// repair never meets one, since the restore holds the upgrade lock.
+		if err := os.MkdirAll(p.LocksDir(), 0o700); err != nil {
+			return fail(err)
+		}
+		unlock, err := backup.WaitPanelRestore(ctx, b.Deps)
+		if err != nil {
+			return fail(err)
+		}
+		defer unlock()
 	}
 	link, err := b.Run(ctx, o)
 	if err != nil {

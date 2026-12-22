@@ -94,6 +94,11 @@ var designCommands = []struct {
 	{"zimam.auto_patch", KindJob, "server", true, true},
 	// v0.8.1: what the SSH form starts from.
 	{"ssh.status", KindRead, "", false, true},
+	// v0.9.0 extra domains and panel restore (D3, D9, D10).
+	{"site.domains", KindJob, "site:<name>", true, true},
+	{"site.list", KindRead, "", false, true},
+	{"backup.plans", KindRead, "", false, true},
+	{"panel.restore", KindJob, "panel", true, true},
 }
 
 // subjectPattern turns a §5.3 subject such as "site:<name>" or
@@ -107,8 +112,8 @@ func subjectPattern(s string) *regexp.Regexp {
 }
 
 func TestDescriptorsMatchDesign(t *testing.T) {
-	if len(designCommands) != 66 {
-		t.Fatalf("the table has %d rows, want all 18 of §5.3, v0.2.0's 6, v0.3.0's 7, v0.4.0's 6, v0.5.0's 10, v0.6.0's 13, v0.7.0's 5 and v0.8.1's 1", len(designCommands))
+	if len(designCommands) != 70 {
+		t.Fatalf("the table has %d rows, want all 18 of §5.3, v0.2.0's 6, v0.3.0's 7, v0.4.0's 6, v0.5.0's 10, v0.6.0's 13, v0.7.0's 5, v0.8.1's 1 and v0.9.0's 4", len(designCommands))
 	}
 	rows := map[string]int{}
 	for i, row := range designCommands {

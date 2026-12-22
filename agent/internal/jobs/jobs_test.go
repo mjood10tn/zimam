@@ -62,6 +62,18 @@ var testCommands = map[string]contract.Descriptor{
 		Result:  testResult{},
 		Subject: func(p contract.Params) string { return "site:" + string(p.(*testParams).Name) },
 	},
+	"site.security": {
+		Name: "site.security", Kind: contract.KindJob, Audited: true,
+		Params:  func() contract.Params { return &testParams{} },
+		Result:  testResult{},
+		Subject: func(p contract.Params) string { return "site:" + string(p.(*testParams).Name) },
+	},
+	"panel.restore": {
+		Name: "panel.restore", Kind: contract.KindJob, Audited: true,
+		Params:  func() contract.Params { return &testParams{} },
+		Result:  testResult{},
+		Subject: func(contract.Params) string { return contract.PanelSubject },
+	},
 }
 
 type startCall struct {
@@ -208,6 +220,8 @@ func newFixture(t *testing.T) *fixture {
 				}
 				return testResult{Greeting: "built"}, nil
 			},
+			"site.security": func(context.Context, *Context, contract.Params) (any, error) { return testResult{}, nil },
+			"panel.restore": func(context.Context, *Context, contract.Params) (any, error) { return testResult{}, nil },
 		},
 		LogGID: -1,
 		Now:    f.clock,
@@ -331,6 +345,47 @@ func TestSubmitBusyGlobalCap(t *testing.T) {
 	expectCode(t, err, contract.ErrBusy)
 	f.setStatus(t, first, contract.JobSucceeded) // a finished job frees its place
 	f.submit(t, "php.default", &testParams{})
+}
+
+// expectBusy fails the test unless err is busy with exactly message.
+func expectBusy(t *testing.T, err error, message string) {
+	t.Helper()
+	expectCode(t, err, contract.ErrBusy)
+	if got := err.(*contract.AgentError).Message; got != message {
+		t.Fatalf("message = %q, want %q", got, message)
+	}
+}
+
+// A panel restore waits for every other job, queued or running (D9 step 1).
+func TestPanelSubjectRefusedWhileOtherJobsActive(t *testing.T) {
+	f := newFixture(t)
+	id := f.submit(t, "site.security", &testParams{Name: "shop"})
+	_, err := f.m.Submit(callerCtx, testCommands["panel.restore"], &testParams{})
+	expectBusy(t, err, "Wait for site.security on site:shop to finish")
+	f.setStatus(t, id, contract.JobRunning)
+	_, err = f.m.Submit(callerCtx, testCommands["panel.restore"], &testParams{})
+	expectBusy(t, err, "Wait for site.security on site:shop to finish")
+	f.setStatus(t, id, contract.JobSucceeded)
+	f.submit(t, "panel.restore", &testParams{})
+}
+
+// While a panel restore is queued or running no job starts, another panel
+// restore included, so none is lost in the swap (D9 step 1).
+func TestOtherJobsRefusedWhilePanelActive(t *testing.T) {
+	f := newFixture(t)
+	id := f.submit(t, "panel.restore", &testParams{})
+	for _, status := range []contract.JobState{contract.JobQueued, contract.JobRunning} {
+		f.setStatus(t, id, status)
+		for _, c := range []struct {
+			name string
+			p    *testParams
+		}{{"site.provision", &testParams{Name: "blog"}}, {"php.default", &testParams{}}, {"panel.restore", &testParams{}}} {
+			_, err := f.m.Submit(callerCtx, testCommands[c.name], c.p)
+			expectBusy(t, err, "The panel's database is being restored")
+		}
+	}
+	f.setStatus(t, id, contract.JobFailed)
+	f.submit(t, "site.provision", &testParams{Name: "blog"})
 }
 
 func TestSubmitArgvHasNoSecrets(t *testing.T) {

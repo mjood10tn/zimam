@@ -85,6 +85,8 @@ func schemaAccepts(t *testing.T, schema, v any) bool {
 				_, ok = v.([]any)
 			case "object":
 				_, ok = v.(map[string]any)
+			case "boolean":
+				_, ok = v.(bool)
 			default:
 				t.Fatalf("unknown type %v", want)
 			}

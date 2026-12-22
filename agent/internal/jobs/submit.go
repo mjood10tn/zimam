@@ -23,7 +23,9 @@ type Precheck func(ctx context.Context, p contract.Params) error
 const maxActive = 2
 
 // Submit starts a job for d (§5.7). Under submit.lock it refuses with busy
-// while the job's subject has a queued or running job or 2 jobs are, runs
+// while a panel restore is queued or running, while a panel restore would
+// start beside another job, while the job's subject has a queued or running
+// job or 2 jobs are, runs
 // the precheck, writes the accepted audit entry, writes spec.json and
 // state.json, and starts the job's unit. The caller comes from ctx; every
 // outcome is audited, and a job whose accepted entry can't be written is
@@ -69,6 +71,9 @@ func (m *Manager) submit(ctx context.Context, d contract.Descriptor, p contract.
 	if err != nil {
 		return "", err
 	}
+	if err := panelAlone(subject, active); err != nil {
+		return "", err
+	}
 	for _, st := range active {
 		if st.Subject == subject {
 			return "", busy(fmt.Sprintf("A job for %s is already queued or running", subject))
@@ -101,6 +106,23 @@ func (m *Manager) submit(ctx context.Context, d contract.Descriptor, p contract.
 		return id, err
 	}
 	return id, nil
+}
+
+// panelAlone refuses a job that would run beside a panel restore (D9 step
+// 1): a panel restore waits for every queued or running job, and no job
+// starts while one is queued or running, a second restore included, so no
+// job's tracking is lost in the database swap and the reconcile sees a
+// still server.
+func panelAlone(subject string, active []state) error {
+	for _, st := range active {
+		if st.Subject == contract.PanelSubject {
+			return busy("The panel's database is being restored")
+		}
+	}
+	if subject == contract.PanelSubject && len(active) > 0 {
+		return busy(fmt.Sprintf("Wait for %s on %s to finish", active[0].Command, active[0].Subject))
+	}
+	return nil
 }
 
 func busy(message string) error {

@@ -49,6 +49,7 @@ func runMaintenance(args []string, stdin io.Reader, stdout, stderr io.Writer) in
 		Now:    time.Now,
 	}
 	recoverUpgrade(ctx, p, stderr)
+	recoverPanelRestore(ctx, p, cfg, stderr)
 	jobs := jobManager(p, cfg, -1)
 	w := audit.Writer{Paths: p}
 	releases := func(ctx context.Context) error {

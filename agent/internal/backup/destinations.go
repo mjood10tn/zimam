@@ -29,21 +29,13 @@ var rcloneRun = rclone.RunInput
 
 const sshKeygen = "/usr/bin/ssh-keygen"
 
-// S3Location is an S3 destination's fields without its credentials.
-type S3Location struct {
-	Endpoint contract.S3Endpoint `json:"endpoint"`
-	Region   contract.S3Region   `json:"region"`
-	Bucket   contract.S3Bucket   `json:"bucket"`
-	Prefix   contract.BackupPath `json:"prefix,omitempty"`
-}
-
 // Destination is one destination's non-secret state. SFTP.HostKeyFingerprint
 // is the owner's, when given; PinnedFingerprint is the key the first passed
 // test pinned, whose algorithms rclone.conf names (OQ3).
 type Destination struct {
 	ID                contract.DestinationID      `json:"id"`
 	Type              contract.DestinationType    `json:"type"`
-	S3                *S3Location                 `json:"s3,omitempty"`
+	S3                *contract.S3Location        `json:"s3,omitempty"`
 	SFTP              *contract.SFTPSettings      `json:"sftp,omitempty"`
 	PinnedFingerprint contract.HostKeyFingerprint `json:"pinned_fingerprint,omitempty"`
 	HostKeyAlgorithms string                      `json:"host_key_algorithms,omitempty"`
@@ -238,7 +230,7 @@ func SetDestination(ctx context.Context, d sysexec.Deps, p *contract.BackupDesti
 	}
 	next := Destination{ID: p.ID, Type: p.Type, SFTP: p.SFTP}
 	if p.S3 != nil {
-		next.S3 = &S3Location{Endpoint: p.S3.Endpoint, Region: p.S3.Region, Bucket: p.S3.Bucket, Prefix: p.S3.Prefix}
+		next.S3 = &contract.S3Location{Endpoint: p.S3.Endpoint, Region: p.S3.Region, Bucket: p.S3.Bucket, Prefix: p.S3.Prefix}
 		s.accessKey, s.secretKey = p.S3.AccessKeyID, p.S3.SecretAccessKey
 	} else {
 		s.accessKey, s.secretKey = "", ""
@@ -396,5 +388,43 @@ func DestinationKeys(p paths.Paths, id contract.DestinationID) (contract.BackupD
 		return res, fmt.Errorf("rclone.conf has no readable keys for %s", id)
 	}
 	res.EncryptionPassword, res.EncryptionSalt = contract.EncryptionSecret(pw), contract.EncryptionSecret(pw2)
+	return res, nil
+}
+
+// Plans answers backup.plans: every destination, without its secrets, and
+// every plan, for the panel's reconcile after a restore (v0.9.0, D10). An
+// SFTP destination's fingerprint is the pinned one when a test pinned it,
+// as the panel shows it; its public key is read back from the key pair.
+func Plans(p paths.Paths) (contract.BackupPlansResult, error) {
+	ds, err := loadDestinations(p)
+	if err != nil {
+		return contract.BackupPlansResult{}, err
+	}
+	plans, err := loadPlans(p)
+	if err != nil {
+		return contract.BackupPlansResult{}, err
+	}
+	res := contract.BackupPlansResult{Destinations: make([]contract.BackupDestinationSummary, 0, len(ds)), Plans: make([]contract.BackupPlanParams, 0, len(plans))}
+	for _, d := range ds {
+		s := contract.BackupDestinationSummary{ID: d.ID, Type: d.Type}
+		if d.S3 != nil {
+			l := *d.S3
+			s.S3 = &l
+		}
+		if d.SFTP != nil {
+			sftp := *d.SFTP
+			if d.PinnedFingerprint != "" {
+				sftp.HostKeyFingerprint = d.PinnedFingerprint
+			}
+			s.SFTP = &sftp
+			pub, err := os.ReadFile(p.BackupSFTPKey(d.ID) + ".pub")
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return contract.BackupPlansResult{}, err
+			}
+			s.PublicKey = strings.TrimSpace(string(pub))
+		}
+		res.Destinations = append(res.Destinations, s)
+	}
+	res.Plans = append(res.Plans, plans...)
 	return res, nil
 }

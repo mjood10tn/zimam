@@ -1,0 +1,62 @@
+{{-- A panel restore's progress and restart (v0.9.0, D7). --}}
+@php($agentJob = $this->agentJob())
+<x-filament-panels::page>
+    <div wire:poll.3s class="grid gap-3" role="status">
+        @if ($agentJob !== null)
+            @if ($agentJob->status === \App\Models\AgentJob::FAILED || $agentJob->status === \App\Models\AgentJob::CANCELLED)
+                <p class="font-semibold">{{ __('zimam.backups.panel_restore.failed', ['error' => $agentJob->error_message]) }}</p>
+                <a href="{{ \App\Filament\Pages\Backups::getUrl() }}" class="text-sm underline">{{ __('zimam.backups.panel_restore.back') }}</a>
+            @else
+                <p class="font-semibold">{{ __('zimam.backups.panel_restore.submitted') }}</p>
+            @endif
+            @if ($agentJob->agent_job_id !== null)
+                <livewire:job-log :agent-job="$agentJob" :key="'panel-restore-log-'.$agentJob->id" />
+            @endif
+        @endif
+        <div wire:ignore hidden data-restarting>
+            <p class="font-semibold">{{ __('zimam.backups.panel_restore.restarting') }}</p>
+            <p class="text-sm">{{ __('zimam.backups.panel_restore.'.(($agentJob?->params['undo'] ?? false) ? 'restarting_help_undo' : 'restarting_help')) }}</p>
+        </div>
+    </div>
+
+    @script
+    <script>
+        // The swap takes the panel offline, and the database the job lives in
+        // with it. Every Livewire request on this page ends in one of the
+        // answers below then (the job log polls on its own, so the
+        // interceptor is global): 503 while the panel is down, 419, 401 or
+        // 404 once the new database has no session or job row. Any of them,
+        // or no answer at all, means the restart: wait for /up, then reload
+        // this page. After a restore the old session is gone and the reload
+        // lands on login. After a failed one the database from before is
+        // back with the session and the job row, and the page shows the
+        // failure once the queue has recorded it. Any other error (a 500
+        // before the swap) leaves the restore running.
+        const restartStatuses = [401, 404, 419, 503]
+        let waiting = false
+        const waitForPanel = async () => {
+            if (waiting) return
+            waiting = true
+            document.querySelector('[data-restarting]').hidden = false
+            for (;;) {
+                await new Promise((resolve) => setTimeout(resolve, 3000))
+                try {
+                    if ((await fetch('/up', { cache: 'no-store' })).ok) {
+                        window.location.reload()
+                        return
+                    }
+                } catch {}
+            }
+        }
+        Livewire.interceptRequest(({ onError, onFailure }) => {
+            onError(({ response, preventDefault }) => {
+                if (restartStatuses.includes(response.status)) {
+                    preventDefault()
+                    waitForPanel()
+                }
+            })
+            onFailure(() => waitForPanel())
+        })
+    </script>
+    @endscript
+</x-filament-panels::page>

@@ -161,7 +161,17 @@ func (p Paths) AgentKept(version string) string {
 // start doesn't take a swap in progress for an interrupted one. It isn't
 // SubjectLock("upgrade"), which the job runner itself holds.
 func (p Paths) UpgradeLock() string { return p.at("run/zimam/locks/release-swap.lock") }
-func (p Paths) CertsDir() string    { return p.at("var/lib/zimam/certs") }
+
+// PanelRestoreLock is held for a whole panel.restore, after UpgradeLock:
+// whatever else writes the panel's database or starts its units waits for
+// it (v0.9.0 D9).
+func (p Paths) PanelRestoreLock() string { return p.at("run/zimam/locks/panel-restore.lock") }
+
+// PanelRestoreRecord (root 0600) is the last panel restore's outcome and
+// kept file; "pending" during the swap, which the agent's start and
+// maintenance undo when they find it (v0.9.0 D9).
+func (p Paths) PanelRestoreRecord() string { return p.at("var/lib/zimam/panel-restore.json") }
+func (p Paths) CertsDir() string           { return p.at("var/lib/zimam/certs") }
 
 // UIDHighwater (root 0600) records the highest uid ever given to a site
 // user, so a deleted site's uid is never handed out again.
@@ -474,6 +484,12 @@ func (p Paths) PanelHome() string        { return p.at("home/zimam") }
 func (p Paths) PanelReleasesDir() string { return p.at("home/zimam/panel/releases") }
 func (p Paths) PanelCurrent() string     { return p.at("home/zimam/panel/current") }
 func (p Paths) PanelSharedDir() string   { return p.at("home/zimam/panel/shared") }
+
+// PanelDatabase is the panel's live database; PanelRestoreDir (zimam 0700)
+// holds a panel restore's downloaded copy and the database it kept (v0.9.0
+// D9).
+func (p Paths) PanelDatabase() string   { return p.at("home/zimam/panel/shared/database.sqlite") }
+func (p Paths) PanelRestoreDir() string { return p.at("home/zimam/panel/shared/restore") }
 func (p Paths) SiteHome(name contract.SiteName) string {
 	return p.at("home", "s_"+string(name))
 }

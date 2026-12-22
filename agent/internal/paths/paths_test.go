@@ -48,6 +48,8 @@ var production = map[string]string{
 	"AgentKeepDir":            "/usr/local/lib/zimam/agent",
 	"AgentKept":               "/usr/local/lib/zimam/agent/zimam-agent-site:shop", // the version argument is "site:shop" too
 	"UpgradeLock":             "/run/zimam/locks/release-swap.lock",
+	"PanelRestoreLock":        "/run/zimam/locks/panel-restore.lock",
+	"PanelRestoreRecord":      "/var/lib/zimam/panel-restore.json",
 	"CertsDir":                "/var/lib/zimam/certs",
 	"UpdatesCache":            "/var/lib/zimam/updates.json",
 	"KeyringRefresh":          "/var/lib/zimam/keyring-refresh.json",
@@ -133,6 +135,8 @@ var production = map[string]string{
 	"PanelReleasesDir":        "/home/zimam/panel/releases",
 	"PanelCurrent":            "/home/zimam/panel/current",
 	"PanelSharedDir":          "/home/zimam/panel/shared",
+	"PanelDatabase":           "/home/zimam/panel/shared/database.sqlite",
+	"PanelRestoreDir":         "/home/zimam/panel/shared/restore",
 	"SiteHome":                "/home/s_shop",
 	"SiteDir":                 "/home/s_shop/site",
 	"SiteReleasesDir":         "/home/s_shop/site/releases",

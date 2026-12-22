@@ -158,3 +158,23 @@ func TestSetupLinkChecksHTTPS(t *testing.T) {
 		t.Errorf("audit = %v, want one failed entry", e)
 	}
 }
+
+// A setup link waits while a panel restore swaps the database it writes to
+// (v0.9.0 D9): stopped while waiting, it runs nothing and fails, audited.
+func TestSetupLinkWaitsForPanelRestore(t *testing.T) {
+	d, run := setupLinkDeps(t)
+	unlock, err := sysexec.Lock(context.Background(), d.Paths.PanelRestoreLock())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	var stdout, stderr bytes.Buffer
+	if code := setupLink(ctx, d, audit.Writer{Paths: d.Paths}, nil, &stdout, &stderr); code != 1 || stdout.Len() != 0 || len(run.Calls()) != 0 {
+		t.Errorf("setup-link = %d, stdout %q, %d calls", code, stdout.String(), len(run.Calls()))
+	}
+	if e := readAudit(t, d.Paths); len(e) != 1 || e[0]["outcome"] != "error:internal" {
+		t.Errorf("audit %v", e)
+	}
+}

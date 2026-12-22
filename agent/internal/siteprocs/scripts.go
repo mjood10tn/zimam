@@ -202,3 +202,36 @@ func workerScript(w contract.WorkerSpec) templates.WorkerScript {
 	// before the OOM killer can stop it in the middle of one.
 	return templates.WorkerScript{Argv: append(argv, "--memory="+strconv.Itoa(int(w.Memory())*9/10))}
 }
+
+// ScriptReader is what reading a script back needs of the helper.
+type ScriptReader interface {
+	Read(ctx context.Context, a helper.Account, name string, offset, limit int64) (helper.ReadResult, error)
+}
+
+// ReadWorkerCommand is the command line of a custom worker, read back from
+// its script as the site user. A missing script is fs.ErrNotExist.
+func ReadWorkerCommand(ctx context.Context, h ScriptReader, a helper.Account, id contract.WorkerID) (contract.OwnerCommand, error) {
+	return readScriptLine(ctx, h, a, path.Join(workersDir, string(id)+".sh"), `cd "$HOME/site/current"`)
+}
+
+// ReadCronCommand is the command line of a cron job, read back from its
+// script as the site user. A missing script is fs.ErrNotExist.
+func ReadCronCommand(ctx context.Context, h ScriptReader, a helper.Account, id contract.WorkerID) (contract.OwnerCommand, error) {
+	return readScriptLine(ctx, h, a, path.Join(cronDir, string(id)+".sh"), "(")
+}
+
+// readScriptLine is the line after the first line equal to marker: the
+// command line in both script templates.
+func readScriptLine(ctx context.Context, h ScriptReader, a helper.Account, name, marker string) (contract.OwnerCommand, error) {
+	r, err := h.Read(ctx, a, name, 0, maxScriptBytes)
+	if err != nil {
+		return "", err
+	}
+	lines := strings.Split(string(r.Data), "\n")
+	for i, l := range lines[:len(lines)-1] {
+		if l == marker {
+			return contract.OwnerCommand(lines[i+1]), nil
+		}
+	}
+	return "", fmt.Errorf("%s has no command line", name)
+}
