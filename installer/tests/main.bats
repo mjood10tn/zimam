@@ -278,6 +278,34 @@ main --panel-domain panel.example.com' >"$T/out" 2>"$T/err" 3>&- 8>&- &
 	[ ! -e "$T/panel-restore.lock" ]
 }
 
+# locked_apt <n>: apt-get update loses the package lists' lock n times.
+locked_apt() {
+	stub sleep ':'
+	stub apt-get 'printf "%s\n" "$*" >>"$T/apt-get.log"
+[[ $* == *update* ]] || exit 0
+if (($(grep -c update "$T/apt-get.log") <= '"$1"')); then
+	echo "E: Could not get lock /var/lib/apt/lists/lock. It is held by process 1358 (apt-get)" >&2
+	exit 100
+fi'
+}
+
+@test "apt-get update waits while another program holds the package lists' lock" {
+	locked_apt 2
+	install_sh --panel-domain panel.example.com
+	[ "$status" -eq 0 ]
+	[ "$(grep -c update "$T/apt-get.log")" = 3 ]
+	[ "$(grep -c "Another program is using the package lists" <<<"$stderr")" = 1 ]
+}
+
+@test "a package lists' lock that stays held stops the installer with apt's error" {
+	locked_apt 1000
+	install_sh --panel-domain panel.example.com
+	[ "$status" -ne 0 ]
+	[ "$(grep -c update "$T/apt-get.log")" = 25 ]
+	[[ $stderr == *"Could not get lock /var/lib/apt/lists/lock"*"apt-get update failed."* ]]
+	[ ! -e "$T/groupadd.log" ]
+}
+
 @test "the firewall allows SSH, HTTP and HTTPS, then is enabled" {
 	stub sshd 'printf "port 22\nport 2222\n"'
 	install_sh --panel-domain panel.example.com

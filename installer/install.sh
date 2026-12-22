@@ -425,11 +425,29 @@ compare_installed() {
 
 # Step 3: packages from Ubuntu.
 
+# apt_update runs apt-get update, and runs it again every 5 seconds for up to
+# 2 minutes while another program, such as apt-daily, holds the package lists'
+# lock: DPkg::Lock::Timeout doesn't cover that one. The lock's path is the same
+# in every language apt prints. Any other failure returns at once.
+apt_update() {
+	local err=$WORK_DIR/apt-update.err tries code
+	for ((tries = 0; ; tries++)); do
+		code=0
+		DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 update -q 2>"$err" || code=$?
+		if ((code == 0 || tries == 24)) || ! grep -qF /var/lib/apt/lists/lock "$err"; then
+			cat "$err" >&2
+			return "$code"
+		fi
+		((tries > 0)) || log "Another program is using the package lists; waiting up to 2 minutes for it"
+		sleep 5
+	done
+}
+
 install_packages() {
 	log "Installing nginx, certbot, ufw, cron, curl, ca-certificates and openssl"
 	# On a server that has just booted, cloud-init or unattended-upgrades may
 	# hold the dpkg lock for a few minutes: wait for it, as the agent does.
-	DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 update -q
+	apt_update || die "apt-get update failed. Fix the problem above, then run the installer again."
 	DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -q nginx certbot ufw cron curl ca-certificates openssl
 }
 
