@@ -286,6 +286,18 @@ final class AfterRestoreTest extends BackupsTestCase
         $this->assertSame(AgentJob::SUCCEEDED, AgentJob::where('agent_job_id', '01JBX7Q3A1B2C3D4E5F6G7H8JA')->value('status'));
     }
 
+    /** Only the newest restore row is the one being undone; an older lost one stays failed. */
+    public function testUndoLeavesAnOlderLostRestoreRowFailed(): void
+    {
+        $lost = ['command' => 'panel.restore', 'subject' => 'panel', 'status' => AgentJob::FAILED, 'error_message' => __('zimam.panel_restore.lost_job'), 'params' => []];
+        AgentJob::forceCreate(['agent_job_id' => '01JBX7Q3A1B2C3D4E5F6G7H8JB'] + $lost);
+        AgentJob::forceCreate(['agent_job_id' => '01JBX7Q3A1B2C3D4E5F6G7H8JA'] + $lost);
+
+        $this->afterRestore(backup: null)->assertSuccessful();
+
+        $this->assertSame([AgentJob::FAILED, AgentJob::SUCCEEDED], AgentJob::where('command', 'panel.restore')->where('agent_job_id', '!=', self::JOB)->orderBy('id')->pluck('status')->all());
+    }
+
     /** A normal restore keeps the lost row as failed: only an undo knows the row is the restore it undoes. */
     public function testRestoreLeavesALostPanelRestoreRowFailed(): void
     {
