@@ -32,8 +32,10 @@ func listSites(ctx context.Context, d sysexec.Deps, h siteprocs.ScriptReader, lo
 		return contract.SiteListResult{}, err
 	}
 	res := contract.SiteListResult{Sites: make([]contract.SiteSummary, 0, len(all))}
+	reads, cancel := context.WithTimeout(ctx, listReadBudget)
+	defer cancel()
 	for _, st := range all {
-		s, err := siteSummary(ctx, d, h, lookup, st)
+		s, err := siteSummary(ctx, reads, d, h, lookup, st)
 		if err != nil {
 			return contract.SiteListResult{}, err
 		}
@@ -42,7 +44,9 @@ func listSites(ctx context.Context, d sysexec.Deps, h siteprocs.ScriptReader, lo
 	return res, nil
 }
 
-func siteSummary(ctx context.Context, d sysexec.Deps, h siteprocs.ScriptReader, lookup sites.Lookup, st sites.State) (contract.SiteSummary, error) {
+// siteSummary is one site's entry. Its script reads share one budget,
+// taken from reads, the whole list's.
+func siteSummary(ctx, reads context.Context, d sysexec.Deps, h siteprocs.ScriptReader, lookup sites.Lookup, st sites.State) (contract.SiteSummary, error) {
 	sec := st.Security
 	hsts := contract.HSTS{IncludeSubdomains: sec.HSTSIncludeSubdomains}
 	if sec.HSTSMaxAge != 0 {
@@ -73,10 +77,12 @@ func siteSummary(ctx context.Context, d sysexec.Deps, h siteprocs.ScriptReader, 
 	if err != nil {
 		return s, err
 	}
+	budget, cancel := context.WithTimeout(reads, siteReadBudget)
+	defer cancel()
 	for _, w := range st.Workers {
 		spec := w.Spec()
 		if w.Kind == contract.WorkerCustom {
-			cmd, err := scriptCommand(ctx, d, st.Name, "worker "+string(w.ID), func(ctx context.Context) (contract.OwnerCommand, error) {
+			cmd, err := scriptCommand(ctx, budget, d, st.Name, "worker "+string(w.ID), func(ctx context.Context) (contract.OwnerCommand, error) {
 				return siteprocs.ReadWorkerCommand(ctx, h, a, w.ID)
 			})
 			if err != nil {
@@ -93,7 +99,7 @@ func siteSummary(ctx context.Context, d sysexec.Deps, h siteprocs.ScriptReader, 
 			// Only an enabled job has a script; a disabled one's command
 			// isn't kept on the server.
 			if j.Enabled {
-				cmd, err := scriptCommand(ctx, d, st.Name, "cron job "+string(j.ID), func(ctx context.Context) (contract.OwnerCommand, error) {
+				cmd, err := scriptCommand(ctx, budget, d, st.Name, "cron job "+string(j.ID), func(ctx context.Context) (contract.OwnerCommand, error) {
 					return siteprocs.ReadCronCommand(ctx, h, a, j.ID)
 				})
 				if err != nil {
@@ -107,9 +113,15 @@ func siteSummary(ctx context.Context, d sysexec.Deps, h siteprocs.ScriptReader, 
 	return s, nil
 }
 
-// scriptReadTimeout bounds one script read, so a helper the site user stops
-// can't hold up the whole listing.
-var scriptReadTimeout = 10 * time.Second
+// The script reads' budgets. The helper runs as the site user, who can stop
+// each one it starts, so a read may last until its budget ends. One site's
+// reads share siteReadBudget, and all sites' share listReadBudget, well
+// inside the 30 s a direct command has (Server.DirectTimeout, §5.2): a stalled
+// site costs at most its own budget, and the list still answers.
+var (
+	siteReadBudget = 5 * time.Second
+	listReadBudget = 15 * time.Second
+)
 
 // scriptCommand is one command line read back for the listing. The script
 // lives in the site's home, so the site user can remove it, chmod it or
@@ -117,12 +129,18 @@ var scriptReadTimeout = 10 * time.Second
 // command and a line in the log, never a failed site.list. Otherwise one
 // site could fail every panel restore, whose after-restore step needs the
 // list (D10). A line that reads back is checked as an OwnerCommand too,
-// because the panel sends it back in site.workers or site.cron. Only the
-// command's own context ending fails the list.
-func scriptCommand(ctx context.Context, d sysexec.Deps, site contract.SiteName, what string, read func(context.Context) (contract.OwnerCommand, error)) (contract.OwnerCommand, error) {
-	rctx, cancel := context.WithTimeout(ctx, scriptReadTimeout)
-	defer cancel()
-	cmd, err := read(rctx)
+// because the panel sends it back in site.workers or site.cron. Once the
+// site's budget is spent, its other scripts aren't read at all. Only ctx,
+// the command's own context, ending fails the list.
+func scriptCommand(ctx, budget context.Context, d sysexec.Deps, site contract.SiteName, what string, read func(context.Context) (contract.OwnerCommand, error)) (contract.OwnerCommand, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if budget.Err() != nil {
+		d.Logf("Listing site %s's %s with no command: the time for reading its scripts ran out", site, what)
+		return "", nil
+	}
+	cmd, err := read(budget)
 	if err == nil {
 		err = cmd.Validate()
 	}

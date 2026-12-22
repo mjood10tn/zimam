@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -174,14 +175,18 @@ func TestSiteListKeepsAWorkerWhoseScriptIsGone(t *testing.T) {
 }
 
 // brokenScripts fails or stalls every read; a stalled read waits for its
-// context, as a helper the site user stopped does.
+// context, as a helper the site user stopped does. reads counts the reads.
 type brokenScripts struct {
 	listScripts
 	fail  error
 	stall bool
+	reads *atomic.Int32
 }
 
 func (h brokenScripts) Read(ctx context.Context, a helper.Account, name string, off, limit int64) (helper.ReadResult, error) {
+	if h.reads != nil {
+		h.reads.Add(1)
+	}
 	if h.stall {
 		<-ctx.Done()
 		return helper.ReadResult{}, ctx.Err()
@@ -192,9 +197,15 @@ func (h brokenScripts) Read(ctx context.Context, a helper.Account, name string, 
 	return h.listScripts.Read(ctx, a, name, off, limit)
 }
 
+// setReadBudgets sets the script read budgets for one test.
+func setReadBudgets(t *testing.T, site, list time.Duration) {
+	oldSite, oldList := siteReadBudget, listReadBudget
+	siteReadBudget, listReadBudget = site, list
+	t.Cleanup(func() { siteReadBudget, listReadBudget = oldSite, oldList })
+}
+
 func TestSiteListBlanksAScriptTheSiteUserBroke(t *testing.T) {
-	scriptReadTimeout = 50 * time.Millisecond
-	t.Cleanup(func() { scriptReadTimeout = 10 * time.Second })
+	setReadBudgets(t, 50*time.Millisecond, time.Second)
 	rewritten := listScripts{
 		"s_shop:.zimam/workers/ws.sh": []byte("#!/bin/sh\nexec sleep 1\n"),
 		"s_shop:.zimam/cron/on.sh":    []byte("#!/bin/sh\n(\n" + strings.Repeat("x", 4097) + "\n"),
@@ -234,5 +245,66 @@ func TestSiteListFailsWhenItsContextEnds(t *testing.T) {
 	cancel()
 	if _, err := listSites(ctx, d, brokenScripts{stall: true}, listLookup); !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v, want context.Canceled", err)
+	}
+}
+
+// stalledSite has three custom workers and two enabled cron jobs: five
+// scripts a stopped helper could each hold up.
+func stalledSite(name contract.SiteName) sites.State {
+	return sites.State{
+		Name: name, Domain: contract.Domain(name + ".example.com"), Type: contract.SiteLaravel, PHPVersion: "8.4", TemplateVersion: 3, Security: sites.DefaultSecurity(),
+		Workers: []sites.WorkerState{{ID: "a", Kind: contract.WorkerCustom, Processes: 1}, {ID: "b", Kind: contract.WorkerCustom, Processes: 1}, {ID: "c", Kind: contract.WorkerCustom, Processes: 1}},
+		Cron:    &sites.CronState{Jobs: []sites.CronJobState{{ID: "d", Schedule: "0 * * * *", Enabled: true}, {ID: "e", Schedule: "0 * * * *", Enabled: true}}},
+	}
+}
+
+// A site whose user stops every helper costs one site budget, not one per
+// script: after the first read runs out, the rest aren't read.
+func TestSiteListStalledSiteCostsOneBudget(t *testing.T) {
+	setReadBudgets(t, 100*time.Millisecond, 10*time.Second)
+	d := listTestDeps(t)
+	saveListSite(t, d, stalledSite("shop"))
+	h := brokenScripts{stall: true, reads: &atomic.Int32{}}
+	start := time.Now()
+	res, err := listSites(context.Background(), d, h, listLookup)
+	if err != nil || len(res.Sites) != 1 {
+		t.Fatalf("res = %+v, %v", res, err)
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Errorf("took %s, want about one site budget", took)
+	}
+	if n := h.reads.Load(); n != 1 {
+		t.Errorf("%d reads, want 1", n)
+	}
+	shop := res.Sites[0]
+	if len(shop.Workers) != 3 || len(shop.Cron.Jobs) != 2 {
+		t.Fatalf("shop = %+v", shop)
+	}
+	for _, w := range shop.Workers {
+		if w.Command != "" {
+			t.Errorf("worker %s = %q, want empty", w.ID, w.Command)
+		}
+	}
+}
+
+// Stalls across several sites stop at the list's budget: the sites after it
+// are listed without their commands, and the list still answers.
+func TestSiteListStallsAcrossSitesStopAtTheListBudget(t *testing.T) {
+	setReadBudgets(t, 100*time.Millisecond, 250*time.Millisecond)
+	d := listTestDeps(t)
+	for _, n := range []contract.SiteName{"a1", "a2", "a3", "a4", "a5", "a6"} {
+		saveListSite(t, d, stalledSite(n))
+	}
+	h := brokenScripts{stall: true, reads: &atomic.Int32{}}
+	start := time.Now()
+	res, err := listSites(context.Background(), d, h, listLookup)
+	if err != nil || len(res.Sites) != 6 {
+		t.Fatalf("res = %+v, %v", res, err)
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("took %s, want about the list budget", took)
+	}
+	if n := h.reads.Load(); n > 3 {
+		t.Errorf("%d reads, want at most 3: one per site until the list budget ends", n)
 	}
 }
