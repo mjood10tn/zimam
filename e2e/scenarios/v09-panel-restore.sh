@@ -7,13 +7,15 @@
 #             site only it knows (pr-ghost, not on the server), and the
 #             plan "pr" backs up the panel's database: backup B1. Then the
 #             panel gains a notification channel and the server a site
-#             (pr-new) that B1 knows nothing of.
+#             (pr-new) and a backup plan (pr-late) that B1 knows nothing of,
+#             and the server loses the plan pr-gone, which B1 still has.
 #   socket    1. a panel.restore is refused while another job runs;
 #             2. B1 is restored through the socket. While it runs site.list
 #                is still answered (the artisan process reads it), and a
 #                job is refused as busy. Afterwards: the channel is gone,
 #                pr-new is in the panel (imported from the server), pr-ghost
-#                is gone, the backup's run is listed again, the banner is
+#                is gone, the plan pr-late is in the panel and pr-gone is
+#                gone (backup.plans), the backup's run is listed again, the banner is
 #                set, the record says done, the kept database is there, the
 #                database file is zimam's 0600, and the panel and its units
 #                are up. The wall time is printed;
@@ -43,6 +45,8 @@ plan="pr"
 channel=e2e-restore
 new=pr-new
 ghost=pr-ghost
+late=pr-late
+gone=pr-gone
 restore_dir=/home/zimam/panel/shared/restore
 aftercmd=/home/zimam/panel/current/app/Console/Commands/AfterRestore.php
 dir=$E2E_WORK/v09
@@ -60,6 +64,7 @@ channels() { panel_sql 'select name from notification_channels order by name' | 
 sites() { panel_sql 'select name from sites order by name' | e2e_jq '" ".join(r["name"] for r in d)'; }
 banner() { panel_sql "select value from settings where key = 'panel_restore'" | e2e_jq 'd[0]["value"] if d else ""'; }
 runs() { panel_sql 'select backup_id from backup_runs order by backup_id' | e2e_jq '" ".join(r["backup_id"] for r in d)'; }
+plans() { panel_sql 'select key from backup_plans order by key' | e2e_jq '" ".join(r["key"] for r in d)'; }
 # fingerprint is what a failed or refused restore must leave as it was.
 fingerprint() {
 	channels
@@ -106,8 +111,11 @@ prepare() {
 			"settings" => ["endpoint" => $argv[1], "region" => "us-east-1", "bucket" => $argv[2], "prefix" => "servers/e2e"]]);
 		App\Models\BackupPlan::updateOrCreate(["key" => "pr"], ["backup_destination_id" => $dest->id, "schedule" => "weekly sun 06:00",
 			"retention" => ["keep_last" => 6], "include_panel" => true, "status" => "active"]);
+		App\Models\BackupPlan::updateOrCreate(["key" => "pr-gone"], ["backup_destination_id" => $dest->id, "schedule" => "weekly sun 07:00",
+			"retention" => ["keep_last" => 1], "include_panel" => true, "status" => "active"]);
 		App\Models\Site::updateOrCreate(["name" => "pr-ghost"], ["type" => "static", "status" => "active"]);' "$S3_ENDPOINT" "$S3_BUCKET"
 	e2e_job backup.plan "{\"id\":\"$plan\",\"destination\":\"s3\",\"panel\":true,\"schedule\":\"weekly sun 06:00\",\"retention\":{\"keep_last\":6}}" >/dev/null
+	e2e_job backup.plan "{\"id\":\"$gone\",\"destination\":\"s3\",\"panel\":true,\"schedule\":\"weekly sun 07:00\",\"retention\":{\"keep_last\":1}}" >/dev/null
 	local result backup
 	result=$(e2e_job backup.run "{\"plan\":\"$plan\"}" 1800)
 	backup=$(e2e_jq 'd["backup"]' <<<"$result")
@@ -119,7 +127,10 @@ prepare() {
 	# shellcheck disable=SC2016 # PHP's variables
 	panel_run 'App\Models\NotificationChannel::create(["type" => "email", "name" => $argv[1], "settings" => ["to" => "owner@zimam.test"], "events" => ["backup"], "enabled" => true]);' "$channel"
 	e2e_job site.provision "{\"name\":\"$new\",\"domain\":\"$new.$E2E_DOMAIN\",\"type\":\"static\"}" >/dev/null
+	e2e_job backup.plan "{\"id\":\"$late\",\"destination\":\"s3\",\"panel\":true,\"schedule\":\"weekly sun 06:15\",\"retention\":{\"keep_last\":1}}" >/dev/null
+	e2e_job backup.plan.delete "{\"plan\":\"$gone\"}" >/dev/null
 	[[ $(channels) == *"$channel"* && $(sites) != *"$new"* && $(sites) == *"$ghost"* ]] || die "FAIL the panel before the restore: channels '$(channels)', sites '$(sites)'"
+	[[ $(plans) == *"$gone"* && $(plans) != *"$late"* ]] || die "FAIL the panel's plans before the restore: $(plans), want $gone and not $late"
 	pass "after $backup: the panel has the channel $channel and the site $ghost, and doesn't know the site $new that the server has"
 }
 
@@ -223,14 +234,16 @@ assert_restored() {
 	b=$(banner)
 	[[ $(e2e_jq 'd["backup"] + " " + str(d["undo"])' <<<"$b") == "$backup False" ]] || die "FAIL the banner: $b"
 	[[ $b == *"$new"* && $b == *"$ghost"* ]] || die "FAIL the banner doesn't name $new and $ghost: $b"
+	[[ $(plans) == *"$late"* && $(plans) != *"$gone"* ]] || die "FAIL the plans after the restore: $(plans), want $late and not $gone"
 	[[ $(runs) == *"$backup"* ]] || die "FAIL the restored panel doesn't list the run $backup: $(runs)"
-	pass "restored: no channel, $new imported, $ghost removed, the banner names $backup and both sites, run $backup listed"
+	pass "restored: no channel, $new imported, $ghost removed, the plan $late added, $gone removed, the banner names $backup and both sites, run $backup listed"
 }
 
 # assert_original: the panel holds the database from before the restore.
 assert_original() {
 	[[ $(channels) == *"$channel"* ]] || die "FAIL the channel $channel isn't back: $(channels)"
 	[[ $(sites) == *"$new"* && $(sites) != *"$ghost"* ]] || die "FAIL the sites after the undo: $(sites), want $new and not $ghost"
+	[[ $(plans) == *"$late"* && $(plans) != *"$gone"* ]] || die "FAIL the plans after the undo: $(plans), want $late and not $gone"
 	pass "the database from before: the channel $channel is back, and $new is there"
 }
 
@@ -291,9 +304,12 @@ reset)
 	# made, then prepare again.
 	if [[ $(e2e_data site.list '{}' | e2e_jq 'any(s["name"] == sys.argv[2] for s in d["sites"])' "$new") == True ]]; then
 		e2e_job site.destroy "{\"name\":\"$new\"}" >/dev/null
+	if [[ $(e2e_data backup.plans '{}' | e2e_jq 'any(p["id"] == sys.argv[2] for p in d["plans"])' "$late") == True ]]; then
+		e2e_job backup.plan.delete "{\"plan\":\"$late\"}" >/dev/null
+	fi
 	fi
 	# shellcheck disable=SC2016 # PHP's variables
-	panel_run 'App\Models\NotificationChannel::where("name", $argv[1])->delete(); App\Models\Site::where("name", $argv[2])->delete();' "$channel" "$new"
+	panel_run 'App\Models\NotificationChannel::where("name", $argv[1])->delete(); App\Models\Site::where("name", $argv[2])->delete(); App\Models\BackupPlan::where("key", $argv[3])->delete();' "$channel" "$new" "$late"
 	prepare
 	;;
 prepare) prepare ;;
