@@ -22,4 +22,4 @@ On any provider you need:
 - **A public IPv4 address.**
 - **DNS for the panel name** that points at the server before you run the installer.
 
-Last checked against v0.9.0.
+Last checked against v0.9.1.

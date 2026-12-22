@@ -135,4 +135,4 @@ Open **Show log** for the deploy, or the site's **Jobs** tab.
 
 More: [Troubleshooting](troubleshooting.md), [Logs](logs.md).
 
-Last checked against v0.9.0.
+Last checked against v0.9.1.

@@ -183,8 +183,8 @@ Entries in a list can be an address or a CIDR prefix. A prefix must not have hos
 
 **You banned yourself.** Use another address, or run `sudo fail2ban-client set <jail> unbanip <address>` over SSH. Then add your address to **Never ban**.
 
-**An update install fails.** Open the job from **Jobs** and read its log. apt waits up to 300 seconds for another program that holds the package lock. If the log says "another security update is still running after 5m0s", wait for that update to finish and press **Install updates now** again.
+**An update install fails.** Open the job from **Jobs** and read its log. Zimam waits up to 5 minutes for another program that is installing packages, and up to 2 minutes for one that is refreshing the package lists. If the log says "Could not get lock /var/lib/apt/lists/lock", wait for that program to finish and try again. If the log says "another security update is still running after 5m0s", wait for that update to finish and press **Install updates now** again.
 
 **A check fails.** The finding says what is wrong. For `zimam-agent has members besides zimam: alice.`, remove the extra member from the group. A fix from the panel (the link next to the check) opens the right section.
 
-Last checked against v0.9.0.
+Last checked against v0.9.1.

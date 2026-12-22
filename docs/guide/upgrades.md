@@ -94,10 +94,10 @@ A window may run past midnight. A busy server or a failed channel refresh leaves
 Run it as root:
 
 ```bash
-sudo zimam-agent upgrade 0.9.0
+sudo zimam-agent upgrade 0.9.1
 ```
 
-It takes one argument, a version such as `0.9.0` with no `v`. It prints its progress to standard error and, when it finishes, `Zimam <version> is installed (was <version>).` It is audited as `cli:root`. See [Command line](../reference/cli.md).
+It takes one argument, a version such as `0.9.1` with no `v`. It prints its progress to standard error and, when it finishes, `Zimam <version> is installed (was <version>).` It is audited as `cli:root`. See [Command line](../reference/cli.md).
 
 ### Roll back one step
 
@@ -123,7 +123,7 @@ From v0.8.0, before it installs any package, the installer checks the manifest's
 
 - The installer never moves a server to an older release than the newest one it has run. It stops and says why.
 - It keeps your sites and settings. The panel's domain can't change.
-- It waits while a [panel restore](backups.md#restore-the-panel) runs, before it replaces the agent. It doesn't check for one that didn't finish. Don't run it then: see [Clear a panel restore that didn't finish](recovery.md#clear-a-panel-restore-that-didnt-finish).
+- From v0.9.1, it waits while a [panel restore](backups.md#restore-the-panel) runs, before it replaces the agent. It doesn't check for one that didn't finish. Don't run it then: see [Clear a panel restore that didn't finish](recovery.md#clear-a-panel-restore-that-didnt-finish).
 - When it installs a newer release, it doesn't keep a copy of the old agent, so you can't roll back after it. Use the **Updates** page or `zimam-agent upgrade` if you want that option.
 
 ### v0.6 servers
@@ -195,4 +195,4 @@ The Updates page, automatic patches and `zimam-agent upgrade` apply all of these
 
 **You can't reach the panel after an upgrade.** Over SSH, run `sudo zimam-agent rollback`, or `sudo zimam-agent bootstrap --repair`. See [Recovery](recovery.md) and [Troubleshooting](troubleshooting.md).
 
-Last checked against v0.9.0.
+Last checked against v0.9.1.

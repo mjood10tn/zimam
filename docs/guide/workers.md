@@ -139,4 +139,4 @@ Rotating the password closes their connections. Restart the workers. See [Cache]
 **"The restart wasn't started" or "The workers weren't saved".**
 The site is busy with another job, or the agent is not reachable. Wait for the job to finish and try again.
 
-Last checked against v0.9.0.
+Last checked against v0.9.1.

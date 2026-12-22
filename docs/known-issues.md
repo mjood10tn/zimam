@@ -91,4 +91,4 @@ The end-to-end suite runs on Hetzner Cloud servers, amd64 and arm64. The upgrade
 - A question or an idea: use [Discussions](https://github.com/mjood10tn/zimam/discussions).
 - A security problem: don't open a public issue. Follow the [security policy](../SECURITY.md).
 
-Last checked against v0.9.0.
+Last checked against v0.9.1.

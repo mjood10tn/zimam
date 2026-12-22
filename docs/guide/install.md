@@ -102,7 +102,7 @@ Run `sudo zimam-agent panel setup-link`, or run the installer again. See [Get a 
 
 ### Packages
 
-From Ubuntu: `nginx`, `certbot`, `ufw`, `cron`, `curl`, `ca-certificates` and `openssl`. The installer waits up to 300 seconds for another `apt` or `dpkg` process to finish.
+From Ubuntu: `nginx`, `certbot`, `ufw`, `cron`, `curl`, `ca-certificates` and `openssl`. If another program is installing packages, the installer waits up to 5 minutes for it. If one is refreshing the package lists, it waits up to 2 minutes.
 
 From the sury repository: the PHP packages for the panel's PHP version, and for the default version if it differs. See [PHP versions](php.md).
 
@@ -183,6 +183,7 @@ Fix the cause, then run the same install command again. Finished steps are skipp
 | `No SSH port found` | Check `sshd -T`, or use `--skip-firewall`. |
 | `The release manifest's signature is not valid` | Stop. Don't run the installer on this download. See [Verify the install](../security/verify-install.md). |
 | `This server can't move to release …` | The server already ran a newer release. Use `--version` with the version in the message, or newer. |
+| `apt-get update failed` | Read apt's own message above it. If it says `Could not get lock /var/lib/apt/lists/lock`, another program was still refreshing the package lists after 2 minutes: wait for it to finish. |
 | `Bootstrap stopped` | Read the step name and the `Hint:` line above it. |
 
 When bootstrap stops, it prints the step that failed and what to check:
@@ -204,4 +205,4 @@ When bootstrap stops, it prints the step that failed and what to check:
 
 More: [Troubleshooting](troubleshooting.md), [Command line](../reference/cli.md).
 
-Last checked against v0.9.0.
+Last checked against v0.9.1.

@@ -119,4 +119,4 @@ Privately, not in a public issue. Follow the [security policy](../SECURITY.md).
 
 Yes. See [Contributing](../CONTRIBUTING.md). Zimam is licensed under the Apache License 2.0.
 
-Last checked against v0.9.0.
+Last checked against v0.9.1.

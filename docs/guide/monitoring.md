@@ -88,4 +88,4 @@ The pending update counts come from the package lists. They are as fresh as apt'
 
 **A worker keeps restarting or has stopped.** Read the site's **Queue workers journal** under **Logs**, fix the cause, then restart it from the site's **Workers** tab. See [Queue workers](workers.md).
 
-Last checked against v0.9.0.
+Last checked against v0.9.1.

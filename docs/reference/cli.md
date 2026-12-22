@@ -64,7 +64,7 @@ The command first checks that the panel answers over HTTPS, because a link to a 
 
 ```bash
 zimam-agent version
-zimam-agent version --at-least 0.9.0
+zimam-agent version --at-least 0.9.1
 ```
 
 | Command and flag | Meaning |
@@ -80,4 +80,4 @@ zimam-agent rollback
 
 `upgrade` takes one argument, a release version. `rollback` takes none. Both run the same code as the panel's Updates page and print progress on standard error. Both wait while a panel restore runs, and are refused after one that didn't finish. See [Upgrades](../guide/upgrades.md#what-to-do-when-it-fails).
 
-Last checked against v0.9.0.
+Last checked against v0.9.1.
