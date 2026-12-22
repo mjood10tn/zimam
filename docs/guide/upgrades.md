@@ -123,7 +123,7 @@ From v0.8.0, before it installs any package, the installer checks the manifest's
 
 - The installer never moves a server to an older release than the newest one it has run. It stops and says why.
 - It keeps your sites and settings. The panel's domain can't change.
-- It doesn't check for a panel restore. Don't run it while one is running or didn't finish.
+- It waits while a [panel restore](backups.md#restore-the-panel) runs, before it replaces the agent. It doesn't check for one that didn't finish. Don't run it then: see [Clear a panel restore that didn't finish](recovery.md#clear-a-panel-restore-that-didnt-finish).
 - When it installs a newer release, it doesn't keep a copy of the old agent, so you can't roll back after it. Use the **Updates** page or `zimam-agent upgrade` if you want that option.
 
 ### v0.6 servers

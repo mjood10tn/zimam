@@ -45,7 +45,7 @@ zimam-agent bootstrap --repair
 | `zimam-agent bootstrap --yes` | Accepted and ignored. Bootstrap never asks a question. |
 | `zimam-agent bootstrap --repair` | Repair an installed server. It takes no other flag or argument. |
 
-Progress goes to standard error. Standard output gets only the setup link, so it is the last line. `--repair` prints no link. It waits while a [panel restore](../guide/backups.md#restore-the-panel) runs.
+Progress goes to standard error. Standard output gets only the setup link, so it is the last line. `--repair` prints no link. With or without `--repair`, `bootstrap` waits while a [panel restore](../guide/backups.md#restore-the-panel) runs.
 
 ### panel setup-link
 

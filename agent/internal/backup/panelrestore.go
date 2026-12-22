@@ -297,8 +297,8 @@ func RecoverPanelRestore(ctx context.Context, d sysexec.Deps, env RestoreEnv) (b
 
 // WaitPanelRestore takes the panel restore lock, waiting while a panel
 // restore holds it, for what writes the panel's database or starts its
-// units outside the job queue: a backup run's panel part, bootstrap
-// --repair and panel setup-link (v0.9.0 D9).
+// units outside the job queue: a backup run's panel part, every bootstrap
+// run and panel setup-link (v0.9.0 D9).
 func WaitPanelRestore(ctx context.Context, d sysexec.Deps) (unlock func(), err error) {
 	unlock, ok, err := sysexec.TryLock(d.Paths.PanelRestoreLock())
 	if err != nil || ok {

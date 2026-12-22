@@ -71,20 +71,7 @@ func runBootstrap(args []string, stdin io.Reader, stdout, stderr io.Writer) int 
 		BaseURL:      release.BaseURL,
 		AgentVersion: release.Version,
 	}
-	if o.Repair {
-		// A repair migrates the panel's database and restarts its units: it
-		// waits while a panel restore swaps them (v0.9.0 D9). An upgrade's
-		// repair never meets one, since the restore holds the upgrade lock.
-		if err := os.MkdirAll(p.LocksDir(), 0o700); err != nil {
-			return fail(err)
-		}
-		unlock, err := backup.WaitPanelRestore(ctx, b.Deps)
-		if err != nil {
-			return fail(err)
-		}
-		defer unlock()
-	}
-	link, err := b.Run(ctx, o)
+	link, err := runAfterPanelRestore(ctx, b, o)
 	if err != nil {
 		fmt.Fprintf(stderr, "zimam-agent bootstrap: %v\n", err)
 		if se := (*bootstrap.StepError)(nil); errors.As(err, &se) && se.Hint != "" {
@@ -96,6 +83,24 @@ func runBootstrap(args []string, stdin io.Reader, stdout, stderr io.Writer) int 
 		fmt.Fprintln(stdout, link)
 	}
 	return 0
+}
+
+// runAfterPanelRestore runs b once no panel restore is running, and holds
+// the restore's lock until it returns: every run migrates the panel's database
+// and starts its units (v0.9.0 D9). An upgrade's repair never meets one, since
+// the restore holds the upgrade lock.
+func runAfterPanelRestore(ctx context.Context, b *bootstrap.Bootstrap, o bootstrap.Options) (string, error) {
+	// A first install has no locks folder yet; the directories step sets the
+	// modes of the folder above it.
+	if err := os.MkdirAll(b.Deps.Paths.LocksDir(), 0o700); err != nil {
+		return "", err
+	}
+	unlock, err := backup.WaitPanelRestore(ctx, b.Deps)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	return b.Run(ctx, o)
 }
 
 // bootstrapOptions parses and checks the flags. --version defaults to this

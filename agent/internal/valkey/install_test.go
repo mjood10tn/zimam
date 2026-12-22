@@ -19,6 +19,7 @@ import (
 	"github.com/mjood10tn/zimam/agent/contract"
 	"github.com/mjood10tn/zimam/agent/internal/configtx"
 	"github.com/mjood10tn/zimam/agent/internal/paths"
+	"github.com/mjood10tn/zimam/agent/internal/php"
 	"github.com/mjood10tn/zimam/agent/internal/services"
 	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
@@ -1218,9 +1219,9 @@ func TestShortDeadlineStopsTheInstallBeforeStagingFiles(t *testing.T) {
 
 func TestNeededFitsTheJobLimit(t *testing.T) {
 	// Outside needed() are the hold before the packages (10 + 60 + 10 s) and
-	// apt-get's lock wait (300 s); the job's 900 s must hold them all, with
-	// the lock on Valkey's users.
-	total := lockWait + 80*time.Second + needed() + 300*time.Second
+	// apt-get's lock waits (the package lists', then dpkg's 300 s); the job's
+	// 900 s must hold them all, with the lock on Valkey's users.
+	total := lockWait + 80*time.Second + needed() + php.ListsLockWait + 300*time.Second
 	if total > 900*time.Second {
 		t.Errorf("the steps add up to %s, more than the job's 900 s", total)
 	}

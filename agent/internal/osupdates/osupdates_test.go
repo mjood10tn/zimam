@@ -13,6 +13,7 @@ import (
 
 	"github.com/mjood10tn/zimam/agent/contract"
 	"github.com/mjood10tn/zimam/agent/internal/paths"
+	"github.com/mjood10tn/zimam/agent/internal/php"
 	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
@@ -262,6 +263,22 @@ func TestInstallSecurityLockWaitStopsOnCancel(t *testing.T) {
 	}
 	if n := countUpgrades(e); n != 1 {
 		t.Errorf("unattended-upgrade ran %d times, want 1", n)
+	}
+}
+
+// apt's lists lock (apt-daily, or maintenance's repository refresh) makes
+// apt-get update fail at once; Install waits for it.
+func TestInstallWaitsForTakenListsLock(t *testing.T) {
+	wait, retry := php.ListsLockWait, php.ListsLockRetry
+	php.ListsLockWait, php.ListsLockRetry = 50*time.Millisecond, 10*time.Millisecond
+	t.Cleanup(func() { php.ListsLockWait, php.ListsLockRetry = wait, retry })
+	locked := installScripts("security", "")[1] // apt-get update
+	locked.Result = sysexec.Result{ExitCode: 100, Stderr: []byte(
+		"E: Could not get lock /var/lib/apt/lists/lock. It is held by process 1358 (apt-get)\nE: Unable to lock directory /var/lib/apt/lists/\n")}
+	e := newEnv(t, append([]sysexec.Script{locked}, installScripts("security", "")...)...)
+	touch(t, e.d.Paths.AptCheck())
+	if _, err := Install(context.Background(), e.d, "security"); err != nil {
+		t.Fatal(err)
 	}
 }
 

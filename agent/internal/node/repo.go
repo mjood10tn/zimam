@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 
 	"github.com/mjood10tn/zimam/agent/contract"
 	"github.com/mjood10tn/zimam/agent/internal/configtx"
@@ -80,7 +79,7 @@ func ensureRepoLocked(ctx context.Context, d sysexec.Deps, major contract.NodeMa
 	}
 	d.Logf("Writing the NodeSource keyring, source and pin, then running apt-get update")
 	return configtx.Apply(ctx, changes, func(ctx context.Context) error {
-		return configtx.RunTest(ctx, d.Run, sysexec.Cmd{Path: php.AptGet, Args: append(slices.Clone(php.AptLockWait), "update"), Env: php.AptEnv})
+		return php.AptUpdateTest(ctx, d)
 	})
 }
 

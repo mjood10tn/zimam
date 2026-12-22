@@ -46,8 +46,9 @@ const (
 // The time limits of the steps around the packages. The job may run 900 s.
 //
 // Before apt-get, when a Zimam file is missing, the service is masked,
-// stopped and checked: 10 + 60 + 10 s. apt-get may wait up to 300 s
-// for a dpkg lock, then downloads and installs. After it, the worst case of
+// stopped and checked: 10 + 60 + 10 s. apt-get may wait up to 120 s
+// for the package lists' lock and 300 s for a dpkg lock, then downloads and
+// installs. After it, the worst case of
 // everything else is what needed() adds up:
 //
 //	waiting for the ACL lock             lockWait              60 s
@@ -66,8 +67,8 @@ const (
 //	                                     or stop and mask)     10 + 10 + 60 s
 //
 // which is 375 s with the lock wait. With the 80 s before apt-get and its own
-// lock wait of 300 s that is 755 s, so apt-get has about 145 s of the 900 for
-// its download and install.
+// lock waits of 420 s that is 875 s, so in the worst case apt-get has about
+// 25 s of the 900 for its download and install.
 //
 // Install refuses to start the files' test when the job's deadline leaves
 // less than needed() after the lock, so a slow apt-get can't leave the undo to
