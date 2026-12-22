@@ -94,10 +94,10 @@ A window may run past midnight. A busy server or a failed channel refresh leaves
 Run it as root:
 
 ```bash
-sudo zimam-agent upgrade 0.8.2
+sudo zimam-agent upgrade 0.9.0
 ```
 
-It takes one argument, a version such as `0.8.2` with no `v`. It prints its progress to standard error and, when it finishes, `Zimam <version> is installed (was <version>).` It is audited as `cli:root`. See [Command line](../reference/cli.md).
+It takes one argument, a version such as `0.9.0` with no `v`. It prints its progress to standard error and, when it finishes, `Zimam <version> is installed (was <version>).` It is audited as `cli:root`. See [Command line](../reference/cli.md).
 
 ### Roll back one step
 
