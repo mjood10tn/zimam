@@ -94,7 +94,8 @@ func checkTaken(d sysexec.Deps, p contract.SiteProvisionParams) error {
 	return nil
 }
 
-// siteNames is a site's main domain followed by its extra domains.
+// certNames is a site's main domain followed by its extra domains: the names
+// on its certificate.
 func certNames(domain contract.Domain, aliases []contract.Domain) []contract.Domain {
 	return append([]contract.Domain{domain}, aliases...)
 }

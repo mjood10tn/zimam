@@ -53,7 +53,7 @@ func siteTraces(d sysexec.Deps, lookup Lookup, name contract.SiteName) (bool, er
 	p := d.Paths
 	for _, path := range []string{
 		p.SiteState(name), p.SiteHome(name), p.NginxSiteEnabled(name), p.NginxSiteAvailable(name), p.SiteNginxDir(name),
-		p.SiteLogDir(name), p.SiteLogrotateConf(name), p.LetsEncryptCert("zimam-" + string(name)), p.CertRecord(string(name)),
+		p.SiteLogDir(name), p.SiteLogrotateConf(name), p.LetsEncryptCert(CertName(name)), p.CertRecord(string(name)),
 	} {
 		if exists(path) {
 			return true, nil
@@ -174,9 +174,9 @@ func Destroy(ctx context.Context, d sysexec.Deps, h Helper, lookup Lookup, name 
 		if err := removeFile(p.SiteLogrotateConf(name)); err != nil {
 			return err
 		}
-		if exists(p.LetsEncryptCert("zimam-" + string(name))) {
+		if exists(p.LetsEncryptCert(CertName(name))) {
 			d.Logf("Deleting %s's certificate", name)
-			if _, err := d.Run.Run(ctx, sysexec.Cmd{Path: certbot, Args: []string{"delete", "--cert-name", "zimam-" + string(name), "--non-interactive"}}); err != nil {
+			if _, err := d.Run.Run(ctx, sysexec.Cmd{Path: certbot, Args: []string{"delete", "--cert-name", CertName(name), "--non-interactive"}}); err != nil {
 				return err
 			}
 		}

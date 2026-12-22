@@ -79,7 +79,7 @@ func finding(check string, status contract.FindingStatus, format string, args ..
 }
 
 func hasCert(e Env, st sites.State) bool {
-	_, err := os.Stat(e.D.Paths.LetsEncryptCert("zimam-" + string(st.Name)))
+	_, err := os.Stat(e.D.Paths.LetsEncryptCert(sites.CertName(st.Name)))
 	return err == nil
 }
 
@@ -244,7 +244,7 @@ func homePermissions(e Env, st sites.State, a helper.Account) contract.Finding {
 // The expiry travels in the finding, so the panel learns of renewals.
 func certificateValid(e Env, st sites.State, now time.Time) contract.Finding {
 	const check = "certificate_valid"
-	path := e.D.Paths.LetsEncryptCert("zimam-" + string(st.Name))
+	path := e.D.Paths.LetsEncryptCert(sites.CertName(st.Name))
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		if st.Security.ForceHTTPS {
 			return finding(check, contract.FindingFail, "HTTPS is forced, but the site has no certificate.")

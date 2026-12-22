@@ -49,7 +49,7 @@ func siteSummary(ctx context.Context, d sysexec.Deps, h siteprocs.ScriptReader, 
 		age := contract.HSTSMaxAge(sec.HSTSMaxAge)
 		hsts.MaxAge = &age
 	}
-	_, certErr := os.Stat(d.Paths.LetsEncryptCert("zimam-" + string(st.Name)))
+	_, certErr := os.Stat(d.Paths.LetsEncryptCert(sites.CertName(st.Name)))
 	s := contract.SiteSummary{
 		Name: st.Name, Domain: st.Domain,
 		Aliases:         contract.Aliases(append([]contract.Domain{}, st.Aliases...)),

@@ -35,7 +35,7 @@ func CheckSecurity(d sysexec.Deps, p contract.SiteSecurityParams) error {
 	if err != nil {
 		return err
 	}
-	if p.ForceHTTPS && !exists(d.Paths.LetsEncryptCert("zimam-"+string(p.Name))) {
+	if p.ForceHTTPS && !exists(d.Paths.LetsEncryptCert(CertName(p.Name))) {
 		return conflict("Site %s has no certificate yet, so HTTPS can't be forced. Issue one first.", p.Name)
 	}
 	return nil
@@ -101,7 +101,7 @@ func siteFiles(d sysexec.Deps, st State) (secConf, vhost, pool []byte, err error
 	if secConf, err = templates.Render("nginx/security.conf", sec); err != nil {
 		return nil, nil, nil, err
 	}
-	https := exists(d.Paths.LetsEncryptCert("zimam-" + string(st.Name)))
+	https := exists(d.Paths.LetsEncryptCert(CertName(st.Name)))
 	vhost, err = templates.Render("nginx/site.conf", templates.SiteVhost{
 		Name: st.Name, Domain: st.Domain, Aliases: st.Aliases, RedirectAliases: st.RedirectAliases, PHPVersion: st.PHPVersion, HTTPS: https, ForceHTTPS: https && st.Security.ForceHTTPS,
 		HSTSMaxAge: contract.HSTSMaxAge(st.Security.HSTSMaxAge), HSTSIncludeSubdomains: st.Security.HSTSIncludeSubdomains,

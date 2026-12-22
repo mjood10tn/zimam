@@ -55,7 +55,7 @@ func CheckDomains(d sysexec.Deps, p contract.SiteDomainsParams) error {
 // certHasNames reports whether the site's certificate covers exactly the
 // names its state lists.
 func certHasNames(d sysexec.Deps, st State) bool {
-	got, err := acme.ReadNames(d.Paths.LetsEncryptCert("zimam-" + string(st.Name)))
+	got, err := acme.ReadNames(d.Paths.LetsEncryptCert(CertName(st.Name)))
 	if err != nil {
 		return false
 	}
@@ -127,10 +127,11 @@ func ApplyDomains(ctx context.Context, d sysexec.Deps, p contract.SiteDomainsPar
 	}
 	next.RedirectAliases = p.Redirect && len(next.Aliases) > 0
 	result := contract.SiteDomainsResult{Name: p.Name, Aliases: p.Aliases, Redirect: p.Redirect}
-	https := exists(d.Paths.LetsEncryptCert("zimam-" + string(p.Name)))
+	cert := d.Paths.LetsEncryptCert(CertName(p.Name))
+	https := exists(cert)
 	if https {
 		// The expiry is the certificate's own; a changed name list renews it below.
-		if exp, err := acme.ReadExpiry(d.Paths.LetsEncryptCert("zimam-" + string(p.Name))); err == nil {
+		if exp, err := acme.ReadExpiry(cert); err == nil {
 			exp = exp.UTC()
 			result.CertificateExpires = &exp
 		}
@@ -158,14 +159,10 @@ func ApplyDomains(ctx context.Context, d sysexec.Deps, p contract.SiteDomainsPar
 			return contract.SiteDomainsResult{}, err
 		}
 		if reissue {
-			expiry, err := acme.Issue(ctx, d, acme.Request{CertName: "zimam-" + string(p.Name), Domains: certNames(st.Domain, st.Aliases), NamesChecked: true})
+			expiry, err := issueAndRecord(ctx, d, p.Name, certNames(st.Domain, st.Aliases), true)
 			if err != nil {
 				return contract.SiteDomainsResult{}, err
 			}
-			if err := acme.WriteRecord(d, string(p.Name), expiry); err != nil {
-				return contract.SiteDomainsResult{}, err
-			}
-			expiry = expiry.UTC()
 			result.CertificateExpires = &expiry
 		}
 		return result, nil
@@ -186,7 +183,7 @@ func ApplyDomains(ctx context.Context, d sysexec.Deps, p contract.SiteDomainsPar
 	if err := ensureVhost(ctx, d, next); err != nil {
 		return contract.SiteDomainsResult{}, err
 	}
-	expiry, err := acme.Issue(ctx, d, acme.Request{CertName: "zimam-" + string(p.Name), Domains: certNames(next.Domain, next.Aliases), NamesChecked: true})
+	expiry, err := issueAndRecord(ctx, d, p.Name, certNames(next.Domain, next.Aliases), true)
 	if err != nil {
 		if adding {
 			// The job may be ending (its time is up, or it was cancelled),
@@ -207,10 +204,6 @@ func ApplyDomains(ctx context.Context, d sysexec.Deps, p contract.SiteDomainsPar
 	if err := Save(d.Paths, next); err != nil {
 		return contract.SiteDomainsResult{}, err
 	}
-	if err := acme.WriteRecord(d, string(p.Name), expiry); err != nil {
-		return contract.SiteDomainsResult{}, err
-	}
-	expiry = expiry.UTC()
 	result.CertificateExpires = &expiry
 	d.Logf("%s's certificate expires on %s", p.Name, expiry.Format(time.DateOnly))
 	return result, nil
