@@ -304,9 +304,9 @@ reset)
 	# made, then prepare again.
 	if [[ $(e2e_data site.list '{}' | e2e_jq 'any(s["name"] == sys.argv[2] for s in d["sites"])' "$new") == True ]]; then
 		e2e_job site.destroy "{\"name\":\"$new\"}" >/dev/null
+	fi
 	if [[ $(e2e_data backup.plans '{}' | e2e_jq 'any(p["id"] == sys.argv[2] for p in d["plans"])' "$late") == True ]]; then
 		e2e_job backup.plan.delete "{\"plan\":\"$late\"}" >/dev/null
-	fi
 	fi
 	# shellcheck disable=SC2016 # PHP's variables
 	panel_run 'App\Models\NotificationChannel::where("name", $argv[1])->delete(); App\Models\Site::where("name", $argv[2])->delete(); App\Models\BackupPlan::where("key", $argv[3])->delete();' "$channel" "$new" "$late"
