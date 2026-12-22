@@ -301,4 +301,4 @@ Without the keys, nobody can read those backups, Zimam included. While the serve
 **You want to know when a backup fails.**
 Add a channel for the **Backups** event: see [Notifications](notifications.md).
 
-Last checked against v0.8.2.
+Last checked against v0.9.0.

@@ -138,4 +138,4 @@ A site's home is `/home/s_<name>/`. Only the site's own user and the agent's hel
 | `/etc/cron.d/zimam-<name>` | The site's cron jobs. |
 | `/etc/zimam/logrotate.d/site-<name>.conf` | The site's log rotation rules. |
 
-Last checked against v0.8.2.
+Last checked against v0.9.0.

@@ -1,6 +1,6 @@
 # Limits
 
-Every limit below is checked by the agent or the panel, and each row names the constant or the file that sets it. Values come from the code at v0.8.2. For the exact rules on each command's parameters, see [Agent commands](commands.md).
+Every limit below is checked by the agent or the panel, and each row names the constant or the file that sets it. Values come from the code at v0.9.0. For the exact rules on each command's parameters, see [Agent commands](commands.md).
 
 ## Requests
 
@@ -14,6 +14,7 @@ The panel talks to the agent over a Unix socket.
 | Time to write a reply | 10 seconds | `writeTimeout`, `agent/internal/server/conn.go` |
 | Connections served at once | 64 | `maxConns`, `agent/internal/server/conn.go` |
 | Job log streams at once | 16 | `maxStreams`, `agent/internal/server/conn.go` |
+| Time `site.list` spends reading a site's scripts | 5 seconds a site, 15 seconds for the whole list | `siteReadBudget`, `listReadBudget`, `agent/internal/commands/site_list.go` |
 
 A caller over the connection or stream limit gets a `busy` error at once. A request with an unknown field, a repeated key or an invalid value is refused.
 
@@ -68,6 +69,8 @@ Each job runs in its own systemd unit with a memory limit and a run-time limit. 
 | `zimam.rollback` | 1G | 900 |
 | `zimam.refresh_updates` | 128M | 120 |
 | `zimam.auto_patch` | 64M | 60 |
+| `site.domains` | 512M | 300 |
+| `panel.restore` | 512M | 1800, and up to 240 seconds to end when stopped (`TimeoutStopSec`) |
 
 ## Sites and deploys
 
@@ -75,6 +78,7 @@ Each job runs in its own systemd unit with a memory limit and a run-time limit. 
 | --- | --- | --- |
 | Site name | 2 to 24 characters: lowercase letters, digits and hyphens; starts with a letter; does not end with a hyphen | `siteNameRe`, `agent/contract/validate.go` |
 | Reserved site names | `zimam`, `panel`, `default`, `acme` | `reservedSiteNames`, `agent/contract/validate.go` |
+| Extra domains per site | 20 | `MaxSiteAliases`, `agent/contract/site.go` |
 | Domain | At most 253 characters, at least two labels | `Domain.Validate`, `agent/contract/validate.go` |
 | PHP versions | 8.2, 8.3, 8.4, 8.5 | `PHPAllowlist`, `agent/contract/php.go` |
 | Deploy script and `.env` file | 64 KiB each, UTF-8, no NUL | `MaxTextFileBytes`, `agent/contract/deploy.go` |
@@ -149,4 +153,4 @@ A hook over a limit gets HTTP 429.
 | Login and 2FA attempts | 5 a minute for each email and IP address | `rateLimit(5)`, `panel/app/Filament/Pages/Auth/Login.php` |
 | Wrong password confirmations | 5 a minute | `ConfirmsPassword::MAX_ATTEMPTS`, `panel/app/Filament/Actions/ConfirmsPassword.php` |
 
-Last checked against v0.8.2.
+Last checked against v0.9.0.
