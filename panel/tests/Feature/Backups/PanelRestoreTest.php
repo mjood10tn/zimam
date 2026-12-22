@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Backups;
 
+use App\Agent\Commands\PanelRestore;
 use App\Filament\Pages\Backups\RunsTable;
 use App\Filament\Pages\PanelRestoring;
 use App\Livewire\PanelRestoreBanner;
@@ -67,26 +68,12 @@ final class PanelRestoreTest extends BackupsTestCase
         }, $run);
     }
 
-    public function testRestartingPagePollsUpAndReloads(): void
+    /** The reload on /up is the browser test's (e2e/browser); here the page renders, also once the swap has taken the job's row. */
+    public function testRestartingPageRendersAlsoAfterTheJobRowIsGone(): void
     {
-        $job = AgentJob::create(['agent_job_id' => '01HZZZZZZZZZZZZZZZZZZZZZZZ', 'command' => 'panel.restore', 'subject' => 'panel', 'status' => AgentJob::RUNNING, 'params' => []]);
+        $job = AgentJob::create(['agent_job_id' => '01HZZZZZZZZZZZZZZZZZZZZZZZ', 'command' => PanelRestore::NAME, 'subject' => PanelRestore::SUBJECT, 'status' => AgentJob::RUNNING, 'params' => []]);
 
-        Livewire::test(PanelRestoring::class, ['job' => $job->id])->assertSee('The panel is restarting…');
-        // @script bodies don't reach a Livewire test's html.
-        $view = file_get_contents(resource_path('views/filament/panel-restarting.blade.php'));
-        $this->assertStringContainsString('Livewire.interceptRequest(', $view);
-        $this->assertStringNotContainsString('$wire.interceptRequest', $view);
-        $this->assertStringContainsString('[401, 404, 419, 503]', $view);
-        $this->assertStringContainsString("fetch('/up'", $view);
-        $this->assertStringContainsString('window.location.reload()', $view);
-        $this->assertStringNotContainsString("'/admin'", $view);
-    }
-
-    public function testPollAfterTheJobRowIsGoneStillRenders(): void
-    {
-        $job = AgentJob::create(['agent_job_id' => '01HZZZZZZZZZZZZZZZZZZZZZZZ', 'command' => 'panel.restore', 'subject' => 'panel', 'status' => AgentJob::RUNNING, 'params' => []]);
-
-        $page = Livewire::test(PanelRestoring::class, ['job' => $job->id]);
+        $page = Livewire::test(PanelRestoring::class, ['job' => $job->id])->assertSee('The panel is restarting…');
         $job->delete();
 
         $page->call('$refresh')->assertOk()->assertSee('The panel is restarting…');
@@ -94,7 +81,7 @@ final class PanelRestoreTest extends BackupsTestCase
 
     public function testRefusedRestoreShowsItsReason(): void
     {
-        $job = AgentJob::create(['agent_job_id' => '01HZZZZZZZZZZZZZZZZZZZZZZZ', 'command' => 'panel.restore', 'subject' => 'panel', 'status' => AgentJob::FAILED, 'error_message' => 'Wait for site.deploy on shop to finish', 'params' => []]);
+        $job = AgentJob::create(['agent_job_id' => '01HZZZZZZZZZZZZZZZZZZZZZZZ', 'command' => PanelRestore::NAME, 'subject' => PanelRestore::SUBJECT, 'status' => AgentJob::FAILED, 'error_message' => 'Wait for site.deploy on shop to finish', 'params' => []]);
 
         Livewire::test(PanelRestoring::class, ['job' => $job->id])
             ->assertSee('The restore stopped and the panel stays as it was: Wait for site.deploy on shop to finish')
@@ -125,7 +112,7 @@ final class PanelRestoreTest extends BackupsTestCase
 
     public function testRestartingPageAfterAnUndoSaysWhichLogin(): void
     {
-        $job = AgentJob::create(['agent_job_id' => '01HZZZZZZZZZZZZZZZZZZZZZZZ', 'command' => 'panel.restore', 'subject' => 'panel', 'status' => AgentJob::RUNNING, 'params' => ['undo' => true]]);
+        $job = AgentJob::create(['agent_job_id' => '01HZZZZZZZZZZZZZZZZZZZZZZZ', 'command' => PanelRestore::NAME, 'subject' => PanelRestore::SUBJECT, 'status' => AgentJob::RUNNING, 'params' => ['undo' => true]]);
 
         Livewire::test(PanelRestoring::class, ['job' => $job->id])->assertSee('just before the last restore or undo');
     }
