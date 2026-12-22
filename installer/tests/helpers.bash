@@ -76,6 +76,7 @@ CONFIG_DIR=$T/etc-zimam
 UNIT_DIR=$T/units
 AGENT_BIN=$T/zimam-agent
 ZIMAM_HOME=$T/home/zimam
+PANEL_RESTORE_LOCK=$T/panel-restore.lock
 EOF
 }
 

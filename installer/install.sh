@@ -22,6 +22,7 @@ CONFIG_DIR=/etc/zimam
 UNIT_DIR=/etc/systemd/system
 AGENT_BIN=/usr/local/sbin/zimam-agent
 ZIMAM_HOME=/home/zimam
+PANEL_RESTORE_LOCK=/run/zimam/locks/panel-restore.lock
 
 # MemTotal leaves out what the kernel reserves, so a 2 GiB server reports
 # about 1.9 GiB and a 4 GiB one about 3.8 GiB.
@@ -449,7 +450,20 @@ create_accounts() {
 
 # Step 5: the agent that step 2 verified and compared.
 
+# wait_panel_restore waits while a panel restore runs: replacing and
+# restarting the agent would cut the calls the restore makes to it. It only
+# waits: bootstrap takes the lock itself, and a lock held here would keep the
+# restarted agent from recovering an unfinished restore.
+wait_panel_restore() {
+	[[ -e $PANEL_RESTORE_LOCK ]] || return 0
+	flock -n "$PANEL_RESTORE_LOCK" true || {
+		log "Waiting for the panel's database restore to finish"
+		flock "$PANEL_RESTORE_LOCK" true
+	}
+}
+
 install_agent() {
+	wait_panel_restore
 	log "Installing zimam-agent $RELEASE_VERSION"
 	# An upgrade from the panel may have finished while packages waited for
 	# the dpkg lock: compare again, right before the move.

@@ -231,6 +231,33 @@ installed() {
 	run ! grep -q "^version" "$T/agent.log"
 }
 
+# Replacing and restarting the agent would cut a panel restore's calls to it.
+@test "a repair run waits for a running panel restore before it replaces the agent" {
+	installed 1.2.0
+	cp "$T/zimam-agent" "$T/old-agent"
+	exec 8>"$T/panel-restore.lock"
+	flock 8
+	bash -c "$(installer_prelude)"'
+RELEASE_KEYS=$TEST_KEYS
+RELEASE_BASE_URL=https://releases.example.com/zimam
+main --panel-domain panel.example.com' >"$T/out" 2>"$T/err" 3>&- 8>&- &
+	local pid=$! waited=0
+	for _ in $(seq 100); do
+		grep -q "Waiting for the panel's database restore to finish" "$T/err" && waited=1 && break
+		sleep 0.1
+	done
+	[ "$waited" = 1 ] || {
+		cat "$T/err"
+		return 1
+	}
+	cmp "$T/zimam-agent" "$T/old-agent"
+	run ! grep -q try-restart "$T/systemctl.log"
+	exec 8>&-
+	wait "$pid"
+	cmp "$T/zimam-agent" "$T/release/zimam-agent-linux-amd64"
+	grep -q try-restart "$T/systemctl.log"
+}
+
 @test "the steps run in order" {
 	install_sh --panel-domain panel.example.com
 	[ "$status" -eq 0 ]
@@ -246,6 +273,9 @@ installed() {
 	[ "$(stat -c %a "$T/home/zimam")" = 750 ]
 	cmp "$T/units/zimam-agent.socket" "$FIXTURES/zimam-agent.socket"
 	grep -qx "enable --now zimam-agent.socket" "$T/systemctl.log"
+	# A first install has no panel restore to wait for, and makes no lock.
+	[[ $stderr != *"Waiting for the panel's database restore"* ]]
+	[ ! -e "$T/panel-restore.lock" ]
 }
 
 @test "the firewall allows SSH, HTTP and HTTPS, then is enabled" {
