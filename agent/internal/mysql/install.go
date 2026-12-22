@@ -32,8 +32,9 @@ const (
 // The unit has TimeoutSec=infinity, so a server that can't start would keep
 // systemctl waiting for as long as the job may run.
 //
-// The job may run 900 s. Apart from apt-get (which may wait up to 300 s for
-// a dpkg lock, then downloads and installs), the worst case is the root
+// The job may run 900 s. Apart from apt-get (which may wait up to 2 min
+// for the package lists' lock and 300 s for a dpkg lock, then downloads and
+// installs), the worst case is the root
 // check (30 s), the candidate's restart (2 min) and live query (30 s), and
 // the restore's validate and restart (2 min plus 30 s): about 6 minutes,
 // which leaves about 9 minutes for apt-get.

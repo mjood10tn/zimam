@@ -155,3 +155,57 @@ func TestEnsureRepoWaitsForTheRepoLock(t *testing.T) {
 		t.Errorf("EnsureRepo after the lock was released: %v", err)
 	}
 }
+
+// lockedUpdate is apt-get update losing the lists lock (apt 3.2).
+func lockedUpdate() sysexec.Script {
+	s := aptUpdate
+	s.Result = sysexec.Result{ExitCode: 100, Stderr: []byte(
+		"E: Could not get lock /var/lib/apt/lists/lock. It is held by process 1358 (apt-get)\nE: Unable to lock directory /var/lib/apt/lists/\n")}
+	return s
+}
+
+func setListsLockWait(t *testing.T, wait, retry time.Duration) {
+	t.Helper()
+	oldWait, oldRetry := ListsLockWait, ListsLockRetry
+	ListsLockWait, ListsLockRetry = wait, retry
+	t.Cleanup(func() { ListsLockWait, ListsLockRetry = oldWait, oldRetry })
+}
+
+func TestAptUpdateWaitsForTheListsLock(t *testing.T) {
+	broken := aptUpdate
+	broken.Result = sysexec.Result{ExitCode: 100, Stderr: []byte("E: The repository is not signed.\n")}
+	for _, c := range []struct {
+		name    string
+		scripts []sysexec.Script
+		runs    int
+		fails   bool
+	}{
+		{"then succeeds", []sysexec.Script{lockedUpdate(), lockedUpdate(), aptUpdate}, 3, false},
+		{"gives up", []sysexec.Script{lockedUpdate()}, 6, true},
+		{"no retry of another failure", []sysexec.Script{broken, aptUpdate}, 1, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			setListsLockWait(t, 50*time.Millisecond, 10*time.Millisecond)
+			run := sysexec.NewFakeRunner(c.scripts...)
+			err := AptUpdateTest(context.Background(), sysexec.Deps{Run: run, Logf: t.Logf})
+			var failed *configtx.TestFailed
+			if errors.As(err, &failed) != c.fails || !c.fails && err != nil {
+				t.Errorf("err = %v", err)
+			}
+			if n := len(run.Calls()); n != c.runs {
+				t.Errorf("apt-get update ran %d times, want %d", n, c.runs)
+			}
+		})
+	}
+}
+
+func TestAptUpdateStopsOnCancel(t *testing.T) {
+	setListsLockWait(t, time.Hour, time.Hour)
+	run := sysexec.NewFakeRunner(lockedUpdate())
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	_, err := AptUpdate(ctx, sysexec.Deps{Run: run, Logf: func(string, ...any) { cancel() }})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+}

@@ -121,7 +121,6 @@ func ReadAuto(ctx context.Context, d sysexec.Deps) (contract.AutoUpdates, error)
 var (
 	// dpkgQueryArgs lists every package with its version and status.
 	dpkgQueryArgs = []string{"-W", "-f=${Package}\t${Version}\t${db:Status-Abbrev}\n"}
-	aptUpdateArgs = append(slices.Clone(php.AptLockWait), "update")
 )
 
 // allUpgradeArgs is apt-get upgrade, never dist-upgrade: nothing is removed.
@@ -144,7 +143,7 @@ func Install(ctx context.Context, d sysexec.Deps, scope contract.UpdatesScope) (
 		return res, err
 	}
 	d.Logf("Refreshing the package lists")
-	if _, err := d.Run.Run(ctx, sysexec.Cmd{Path: aptGet, Args: aptUpdateArgs, Env: php.AptEnv}); err != nil {
+	if _, err := php.AptUpdate(ctx, d); err != nil {
 		return res, err
 	}
 	cmd := sysexec.Cmd{Path: aptGet, Args: allUpgradeArgs(), Env: php.AptEnv}
@@ -190,26 +189,17 @@ var (
 const lockTaken = "Lock file is already taken"
 
 // runWhenUnlocked runs cmd, and runs it again for up to lockWait while
-// another unattended-upgrade holds its lock. The retry sits here, not in the
-// runner, so the job's cancel lock is free between tries.
+// another unattended-upgrade holds its lock.
 func runWhenUnlocked(ctx context.Context, d sysexec.Deps, cmd sysexec.Cmd) (sysexec.Result, error) {
-	for waited := time.Duration(0); ; waited += lockRetry {
-		out, err := d.Run.Run(ctx, cmd)
-		if err == nil || cmd.Path != unattendedUpgrade || !strings.Contains(string(out.Stdout), lockTaken) {
-			return out, err
-		}
-		if waited+lockRetry > lockWait {
-			return out, fmt.Errorf("another security update is still running after %s; try again when it has finished", lockWait)
-		}
-		if waited == 0 {
-			d.Logf("Another security update is running; waiting up to %s for it", lockWait)
-		}
-		select {
-		case <-ctx.Done():
-			return out, ctx.Err()
-		case <-time.After(lockRetry):
-		}
+	out, stillLocked, err := php.RunWhileLocked(ctx, d, cmd, lockWait, lockRetry,
+		"Another security update is running; waiting up to %s for it",
+		func(out sysexec.Result) bool {
+			return cmd.Path == unattendedUpgrade && strings.Contains(string(out.Stdout), lockTaken)
+		})
+	if stillLocked {
+		err = fmt.Errorf("another security update is still running after %s; try again when it has finished", lockWait)
 	}
+	return out, err
 }
 
 // writeNeedrestart puts needrestart's Zimam drop-in in place (R06-D13); it

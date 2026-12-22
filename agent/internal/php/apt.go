@@ -1,6 +1,7 @@
 package php
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/mjood10tn/zimam/agent/internal/configtx"
 	"github.com/mjood10tn/zimam/agent/internal/sysexec"
@@ -22,10 +24,76 @@ const (
 )
 
 // AptLockWait makes apt-get wait for a dpkg lock that another job or
-// unattended-upgrades holds, instead of failing at once.
+// unattended-upgrades holds, instead of failing at once. It doesn't cover the
+// package lists' lock, which apt-get update takes: AptUpdate waits for that.
 var AptLockWait = []string{"-o", "DPkg::Lock::Timeout=300"}
 
 var AptEnv = []string{"DEBIAN_FRONTEND=noninteractive"}
+
+// How long AptUpdate waits for the lists lock, and between tries. Whoever
+// holds it is running apt-get update, which takes seconds. The wait fits in
+// maintenance's repository step (3 min) and, with the dpkg lock's 300 s, in the
+// shortest jobs that install packages (600 s). Variables, so tests can shorten
+// them.
+var (
+	ListsLockWait  = 2 * time.Minute
+	ListsLockRetry = 5 * time.Second
+)
+
+// listsLocked is what apt-get update prints, before it exits 100, while
+// another process (apt-daily.service, another job) holds the lists lock.
+const listsLocked = "E: Could not get lock /var/lib/apt/lists/lock."
+
+// AptUpdate runs apt-get update, and runs it again for up to ListsLockWait
+// while the lists lock is taken. Any other failure returns at once.
+func AptUpdate(ctx context.Context, d sysexec.Deps) (sysexec.Result, error) {
+	return aptUpdater{d}.Run(ctx, updateCmd())
+}
+
+// AptUpdateTest is AptUpdate as configtx's test of a repository's files.
+func AptUpdateTest(ctx context.Context, d sysexec.Deps) error {
+	return configtx.RunTest(ctx, aptUpdater{d}, updateCmd())
+}
+
+func updateCmd() sysexec.Cmd {
+	return sysexec.Cmd{Path: AptGet, Args: append(slices.Clone(AptLockWait), "update"), Env: AptEnv}
+}
+
+// aptUpdater is the Runner behind both, so RunTest sees only the last try.
+type aptUpdater struct{ d sysexec.Deps }
+
+func (u aptUpdater) Run(ctx context.Context, c sysexec.Cmd) (sysexec.Result, error) {
+	out, _, err := RunWhileLocked(ctx, u.d, c, ListsLockWait, ListsLockRetry,
+		"Another program is using the package lists; waiting up to %s for it",
+		func(out sysexec.Result) bool { return bytes.Contains(out.Stderr, []byte(listsLocked)) })
+	return out, err
+}
+
+// RunWhileLocked runs cmd, and runs it again every retry, for up to wait,
+// while locked says it failed on a lock another process holds. The first time
+// it waits, it logs waiting, a format for wait. stillLocked reports that the
+// wait ran out; out and err are then the last run's. The retry sits here, not
+// in the runner, so the job's cancel lock is free between tries.
+func RunWhileLocked(ctx context.Context, d sysexec.Deps, cmd sysexec.Cmd, wait, retry time.Duration, waiting string,
+	locked func(sysexec.Result) bool) (out sysexec.Result, stillLocked bool, err error) {
+	for waited := time.Duration(0); ; waited += retry {
+		out, err = d.Run.Run(ctx, cmd)
+		if err == nil || !locked(out) {
+			return out, false, err
+		}
+		if waited+retry > wait {
+			return out, true, err
+		}
+		if waited == 0 {
+			d.Logf(waiting, wait)
+		}
+		select {
+		case <-ctx.Done():
+			return out, false, ctx.Err()
+		case <-time.After(retry):
+		}
+	}
+}
 
 // EnsureRepo sets up the sury repository (§8.2). It downloads
 // <php_repo_url>apt.gpg and checks its fingerprint before writing anything,
@@ -84,7 +152,7 @@ func EnsureRepo(ctx context.Context, d sysexec.Deps) error {
 	}
 	d.Logf("Writing the sury keyring, source and pin, then running apt-get update")
 	return configtx.Apply(ctx, changes, func(ctx context.Context) error {
-		return configtx.RunTest(ctx, d.Run, sysexec.Cmd{Path: AptGet, Args: append(slices.Clone(AptLockWait), "update"), Env: AptEnv})
+		return AptUpdateTest(ctx, d)
 	})
 }
 
@@ -122,7 +190,7 @@ func InstallPackages(ctx context.Context, d sysexec.Deps, pkgs ...string) error 
 		return nil
 	}
 	d.Logf("Installing %s", strings.Join(pkgs, ", "))
-	if _, err := d.Run.Run(ctx, sysexec.Cmd{Path: AptGet, Args: append(slices.Clone(AptLockWait), "update"), Env: AptEnv}); err != nil {
+	if _, err := AptUpdate(ctx, d); err != nil {
 		return err
 	}
 	args := append(slices.Clone(AptLockWait), "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold",

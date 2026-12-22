@@ -3,8 +3,9 @@
 # order:
 #   1. automatic security updates off: the automatic_security_updates check
 #      warns; on again: it passes; the drop-ins apt-config reads say so;
-#   2. Install updates now (security): the result names what was upgraded,
-#      and security_pending_after is a count;
+#   2. Install updates now (security), while apt's lists lock is held for
+#      15 s: the job waits, the result names what was upgraded, and
+#      security_pending_after is a count;
 #   3. a reboot scheduled 30 minutes ahead shows in system.status, and
 #      system.reboot.cancel removes it;
 #   4. fail2ban: every jail on; five failed panel sign-ins from a TEST-NET
@@ -63,11 +64,29 @@ job updates.auto '{"enabled":true,"auto_reboot":false}' >/dev/null
 in_c apt-config dump | grep -xe 'APT::Periodic::Unattended-Upgrade "1";' >/dev/null || die "FAIL apt-config doesn't read updates as on"
 pass "updates.auto turns automatic updates off and on, as apt-config reads them"
 
-# 2. Install updates now.
+# 2. Install updates now, while another program holds apt's lists lock for 15 s
+# (as apt-daily does): apt-get update doesn't wait for it, so the agent must.
+held=$(mktemp)
+in_c python3 -I -c '
+import fcntl, time
+f = open("/var/lib/apt/lists/lock", "a")
+fcntl.lockf(f, fcntl.LOCK_EX)
+print("held", flush=True)
+time.sleep(15)
+' </dev/null >"$held" &
+holder=$!
+end=$((SECONDS + 60))
+until grep -x held "$held" >/dev/null; do
+	if ((SECONDS >= end)) || ! kill -0 "$holder" 2>/dev/null; then die "FAIL apt's lists lock couldn't be held"; fi
+	sleep 0.2
+done
 result=$(job updates.install '{"scope":"security"}' 3600)
+wait "$holder" || die "FAIL the holder of apt's lists lock failed"
+rm -f "$held"
+in_c grep -r 'using the package lists' /var/log/zimam/jobs >/dev/null || die "FAIL updates.install didn't wait for apt's lists lock"
 py 'import json, sys; r = json.loads(sys.argv[1]); assert r["scope"] == "security" and isinstance(r["upgraded"], list) and isinstance(r["security_pending_after"], int), r' "$result" ||
 	die "FAIL updates.install answered $result"
-pass "updates.install (security) upgraded $(py 'import json, sys; print(len(json.loads(sys.argv[1])["upgraded"]))' "$result") packages; security updates left: $(py 'import json, sys; print(json.loads(sys.argv[1])["security_pending_after"])' "$result")"
+pass "updates.install (security) waited for the lists lock and upgraded $(py 'import json, sys; print(len(json.loads(sys.argv[1])["upgraded"]))' "$result") packages; security updates left: $(py 'import json, sys; print(json.loads(sys.argv[1])["security_pending_after"])' "$result")"
 
 # 3. A scheduled reboot, seen and cancelled.
 at=$(in_c date -d '+30 minutes' +%H:%M)
