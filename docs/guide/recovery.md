@@ -150,7 +150,7 @@ The panel now shows the sites, databases and services of the backup's day. The s
 
 ### Clear a panel restore that didn't finish
 
-While `/var/lib/zimam/panel-restore.json` says `"outcome": "pending"`, a restore of the panel's database was cut short. The agent puts the database from before back when it starts and in maintenance. Until then it refuses upgrades, rollbacks and other panel restores with "A panel restore didn't finish". If that message stays, fix it by hand:
+While `/var/lib/zimam/panel-restore.json` says `"outcome": "pending"`, a restore of the panel's database was cut short. The agent puts the database from before back when it starts and in maintenance. Until then it refuses upgrades and rollbacks with "A panel restore didn't finish", and other panel restores with "The last panel restore was cut short". If the message stays, fix it by hand:
 
 1. Read the record: `sudo cat /var/lib/zimam/panel-restore.json`. `kept` is the database from before the restore, `source` the one it was putting in place, and `aside` the databases moved aside.
 2. See which files exist: `sudo ls -l /home/zimam/panel/shared/database.sqlite* /home/zimam/panel/shared/restore/`. The live database is `database.sqlite`. The others are in `restore/`. Choose the file that must go live.
