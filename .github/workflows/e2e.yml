@@ -8,22 +8,42 @@ on:
 permissions:
   contents: read
 
+# The end-to-end run (design §14.2) and the milestone gates, in four jobs
+# that share nothing, each on its own runner with its own container: the
+# main run and three upgrades. The e2e job at the end is the one check
+# branch protection asks for.
 jobs:
-  e2e:
-    # The end-to-end run (design §14.2) and the milestone gates: an e2e
-    # release, signed with a throwaway key, installed by install.sh in a
-    # fresh Ubuntu 26.04 LXD container, with Pebble as the ACME server.
-    # Then the upgrade from the previous release across a key change, in its
-    # own container, v0.7.0's upgrades, rollback and key rotation, in a
-    # third, and the same upgrade by the panel and the CLI, in a fourth.
+  changes:
+    # Documentation alone skips the runs. For a pull request the checkout is
+    # its merge with the base, whose first parent is that base.
     runs-on: ubuntu-26.04
-    timeout-minutes: 180
+    outputs:
+      docs_only: ${{ steps.docs.outputs.docs_only }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The tags and history, for previous-tag.sh (build-previous.sh), which reads the tags.
           fetch-depth: 0
+      - id: docs
+        name: is it documentation alone?
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+        run: |
+          docs_only=$(bash .github/scripts/docs-only.sh "$BASE")
+          echo "docs_only=$docs_only" | tee -a "$GITHUB_OUTPUT"
+  main:
+    # An e2e release, signed with a throwaway key, installed by install.sh in
+    # a fresh Ubuntu 26.04 LXD container, with Pebble as the ACME server, then
+    # every scenario, browser spec and probe but the upgrades.
+    name: e2e (main)
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: shellcheck the harness, in ubuntu:26.04
         run: |
           docker run --rm -v "$PWD:/w:ro" -w /w ubuntu:26.04 bash -c '
@@ -103,56 +123,160 @@ jobs:
         run: bash e2e/scenarios/audit.sh
       - name: running the installer again repairs, after the version check
         run: bash e2e/scenarios/m1-repair.sh
-      # The upgrade (e2e/README.md): a fresh container gets the previous
-      # release, built by its own build.sh and rebuilt to carry a second
-      # key, then this tree's, signed by that key alone and built as a
-      # later version, as a real key change goes. Its work directory and
-      # container replace the main run's for the steps after, collect-logs
-      # and tear down included.
-      # The main run's builds go too, its logs stay: the runner's disk is small.
-      - name: free the main run's container and builds for the upgrade
-        run: |
-          bash e2e/scripts/down.sh
-          rm -rf "${E2E_WORK:?}"/{dist,panel-dist,contract-test,contract-test.tar.gz,bin,www}
-      - name: the upgrade's work directory and container
-        run: |
-          echo "E2E_WORK=$RUNNER_TEMP/zimam-upgrade" >>"$GITHUB_ENV"
-          echo "E2E_CONTAINER=zimam-upgrade" >>"$GITHUB_ENV"
-      - name: the upgrade, a fresh container, Pebble and challtestsrv
+      - name: collect logs
+        if: failure()
+        run: bash e2e/scripts/collect-logs.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: e2e-logs-main
+          path: ${{ runner.temp }}/zimam-e2e/logs
+      - name: tear down
+        if: always()
+        run: bash e2e/scripts/down.sh
+  upgrade:
+    # The upgrade (e2e/README.md): the previous release, built by its own
+    # build.sh and rebuilt to carry a second key, then this tree's, signed by
+    # that key alone and built as a later version, as a real key change goes,
+    # through the installer again.
+    name: e2e (upgrade)
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The tags and history, for previous-tag.sh (build-previous.sh), which reads the tags.
+          fetch-depth: 0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: agent/go.sum
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          # The panel's minimum (config.platform.php, D7), as release.yml uses.
+          php-version: '8.3'
+          extensions: intl, mbstring, pdo_sqlite, sqlite3, zip
+          tools: composer
+          coverage: none
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: |
+            panel/package-lock.json
+            e2e/browser/package-lock.json
+      - name: work directory
+        run: echo "E2E_WORK=$RUNNER_TEMP/zimam-e2e" >>"$GITHUB_ENV"
+      - name: LXD and the container, Pebble and challtestsrv
         run: bash e2e/scripts/up.sh
-      - name: the upgrade, the previous release, built by its own build.sh, signed by e2e and carrying e2e and e2e-next
+      - name: the previous release, built by its own build.sh, signed by e2e and carrying e2e and e2e-next
         run: E2E_PREVIOUS_ROTATE=1 bash e2e/scripts/build-previous.sh
-      - name: the upgrade, this tree as the next release, signed by e2e-next and carrying it alone
+      - name: this tree as the next release, signed by e2e-next and carrying it alone
         run: bash e2e/scripts/build-next.sh
       - name: the upgrade from the previous release by running the installer again, and a refused downgrade
         run: bash e2e/scenarios/upgrade.sh
-      # v0.7.0 (e2e/README.md): three builds of this tree with rotating
-      # throwaway keys, in a fresh container of their own.
-      - name: free the upgrade's container and builds for v0.7.0's upgrades
-        run: |
-          bash e2e/scripts/down.sh
-          rm -rf "${E2E_WORK:?}"/{dist,panel-dist,contract-test,bin,www,release-previous}
-          echo "E2E_WORK=$RUNNER_TEMP/zimam-v07" >>"$GITHUB_ENV"
-          echo "E2E_CONTAINER=zimam-v07" >>"$GITHUB_ENV"
-      - name: v0.7.0, a fresh container, Pebble and challtestsrv
+      - name: collect logs
+        if: failure()
+        run: bash e2e/scripts/collect-logs.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: e2e-logs-upgrade
+          path: ${{ runner.temp }}/zimam-e2e/logs
+      - name: tear down
+        if: always()
+        run: bash e2e/scripts/down.sh
+  upgrade-v07:
+    # v0.7.0 (e2e/README.md): three builds of this tree with rotating
+    # throwaway keys.
+    name: e2e (upgrade-v07)
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: agent/go.sum
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          # The panel's minimum (config.platform.php, D7), as release.yml uses.
+          php-version: '8.3'
+          extensions: intl, mbstring, pdo_sqlite, sqlite3, zip
+          tools: composer
+          coverage: none
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: |
+            panel/package-lock.json
+            e2e/browser/package-lock.json
+      - name: work directory
+        run: echo "E2E_WORK=$RUNNER_TEMP/zimam-e2e" >>"$GITHUB_ENV"
+      - name: LXD and the container, Pebble and challtestsrv
         run: bash e2e/scripts/up.sh
       - name: v0.7.0, three releases of this tree, signed by rotating throwaway keys
         run: bash e2e/scripts/build-upgrades.sh
       - name: v0.7.0, the refusal probes, an upgrade and a rollback from the panel, a failed health check swapped back, a key rotation and an automatic patch
         run: bash e2e/scenarios/v07-upgrade.sh
-      # The upgrade across a key change again (e2e/README.md), by the panel
-      # and by zimam-agent upgrade, in a fresh container of its own.
-      - name: free v0.7.0's container and builds for the upgrade by the panel and the CLI
-        run: |
-          bash e2e/scripts/down.sh
-          rm -rf "${E2E_WORK:?}"/{releases,upgrade-keys,upgrade-panel,bin,www}
-          echo "E2E_WORK=$RUNNER_TEMP/zimam-upagent" >>"$GITHUB_ENV"
-          echo "E2E_CONTAINER=zimam-upagent" >>"$GITHUB_ENV"
-      - name: the upgrade by the panel and the CLI, a fresh container, Pebble and challtestsrv
+      - name: collect logs
+        if: failure()
+        run: bash e2e/scripts/collect-logs.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: e2e-logs-upgrade-v07
+          path: ${{ runner.temp }}/zimam-e2e/logs
+      - name: tear down
+        if: always()
+        run: bash e2e/scripts/down.sh
+  upgrade-agent:
+    # The same key change as upgrade's (e2e/README.md), by the panel, a
+    # rollback, and zimam-agent upgrade.
+    name: e2e (upgrade-agent)
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The tags and history, for previous-tag.sh (build-previous.sh), which reads the tags.
+          fetch-depth: 0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: agent/go.sum
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          # The panel's minimum (config.platform.php, D7), as release.yml uses.
+          php-version: '8.3'
+          extensions: intl, mbstring, pdo_sqlite, sqlite3, zip
+          tools: composer
+          coverage: none
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: |
+            panel/package-lock.json
+            e2e/browser/package-lock.json
+      - name: work directory
+        run: echo "E2E_WORK=$RUNNER_TEMP/zimam-e2e" >>"$GITHUB_ENV"
+      - name: LXD and the container, Pebble and challtestsrv
         run: bash e2e/scripts/up.sh
-      - name: the upgrade by the panel and the CLI, the previous release, signed by e2e and carrying e2e and e2e-next
+      - name: the previous release, built by its own build.sh, signed by e2e and carrying e2e and e2e-next
         run: E2E_PREVIOUS_ROTATE=1 bash e2e/scripts/build-previous.sh
-      - name: the upgrade by the panel and the CLI, this tree as the next release, signed by e2e-next and carrying it alone
+      - name: this tree as the next release, signed by e2e-next and carrying it alone
         run: bash e2e/scripts/build-next.sh
       - name: the upgrade from the previous release across a key change, by the panel, a rollback, and by zimam-agent upgrade
         run: bash e2e/scenarios/upgrade-agent.sh
@@ -162,12 +286,26 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: e2e-logs
-          path: |
-            ${{ runner.temp }}/zimam-e2e/logs
-            ${{ runner.temp }}/zimam-upgrade/logs
-            ${{ runner.temp }}/zimam-v07/logs
-            ${{ runner.temp }}/zimam-upagent/logs
+          name: e2e-logs-upgrade-agent
+          path: ${{ runner.temp }}/zimam-e2e/logs
       - name: tear down
         if: always()
         run: bash e2e/scripts/down.sh
+  e2e:
+    # One check name for branch protection over the jobs above. A skipped
+    # job would count as passed there, so this one always runs, and accepts
+    # skipped runs only when changes found documentation alone.
+    if: always()
+    needs: [changes, main, upgrade, upgrade-v07, upgrade-agent]
+    runs-on: ubuntu-26.04
+    steps:
+      - name: every run passed, or documentation alone changed
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+          RUNS: ${{ needs.main.result }} ${{ needs.upgrade.result }} ${{ needs.upgrade-v07.result }} ${{ needs.upgrade-agent.result }}
+        run: |
+          echo "changes: $CHANGES, documentation alone: $DOCS_ONLY, runs: $RUNS"
+          want=success
+          [[ $DOCS_ONLY != true ]] || want=skipped
+          [[ $CHANGES == success && $RUNS == "$want $want $want $want" ]]
