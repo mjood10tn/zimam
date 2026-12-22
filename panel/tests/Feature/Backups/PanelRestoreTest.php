@@ -78,7 +78,8 @@ final class PanelRestoreTest extends BackupsTestCase
         $this->assertStringNotContainsString('$wire.interceptRequest', $view);
         $this->assertStringContainsString('[401, 404, 419, 503]', $view);
         $this->assertStringContainsString("fetch('/up'", $view);
-        $this->assertStringContainsString("window.location.href = '/admin'", $view);
+        $this->assertStringContainsString('window.location.reload()', $view);
+        $this->assertStringNotContainsString("'/admin'", $view);
     }
 
     public function testRefusedRestoreShowsItsReason(): void
@@ -86,7 +87,7 @@ final class PanelRestoreTest extends BackupsTestCase
         $job = AgentJob::create(['agent_job_id' => '01HZZZZZZZZZZZZZZZZZZZZZZZ', 'command' => 'panel.restore', 'subject' => 'panel', 'status' => AgentJob::FAILED, 'error_message' => 'Wait for site.deploy on shop to finish', 'params' => []]);
 
         Livewire::test(PanelRestoring::class, ['job' => $job->id])
-            ->assertSee('Wait for site.deploy on shop to finish')
+            ->assertSee('The restore stopped and the panel stays as it was: Wait for site.deploy on shop to finish')
             ->assertSee('Back to Backups');
     }
 

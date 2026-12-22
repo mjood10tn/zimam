@@ -7,7 +7,7 @@
 // backup and Undo restore; a tab left open on the old session ends on the
 // login page when it next talks to the panel; the undo does the same walk
 // the other way; and a restore whose after-restore step fails leaves the
-// panel as it was. What the panel holds is checked
+// panel as it was, which the owner reads. What the panel holds is checked
 // from outside by e2e/scenarios/v09-panel-restore.sh, which prepared the
 // backup. LXD only, like the sinks.
 import { readFileSync } from 'node:fs';
@@ -139,17 +139,12 @@ test('v0.9.0: a restore whose after-restore step fails leaves the panel as it wa
     const watched = watch(page);
     await confirm(page, page.getByRole('button', { name: 'Restore the panel' }).first(), new RegExp(`Restore the panel’s database from ${id}\\?`), 'Restore the panel');
     await expect(page).toHaveURL(/\/admin\/panel-restoring\?job=\d+/);
-    // The panel answers again with the database from before, and the page
-    // leaves the progress page for the dashboard.
-    await expect(page).toHaveURL(`${panel}/admin`, { timeout: 10 * minutes });
+    // The panel answers again with the database from before and the page
+    // reloads, still signed in: the owner reads why the restore stopped.
+    await expect(page.getByText(/The restore stopped and the panel stays as it was: .*e2e: forced failure/)).toBeVisible({ timeout: 10 * minutes });
     watched.stop();
     expect(watched.seen).toEqual([]);
-    // Known gap (see the task 13 report): the progress page's script goes to
-    // /admin as soon as the panel answers, so the owner never reads "The
-    // restore stopped and the panel stays as it was: ...", which the page
-    // shows for a failed job. This is checked so that the day it is fixed
-    // this test says so.
-    expect(await page.getByText(/The restore stopped and the panel stays as it was/).count(), 'the failure message the owner would see').toBe(0);
+    await expect(page.getByText('The panel is restarting…')).toBeHidden();
   } finally {
     scenario('v09-panel-restore.sh', 'untamper');
   }
