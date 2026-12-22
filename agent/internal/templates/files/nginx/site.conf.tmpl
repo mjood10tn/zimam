@@ -32,7 +32,8 @@ server {
 {{end -}}
 {{- /* Extra names that redirect get servers of their own, without
 security.conf: no password and no HSTS on a pure redirect. With a certificate
-the HTTP one goes straight to https, one hop. */ -}}
+the HTTP one goes straight to https, one hop. The redirect is a location, as
+a return at server level would answer before the ACME location (D5). */ -}}
 {{if and .Aliases .RedirectAliases}}
 server {
     listen 80;
@@ -40,7 +41,9 @@ server {
     server_name {{template "nginx/site.conf alias names" .}};{{template "nginx/site.conf logs" .}}
 {{template "nginx/site.conf acme"}}
 
-    return 301 {{if .HTTPS}}https{{else}}http{{end}}://{{safe .Domain}}$request_uri;
+    location / {
+        return 301 {{if .HTTPS}}https{{else}}http{{end}}://{{safe .Domain}}$request_uri;
+    }
 }
 {{if .HTTPS}}
 server {
@@ -54,7 +57,9 @@ server {
     include /etc/nginx/zimam/tls.conf;
 {{template "nginx/site.conf acme"}}
 
-    return 301 https://{{safe .Domain}}$request_uri;
+    location / {
+        return 301 https://{{safe .Domain}}$request_uri;
+    }
 }
 {{end -}}
 {{end -}}
