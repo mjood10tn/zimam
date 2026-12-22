@@ -15,7 +15,7 @@
         @endif
         <div wire:ignore hidden data-restarting>
             <p class="font-semibold">{{ __('zimam.backups.panel_restore.restarting') }}</p>
-            <p class="text-sm">{{ __('zimam.backups.panel_restore.'.(($agentJob->params['undo'] ?? false) ? 'restarting_help_undo' : 'restarting_help')) }}</p>
+            <p class="text-sm">{{ __('zimam.backups.panel_restore.'.(($agentJob?->params['undo'] ?? false) ? 'restarting_help_undo' : 'restarting_help')) }}</p>
         </div>
     </div>
 

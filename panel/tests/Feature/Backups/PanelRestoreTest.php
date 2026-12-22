@@ -82,6 +82,16 @@ final class PanelRestoreTest extends BackupsTestCase
         $this->assertStringNotContainsString("'/admin'", $view);
     }
 
+    public function testPollAfterTheJobRowIsGoneStillRenders(): void
+    {
+        $job = AgentJob::create(['agent_job_id' => '01HZZZZZZZZZZZZZZZZZZZZZZZ', 'command' => 'panel.restore', 'subject' => 'panel', 'status' => AgentJob::RUNNING, 'params' => []]);
+
+        $page = Livewire::test(PanelRestoring::class, ['job' => $job->id]);
+        $job->delete();
+
+        $page->call('$refresh')->assertOk()->assertSee('The panel is restarting…');
+    }
+
     public function testRefusedRestoreShowsItsReason(): void
     {
         $job = AgentJob::create(['agent_job_id' => '01HZZZZZZZZZZZZZZZZZZZZZZZ', 'command' => 'panel.restore', 'subject' => 'panel', 'status' => AgentJob::FAILED, 'error_message' => 'Wait for site.deploy on shop to finish', 'params' => []]);
