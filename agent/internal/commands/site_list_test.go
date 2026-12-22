@@ -3,15 +3,18 @@ package commands
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mjood10tn/zimam/agent/contract"
 	"github.com/mjood10tn/zimam/agent/internal/helper"
 	"github.com/mjood10tn/zimam/agent/internal/paths"
+	"github.com/mjood10tn/zimam/agent/internal/siteprocs"
 	"github.com/mjood10tn/zimam/agent/internal/sites"
 	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 	"github.com/mjood10tn/zimam/agent/internal/templates"
@@ -167,5 +170,69 @@ func TestSiteListKeepsAWorkerWhoseScriptIsGone(t *testing.T) {
 	}
 	if w := res.Sites[0].Workers[0]; w.ID != "ws" || w.Command != "" {
 		t.Errorf("worker = %+v, want id ws and an empty command", w)
+	}
+}
+
+// brokenScripts fails or stalls every read; a stalled read waits for its
+// context, as a helper the site user stopped does.
+type brokenScripts struct {
+	listScripts
+	fail  error
+	stall bool
+}
+
+func (h brokenScripts) Read(ctx context.Context, a helper.Account, name string, off, limit int64) (helper.ReadResult, error) {
+	if h.stall {
+		<-ctx.Done()
+		return helper.ReadResult{}, ctx.Err()
+	}
+	if h.fail != nil {
+		return helper.ReadResult{}, h.fail
+	}
+	return h.listScripts.Read(ctx, a, name, off, limit)
+}
+
+func TestSiteListBlanksAScriptTheSiteUserBroke(t *testing.T) {
+	scriptReadTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { scriptReadTimeout = 10 * time.Second })
+	rewritten := listScripts{
+		"s_shop:.zimam/workers/ws.sh": []byte("#!/bin/sh\nexec sleep 1\n"),
+		"s_shop:.zimam/cron/on.sh":    []byte("#!/bin/sh\n(\n" + strings.Repeat("x", 4097) + "\n"),
+	}
+	for name, h := range map[string]siteprocs.ScriptReader{
+		"rewritten":  rewritten,
+		"unreadable": brokenScripts{fail: errors.New("as-user read as s_shop: permission denied")},
+		"stalled":    brokenScripts{stall: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := listTestDeps(t)
+			saveListSite(t, d, sites.State{
+				Name: "shop", Domain: "shop.example.com", Type: contract.SiteLaravel, PHPVersion: "8.4", TemplateVersion: 3, Security: sites.DefaultSecurity(),
+				Workers: []sites.WorkerState{{ID: "ws", Kind: contract.WorkerCustom, Processes: 1}},
+				Cron:    &sites.CronState{Jobs: []sites.CronJobState{{ID: "on", Schedule: "0 * * * *", Enabled: true}}},
+			})
+			saveListSite(t, d, sites.State{Name: "blog", Domain: "blog.example.com", Type: contract.SiteStatic, TemplateVersion: 3, Security: sites.DefaultSecurity()})
+			res, err := listSites(context.Background(), d, h, listLookup)
+			if err != nil || len(res.Sites) != 2 {
+				t.Fatalf("res = %+v, %v; want both sites listed", res, err)
+			}
+			shop := res.Sites[1]
+			if len(shop.Workers) != 1 || shop.Workers[0].Command != "" || shop.Cron == nil || len(shop.Cron.Jobs) != 1 || shop.Cron.Jobs[0].Command != "" {
+				t.Errorf("shop = %+v, want the worker and the job with empty commands", shop)
+			}
+		})
+	}
+}
+
+func TestSiteListFailsWhenItsContextEnds(t *testing.T) {
+	d := listTestDeps(t)
+	saveListSite(t, d, sites.State{
+		Name: "shop", Domain: "shop.example.com", Type: contract.SiteLaravel, PHPVersion: "8.4", TemplateVersion: 3, Security: sites.DefaultSecurity(),
+		Workers: []sites.WorkerState{{ID: "ws", Kind: contract.WorkerCustom, Processes: 1}},
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := listSites(ctx, d, brokenScripts{stall: true}, listLookup); !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want context.Canceled", err)
 	}
 }

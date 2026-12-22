@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"time"
 
 	"github.com/mjood10tn/zimam/agent/contract"
 	"github.com/mjood10tn/zimam/agent/internal/helper"
@@ -75,10 +76,10 @@ func siteSummary(ctx context.Context, d sysexec.Deps, h siteprocs.ScriptReader, 
 	for _, w := range st.Workers {
 		spec := w.Spec()
 		if w.Kind == contract.WorkerCustom {
-			// A script that's gone leaves the command empty: the listing
-			// still tells the panel the worker exists.
-			cmd, err := siteprocs.ReadWorkerCommand(ctx, h, a, w.ID)
-			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			cmd, err := scriptCommand(ctx, d, st.Name, "worker "+string(w.ID), func(ctx context.Context) (contract.OwnerCommand, error) {
+				return siteprocs.ReadWorkerCommand(ctx, h, a, w.ID)
+			})
+			if err != nil {
 				return s, err
 			}
 			spec.Command = cmd
@@ -92,8 +93,10 @@ func siteSummary(ctx context.Context, d sysexec.Deps, h siteprocs.ScriptReader, 
 			// Only an enabled job has a script; a disabled one's command
 			// isn't kept on the server.
 			if j.Enabled {
-				cmd, err := siteprocs.ReadCronCommand(ctx, h, a, j.ID)
-				if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				cmd, err := scriptCommand(ctx, d, st.Name, "cron job "+string(j.ID), func(ctx context.Context) (contract.OwnerCommand, error) {
+					return siteprocs.ReadCronCommand(ctx, h, a, j.ID)
+				})
+				if err != nil {
 					return s, err
 				}
 				spec.Command = cmd
@@ -102,6 +105,37 @@ func siteSummary(ctx context.Context, d sysexec.Deps, h siteprocs.ScriptReader, 
 		}
 	}
 	return s, nil
+}
+
+// scriptReadTimeout bounds one script read, so a helper the site user stops
+// can't hold up the whole listing.
+var scriptReadTimeout = 10 * time.Second
+
+// scriptCommand is one command line read back for the listing. The script
+// lives in the site's home, so the site user can remove it, chmod it or
+// rewrite it: anything wrong with it lists the job or worker with an empty
+// command and a line in the log, never a failed site.list. Otherwise one
+// site could fail every panel restore, whose after-restore step needs the
+// list (D10). A line that reads back is checked as an OwnerCommand too,
+// because the panel sends it back in site.workers or site.cron. Only the
+// command's own context ending fails the list.
+func scriptCommand(ctx context.Context, d sysexec.Deps, site contract.SiteName, what string, read func(context.Context) (contract.OwnerCommand, error)) (contract.OwnerCommand, error) {
+	rctx, cancel := context.WithTimeout(ctx, scriptReadTimeout)
+	defer cancel()
+	cmd, err := read(rctx)
+	if err == nil {
+		err = cmd.Validate()
+	}
+	if err == nil {
+		return cmd, nil
+	}
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		d.Logf("Listing site %s's %s with no command: its script can't be read back: %v", site, what, err)
+	}
+	return "", nil
 }
 
 func nonNilIPs(l contract.IPList) contract.IPList {

@@ -62,7 +62,8 @@ type SiteSummaryCron struct {
 }
 
 // SiteSummaryWorker is a WorkerSpec as site.list reports it. A custom worker
-// whose script is gone has an empty command, so its schema allows one.
+// whose script is gone, can't be read or holds no valid command line has an
+// empty command, so its schema allows one.
 type SiteSummaryWorker WorkerSpec
 
 func (SiteSummaryWorker) JSONSchema() Schema {
@@ -73,7 +74,8 @@ func (SiteSummaryWorker) JSONSchema() Schema {
 
 // SiteSummaryCronJob is a CronJobSpec as site.list reports it. A disabled job
 // has no script on the server, so its command is empty and its schema allows
-// one.
+// one. An enabled job whose script can't be read back as one valid command
+// line has an empty command too.
 type SiteSummaryCronJob CronJobSpec
 
 func (SiteSummaryCronJob) JSONSchema() Schema {
