@@ -63,6 +63,7 @@ Each job runs in a systemd unit with a memory limit and a time limit. A job that
 | Run or restore a backup | 21600 seconds (6 hours) |
 | Upgrade Zimam | 1800 seconds |
 | Rollback | 900 seconds |
+| Restore the panel | 1800 seconds |
 | Firewall, SSH or Cloudflare change | 120 seconds |
 
 For all of them, see [Limits](../reference/limits.md).
@@ -100,6 +101,10 @@ The message "The panel stopped checking this job, so its result is unknown. Chec
 ### A change reverted by itself
 
 For a firewall, SSH or Cloudflare change you didn't keep, the panel says it was not kept in time and that the server put the previous settings back. Make the change again and press **Keep** before the countdown ends. The windows are in [Server security](server-security.md#limits-and-defaults). To revert a waiting change over SSH, see [Undo a change that is waiting](recovery.md#undo-a-change-that-is-waiting).
+
+### Jobs after or during a panel restore
+
+While a [panel restore](backups.md#restore-the-panel) runs, every other job is refused as busy. After it, a job that was waiting or running when the backup was made shows **Failed** with "Lost in the panel restore; check the server's state". If an upgrade or rollback is refused with "A panel restore didn't finish", and the message stays, see [Clear a panel restore that didn't finish](recovery.md#clear-a-panel-restore-that-didnt-finish).
 
 ### A site doesn't load
 
@@ -139,4 +144,4 @@ If you are stuck, ask on [GitHub Discussions](https://github.com/mjood10tn/zimam
 
 Remove passwords, tokens, keys and setup links from anything you paste. Don't report a security problem in a public issue. Follow the [security policy](../../SECURITY.md), or use the [private report form](https://github.com/mjood10tn/zimam/security/advisories/new).
 
-Last checked against v0.8.2.
+Last checked against v0.9.0.

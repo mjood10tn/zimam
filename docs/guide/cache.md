@@ -110,4 +110,4 @@ Install Valkey from the **Cache** page.
 **"Zimam could not read whether Valkey is installed."**
 The agent did not answer. Try again in a moment. If it keeps happening, see [Troubleshooting](troubleshooting.md).
 
-Last checked against v0.8.2.
+Last checked against v0.9.0.

@@ -16,6 +16,8 @@ The main settings you can change in the panel, with their ranges and defaults. T
 
 The three log settings are one request to the agent. The time zone and the allowlist are kept in the panel only.
 
+A [panel restore](../guide/backups.md#restore-the-panel) brings what the panel keeps back to the backup's day, the IP allowlist included, and leaves the server as it is. So the log settings, Cloudflare mode and the fail2ban never-ban list can differ from what the server uses: check them and save them again. If the restored allowlist locks you out, see [Recovery](../guide/recovery.md#get-a-new-setup-link).
+
 ### Notifications
 
 The SMTP server that email notifications use. It is empty until you set it.
@@ -88,6 +90,7 @@ Each jail has its own settings. The ban and find times are shown in minutes.
 | Setting | Range | Default |
 | --- | --- | --- |
 | Releases kept | 1 to 20 | 5 |
+| Extra domains | Up to 20. All of them redirect to the main domain, or all serve the site | None; they redirect |
 | Queue worker processes | 1 to 10 | 1 |
 | Queue worker memory | 64 to 4096 MB | 512 |
 | Queue connection | 1 to 32 characters: lowercase letters, digits, `_` and `-` | empty: the app's own `QUEUE_CONNECTION` |
@@ -97,4 +100,4 @@ Leave the connection empty to use the one in the app's `.env` (`QUEUE_CONNECTION
 
 The [limits page](limits.md) lists the other bounds, and [Agent commands](commands.md) lists the schema rules for each command (the agent also applies checks a schema cannot express, such as the ban on SSH ports 80 and 443).
 
-Last checked against v0.8.2.
+Last checked against v0.9.0.

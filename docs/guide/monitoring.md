@@ -78,7 +78,7 @@ The pending update counts come from the package lists. They are as fresh as apt'
 
 **"No reading from the agent yet."** or the banner **The panel can't reach the agent.** The panel and the agent are separate programs. Your sites keep running. See [The panel says it can't reach the agent](troubleshooting.md#the-panel-says-it-cant-reach-the-agent).
 
-**A chart has gaps.** The agent didn't answer for those minutes. See the agent steps above.
+**A chart has gaps.** The agent didn't answer for those minutes, or the panel's database was restored: the samples are in it, so those made after the backup are gone. See the agent steps above.
 
 **Disk is more than 85% full.** Free some space. Old releases, backups and logs are the usual causes. Logs rotate on their own, and the **Settings** page caps logs per site. See [Logs](logs.md).
 
@@ -88,4 +88,4 @@ The pending update counts come from the package lists. They are as fresh as apt'
 
 **A worker keeps restarting or has stopped.** Read the site's **Queue workers journal** under **Logs**, fix the cause, then restart it from the site's **Workers** tab. See [Queue workers](workers.md).
 
-Last checked against v0.8.2.
+Last checked against v0.9.0.

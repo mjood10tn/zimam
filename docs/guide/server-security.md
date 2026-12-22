@@ -69,7 +69,7 @@ The **Sites’ password protection** jail reads each site's Nginx error log. Zim
 
 ### Panel IP allowlist
 
-You can limit who can open the panel under **Settings**, in **Allow the panel only from these addresses**: one address or CIDR range per line. An empty list allows every address, and two-factor sign-in still applies. Changing the list asks for your password.
+You can limit who can open the panel under **Settings**, in **Allow the panel only from these addresses**: one address or CIDR range per line. An empty list allows every address, and two-factor sign-in still applies. Changing the list asks for your password. A [panel restore](backups.md#restore-the-panel) brings back the list of the backup's day.
 
 Zimam's own checks open the panel from the server itself. From 0.8.1, `GET /up` from the server itself always passes the list, so upgrades and `zimam-agent panel setup-link` work with any list. Rolling back to 0.8.0 still needs `127.0.0.1` in the list, because 0.8.0 checks through it. Hooks (`/hooks/...`) are open to every address. If the list locks you out, see [Recovery](recovery.md#get-a-new-setup-link).
 
@@ -187,4 +187,4 @@ Entries in a list can be an address or a CIDR prefix. A prefix must not have hos
 
 **A check fails.** The finding says what is wrong. For `zimam-agent has members besides zimam: alice.`, remove the extra member from the group. A fix from the panel (the link next to the check) opens the right section.
 
-Last checked against v0.8.2.
+Last checked against v0.9.0.

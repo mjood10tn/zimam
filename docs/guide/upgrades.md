@@ -32,7 +32,7 @@ When a newer release is out, the **Dashboard** shows a card **Zimam <version> is
 3. The page shows **Moving to <version>**. The agent and the panel restart. The page says **The panel is restarting. This page reloads when it answers again.**
 4. At the end it shows **Zimam <version> is installed**. If a check after the swap failed, it shows **The move to <version> failed; the previous version is back**.
 
-Only one upgrade or rollback runs at a time.
+Only one upgrade or rollback runs at a time. None starts while a [panel restore](backups.md#restore-the-panel) runs, or after one that didn't finish.
 
 ### Roll back
 
@@ -58,7 +58,7 @@ Once a day, inside the window, the server upgrades itself to the newest patch of
 
 An upgrade does what an installer repair run does, without SSH. The steps are:
 
-1. **verify.** Checks that the server isn't in the middle of another upgrade, and applies the rules under [Rules the agent enforces](#rules-the-agent-enforces).
+1. **verify.** Checks that the server isn't in the middle of another upgrade and that no panel restore is unfinished, and applies the rules under [Rules the agent enforces](#rules-the-agent-enforces).
 2. **download.** Downloads the release's files into `/var/lib/zimam/downloads/<version>`.
 3. **stage-panel.** Unpacks the new panel next to the live one, in `/home/zimam/panel/releases/<version>`, and runs its database migrations. A migration that runs too long is stopped before anything is swapped.
 4. **stage-agent.** Puts the new agent beside the running one as `/usr/local/sbin/zimam-agent.new` and keeps a copy of the running agent in `/usr/local/lib/zimam/agent/`.
@@ -111,7 +111,7 @@ A rollback takes the agent and the panel back to the release the last upgrade re
 
 - **One step only.** After a rollback, the kept copies are deleted, so there is nothing to roll back to.
 - **Within a minor release only.** The panel's database stays as it is. A kept release from an older minor can't run on the migrated database, so the rollback isn't offered. The page then says the release is kept but from an older minor release.
-- A rollback is refused while an upgrade was interrupted, when no earlier release is kept, and when the kept agent or panel release is missing.
+- A rollback is refused while an upgrade was interrupted or a panel restore is unfinished, when no earlier release is kept, and when the kept agent or panel release is missing.
 - The floor stays where it was. A rollback is the one way to go below it. After it, the next upgrade may go to the floor release or newer.
 - A failure after the swap puts the newer release back.
 
@@ -123,6 +123,7 @@ From v0.8.0, before it installs any package, the installer checks the manifest's
 
 - The installer never moves a server to an older release than the newest one it has run. It stops and says why.
 - It keeps your sites and settings. The panel's domain can't change.
+- It doesn't check for a panel restore. Don't run it while one is running or didn't finish.
 - When it installs a newer release, it doesn't keep a copy of the old agent, so you can't roll back after it. Use the **Updates** page or `zimam-agent upgrade` if you want that option.
 
 ### v0.6 servers
@@ -165,6 +166,7 @@ The Updates page, automatic patches and `zimam-agent upgrade` apply all of these
 - The release must be newer than the installed one. An upgrade only moves forward.
 - The release must be listed in the signed release channel, and its manifest must be signed by a release key the agent carries. Every file must match its SHA-256 in the signed manifest. See [Verify the install](../security/verify-install.md) and [Release signing keys](../security/keys.md).
 - The release must not be older than the floor, the newest release the server has run.
+- No [panel restore](backups.md#restore-the-panel) may be unfinished. While one is running, `zimam-agent upgrade` waits for it, and so does `zimam-agent rollback`.
 - The installed release must meet the manifest's `min_upgrade_from`, the oldest release that may upgrade straight to it. If it doesn't, the upgrade is refused with `release <version> needs <version> or newer installed first; this server runs <version>`. Upgrade in steps then, first to a release that meets the minimum. The release notes say what a release needs.
 - The panel must answer `GET /up` from the server itself. Its IP allowlist lets that request through, so you don't need to add `127.0.0.1`.
 - A development build of the agent carries no release keys and can't verify a release.
@@ -179,6 +181,8 @@ The Updates page, automatic patches and `zimam-agent upgrade` apply all of these
 
 **"an earlier upgrade to <version> was interrupted".** The agent puts the installed release back on its next start. Wait for it, or restart the agent, then try again.
 
+**"A panel restore didn't finish; the agent puts the previous database back first."** The agent does that when it starts and in its maintenance runs. Try again in a few minutes. If the message stays, see [Clear a panel restore that didn't finish](recovery.md#clear-a-panel-restore-that-didnt-finish).
+
 **The signature of the channel isn't valid.** If the release key rotated, the message tells you to upgrade first to the release that introduced the new key: `sudo zimam-agent upgrade <version>`. Its release notes name it.
 
 **An automatic patch failed.** Zimam undid it and turned automatic patches off. Fix the cause, then turn them on again.
@@ -191,4 +195,4 @@ The Updates page, automatic patches and `zimam-agent upgrade` apply all of these
 
 **You can't reach the panel after an upgrade.** Over SSH, run `sudo zimam-agent rollback`, or `sudo zimam-agent bootstrap --repair`. See [Recovery](recovery.md) and [Troubleshooting](troubleshooting.md).
 
-Last checked against v0.8.2.
+Last checked against v0.9.0.

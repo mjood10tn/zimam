@@ -10,11 +10,11 @@ Exit codes: 0 means success. 2 usually means a usage error, such as an unknown s
 
 | Subcommand | Who runs it | What it does |
 | --- | --- | --- |
-| `zimam-agent serve` | systemd, through `zimam-agent.socket` | Serves the agent's commands on `/run/zimam/agent.sock`. |
+| `zimam-agent serve` | systemd, through `zimam-agent.socket` | Serves the agent's commands on `/run/zimam/agent.sock`. As it starts, it puts back an upgrade or [panel restore](../guide/backups.md#restore-the-panel) that was cut short. |
 | `zimam-agent bootstrap` | The installer | Sets up the server and prints the setup link. With `--repair`, it brings an installed server back to what `/etc/zimam/agent.json` describes. |
 | `zimam-agent panel setup-link` | You | Prints a new setup link, and the panel IP allowlist. |
 | `zimam-agent hook cert-deployed` | Certbot | Tests and reloads Nginx after a renewal, and records the new expiry. Certbot passes the renewed certificate in `RENEWED_LINEAGE`. |
-| `zimam-agent maintenance` | `zimam-maintenance.timer`, every 15 minutes | The periodic housekeeping run. |
+| `zimam-agent maintenance` | `zimam-maintenance.timer`, every 15 minutes | The periodic housekeeping run. It also puts back an upgrade or panel restore that was cut short. |
 | `zimam-agent backup run <plan>` | The plan's systemd timer | Runs one backup plan. It skips the run, and exits 0, when that plan is already running. |
 | `zimam-agent change revert <id>` | A guarded change's timer | Puts a firewall, SSH or Cloudflare origin change back when you did not confirm it in time. When no change with that id is waiting, it prints `No change <id> is waiting: it was kept, or already reverted.` to standard error and exits 0. |
 | `zimam-agent job run <job id>` | A job's own systemd unit | Runs one job. |
@@ -45,7 +45,7 @@ zimam-agent bootstrap --repair
 | `zimam-agent bootstrap --yes` | Accepted and ignored. Bootstrap never asks a question. |
 | `zimam-agent bootstrap --repair` | Repair an installed server. It takes no other flag or argument. |
 
-Progress goes to standard error. Standard output gets only the setup link, so it is the last line. `--repair` prints no link.
+Progress goes to standard error. Standard output gets only the setup link, so it is the last line. `--repair` prints no link. It waits while a [panel restore](../guide/backups.md#restore-the-panel) runs.
 
 ### panel setup-link
 
@@ -58,13 +58,13 @@ zimam-agent panel setup-link --clear-ip-allowlist
 | --- | --- |
 | `--clear-ip-allowlist` | Empties the panel IP allowlist, so every address can reach the panel again. |
 
-The command first checks that the panel answers over HTTPS, because a link to a panel that does not answer would not open.
+The command first checks that the panel answers over HTTPS, because a link to a panel that does not answer would not open. It waits first while a panel restore runs.
 
 ### version
 
 ```bash
 zimam-agent version
-zimam-agent version --at-least 0.8.2
+zimam-agent version --at-least 0.9.0
 ```
 
 | Command and flag | Meaning |
@@ -78,6 +78,6 @@ zimam-agent upgrade <version>
 zimam-agent rollback
 ```
 
-`upgrade` takes one argument, a release version. `rollback` takes none. Both run the same code as the panel's Updates page and print progress on standard error.
+`upgrade` takes one argument, a release version. `rollback` takes none. Both run the same code as the panel's Updates page and print progress on standard error. Both wait while a panel restore runs, and are refused after one that didn't finish. See [Upgrades](../guide/upgrades.md#what-to-do-when-it-fails).
 
-Last checked against v0.8.2.
+Last checked against v0.9.0.

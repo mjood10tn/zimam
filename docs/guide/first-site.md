@@ -16,7 +16,7 @@ Create an `A` record for the site's domain, and an `AAAA` record if the server h
 demo.example.com.  A  203.0.113.10
 ```
 
-Zimam checks that the domain resolves before it asks Let's Encrypt for a certificate, so do this first.
+Zimam checks that every name on the certificate resolves before it asks Let's Encrypt for a certificate, so do this first.
 
 ### 2. Create the site
 
@@ -24,6 +24,7 @@ Zimam checks that the domain resolves before it asks Let's Encrypt for a certifi
 2. Fill in the form:
    - **Name**: names the site's folder and the site user. You can't change it later. Try `demo`. The name rules are in [Sites](sites.md#create-a-site).
    - **Domain**: `demo.example.com`.
+   - **Also answer on www.\<domain\>**: adds the `www` name as an extra domain that redirects to the main one. It is ticked for you for a two-label domain such as `example.com`, and not for `demo.example.com`. If it is ticked, give the `www` name a DNS record too, or the certificate request fails. See [Sites](sites.md#create-a-site).
    - **Type**: **PHP**, **Laravel** or **Static**. Pick **Static** here.
    - **PHP version**: shown for **PHP** and **Laravel** only. It starts on the server's default version.
 3. Press **Create**.
@@ -66,7 +67,7 @@ See [Creating a site](sites.md#creating-a-site) for the full table and [Paths](.
 
 ## Limits and defaults
 
-- A site has one primary domain, and the certificate covers that domain only.
+- A site has one main domain and up to 20 extra domains, and one certificate covers them all. See [Domains](sites.md#domains).
 - Name, domain and security defaults: see [Sites](sites.md#limits-and-defaults).
 - Creating a site, and getting a certificate, each run as a job that is stopped after 5 minutes.
 
@@ -76,8 +77,8 @@ See [Limits](../reference/limits.md).
 
 - **The form refuses the name or domain.** Read the message under the field. A domain needs at least two labels and no wildcard.
 - **The site is Failed.** Open the **Jobs** tab for the log. Fix the cause and press **Retry**. Retrying continues where the last attempt stopped.
-- **The certificate fails.** The most common causes are a DNS record that doesn't point at this server and a closed port 80. Fix them and press **Retry certificate**. See [Certificates](certificates.md).
+- **The certificate fails.** The most common causes are a DNS record (for the main domain or an extra one) that doesn't point at this server, and a closed port 80. Fix them and press **Retry certificate**. See [Certificates](certificates.md).
 - **The page is not the placeholder.** DNS may not have reached your resolver yet. Wait and try again.
 - **The panel says the agent isn't answering.** See [Troubleshooting](troubleshooting.md#the-panel-says-it-cant-reach-the-agent).
 
-Last checked against v0.8.2.
+Last checked against v0.9.0.

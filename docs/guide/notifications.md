@@ -59,7 +59,7 @@ The table shows each channel's **Name**, **Events** and **State** (**On** or **O
 | **Monitoring warnings** | A disk, memory or service warning starts. See [Monitoring](monitoring.md#warnings). |
 | **Crash-looping workers** | A queue worker keeps restarting or has stopped. See [Monitoring](monitoring.md#warnings) and [Queue workers](workers.md). |
 | **Agent unreachable** | The panel cannot reach the agent. A second message says when it answers again. |
-| **Failed jobs** | Any job fails, except a deploy, a backup run or a certificate request, which have their own events. A cancelled job sends nothing. |
+| **Failed jobs** | Any job fails, except a deploy, a backup run or a certificate request, which have their own events. A failed change of a site's extra domains comes here too, even when its certificate request is what failed. A cancelled job sends nothing. |
 | **Deploys** | A deploy succeeds or fails. See [Deploys](deploys.md). |
 | **Backups** | A backup run succeeds or fails. See [Backups](backups.md). |
 | **Certificate problems** | A certificate request fails, or a site's certificate fails its security check. See [Certificates](certificates.md). |
@@ -142,4 +142,4 @@ Check that the channel is **On**, that it has the event ticked, and that the pan
 **You get too many messages.**
 Untick events you do not need, or switch the channel **Off**.
 
-Last checked against v0.8.2.
+Last checked against v0.9.0.

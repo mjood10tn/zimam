@@ -50,6 +50,8 @@ Under **Deploy on push**:
 
 The secret is shown once, when it is made. **Regenerate secret** makes a new one and asks for your password. GitHub's deliveries fail until you enter it in the webhook.
 
+A [panel restore](backups.md#restore-the-panel) brings back the webhook secret and deploy URL of the backup's day. If you regenerated either after that backup, regenerate it again and update GitHub or whatever calls the URL.
+
 ### Deploy URL
 
 Under **Deploy URL**, a `POST` to the URL deploys the head of the branch, for example from a CI job. Keep it secret: anyone with it can start a deploy. It is shown once. **Regenerate URL** replaces it and asks for your password. The old URL stops working at once.
@@ -133,4 +135,4 @@ Open **Show log** for the deploy, or the site's **Jobs** tab.
 
 More: [Troubleshooting](troubleshooting.md), [Logs](logs.md).
 
-Last checked against v0.8.2.
+Last checked against v0.9.0.

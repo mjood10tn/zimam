@@ -29,6 +29,8 @@ Press **Turn on** or **Turn off** in the **Laravel scheduler** section. The sect
 
 Saving sends the site's whole list to the server at once. The row first shows **Applying…**.
 
+A paused job has no script on the server. After a [panel restore](backups.md#restore-the-panel), its command is the one in the backup, and a paused job made after the backup isn't brought back.
+
 ### Read the table
 
 The table has the columns **Job**, **Schedule**, **Next runs (*zone*)** and the row's **Edit** and **Delete** buttons. **Next runs** lists the next five times the job will run, in the server's time zone. A paused job reads **Paused**. A schedule that can never match reads **Never runs**.
@@ -100,4 +102,4 @@ The form says why, for example "Field 2 has 24, which is not between 0 and 23." 
 **"The cron jobs weren't saved".**
 The site is busy with another job, or the agent is not reachable. Wait and try again. Open the job under **Jobs** for details.
 
-Last checked against v0.8.2.
+Last checked against v0.9.0.

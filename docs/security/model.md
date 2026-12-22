@@ -41,7 +41,7 @@ Zimam splits a server into parts that trust each other as little as they can. Th
 ### Jobs in their own units
 
 - Every job command runs in its own transient systemd unit, with a memory limit and a time limit. Reads, and three quick commands that change state (`job.cancel`, `change.confirm` and `change.revert`), run inside the agent.
-- Jobs on the same subject, such as one site, never run at the same time.
+- Jobs on the same subject, such as one site, never run at the same time. A [panel restore](../guide/backups.md#restore-the-panel) runs alone: it is refused while another job runs, and every job is refused while it runs.
 
 ### Secrets
 
@@ -57,6 +57,12 @@ Zimam splits a server into parts that trust each other as little as they can. Th
 - Two-factor authentication is required. Sign-in is throttled.
 - An optional IP allowlist covers every panel page. Two things are outside it: the deploy hooks under `/hooks/`, because GitHub must reach them, and `GET /up` from the server itself (loopback only), which returns no data and is what the upgrade health check asks.
 - The deploy hooks need either GitHub's HMAC-SHA256 signature or the deploy URL's token. They are throttled.
+
+### A panel database from a backup
+
+[Restore the panel](../guide/backups.md#restore-the-panel) treats the downloaded database as untrusted. The panel names only the plan and the backup. The agent downloads the file itself and checks it against the backup's manifest. Before the panel stops, a check that runs as `zimam` accepts only a database made of plain tables and indexes, with one admin, whose authenticator secret and other encrypted values open with this panel's `APP_KEY`. No backup holds that key, so someone who has a destination and its keys can't make an admin with an authenticator of their own.
+
+The check doesn't cover what isn't encrypted, such as settings and the password hash: those are as the file holds them. Before the swap, the queue, cache, sessions and unused setup links in the copy are emptied, so no old command is sent.
 
 ### Sites from each other
 
@@ -81,6 +87,7 @@ Someone who controls the panel, or code running as the `zimam` user, holds every
 - read any site's `.env`, including its database and Valkey passwords;
 - run any shell text as any site's user, by deploying with a deploy script of their choice;
 - point backups at a destination of their own, and read the backup encryption keys;
+- add or remove a site's extra domains, or change what they do, with names no other site or the panel uses;
 - change firewall, SSH and fail2ban settings within the fields the agent accepts, and confirm those changes themselves;
 - upgrade to a newer signed release, or roll back one step.
 
@@ -168,4 +175,4 @@ DNS lookups go to the server's own resolver. Services that come with Ubuntu, suc
 
 Don't report a security problem in a public issue. Follow the [security policy](../../SECURITY.md) to report it privately on GitHub.
 
-Last checked against v0.8.2.
+Last checked against v0.9.0.
