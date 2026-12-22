@@ -253,7 +253,8 @@ func (p *SiteDomainsParams) Validate() error {
 
 // SiteDomainsResult is what the site answers on afterwards. The panel
 // stores this list, not the one it asked for. CertificateExpires is the
-// certificate's own expiry, set whenever the site has HTTPS, reissued or not.
+// certificate's own expiry, set whenever the site has HTTPS and the expiry
+// can be read, reissued or not.
 type SiteDomainsResult struct {
 	Name               SiteName   `json:"name"`
 	Aliases            Aliases    `json:"aliases"`
