@@ -1,9 +1,8 @@
 // v0.9.0's panel restore through the panel as the admin (design D7): from the
 // Backups page, the progress page follows the job and, when the database is
-// swapped, shows "The panel is restarting…" and opens the login page once the
-// panel answers, with no error dialog of Livewire's and no "page expired"
-// prompt on the way; the admin logs in with the password and the TOTP seed the
-// setup spec made (the backup holds the same ones); the banner names the
+// swapped, ends on the login page once the panel answers, with no error
+// dialog of Livewire's and no "page expired" prompt on the way; the admin
+// logs in with the password and the TOTP seed the setup spec made (the backup holds the same ones); the banner names the
 // backup and Undo restore; a tab left open on the old session ends on the
 // login page when it next talks to the panel; the undo does the same walk
 // the other way; and a restore whose after-restore step fails leaves the
@@ -45,13 +44,14 @@ function watch(page: Page): { seen: string[]; stop: () => void } {
 }
 
 // restartFrom presses a restore action's trigger and follows the panel
-// through the restart: the progress page, "The panel is restarting…" and the
-// login page.
+// through the restart: the progress page and the login page. It doesn't wait
+// for "The panel is restarting…": when the swap fits between two polls, PHP-FPM
+// holds them through its reload and the new database sends them to the login
+// page, so the page never meets an outage to announce.
 async function restartThrough(page: Page, press: () => Promise<void>): Promise<string[]> {
   const watched = watch(page);
   await press();
   await expect(page).toHaveURL(/\/admin\/panel-restoring\?job=\d+/);
-  await expect(page.getByText('The panel is restarting…')).toBeVisible({ timeout: 10 * minutes });
   await page.waitForURL(`${panel}/admin/login`, { timeout: 10 * minutes });
   watched.stop();
   return watched.seen;
