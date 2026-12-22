@@ -42,6 +42,8 @@ export default defineConfig({
   // security page is --project v06-security. v0.7.0's upgrade and rollback
   // from the Updates page (--project v07-upgrade, then v07-rollback) run in
   // e2e/scenarios/v07-upgrade.sh's own container, after its setup project.
+  // v0.9.0's panel restore (--project v09-restore) needs the sinks and the
+  // backup e2e/scenarios/v09-panel-restore.sh prepares.
   projects: [
     { name: 'setup', testMatch: 'setup.spec.ts' },
     { name: 'recovery', testMatch: 'recovery.spec.ts', dependencies: ['setup'] },
@@ -58,5 +60,6 @@ export default defineConfig({
     { name: 'v06-security', testMatch: 'server-security.spec.ts' },
     { name: 'v07-upgrade', testMatch: 'updates.spec.ts', grep: /an upgrade from the panel/ },
     { name: 'v07-rollback', testMatch: 'updates.spec.ts', grep: /a rollback from the panel/ },
+    { name: 'v09-restore', testMatch: 'panel-restore.spec.ts' },
   ],
 });

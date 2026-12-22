@@ -159,8 +159,9 @@ def count(**want):
     return sum(all(e.get(k) == v for k, v in want.items()) for e in entries)
 
 
-# 56 commands: the 47 of §5.3 and v0.2.0 to v0.5.0, the eight v0.6.0 ones v06-security.sh runs everywhere (its
-# guarded firewall and SSH changes run only where UFW is active) and v0.8.1's ssh.status: the jobs are
+# 59 commands: the 47 of §5.3 and v0.2.0 to v0.5.0, the eight v0.6.0 ones v06-security.sh runs everywhere (its
+# guarded firewall and SSH changes run only where UFW is active), v0.8.1's ssh.status and v0.9.0's site.domains,
+# panel.restore (LXD only, like the backups it needs) and site.list: the jobs are
 # audited at submission and outcome, job.cancel when it acts, the routine
 # reads never, unless refused, and site.env.read, which returns a secret,
 # every time.
@@ -172,15 +173,15 @@ jobs = ["php.install", "php.uninstall", "php.default", "site.provision", "site.p
         "backup.destination", "backup.destination.test", "backup.plan", "backup.plan.delete", "backup.run",
         "backup.restore", "backup.destination.delete",
         "updates.auto", "updates.install", "system.reboot", "system.reboot.cancel", "fail2ban.config", "fail2ban.unban",
-        "cloudflare.mode"]
+        "cloudflare.mode", "site.domains", "panel.restore"]
 reads = ["agent.version", "system.status", "system.metrics", "job.status", "job.follow", "logs.list", "logs.read",
          "site.releases", "db.list", "site.workers.status", "backup.list", "backup.runs", "fail2ban.status",
-         "ssh.status"]
+         "ssh.status", "site.list"]
 audited_reads = ["site.env.read", "backup.destination.keys"]
-assert len(jobs) + 1 + len(reads) + len(audited_reads) == 56
+assert len(jobs) + 1 + len(reads) + len(audited_reads) == 59
 backups = sys.argv[4] == "lxd"
 if not backups:
-    jobs = [c for c in jobs if not c.startswith("backup.")]
+    jobs = [c for c in jobs if not c.startswith(("backup.", "panel.", "site.domains"))]
     audited_reads = [c for c in audited_reads if not c.startswith("backup.")]
 for command in jobs:
     for outcome in ("accepted", "ok"):

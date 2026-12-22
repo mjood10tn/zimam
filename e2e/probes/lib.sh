@@ -120,3 +120,56 @@ probe() {
 		fail "$name leaves: ${entries:0:500}"
 	fi
 }
+
+# jq_py <expression> [args...] evaluates the expression on the JSON on
+# stdin, as d; the arguments are sys.argv[2:].
+jq_py() {
+	python3 -I -c 'import json, sys; d = json.load(sys.stdin); print(eval(sys.argv[1]))' "$@"
+}
+
+# data <command> <params> sends a read and prints its data, or dies.
+data() {
+	local reply
+	reply=$(request "$1" "$2")
+	python3 -I -c 'import json, sys; r = json.load(sys.stdin); assert r["type"] == "result", r; print(json.dumps(r["data"]))' <<<"$reply" ||
+		die "FAIL $1 answered: ${reply:0:300}"
+}
+
+# job <command> <params> [seconds] runs a job, dies unless it succeeds, and
+# prints its result as JSON.
+job() {
+	local id status
+	id=$(submit "$1" "$2") || die "FAIL $1 wasn't accepted"
+	status=$(job_end "$id" "${3:-900}")
+	job_ok "$status" "$id" "FAIL $1 ended $status"
+	request job.status "{\"job\":\"$id\"}" | jq_py 'json.dumps(d["data"]["result"])'
+}
+
+# rcl runs the agent's pinned rclone in the container, with its config and
+# its environment.
+rcl() {
+	# shellcheck disable=SC2016 # expanded by the container's bash
+	in_c env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8 bash -c \
+		'r=(/usr/local/lib/zimam/rclone/rclone-*); exec "${r[0]}" --config /etc/zimam/backup/rclone.conf --low-level-retries 3 "$@"' rcl "$@"
+}
+
+# forge_part <folder> <manifest part> <object> <file> puts the file on the
+# destination as the backup's object and rewrites the manifest's entry for
+# the part to the file's size and SHA-256. The folder is
+# "<destination>:<plan>/<backup>"; the object is the part's name there, such
+# as panel.tar.gz.
+forge_part() {
+	local dir=$1 part=$2 object=$3 file=$4 manifest
+	rcl rcat "$dir/$object" <"$file" || die "$object wasn't uploaded to $dir"
+	manifest=$(rcl cat "$dir/manifest.json") || die "the manifest of $dir wasn't read"
+	manifest=$(python3 -I -c '
+import hashlib, json, sys
+m = json.loads(sys.argv[1])
+data = open(sys.argv[2], "rb").read()
+parts = [p for p in m["parts"] if p["part"] == sys.argv[3]]
+if len(parts) != 1:
+    sys.exit("the manifest has no part " + sys.argv[3])
+parts[0]["bytes"], parts[0]["sha256"] = len(data), hashlib.sha256(data).hexdigest()
+print(json.dumps(m))' "$manifest" "$file" "$part") || die "the manifest of $dir wasn't rewritten"
+	rcl rcat "$dir/manifest.json" <<<"$manifest" || die "the manifest of $dir wasn't uploaded"
+}
