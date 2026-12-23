@@ -1,8 +1,7 @@
 # Root-escalation probes
 
 The probes for design §14.4 and done-when 12. `run-all.sh` runs every one
-of them but `upgrade.sh` in one pass, as the probe step of `e2e.yml` and
-`vps.yml` (where `backups.sh`, `restore-dump.sh` and `panel-restore-archive.sh` skip: a VPS has no S3 sink), after the milestone
+of them but `upgrade.sh` in one pass, as the probe step of `vps.yml` (where `backups.sh`, `restore-dump.sh` and `panel-restore-archive.sh` skip: a VPS has no S3 sink), after the milestone
 2 and 3 scenarios, v0.2.0's v02-deploy, v0.3.0's v03-databases, v0.4.0's v04-workers and v0.5.0's v05-backups (it needs
 the site users `s_php84` and `s_php85`, php84's log archive, the Git host,
 the Laravel site `laravel` with the webhook secret the browser kept, and
@@ -15,6 +14,14 @@ leave out only what `e2e/scripts/fs-hash.sh`'s prune list names, the one
 place the exclusions live. `lib.sh` holds what the probes share: sending
 raw lines as `zimam` with `probeclient`, submitting jobs and reading the
 audit log's new entries.
+
+`e2e.yml` splits its main run over five servers (`../README.md`, "The
+parts"), and `run-all.sh` runs the probes of the part in `E2E_PART`, between a
+pair of snapshots each time: `deploy.sh` in `deploys`, on the browser's
+`laravel`; `backups.sh` in `backups`, whose logs it searches for the secrets
+of v05-backups' runs; `panel-restore-archive.sh` in `workers`, after the
+panel's real restores, which make the folder and record it wants unchanged;
+all the others in `probes`, on what `../scripts/seed.sh` made.
 
 Every rejection must also leave exactly one `error:<code>` audit entry;
 `e2e/scenarios/audit.sh` (done-when 11) re-checks the whole audit log

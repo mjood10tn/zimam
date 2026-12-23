@@ -1,16 +1,32 @@
 # End-to-end runs
 
-The end-to-end harness (design §14.2): a release built with the `e2e` tag and a throwaway key, installed by `install.sh` in a fresh Ubuntu 26.04 LXD container, with [Pebble](https://github.com/letsencrypt/pebble) as the ACME server. `.github/workflows/e2e.yml` runs it on every pull request and on every push to `master`, in four jobs side by side, each on its own runner with its own container:
-- `main`: every scenario, spec and probe but the upgrades;
+The end-to-end harness (design §14.2): a release built with the `e2e` tag and a throwaway key, installed by `install.sh` in a fresh Ubuntu 26.04 LXD container, with [Pebble](https://github.com/letsencrypt/pebble) as the ACME server. `.github/workflows/e2e.yml` runs it on every pull request and on every push to `master`, in eight jobs side by side, each on its own runner with its own container:
+- `main`: every scenario, spec and probe but the upgrades, in five parts (below);
 - `upgrade`: the upgrade from the previous release by the installer;
 - `upgrade-v07`: v0.7.0's upgrades, rollback and key rotation;
 - `upgrade-agent`: the upgrade from the previous release by the panel and the CLI.
 
-The `e2e` job, the check branch protection requires, passes only when all four did. When a change touches nothing but `docs/` and the Markdown files at the root (`.github/scripts/docs-only.sh`), the four are skipped and `e2e` passes.
+The `e2e` job, the check branch protection requires, passes only when all eight did and the five parts' audit counts add up. When a change touches nothing but `docs/` and the Markdown files at the root (`.github/scripts/docs-only.sh`), the runs are skipped and `e2e` passes.
+
+## The parts
+
+`main` is a matrix of five jobs. Each builds the release, installs its own server and runs recovery, then its share of the steps below. `E2E_PART` names the part (`scripts/common.sh`); without it, as on a VPS, one server runs everything.
+
+| Part | Runs | `scripts/seed.sh` gives it |
+| --- | --- | --- |
+| `sites` | the contract suite, the root-only Go tests, `m2-default`, `m3-settings`, v0.6.0's scenario and spec, the installer run again | nothing |
+| `deploys` | `v02-deploy`, `v03-databases` and `v04-workers` in Chromium, `probes/deploy.sh` | PHP 8.4 as the default, Node.js 26 |
+| `backups` | v0.5.0's scenario and spec, `probes/backups.sh` | PHP 8.4 as the default, MySQL |
+| `workers` | v0.4.0's scenario, v0.9.0's extra domains, the panel restore through the socket and in Chromium, `probes/panel-restore-archive.sh`, `shellcheck` | PHP 8.4 as the default, Valkey, the S3 destination |
+| `probes` | every other probe | PHP 8.4 as the default, MySQL, Valkey, the S3 destination, the sites `static`, `php84`, `php85` and `laravel`, `php84`'s rotated access log |
+
+A step that needs what another part tests gets it from `scripts/seed.sh`, straight through the agent, as the actor `seed`. A new scenario goes to the part whose server already has what it needs; add to the seed only when none has.
+
+`scenarios/audit.sh` checks each part's own log: one outcome per accepted job, the redaction, the `cli:root` steps. The checks on the whole run, that every command ran and how often, need all five logs. So each part leaves `audit-counts.json`, numbers without any params, and the `e2e` job adds them up with `scenarios/audit.py totals`. Entries by `seed` are left out of the counts, so a seed never hides a scenario that didn't run. On one server with every part, `audit.sh` runs the same totals on its one file.
 
 ## The steps, in order
 
-Each upgrade starts over in a fresh container: the rows from its `scripts/up.sh` on are a job of their own.
+This is the order on a server that runs everything. Each upgrade starts over in a fresh container: the rows from its `scripts/up.sh` on are a job of their own.
 
 | Step | Script | Where |
 | --- | --- | --- |
@@ -38,7 +54,7 @@ Each upgrade starts over in a fresh container: the rows from its `scripts/up.sh`
 | v0.9.0: the panel restored from a backup through the socket, against the S3 sink: the plan's panel part is restored while `site.list` is still answered and other jobs are refused; the notification channel made after the backup is gone, a site made after it is imported, a panel-only site is removed, the banner names the backup; the restore's wall time is printed; the undo brings the channel back; a backup whose database another install's key sealed is refused; a restore whose after-restore command fails (the scenario breaks it on purpose) puts the database from before back. LXD only | `scenarios/v09-panel-restore.sh` | host |
 | v0.9.0 in Chromium: the Backups page's Restore the panel, the progress page's restart notice with no error dialog on the way, the login with the setup spec's 2FA seed, a tab left on the old session that ends on the login page, the banner's Undo restore, and a restore that fails after the swap, which the owner is told about. LXD only | `scripts/browser.sh --project v09-restore` | host |
 | The caller (`nobody`, `s_php84`), protocol, validation, log and job-limit (`e2e.memhog` ends `oom-kill`) probes between two file snapshots, then the `site.destroy` symlink, deploy (`probes/deploy.sh`), database and cache (`probes/databases.sh`), workers (`probes/workers.sh`), backups (`probes/backups.sh`), database restores (`probes/restore-dump.sh`), panel restore archives (`probes/panel-restore-archive.sh`), server security (`probes/server-security.sh`), and maintenance (planted links, a 1 KiB cap) probes | `probes/run-all.sh` | container |
-| Done-when 11: the audit log, for every command so far | `scenarios/audit.sh` | host |
+| Done-when 11: the audit log, for every command so far | `scenarios/audit.sh` (`scenarios/audit.py`) | host |
 | Running the installer again repairs, after `zimam-agent version --at-least` (D25), and waits while the panel restore lock is held | `scenarios/m1-repair.sh` | host |
 | The upgrade (`upgrade`): a fresh container, Pebble and challtestsrv | `scripts/up.sh` | host |
 | The previous release, built by its own `build.sh`, then rebuilt to carry `{e2e, e2e-next}` (below) | `scripts/build-previous.sh` with `E2E_PREVIOUS_ROTATE=1` | host |
