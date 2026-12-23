@@ -126,6 +126,8 @@ jobs:
         run: |
           bash .github/scripts/docs-check-test.sh
           bash .github/scripts/docs-check.sh
+      - name: docs-only.sh, by which e2e.yml skips its runs
+        run: bash .github/scripts/docs-only-test.sh
   panel-php:
     # The panel's tests on the lowest PHP it supports (config.platform.php,
     # D7) and the newest one, plus its asset build.

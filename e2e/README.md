@@ -1,8 +1,16 @@
 # End-to-end runs
 
-The end-to-end harness (design §14.2): a release built with the `e2e` tag and a throwaway key, installed by `install.sh` in a fresh Ubuntu 26.04 LXD container, with [Pebble](https://github.com/letsencrypt/pebble) as the ACME server. `.github/workflows/e2e.yml` runs it on every pull request and on every push to `master`.
+The end-to-end harness (design §14.2): a release built with the `e2e` tag and a throwaway key, installed by `install.sh` in a fresh Ubuntu 26.04 LXD container, with [Pebble](https://github.com/letsencrypt/pebble) as the ACME server. `.github/workflows/e2e.yml` runs it on every pull request and on every push to `master`, in four jobs side by side, each on its own runner with its own container:
+- `main`: every scenario, spec and probe but the upgrades;
+- `upgrade`: the upgrade from the previous release by the installer;
+- `upgrade-v07`: v0.7.0's upgrades, rollback and key rotation;
+- `upgrade-agent`: the upgrade from the previous release by the panel and the CLI.
+
+The `e2e` job, the check branch protection requires, passes only when all four did. When a change touches nothing but `docs/` and the Markdown files at the root (`.github/scripts/docs-only.sh`), the four are skipped and `e2e` passes.
 
 ## The steps, in order
+
+Each upgrade starts over in a fresh container: the rows from its `scripts/up.sh` on are a job of their own.
 
 | Step | Script | Where |
 | --- | --- | --- |
@@ -32,17 +40,16 @@ The end-to-end harness (design §14.2): a release built with the `e2e` tag and a
 | The caller (`nobody`, `s_php84`), protocol, validation, log and job-limit (`e2e.memhog` ends `oom-kill`) probes between two file snapshots, then the `site.destroy` symlink, deploy (`probes/deploy.sh`), database and cache (`probes/databases.sh`), workers (`probes/workers.sh`), backups (`probes/backups.sh`), database restores (`probes/restore-dump.sh`), panel restore archives (`probes/panel-restore-archive.sh`), server security (`probes/server-security.sh`), and maintenance (planted links, a 1 KiB cap) probes | `probes/run-all.sh` | container |
 | Done-when 11: the audit log, for every command so far | `scenarios/audit.sh` | host |
 | Running the installer again repairs, after `zimam-agent version --at-least` (D25), and waits while the panel restore lock is held | `scenarios/m1-repair.sh` | host |
-| The main run's container goes; the upgrade gets its own work directory and container | `scripts/down.sh` | host |
-| The upgrade: a fresh container, Pebble and challtestsrv, with `E2E_WORK` and `E2E_CONTAINER` set to `zimam-upgrade` | `scripts/up.sh` | host |
+| The upgrade (`upgrade`): a fresh container, Pebble and challtestsrv | `scripts/up.sh` | host |
 | The previous release, built by its own `build.sh`, then rebuilt to carry `{e2e, e2e-next}` (below) | `scripts/build-previous.sh` with `E2E_PREVIOUS_ROTATE=1` | host |
 | This tree as the next release, signed by `e2e-next` and carrying it alone | `scripts/build-next.sh` | host |
 | Install the previous release, set it up in Chromium, provision `up-static` and `up-php`, then run this tree's installer: the upgrade's checks, then a refused downgrade | `scenarios/upgrade.sh` | host |
-| v0.7.0: the upgrade's container goes; a fresh one with `E2E_WORK` and `E2E_CONTAINER` set to `zimam-v07` | `scripts/down.sh`, `scripts/up.sh` | host |
+| v0.7.0 (`upgrade-v07`): a fresh container, Pebble and challtestsrv | `scripts/up.sh` | host |
 | v0.7.0: three builds of this tree, `0.7.0-e2e.1`, `.2` and `.3`, with rotating throwaway keys (below) | `scripts/build-upgrades.sh` | host with Go, PHP and Composer, and npm |
 | v0.7.0: install `.1`; the refusal probes; the panel upgrades to `.2` under a request loop, and a site set below the security templates is re-rendered; a failed health check swaps back; the panel rolls back to `.1`, and a release below the floor is refused; `.1` refuses `.3` and reaches it through `.2`; an automatic patch moves `.2` to `.3` | `scenarios/v07-upgrade.sh` | host |
-| The upgrade by the panel and the CLI: v0.7.0's container goes; a fresh one with `E2E_WORK` and `E2E_CONTAINER` set to `zimam-upagent`, and the same two builds as the upgrade's | `scripts/down.sh`, `scripts/up.sh`, `scripts/build-previous.sh`, `scripts/build-next.sh` | host |
+| The upgrade by the panel and the CLI (`upgrade-agent`): a fresh container, and the same two builds as the upgrade's | `scripts/up.sh`, `scripts/build-previous.sh`, `scripts/build-next.sh` | host |
 | Install the previous release, set it up, provision two sites; the panel upgrades to this tree's release under a request loop, rolls back, and `zimam-agent upgrade` moves it forward again (below) | `scenarios/upgrade-agent.sh` | host |
-| Logs for a failed run, then tear down | `scripts/collect-logs.sh`, `scripts/down.sh` | host |
+| Logs for a failed run, then tear down, in every job | `scripts/collect-logs.sh`, `scripts/down.sh` | host |
 
 `up.sh` writes `$E2E_WORK/state.env` (the bridge and container addresses), and every later step reads it. `E2E_WORK` defaults to `/tmp/zimam-e2e`; `E2E_CONTAINER`, `E2E_IMAGE` and `E2E_VERSION` can be set too (`scripts/common.sh`). `serve-release.sh` serves `$E2E_WORK/dist` by default, or the release in `E2E_DIST`, and reads the version from its manifest.
 
@@ -57,7 +64,7 @@ The server gets the CA in `/usr/local/share/ca-certificates/` and the S3 name in
 
 ## The upgrade
 
-`scenarios/upgrade.sh` checks that a server installed from the previous release takes this tree's release when the installer runs again (design §4, D25). It runs in a fresh container, after the main scenarios. In `e2e.yml` that is the same job: the main run's container goes first, and the steps after it use `E2E_WORK=$RUNNER_TEMP/zimam-upgrade` and `E2E_CONTAINER=zimam-upgrade`. `vps.yml` runs it on a fresh amd64 server of its own, in the `upgrade` job.
+`scenarios/upgrade.sh` checks that a server installed from the previous release takes this tree's release when the installer runs again (design §4, D25). It runs in a fresh container, in `e2e.yml`'s `upgrade` job. `vps.yml` runs it on a fresh amd64 server of its own, in its own `upgrade` job.
 
 `build-previous.sh` builds the previous release with that release's own `e2e/scripts/build.sh`, unchanged, since this tree's script may rely on files the old tree lacks.
 - The previous release is the highest final tag (`vX.Y.Z`, no pre-release) whose commit does not contain `HEAD`, on any branch.
@@ -124,7 +131,7 @@ v0.7.1 moved the real release key from `dev` to `zimam-2027` (R07-D4, R071-D5): 
 - `next-key`, `e2e-next`'s private key (0600);
 - `next-set/`, with `e2e.pub`, `e2e-next.pub` and `active` naming `e2e-next`. The previous channel, signed by `e2e`, still verifies through `e2e.pub`, as v0.7.0's does through the committed `dev.pub`.
 
-`scenarios/upgrade.sh` runs on that pair in the upgrade's container (the installer path). `scenarios/upgrade-agent.sh` runs on the same pair in a fresh container (`zimam-upagent` in `e2e.yml`, the `upgrade-agent` job's server in `vps.yml`), and checks first that the two releases are that key change. In order:
+`scenarios/upgrade.sh` runs on that pair in the upgrade's container (the installer path). `scenarios/upgrade-agent.sh` runs on the same pair in a fresh container (the `upgrade-agent` job, in `e2e.yml` and, on a server, in `vps.yml`), and checks first that the two releases are that key change. In order:
 1. serve the previous release, install it, set it up (`setup`), provision `up-static` and `up-php`; both answer;
 2. serve this tree's release as the latest and the previous one under `download/v<previous>/` (`E2E_RELEASES`). A request loop against both sites runs until step 5 ends, and every answer must be 200;
 3. the panel upgrades (`--project v07-upgrade`). The agent and the panel's `current` say the new version; `release.json` says installed new from this tree's manifest (its `manifest_sha256`), previous old, floor new;
