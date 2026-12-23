@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # collect-logs.sh on a VPS keeps Playwright's traces and every setup link
 # out of the logs, which vps.yml uploads as a public artifact (R08-D11,
-# OQ17); in LXD it keeps both. Run by ci.yml's installer job. Nothing is
-# reached: sudo, ssh, lxc and journalctl are stubs on PATH, under common.sh's
-# as_root and in_c (which collect-logs.sh defines by sourcing it). The ssh
-# and lxc stubs answer the Nginx log commands with a setup link and a
-# harmless line.
+# OQ17); in LXD it keeps both. Both keep apt's and dpkg's logs. Run by
+# ci.yml's installer job. Nothing is reached: sudo, ssh, lxc and journalctl
+# are stubs on PATH, under common.sh's as_root and in_c (which
+# collect-logs.sh defines by sourcing it). The ssh and lxc stubs answer the
+# Nginx log commands with a setup link and a harmless line, and apt's and
+# dpkg's with a line each.
 set -Eeuo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -25,6 +26,8 @@ cat >"$t/bin/ssh" <<'EOF'
 #!/bin/sh
 case "$*" in
 */var/log/nginx/error.log* | */var/log/nginx/access.log*) printf '%s\n' 'GET /setup/xyz HTTP/2.0' 'GET /up HTTP/2.0' ;;
+*/var/log/apt/term.log*) echo 'Setting up mysql-server' ;;
+*/var/log/dpkg.log*) echo 'status half-configured mysql-server' ;;
 esac
 EOF
 cp "$t/bin/ssh" "$t/bin/lxc"
@@ -46,12 +49,13 @@ collect() {
 	echo "$work/logs"
 }
 
+packages=(apt-term.txt:'Setting up mysql-server' dpkg.txt:'status half-configured mysql-server')
 run=$t/vps/run.log
 logs=$(collect vps)
 [[ ! -e $logs/playwright ]] || fail "vps: the logs hold playwright/"
 ! grep -rqF /setup/ "$logs" || fail "vps: the logs hold a setup link: $(grep -rlF /setup/ "$logs")"
 for f in install.out:'Zimam is installed.' install.upgrade.out:'Zimam is upgraded.' install.err:'a warning' \
-	nginx-access.txt:'GET /up HTTP/2.0' nginx-error.txt:'GET /up HTTP/2.0'; do
+	nginx-access.txt:'GET /up HTTP/2.0' nginx-error.txt:'GET /up HTTP/2.0' "${packages[@]}"; do
 	grep -qxF "${f#*:}" "$logs/${f%%:*}" || fail "vps: ${f%%:*} lost its other lines"
 done
 echo "PASS  vps: no playwright/ and no setup link in the logs, the other lines kept"
@@ -61,4 +65,7 @@ logs=$(collect lxd)
 [[ -f $logs/playwright/setup-chromium/trace.zip ]] || fail "lxd: the trace is missing"
 [[ $(tail -n 1 "$logs/install.out") == "$link" ]] || fail "lxd: install.out lost its setup link"
 grep -qxF 'GET /setup/xyz HTTP/2.0' "$logs/nginx-error.txt" || fail "lxd: nginx-error.txt lost a line"
-echo "PASS  lxd: the logs keep playwright/, install.out and the Nginx logs whole"
+for f in "${packages[@]}"; do
+	grep -qxF "${f#*:}" "$logs/${f%%:*}" || fail "lxd: ${f%%:*} is missing its line"
+done
+echo "PASS  lxd: the logs keep playwright/, install.out and the Nginx logs whole, and apt's and dpkg's"

@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Gathers what explains a failed run into $E2E_WORK/logs, which e2e.yml
 # and vps.yml upload: the container's journal, audit log, Nginx, PHP-FPM,
-# certbot and job logs and the panel's log, the installer's output, this
-# host's Pebble, challtestsrv and release-server logs, and, in LXD only,
-# Playwright's traces. It keeps going past whatever is missing.
+# certbot and job logs and the panel's log, apt's and dpkg's logs, the
+# installer's output, this host's Pebble, challtestsrv and release-server
+# logs, and, in LXD only, Playwright's traces. It keeps going past whatever
+# is missing.
 #
 # The panel's requests (a slow or failed /admin/login) are explained by
 # Nginx's own logs, which the panel's vhost writes to, and by its PHP-FPM:
@@ -12,6 +13,11 @@
 # token (/hooks/deploy/<site>/<token>), so neither is taken whole: only
 # their lines without /hooks/deploy/ are kept, in nginx-access.txt and
 # nginx-error.txt.
+#
+# A failed package install is explained by apt's term.log, which holds what
+# the packages' own scripts printed: a job's log keeps only the end of
+# apt-get's stderr, which can be no more than dpkg's "returned an error
+# code".
 # shellcheck source=common.sh
 source "$(dirname "$0")/common.sh"
 set +e
@@ -28,6 +34,10 @@ in_c bash -c 'tar -C / -czf - var/log/php*-fpm.log' >"$out/php-fpm-logs.tar.gz" 
 in_c bash -c 'for f in /var/log/nginx/error.log*; do echo "== $f"; zcat -f "$f" | grep -v -F /hooks/deploy/; done' >"$out/nginx-error.txt" 2>&1
 # shellcheck disable=SC2016
 in_c bash -c 'for f in /var/log/nginx/access.log*; do echo "== $f"; zcat -f "$f" | grep -v -F /hooks/deploy/; done' >"$out/nginx-access.txt" 2>&1
+# shellcheck disable=SC2016
+in_c bash -c 'for f in /var/log/apt/term.log*; do echo "== $f"; zcat -f "$f"; done' >"$out/apt-term.txt" 2>&1
+# shellcheck disable=SC2016
+in_c bash -c 'for f in /var/log/dpkg.log*; do echo "== $f"; zcat -f "$f"; done' >"$out/dpkg.txt" 2>&1
 in_c journalctl --no-pager -o short-iso -u 'php*-fpm.service' >"$out/php-fpm-journal.txt" 2>&1
 {
 	in_c systemctl status --no-pager --full 'php*-fpm.service'
