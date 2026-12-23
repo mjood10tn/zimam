@@ -16,22 +16,41 @@
 # restore will write them; and maintenance runs once, since its first run
 # refreshes the sury keyring in /etc/apt. maintenance.sh runs last: its
 # 1 KiB cap deletes the php84 archive archive-names.sh reads.
+# With E2E_PART set (scripts/common.sh), only that part's probes run, between
+# snapshots of their own: deploy.sh where the browser deployed the site
+# laravel; backups.sh where v05-backups.sh ran, since it searches the logs
+# of that scenario's runs for their secrets; panel-restore-archive.sh where
+# v09-panel-restore.sh ran, since a server's first restore makes the restore
+# folder and record that the probe wants unchanged; and every other probe in
+# the part "probes", on the sites and services scripts/seed.sh made.
 # shellcheck source=lib.sh
 source "$(dirname "$0")/lib.sh"
 
 lxc file push -q --mode 0755 "$E2E_WORK/bin/probeclient" "$E2E_CONTAINER$PROBECLIENT"
 lxc file push -q --mode 0755 "$E2E_ROOT/e2e/scripts/fs-hash.sh" "$E2E_CONTAINER/usr/local/bin/zimam-fs-hash"
-in_c id s_php84 >/dev/null || die "no s_php84: run the milestone 2 scenarios first"
+if in_part probes; then
+	in_c id s_php84 >/dev/null || die "no s_php84: run the milestone 2 scenarios, or scripts/seed.sh, first"
+fi
 policy=$(in_c cat /etc/zimam/agent.json | python3 -I -c 'import json, sys; c = json.load(sys.stdin); print(json.dumps({"retention_days": c["log_retention_days"], "audit_retention_days": c["audit_retention_days"], "site_cap_bytes": c["site_log_cap_bytes"]}))')
 run_job logs.policy "$policy"
 in_c systemctl start zimam-maintenance.service
 
 in_c zimam-fs-hash >"$E2E_WORK/fs-before.txt"
 code=0
+ran=0
 for probe in callers protocol validation server-security archive-names log-symlink journal-paging oom destroy-symlink destroy-schedules deploy workers databases backups restore-dump panel-restore-archive maintenance; do
+	case $probe in
+	deploy) part=deploys ;;
+	backups) part=backups ;;
+	panel-restore-archive) part=workers ;;
+	*) part=probes ;;
+	esac
+	in_part "$part" || continue
 	echo "== $probe.sh"
 	bash "$(dirname "$0")/$probe.sh" || code=1
+	ran=$((ran + 1))
 done
+((ran)) || die "the part $E2E_PART has no probes"
 in_c zimam-fs-hash >"$E2E_WORK/fs-after.txt"
 
 if diff -u "$E2E_WORK/fs-before.txt" "$E2E_WORK/fs-after.txt"; then

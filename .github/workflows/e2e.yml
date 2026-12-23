@@ -8,10 +8,10 @@ on:
 permissions:
   contents: read
 
-# The end-to-end run (design §14.2) and the milestone gates, in four jobs
+# The end-to-end run (design §14.2) and the milestone gates, in eight jobs
 # that share nothing, each on its own runner with its own container: the
-# main run and three upgrades. The e2e job at the end is the one check
-# branch protection asks for.
+# main run in five parts, and three upgrades. The e2e job at the end is the
+# one check branch protection asks for.
 jobs:
   changes:
     # Documentation alone skips the runs. For a pull request the checkout is
@@ -34,17 +34,28 @@ jobs:
   main:
     # An e2e release, signed with a throwaway key, installed by install.sh in
     # a fresh Ubuntu 26.04 LXD container, with Pebble as the ACME server, then
-    # every scenario, browser spec and probe but the upgrades.
-    name: e2e (main)
+    # every scenario, browser spec and probe but the upgrades. Each part
+    # installs its own server, seed.sh gives it what it needs of the others'
+    # work, and every test step names the part it runs in (e2e/README.md,
+    # "The parts").
+    name: e2e (${{ matrix.part }})
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-26.04
-    timeout-minutes: 120
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [sites, deploys, backups, workers, probes]
+    env:
+      # What run-all.sh, audit.sh and seed.sh go by (e2e/scripts/common.sh).
+      E2E_PART: ${{ matrix.part }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: shellcheck the harness, in ubuntu:26.04
+        if: matrix.part == 'workers'
         run: |
           docker run --rm -v "$PWD:/w:ro" -w /w ubuntu:26.04 bash -c '
             set -eu
@@ -84,44 +95,75 @@ jobs:
       - name: done-when 2 and recovery, in the browser
         run: bash e2e/scripts/browser.sh --project recovery
       - name: the contract suite against the real agent
+        if: matrix.part == 'sites'
         run: bash e2e/scenarios/m1-contract.sh
       - name: the root-only Go tests
+        if: matrix.part == 'sites'
         run: bash e2e/scenarios/m1-roottests.sh
       - name: done-when 3 to 7, PHP versions, sites, certificates and the switch, in the browser
+        if: matrix.part == 'sites'
         run: bash e2e/scripts/browser.sh --project m2-default
       - name: done-when 8 to 10, monitoring, php84's security and the log settings, in the browser
+        if: matrix.part == 'sites'
         run: bash e2e/scripts/browser.sh --project m3-settings
       - name: the Git host that plays GitHub for deploys, a second container
+        if: matrix.part == 'deploys' || matrix.part == 'workers'
         run: bash e2e/githost/githost.sh up
+      - name: v0.5.0, the backup and mail sinks (S3, SFTP, SMTP), a third container
+        if: matrix.part == 'backups' || matrix.part == 'workers' || matrix.part == 'probes'
+        run: bash e2e/sinks/sinks.sh up
+      - name: what the other parts' scenarios would have left here, untested
+        if: matrix.part != 'sites'
+        run: bash e2e/scripts/seed.sh
       - name: v0.2.0 done-when 1 to 8, a Laravel site deployed, rolled back and webhook-deployed, in the browser
+        if: matrix.part == 'deploys'
         run: bash e2e/scripts/browser.sh --project v02-deploy
       - name: v0.3.0, MySQL and Valkey from the panel, two sites with their own users, a rotation, and a site deleted with its databases, in the browser
+        if: matrix.part == 'deploys'
         run: bash e2e/scripts/browser.sh --project v03-databases
       - name: v0.4.0, Node.js installed, changed and removed, a deploy that builds with npm, queue workers, the scheduler and a cron job, restarts on deploy and PHP switch, and a site deleted with them
+        if: matrix.part == 'workers'
         run: bash e2e/scenarios/v04-workers.sh
       - name: v0.4.0, a worker, a cron job, the scheduler and the Node.js page, in the browser
+        if: matrix.part == 'deploys'
         run: bash e2e/scripts/browser.sh --project v04-workers
-      - name: v0.5.0, the backup and mail sinks (S3, SFTP, SMTP), a third container
-        run: bash e2e/sinks/sinks.sh up
       - name: v0.5.0, encrypted backups to S3 and SFTP, restores, a killed dump, retention, a timer run, and a warning mailed and cleared
+        if: matrix.part == 'backups'
         run: bash e2e/scenarios/v05-backups.sh
       - name: v0.5.0, a backup destination with its keys shown once, tested and deleted, in the browser
+        if: matrix.part == 'backups'
         run: bash e2e/scripts/browser.sh --project v05-backups
       - name: v0.6.0, automatic updates, Install updates now, a scheduled reboot cancelled, fail2ban banning and unbanning, Cloudflare mode against a forged header
+        if: matrix.part == 'sites'
         run: bash e2e/scenarios/v06-security.sh
       - name: v0.6.0, the Server security page, in the browser
+        if: matrix.part == 'sites'
         run: bash e2e/scripts/browser.sh --project v06-security
       - name: v0.9.0, extra domains on one certificate, redirecting and serving, against Pebble
+        if: matrix.part == 'workers'
         run: bash e2e/scenarios/v09-domains.sh
       - name: v0.9.0, the panel restored from a backup through the socket, undone, a foreign backup refused, a failing after-restore put back
+        if: matrix.part == 'workers'
         run: bash e2e/scenarios/v09-panel-restore.sh
       - name: v0.9.0, the panel restore in the browser, its restart page, the login, a stale tab and the undo
+        if: matrix.part == 'workers'
         run: bash e2e/scripts/browser.sh --project v09-restore
-      - name: done-when 12, every root-escalation probe in one pass between two identical snapshots
+      - name: done-when 12, the part's root-escalation probes in one pass between two identical snapshots
+        if: matrix.part != 'sites'
         run: bash e2e/probes/run-all.sh
-      - name: done-when 11, the audit re-check (every command, the redaction, the cli:root runs, certbot renew)
+      - name: done-when 11, the audit re-check of this part's log (the redaction, the cli:root runs, certbot renew)
         run: bash e2e/scenarios/audit.sh
+      # Numbers only: how often each command ended how. The e2e job adds up
+      # the five and checks that nothing is missing.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-audit-counts-${{ matrix.part }}
+          path: ${{ runner.temp }}/zimam-e2e/audit-counts.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
       - name: running the installer again repairs, after the version check
+        if: matrix.part == 'sites'
         run: bash e2e/scenarios/m1-repair.sh
       - name: collect logs
         if: failure()
@@ -129,7 +171,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: e2e-logs-main
+          name: e2e-logs-${{ matrix.part }}
           path: ${{ runner.temp }}/zimam-e2e/logs
       - name: tear down
         if: always()
@@ -294,7 +336,8 @@ jobs:
   e2e:
     # One check name for branch protection over the jobs above. A skipped
     # job would count as passed there, so this one always runs, and accepts
-    # skipped runs only when changes found documentation alone.
+    # skipped runs only when changes found documentation alone. main's result
+    # is success only when all five parts passed.
     if: always()
     needs: [changes, main, upgrade, upgrade-v07, upgrade-agent]
     runs-on: ubuntu-26.04
@@ -309,3 +352,17 @@ jobs:
           want=success
           [[ $DOCS_ONLY != true ]] || want=skipped
           [[ $CHANGES == success && $RUNS == "$want $want $want $want" ]]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.changes.outputs.docs_only != 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.changes.outputs.docs_only != 'true'
+        with:
+          pattern: e2e-audit-counts-*
+          path: counts
+      - name: done-when 11, every command ran in some part, as often as the scenarios and probes should have
+        if: needs.changes.outputs.docs_only != 'true'
+        run: |
+          python3 -I e2e/scenarios/audit.py totals lxd \
+            counts/e2e-audit-counts-{sites,deploys,backups,workers,probes}/audit-counts.json

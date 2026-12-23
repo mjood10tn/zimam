@@ -53,6 +53,8 @@ check_status() {
 		py 'import json, sys; print(next(f["status"] for f in json.load(sys.stdin)["findings"] if f["check"] == sys.argv[1]))' "$1"
 }
 
+lxc file push -q --mode 0755 "$E2E_WORK/bin/probeclient" "$E2E_CONTAINER$PROBECLIENT"
+
 # 1. Automatic security updates.
 job updates.auto '{"enabled":false,"auto_reboot":false}' >/dev/null
 [[ $(check_status automatic_security_updates) == warn ]] || die "FAIL automatic_security_updates doesn't warn with updates off"

@@ -46,6 +46,19 @@ else
 	E2E_INSTALL_FLAGS="--acme-server https://pebble:$E2E_PEBBLE_PORT/dir --acme-ca-bundle /root/pebble-ca.pem --skip-firewall"
 fi
 
+# The part of the main run this server has (README.md, "The parts"): e2e.yml
+# sets one per job. Empty, the default, is a server that has them all, as a
+# VPS run's does.
+E2E_PARTS=(sites deploys backups workers probes)
+E2E_PART=${E2E_PART:-}
+if [[ -n $E2E_PART && " ${E2E_PARTS[*]} " != *" $E2E_PART "* ]]; then
+	echo "e2e: E2E_PART is '$E2E_PART', want one of: ${E2E_PARTS[*]}" >&2
+	exit 1
+fi
+
+# in_part <part> says whether this server runs the part.
+in_part() { [[ -z $E2E_PART || $E2E_PART == "$1" ]]; }
+
 log() { printf '== %s\n' "$*" >&2; }
 # hide_setup_links <text> prints the text with every setup link's token
 # hidden: an unused link claims the panel, and a VPS run's job log is
