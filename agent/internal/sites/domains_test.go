@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mjood10tn/zimam/agent/contract"
 )
@@ -505,5 +506,79 @@ func TestDomainsLookupErrorChangesNothing(t *testing.T) {
 	}
 	if len(e.callsSince(n)) != 0 || !bytes.Equal(e.read(e.p.NginxSiteAvailable("shop")), vhost) || !bytes.Equal(e.read(e.p.SiteState("shop")), state) {
 		t.Error("something changed or ran")
+	}
+}
+
+// stuckRunner holds the first command that starts with at until that
+// command's context ends, and keeps the context's deadline. A command whose
+// context outlasts the test's patience passes.
+type stuckRunner struct {
+	sysexec.Runner
+	at       string
+	stuck    bool
+	deadline time.Time
+}
+
+func (r *stuckRunner) Run(ctx context.Context, c sysexec.Cmd) (sysexec.Result, error) {
+	if ctx.Err() != nil {
+		return sysexec.Result{}, ctx.Err()
+	}
+	res, err := r.Runner.Run(ctx, c)
+	if !r.stuck && strings.HasPrefix(c.Path+" "+strings.Join(c.Args, " "), r.at) {
+		r.stuck = true
+		r.deadline, _ = ctx.Deadline()
+		select {
+		case <-ctx.Done():
+			return sysexec.Result{}, ctx.Err()
+		case <-time.After(800 * time.Millisecond):
+		}
+	}
+	return res, err
+}
+
+// runsOutAt gives a job whose time for steps ends while the command at runs,
+// and returns a check that it did: the steps end cleanupTimeout before the
+// job, so the undo is over before the job ends, and the log says why.
+func (e *env) runsOutAt(at string) (context.Context, func(error)) {
+	r := &stuckRunner{Runner: e.d.Run, at: at}
+	e.d.Run = r
+	var logs strings.Builder
+	e.d.Logf = func(format string, args ...any) { fmt.Fprintf(&logs, format+"\n", args...) }
+	ctx, cancel := context.WithTimeout(context.Background(), cleanupTimeout+300*time.Millisecond)
+	e.t.Cleanup(cancel)
+	return ctx, func(err error) {
+		e.t.Helper()
+		if !errors.Is(err, context.DeadlineExceeded) {
+			e.t.Errorf("err = %v, want the deadline", err)
+		}
+		job, _ := ctx.Deadline()
+		if got := job.Sub(r.deadline); got != cleanupTimeout {
+			e.t.Errorf("the step ran until %v before the job's end, want %v", got, cleanupTimeout)
+		}
+		if ctx.Err() != nil {
+			e.t.Error("the undo wasn't over before the job's time")
+		}
+		if !strings.Contains(logs.String(), "Ran out of time") {
+			e.t.Errorf("the log doesn't say the job ran out of time:\n%s", &logs)
+		}
+	}
+}
+
+// An addition whose job runs out of time during certbot puts the old vhost
+// back within the job's time.
+func TestDomainsAddRunsOutOfTime(t *testing.T) {
+	e := certEnv(t)
+	if _, err := e.issue(); err != nil {
+		t.Fatal(err)
+	}
+	vhost, state := e.read(e.p.NginxSiteAvailable("shop")), e.read(e.p.SiteState("shop"))
+	ctx, check := e.runsOutAt("/usr/bin/certbot ")
+	_, err := ApplyDomains(ctx, e.d, contract.SiteDomainsParams{Name: "shop", Aliases: contract.Aliases{"www.shop.example.com"}})
+	check(err)
+	if !bytes.Equal(e.read(e.p.NginxSiteAvailable("shop")), vhost) || !bytes.Equal(e.read(e.p.SiteState("shop")), state) {
+		t.Error("the old vhost or state file isn't back")
+	}
+	if got := e.calls(); got[len(got)-1] != nginxReload {
+		t.Errorf("Nginx wasn't reloaded last: ran %q", got)
 	}
 }

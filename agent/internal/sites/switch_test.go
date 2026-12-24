@@ -335,3 +335,21 @@ func TestSwitchChecks(t *testing.T) {
 		t.Errorf("fields = %v, want php_version", ae.Fields)
 	}
 }
+
+// A switch whose job runs out of time at Nginx's reload is undone within the
+// job's time.
+func TestSwitchRunsOutOfTime(t *testing.T) {
+	e := switchEnv(t)
+	vhost, state := e.read(e.p.NginxSiteAvailable("shop")), e.read(e.p.SiteState("shop"))
+	n := len(e.run.Calls())
+	ctx, check := e.runsOutAt(nginxReload)
+	_, err := Switch(ctx, e.d, to85)
+	check(err)
+	got := e.callsSince(n)
+	if !bytes.Equal(e.read(e.p.NginxSiteAvailable("shop")), vhost) || !bytes.Equal(e.read(e.p.SiteState("shop")), state) {
+		t.Error("the old vhost or state file isn't back")
+	}
+	if exists(e.p.PHPPool("8.5", "shop")) || got[len(got)-1] != fpmDisable85 {
+		t.Errorf("the new pool is left running: ran %q", got)
+	}
+}

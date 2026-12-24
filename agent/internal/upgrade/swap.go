@@ -19,19 +19,12 @@ const systemctl = "/usr/bin/systemctl"
 // can't keep the agent from starting or maintenance from ending.
 const recoverTimeout = 30 * time.Second
 
-// swapBackTime is how long swapping back may take. The steps end that long
-// before the job does, and systemd gives a job it stops 90 seconds.
-const swapBackTime = time.Minute
-
-// stepsContext is the context an upgrade's or a rollback's steps run with: it
-// ends early enough to swap back within the job's time.
-func stepsContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	deadline, ok := ctx.Deadline()
-	if !ok {
-		return context.WithCancel(ctx)
-	}
-	return context.WithDeadline(ctx, deadline.Add(-swapBackTime))
-}
+// swapBackTime is how long swapping back may take. Restarting the queue worker
+// waits for its running job: up to 60 s (queue:work's default), and systemd
+// kills the worker after 90 s. An upgrade's and a rollback's steps end this
+// long before their job does, and systemd gives a stopped one a little longer
+// (TimeoutStopSec in jobs' limits).
+const swapBackTime = 2 * time.Minute
 
 // swapBackContext is the context to swap back with after a step failed. The
 // end of the job may be why it failed, so it doesn't end with the job's.

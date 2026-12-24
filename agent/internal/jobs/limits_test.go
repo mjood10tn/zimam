@@ -60,8 +60,8 @@ func TestLimitsMatchDesign(t *testing.T) {
 		"system.reboot":        {MemoryMax: "64M", RuntimeMaxSec: 60},
 		"system.reboot.cancel": {MemoryMax: "64M", RuntimeMaxSec: 60},
 		// v0.7.0 upgrade commands (the plan's "New agent commands" table).
-		"zimam.upgrade":         {MemoryMax: "1G", RuntimeMaxSec: 1800},
-		"zimam.rollback":        {MemoryMax: "1G", RuntimeMaxSec: 900},
+		"zimam.upgrade":         {MemoryMax: "1G", RuntimeMaxSec: 1800, TimeoutStopSec: 150},
+		"zimam.rollback":        {MemoryMax: "1G", RuntimeMaxSec: 900, TimeoutStopSec: 150},
 		"zimam.refresh_updates": {MemoryMax: "128M", RuntimeMaxSec: 120},
 		"zimam.auto_patch":      {MemoryMax: "64M", RuntimeMaxSec: 60},
 		// v0.9.0 extra domains and panel restore.

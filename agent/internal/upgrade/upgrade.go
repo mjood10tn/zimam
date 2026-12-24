@@ -87,7 +87,7 @@ func Run(ctx context.Context, d Deps, to contract.ReleaseVersion) (contract.Upgr
 	defer unlock()
 	u := &run{Deps: d, to: string(to)}
 	res := contract.UpgradeResult{To: to}
-	sctx, cancel := stepsContext(ctx)
+	sctx, cancel := sysexec.EndEarly(ctx, swapBackTime)
 	defer cancel()
 	step := func(name string, f func(context.Context) error) error {
 		d.Logf("== %s", name)

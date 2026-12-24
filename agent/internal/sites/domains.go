@@ -69,13 +69,19 @@ func certHasNames(d sysexec.Deps, st State) bool {
 	return slices.Equal(got, want)
 }
 
-// cleanupTimeout is how long putting a site back may take once the job's own
-// context has ended.
+// cleanupTimeout is how long putting a site back may take. Steps that can be
+// undone end that long before the job does: once the job's time is up,
+// systemd's stop kills whatever command is running, an undo's too.
 const cleanupTimeout = time.Minute
 
-// undoContext is the context to put a site back with after a step failed. The
-// end of the job may be why it failed, so it doesn't end with the job's.
-func undoContext(ctx context.Context) (context.Context, context.CancelFunc) {
+// undoContext is the context to put a site back with after a step failed, ctx
+// being the steps'. The end of their time may be why it failed, so it doesn't
+// end with ctx, and the job log says so: the job ends before its own limit, so
+// its runner doesn't.
+func undoContext(ctx context.Context, d sysexec.Deps) (context.Context, context.CancelFunc) {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		d.Logf("Ran out of time, so the change is undone")
+	}
 	return context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 }
 
@@ -180,12 +186,19 @@ func ApplyDomains(ctx context.Context, d sysexec.Deps, p contract.SiteDomainsPar
 		return result, nil
 	}
 	adding := slices.ContainsFunc(next.Aliases, func(n contract.Domain) bool { return !slices.Contains(st.Aliases, n) })
+	// Only an addition is undone, so only it keeps time back for that.
+	sctx := ctx
+	if adding {
+		var cancel context.CancelFunc
+		sctx, cancel = sysexec.EndEarly(ctx, cleanupTimeout)
+		defer cancel()
+	}
 	// fail puts the old vhost back after an addition that failed with err. A
 	// refused nginx -t has already done it.
 	fail := func(err error) (contract.SiteDomainsResult, error) {
 		if adding && !vhostInSync(d, st) {
 			d.Logf("Putting %s's vhost back", p.Name)
-			rctx, cancel := undoContext(ctx)
+			rctx, cancel := undoContext(sctx, d)
 			defer cancel()
 			if rerr := ensureVhost(rctx, d, st); rerr != nil {
 				err = errors.Join(err, fmt.Errorf("putting the vhost back: %w", rerr))
@@ -195,7 +208,7 @@ func ApplyDomains(ctx context.Context, d sysexec.Deps, p contract.SiteDomainsPar
 	}
 	if !https || slices.Equal(st.Aliases, next.Aliases) {
 		// No certificate to change, or only the redirect setting.
-		if err := ensureVhost(ctx, d, next); err != nil {
+		if err := ensureVhost(sctx, d, next); err != nil {
 			return fail(err)
 		}
 		if err := Save(d.Paths, next); err != nil {
@@ -204,19 +217,19 @@ func ApplyDomains(ctx context.Context, d sysexec.Deps, p contract.SiteDomainsPar
 		return result, nil
 	}
 	// Every name on the new list must resolve before anything changes (D2).
-	if _, err := acme.CheckNames(ctx, d, certNames(next.Domain, next.Aliases)); err != nil {
+	if _, err := acme.CheckNames(sctx, d, certNames(next.Domain, next.Aliases)); err != nil {
 		return contract.SiteDomainsResult{}, err
 	}
 	d.Logf("Writing %s's vhost with its new names", p.Name)
-	if err := ensureVhost(ctx, d, next); err != nil {
+	if err := ensureVhost(sctx, d, next); err != nil {
 		return fail(err)
 	}
-	expiry, err := issueAndRecord(ctx, d, p.Name, certNames(next.Domain, next.Aliases), true)
+	expiry, err := issueAndRecord(sctx, d, p.Name, certNames(next.Domain, next.Aliases), true)
 	if err != nil {
 		return fail(err)
 	}
 	if !vhostInSync(d, next) {
-		if err := ensureVhost(ctx, d, next); err != nil {
+		if err := ensureVhost(sctx, d, next); err != nil {
 			return fail(err)
 		}
 	}

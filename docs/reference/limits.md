@@ -66,8 +66,8 @@ Each job runs in its own systemd unit with a memory limit and a run-time limit. 
 | `updates.install` | 2G | 3600 |
 | `system.reboot` | 64M | 60 |
 | `system.reboot.cancel` | 64M | 60 |
-| `zimam.upgrade` | 1G | 1800 |
-| `zimam.rollback` | 1G | 900 |
+| `zimam.upgrade` | 1G | 1800, and up to 150 seconds to end when stopped (`TimeoutStopSec`) |
+| `zimam.rollback` | 1G | 900, and up to 150 seconds to end when stopped (`TimeoutStopSec`) |
 | `zimam.refresh_updates` | 128M | 120 |
 | `zimam.auto_patch` | 64M | 60 |
 | `site.domains` | 512M | 300 |

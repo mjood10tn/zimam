@@ -8,7 +8,8 @@ type Limits struct {
 	RuntimeMaxSec int
 	// TimeoutStopSec, when set, is how long a stopped job may take to end
 	// before systemd kills it (default 90 s): a panel restore puts the
-	// database from before back after a stop.
+	// database from before back after a stop, and an upgrade or a rollback
+	// swaps back.
 	TimeoutStopSec int
 }
 
@@ -62,8 +63,9 @@ var limits = map[string]Limits{
 	"system.reboot":        {MemoryMax: "64M", RuntimeMaxSec: 60},
 	"system.reboot.cancel": {MemoryMax: "64M", RuntimeMaxSec: 60},
 	// v0.7.0 upgrade commands (the plan's "New agent commands" table).
-	"zimam.upgrade":  {MemoryMax: "1G", RuntimeMaxSec: 1800},
-	"zimam.rollback": {MemoryMax: "1G", RuntimeMaxSec: 900},
+	// A stop leaves them swapBackTime (2 min) and a margin to swap back.
+	"zimam.upgrade":  {MemoryMax: "1G", RuntimeMaxSec: 1800, TimeoutStopSec: 150},
+	"zimam.rollback": {MemoryMax: "1G", RuntimeMaxSec: 900, TimeoutStopSec: 150},
 	// R07-D6, D10: a refresh may wait 30 s for its one retry.
 	"zimam.refresh_updates": {MemoryMax: "128M", RuntimeMaxSec: 120},
 	"zimam.auto_patch":      {MemoryMax: "64M", RuntimeMaxSec: 60},

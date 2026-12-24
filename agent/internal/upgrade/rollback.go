@@ -30,7 +30,7 @@ func Rollback(ctx context.Context, d Deps) (contract.UpgradeResult, error) {
 		name string
 		f    func(context.Context) error
 	}{{"verify", r.verify}, {"stage-agent", r.stageAgent}, {"swap", r.swap}, {"repair", r.repair}, {"health", r.health}, {"record", r.record}}
-	sctx, cancel := stepsContext(ctx)
+	sctx, cancel := sysexec.EndEarly(ctx, swapBackTime)
 	defer cancel()
 	for _, s := range steps {
 		d.Logf("== %s", s.name)

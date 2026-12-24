@@ -189,6 +189,17 @@ func (ExecRunner) Run(ctx context.Context, c Cmd) (Result, error) {
 	return res, err
 }
 
+// EndEarly returns a ctx that ends that much before its deadline, for steps
+// whose undo has to fit within ctx's own time. Without a deadline it only
+// follows ctx.
+func EndEarly(ctx context.Context, by time.Duration) (context.Context, context.CancelFunc) {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return context.WithCancel(ctx)
+	}
+	return context.WithDeadline(ctx, deadline.Add(-by))
+}
+
 // Deps is what every system-touching package takes (php, nginx, systemd,
 // logpolicy, acme, sites, checks, logs, maintenance, bootstrap). Packages
 // that need the helper or the audit writer take them as extra arguments.

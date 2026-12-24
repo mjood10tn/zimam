@@ -62,13 +62,20 @@ func Switch(ctx context.Context, d sysexec.Deps, p contract.SitePHPParams) (cont
 	next := st
 	next.PHPVersion = p.PHPVersion
 	finishing := vhostInSync(d, next)
+	// Steps 1 and 2 are undone when they fail, so they keep time back for that.
+	sctx := ctx
+	if !finishing {
+		var cancel context.CancelFunc
+		sctx, cancel = sysexec.EndEarly(ctx, cleanupTimeout)
+		defer cancel()
+	}
 
 	// Step 1: the new pool, running and with its socket.
-	if err := ensurePool(ctx, d, st.Name, next.PHPVersion, st.Security); err != nil {
+	if err := ensurePool(sctx, d, st.Name, next.PHPVersion, st.Security); err != nil {
 		if finishing {
 			return contract.SitePHPResult{}, err
 		}
-		uctx, cancel := undoContext(ctx)
+		uctx, cancel := undoContext(sctx, d)
 		defer cancel()
 		return contract.SitePHPResult{}, undoNewPool(uctx, d, st.Name, next.PHPVersion, err)
 	}
@@ -76,11 +83,11 @@ func Switch(ctx context.Context, d sysexec.Deps, p contract.SitePHPParams) (cont
 	// nginx -t refuses the new one; after any other failure it is rendered
 	// again here. If that fails too, Nginx may run on the new vhost, so its
 	// pool stays.
-	if err := ensureVhost(ctx, d, next); err != nil {
+	if err := ensureVhost(sctx, d, next); err != nil {
 		if finishing {
 			return contract.SitePHPResult{}, err
 		}
-		uctx, cancel := undoContext(ctx)
+		uctx, cancel := undoContext(sctx, d)
 		defer cancel()
 		if !vhostInSync(d, st) {
 			if rerr := ensureVhost(uctx, d, st); rerr != nil {
