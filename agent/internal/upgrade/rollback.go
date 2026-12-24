@@ -30,11 +30,15 @@ func Rollback(ctx context.Context, d Deps) (contract.UpgradeResult, error) {
 		name string
 		f    func(context.Context) error
 	}{{"verify", r.verify}, {"stage-agent", r.stageAgent}, {"swap", r.swap}, {"repair", r.repair}, {"health", r.health}, {"record", r.record}}
+	sctx, cancel := stepsContext(ctx)
+	defer cancel()
 	for _, s := range steps {
 		d.Logf("== %s", s.name)
-		if err := s.f(ctx); err != nil {
+		if err := s.f(sctx); err != nil {
 			if r.swapped {
-				if berr := r.putNewerBack(ctx); berr != nil {
+				bctx, cancel := swapBackContext(ctx)
+				defer cancel()
+				if berr := r.putNewerBack(bctx); berr != nil {
 					err = fmt.Errorf("%w; putting %s back also failed: %v", err, r.newer.Version, berr)
 				}
 			}

@@ -321,7 +321,10 @@ func (h *fakeHelper) Stat(_ context.Context, _ helper.Account, name string) (hel
 	return info, nil
 }
 
-func (h *fakeHelper) SymlinkSwap(_ context.Context, _ helper.Account, link, target string) error {
+func (h *fakeHelper) SymlinkSwap(ctx context.Context, _ helper.Account, link, target string) error {
+	if err := ctx.Err(); err != nil {
+		return err // the real one's process is never started
+	}
 	tmp := h.path(link) + ".swap"
 	os.Remove(tmp)
 	if err := os.Symlink(target, tmp); err != nil {

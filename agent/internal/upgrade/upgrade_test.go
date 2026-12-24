@@ -158,6 +158,42 @@ func TestHealthFailureSwapsBothBack(t *testing.T) {
 	}
 }
 
+// endsInRepair is the context of a job that ends while the repair waits, as
+// one does for a busy site: it is stopped then, or its time runs out. As with
+// a real process, no command runs once its own context has ended.
+func (w *world) endsInRepair(stopped bool) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(context.Background(), swapBackTime+time.Second)
+	w.run.fail = func(ctx context.Context, c sysexec.Cmd) error {
+		if c.Path == w.p.AgentBinary() {
+			if stopped {
+				cancel()
+			}
+			<-ctx.Done()
+		}
+		return ctx.Err()
+	}
+	return ctx, cancel
+}
+
+// A job that ends during the repair still swaps back completely: the steps
+// end early enough, and the swap back doesn't stop with the job.
+func TestUpgradeSwapsBackWhenItsJobEnds(t *testing.T) {
+	for _, stopped := range []bool{false, true} {
+		w := newWorld(t)
+		ctx, cancel := w.endsInRepair(stopped)
+		defer cancel()
+		_, err := Run(ctx, w.d, to)
+		wantStep(t, err, "repair")
+		if strings.Contains(err.Error(), "swapping back") {
+			t.Errorf("stopped %v: %v", stopped, err)
+		}
+		w.unchanged()
+		if got := w.run.commands(); !strings.HasPrefix(got[len(got)-1], "/usr/bin/systemctl reload php") {
+			t.Errorf("stopped %v: the panel wasn't reloaded last: %q", stopped, got)
+		}
+	}
+}
+
 // unsavable makes release.json impossible to save once the release is
 // healthy, as root too: its directory is gone until back is called. Before
 // that, the repair records the new release, as bootstrap's release-state
