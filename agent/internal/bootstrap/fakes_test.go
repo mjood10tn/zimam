@@ -68,7 +68,7 @@ func newWorld(t *testing.T) *world {
 	t.Helper()
 	p := paths.Paths{Root: t.TempDir()}
 	for _, dir := range []string{
-		"etc/nginx/sites-available", "etc/nginx/sites-enabled", "etc/systemd/system",
+		"etc/nginx/sites-available", "etc/nginx/sites-enabled", "etc/nginx/conf.d", "etc/systemd/system",
 		"etc/zimam", "usr/sbin", "var/www/html", "var/lib", "var/log", "run",
 	} {
 		mustMkdir(t, filepath.Join(p.Root, dir))
@@ -272,6 +272,10 @@ func (f *fakeSystem) Run(ctx context.Context, c sysexec.Cmd) (sysexec.Result, er
 			}
 		}
 		return sysexec.Result{Stdout: out}, nil
+	case c.Path == "/usr/bin/fail2ban-regex":
+		return sysexec.Result{Stdout: []byte("Lines: 1 lines, 0 ignored, 1 matched, 0 missed\n")}, nil
+	case c.Path == "/usr/bin/fail2ban-client" && c.Args[0] == "status":
+		return sysexec.Result{Stdout: []byte("`- Jail list:\tsshd, zimam-site-auth\n")}, nil
 	case c.Path == "/usr/sbin/runuser" && slices.Contains(c.Args, "zimam:setup-link"):
 		return sysexec.Result{Stdout: []byte(testLink + "\nPanel IP allowlist: empty\n")}, nil
 	}

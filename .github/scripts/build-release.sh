@@ -11,8 +11,14 @@
 # the ids agents and install.sh carry, and the signing key must be one of
 # them (R07-D2). The environment may also give:
 #   PREVIOUS_CHANNEL  the latest release's channel.json, its .sig beside it,
-#                     which this release's channel extends; without it the
-#                     channel starts with this release;
+#                     which this release's channel extends, signed by an
+#                     active key; without it the channel starts with this
+#                     release;
+#   PREVIOUS_CHANNEL_LISTS   the latest published release's version, which
+#                     PREVIOUS_CHANNEL must list;
+#   PREVIOUS_CHANNEL_KEY_ID  only for the first release after a key
+#                     rotation: the one retired key that signed
+#                     PREVIOUS_CHANNEL;
 #   MIN_UPGRADE_FROM  the manifest's min_upgrade_from (R07-D4);
 #   RELEASE_KEY_ID    the id the signing key must have (release.yml sets it
 #                     from the environment's variable), so a release is never
@@ -135,6 +141,8 @@ v2=(-key-id "$key_id" -notes-url "$base_url/tag/v$version")
 echo "== channel"
 previous=()
 [[ -z $previous_channel ]] || previous=(-previous "$previous_channel")
+[[ -z ${PREVIOUS_CHANNEL_LISTS:-} ]] || previous+=(-previous-lists "$PREVIOUS_CHANNEL_LISTS")
+[[ -z ${PREVIOUS_CHANNEL_KEY_ID:-} ]] || previous+=(-retired-key "$PREVIOUS_CHANNEL_KEY_ID")
 "$work/release" channel -keys "$keys_dir" "${previous[@]}" -manifest "$dist/manifest.json" -out "$dist/channel.json"
 "$work/release" sign -key "$key" "$dist/channel.json"
 "$work/release" verify -keys "$keys_dir" -agent-version "$version" "$dist"

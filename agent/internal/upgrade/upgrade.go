@@ -75,7 +75,8 @@ func conflict(format string, args ...any) error {
 // Run upgrades the server to version to. It holds the upgrade lock
 // throughout. A failure in verify, download or stage-panel changes nothing
 // live; from stage-agent on, both the agent and the panel are swapped back
-// to the installed release, which is restarted. The job unit keeps running
+// to the installed release, which is restarted, also when the job ran out of
+// time or was stopped. The job unit keeps running
 // this (old) binary after its file is replaced (Task 1's spike).
 func Run(ctx context.Context, d Deps, to contract.ReleaseVersion) (contract.UpgradeResult, error) {
 	p := d.Paths
@@ -86,9 +87,11 @@ func Run(ctx context.Context, d Deps, to contract.ReleaseVersion) (contract.Upgr
 	defer unlock()
 	u := &run{Deps: d, to: string(to)}
 	res := contract.UpgradeResult{To: to}
+	sctx, cancel := sysexec.EndEarly(ctx, swapBackTime)
+	defer cancel()
 	step := func(name string, f func(context.Context) error) error {
 		d.Logf("== %s", name)
-		if err := f(ctx); err != nil {
+		if err := f(sctx); err != nil {
 			return &StepError{Step: name, Err: err}
 		}
 		return nil
@@ -109,7 +112,9 @@ func Run(ctx context.Context, d Deps, to contract.ReleaseVersion) (contract.Upgr
 	}{{"stage-agent", u.stageAgent}, {"swap", u.swap}, {"repair", u.repair}, {"health", u.health}, {"record", u.record}} {
 		if err := step(s.name, s.f); err != nil {
 			if u.swapped {
-				if berr := u.swapBack(ctx); berr != nil {
+				bctx, cancel := swapBackContext(ctx)
+				defer cancel()
+				if berr := u.swapBack(bctx); berr != nil {
 					err = fmt.Errorf("%w; swapping back to %s also failed: %v", err, u.st.Installed.Version, berr)
 				}
 			}

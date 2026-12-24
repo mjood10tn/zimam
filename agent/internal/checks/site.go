@@ -44,7 +44,17 @@ const (
 	certWarnDays = 14 // §9.7
 	phpWarnDays  = 90 // §9.7
 	firstPaths   = 20 // world-writable paths shown
+	maxShownPath = 200
 )
+
+// cut shortens text that holds a name a site chose: a path can be many KiB
+// long, and the whole job result has to fit in one reply line.
+func cut(s string) string {
+	if len(s) <= maxShownPath {
+		return s
+	}
+	return strings.ToValidUTF8(s[:maxShownPath], "") + "... (cut)"
+}
 
 // Site runs every site check of §9.7, in its order. A check that can't
 // tell is inconclusive rather than an error, so one broken probe doesn't
@@ -151,7 +161,7 @@ func worldWritable(ctx context.Context, e Env, a helper.Account) contract.Findin
 	const check = "no_world_writable_files"
 	r, err := e.Helper.ScanWorldWritable(ctx, a, "site")
 	if err != nil {
-		return finding(check, contract.FindingInconclusive, "The scan failed: %v", err)
+		return finding(check, contract.FindingInconclusive, "The scan failed: %s", cut(err.Error()))
 	}
 	more := ""
 	if r.Truncated {
@@ -164,7 +174,7 @@ func worldWritable(ctx context.Context, e Env, a helper.Account) contract.Findin
 	// job log (R07-D13).
 	shown := make([]string, 0, firstPaths)
 	for _, p := range r.Paths[:min(len(r.Paths), firstPaths)] {
-		shown = append(shown, strconv.Quote(p))
+		shown = append(shown, cut(strconv.Quote(p)))
 	}
 	return finding(check, contract.FindingFail, "%d world-writable entries; the first: %s.%s", r.Count, strings.Join(shown, ", "), more)
 }

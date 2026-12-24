@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Backups;
 
+use App\Agent\Exceptions\AgentUnavailable;
 use App\Filament\Pages\Backups\RunsTable;
 use App\Filament\Resources\SiteResource\Pages\BackupsTab;
 use App\Models\AgentJob;
@@ -9,7 +10,9 @@ use App\Models\BackupDestination;
 use App\Models\BackupPlan;
 use App\Models\BackupRun;
 use App\Models\Database;
+use App\Models\NotificationChannel;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification as NotificationFacade;
 use Livewire\Livewire;
 
 /** Runs synced from the agent's records (R05-D9), their restores (R05-D10), the site's tab and the panel snapshot. */
@@ -50,7 +53,7 @@ final class RunsTest extends BackupsTestCase
         $this->agent->backupRunRecord(['plan' => 'nightly', 'backup' => '20261123T020000Z', 'status' => 'failed', 'error' => 'mysqldump exited 2']);
         $this->artisan('zimam:sync-backup-runs')->assertSuccessful();
 
-        $this->assertSame('20261123T015959Z', $this->agent->calls()[array_key_last($this->agent->calls())]['params']['since']);
+        $this->assertContains('20261123T015959Z', $this->askedSince());
         $run = $plan->runs()->where('backup_id', '20261123T020000Z')->sole();
         $this->assertSame(BackupRun::FAILED, $run->status);
         $this->assertSame('mysqldump exited 2', $run->error);
@@ -58,8 +61,86 @@ final class RunsTest extends BackupsTestCase
         $this->assertSame(2, BackupRun::count());
 
         // With nothing running, it asks only for what came after the newest.
+        $asked = count($this->askedSince());
         $this->artisan('zimam:sync-backup-runs')->assertSuccessful();
-        $this->assertSame('20261123T020000Z', $this->agent->calls()[array_key_last($this->agent->calls())]['params']['since']);
+        $this->assertSame(['20261123T020000Z'], array_slice($this->askedSince(), $asked));
+    }
+
+    private function channel(): void
+    {
+        NotificationChannel::create(['type' => NotificationChannel::SLACK, 'name' => 'slack', 'settings' => ['url' => 'https://hooks.slack.com/services/T000/B000/abc'], 'events' => ['backup'], 'enabled' => true]);
+    }
+
+    /** @return list<?string> the since of every backup.runs question */
+    private function askedSince(): array
+    {
+        return array_map(fn (array $call): ?string => $call['params']['since'] ?? null, $this->agent->calls());
+    }
+
+    /** The agent answers a long history in parts, the oldest first. */
+    public function testSyncReadsEveryPage(): void
+    {
+        NotificationFacade::fake();
+        $this->channel();
+        $plan = $this->plan($this->destination(), sites: [$this->site()]);
+        $ids = array_map(fn (int $day): string => "202611{$day}T020000Z", range(11, 15));
+        $pages = 0;
+        $down = true;
+        $this->agent->respond('backup.runs', function ($command) use ($ids, &$pages, &$down): array {
+            if (++$pages === 2 && $down) {
+                throw new AgentUnavailable('timed out');
+            }
+            $since = $command->params()['since'] ?? '';
+            $rest = array_filter($ids, fn (string $id): bool => strcmp($id, $since) > 0);
+
+            return ['runs' => array_map(fn (string $id): array => [
+                'plan' => 'nightly', 'backup' => $id, 'trigger' => 'timer', 'status' => 'failed', 'parts' => [], 'error' => 'boom',
+                'started_at' => '2026-11-11T02:00:00Z', 'finished_at' => '2026-11-11T02:05:00Z',
+            ], array_slice(array_values($rest), 0, 2))];
+        });
+
+        // The second question fails: what the first one answered is kept, and told once.
+        $this->artisan('zimam:sync-backup-runs')->assertSuccessful();
+        $this->assertSame(array_slice($ids, 0, 2), $plan->runs()->whereNotNull('notified_at')->orderBy('backup_id')->pluck('backup_id')->all());
+
+        $down = false;
+        $this->artisan('zimam:sync-backup-runs')->assertSuccessful();
+        $this->assertSame($ids, $plan->runs()->whereNotNull('notified_at')->orderBy('backup_id')->pluck('backup_id')->all());
+        NotificationFacade::assertCount(5);
+    }
+
+    /** A record can be gone while the panel still shows its run as running, for example after a panel restore. */
+    public function testARunningRowWithoutARecordIsFinished(): void
+    {
+        NotificationFacade::fake();
+        $this->channel();
+        $plan = $this->plan($this->destination(), sites: [$this->site()]);
+        $row = fn (string $id): BackupRun => $plan->runs()->create(['backup_id' => $id, 'trigger' => 'timer', 'status' => BackupRun::RUNNING, 'parts' => [], 'started_at' => now()->subDays(20)]);
+        $lost = $row('20261101T020000Z');
+        // What it had uploaded when it was last seen is no backup.
+        $lost->update(['parts' => [['part' => 'files-shop', 'bytes' => 2048, 'sha256' => str_repeat('a', 64)]], 'size_bytes' => 2048]);
+        $running = $row('20261123T020000Z');
+        $this->agent->backupRunRecord(['plan' => 'nightly', 'backup' => '20261123T020000Z', 'status' => 'running']);
+
+        $this->artisan('zimam:sync-backup-runs')->assertSuccessful();
+
+        $this->assertSame(BackupRun::RUNNING, $running->fresh()->status);
+        $lost->refresh();
+        $this->assertSame([BackupRun::FAILED, __('zimam.backups.runs.lost'), [], 0], [$lost->status, $lost->error, $lost->parts, $lost->size_bytes]);
+        $this->assertNotNull($lost->finished_at);
+        $this->assertNotNull($lost->notified_at);
+        NotificationFacade::assertNothingSent();
+    }
+
+    public function testNothingIsFinishedWhenTheAgentDoesNotAnswer(): void
+    {
+        $plan = $this->plan($this->destination(), sites: [$this->site()]);
+        $run = $plan->runs()->create(['backup_id' => '20261101T020000Z', 'trigger' => 'timer', 'status' => BackupRun::RUNNING, 'parts' => [], 'started_at' => now()]);
+        $this->agent->respond('backup.runs', new AgentUnavailable('timed out'));
+
+        $this->artisan('zimam:sync-backup-runs')->assertSuccessful();
+
+        $this->assertSame(BackupRun::RUNNING, $run->fresh()->status);
     }
 
     public function testSyncWithoutPlansAsksNothing(): void
@@ -138,6 +219,28 @@ final class RunsTest extends BackupsTestCase
         $this->trackToTheEnd(AgentJob::sole());
         Livewire::test(BackupsTab::class, ['site' => $shop])
             ->assertSee(['nightly', '/home/s_shop/restores/20261123T020000Z', 'site/shared/public/storage']);
+    }
+
+    /** A failed run's backup holds the parts that didn't fail: those are offered, and nothing while it runs. */
+    public function testAFailedRunOffersThePartsItKept(): void
+    {
+        $shop = $this->site();
+        $plan = $this->plan($this->destination(), sites: [$shop, $this->site('blog')], databases: [$this->database($shop)]);
+        $partial = $this->succeededRun($plan);
+        $partial->update(['status' => BackupRun::FAILED, 'error' => '1 of 4 parts failed: files-blog. The rest was backed up.']);
+        $empty = $plan->runs()->create(['backup_id' => '20261122T020000Z', 'trigger' => 'timer', 'status' => BackupRun::FAILED, 'parts' => [], 'started_at' => now()]);
+        $running = $plan->runs()->create(['backup_id' => '20261124T020000Z', 'trigger' => 'timer', 'status' => BackupRun::RUNNING, 'parts' => self::PARTS, 'started_at' => now()]);
+
+        $table = Livewire::test(RunsTable::class)->assertSee('1 of 4 parts failed: files-blog.');
+        foreach (['restore', 'overwrite', 'restorePanel'] as $action) {
+            $table->assertTableActionVisible($action, $partial)
+                ->assertTableActionHidden($action, $empty)
+                ->assertTableActionHidden($action, $running);
+        }
+        $table->callTableAction('restore', $partial, ['part' => 'files-blog'])->assertHasTableActionErrors(['part']);
+        Livewire::test(RunsTable::class)->callTableAction('restore', $partial, ['part' => 'files-shop'])->assertHasNoTableActionErrors();
+
+        $this->assertSame([['plan' => 'nightly', 'backup' => '20261123T020000Z', 'part' => 'files-shop', 'site' => 'shop']], $this->submitted('backup.restore'));
     }
 
     public function testThePanelPartIsNotOffered(): void

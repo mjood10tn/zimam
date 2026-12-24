@@ -673,7 +673,8 @@ type BackupInfo struct {
 }
 
 // BackupListResult is a plan's complete backups, oldest first. The list is
-// empty, never null.
+// empty, never null. When they don't all fit in one answer, the oldest are
+// left out and the agent's log says how many.
 type BackupListResult struct {
 	Backups []BackupInfo `json:"backups"`
 }
@@ -721,7 +722,9 @@ func (BackupStatus) JSONSchema() Schema {
 	return Schema{"type": "string", "enum": []BackupStatus{BackupRunning, BackupSucceeded, BackupFailed}}
 }
 
-// BackupRunRecord is one run's record (R05-D9).
+// BackupRunRecord is one run's record (R05-D9). Once the run ended, Parts are
+// the ones its backup holds: a failed run keeps those that passed, and has
+// none when it left no backup.
 type BackupRunRecord struct {
 	Plan       PlanID           `json:"plan"`
 	Backup     BackupID         `json:"backup"`
@@ -734,7 +737,8 @@ type BackupRunRecord struct {
 }
 
 // BackupRunsResult is the run records, oldest first. The list is empty,
-// never null.
+// never null. When they don't all fit in one answer it holds the oldest:
+// ask again with the last one's id as since, until the list is empty.
 type BackupRunsResult struct {
 	Runs []BackupRunRecord `json:"runs"`
 }
@@ -790,7 +794,7 @@ func (p *BackupRestoreParams) Validate() error {
 // in the site's home the files went into. SkippedLinks are the archive's
 // symlinks a files restore left out because they point outside the
 // restore folder, or through another link (R05 Task 8), at most
-// MaxSkippedLinks of them.
+// MaxSkippedLinks of them. A name longer than 1 KiB is cut and ends in "…".
 type BackupRestoreResult struct {
 	Site         SiteName     `json:"site"`
 	Part         BackupPart   `json:"part"`
@@ -800,5 +804,5 @@ type BackupRestoreResult struct {
 }
 
 // MaxSkippedLinks bounds BackupRestoreResult.SkippedLinks; the job log
-// names every one.
+// names every one, in full.
 const MaxSkippedLinks = 100

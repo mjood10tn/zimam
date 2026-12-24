@@ -11,13 +11,18 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
+	"sync"
 	"syscall"
-	"time"
 
 	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/paths"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // Account is a user the helper runs as: zimam or a site user.
@@ -36,6 +41,68 @@ type Client struct {
 	AgentBinary string // the agent itself (paths.AgentBinary)
 
 	prepare func(*exec.Cmd) // tests only: adjusts each command before it runs
+	proc    paths.Paths     // tests only: a root with a proc folder to read
+	unstuck sync.Map        // uids of accounts without stuck helpers, see refuseStuck
+}
+
+// maxStuck is how many helpers of one account may be stuck before no more are
+// started for it. Each stays for as long as the account's own file system
+// doesn't answer.
+const maxStuck = 4
+
+// refuseStuck refuses another helper for an account with maxStuck stuck ones.
+// An account without any isn't looked at again until one of c's helpers is cut
+// short: reading an archive starts a helper for every few KB.
+func (c *Client) refuseStuck(a Account) error {
+	if _, ok := c.unstuck.Load(a.UID); ok {
+		return nil
+	}
+	n := c.countStuck(a)
+	if n >= maxStuck {
+		return &contract.AgentError{Code: contract.ErrConflict, Message: fmt.Sprintf(
+			"%d programs that read files as %s wait for a file system that doesn't answer, so no more are started. Unmount what is mounted in %s with umount -f, or end the program that serves it.", n, a.Name, a.Home)}
+	}
+	if n == 0 {
+		c.unstuck.Store(a.UID, nil)
+	}
+	return nil
+}
+
+// countStuck counts a's helpers that are still there although they were
+// killed. It asks the system, since other processes of the agent (jobs, each
+// maintenance run) leave them behind too. When the stuck thread isn't the main
+// one, the process is a zombie that still has another thread. Otherwise
+// SIGKILL is pending.
+func (c *Client) countStuck(a Account) int {
+	name := filepath.Base(c.AgentBinary)
+	name = name[:min(len(name), 15)] // as much as the kernel keeps
+	dirs, _ := filepath.Glob(c.proc.ProcPID("[0-9]*"))
+	n := 0
+	for _, dir := range dirs {
+		status, _ := os.ReadFile(filepath.Join(dir, "status")) // it may have ended
+		rest, ok := strings.CutPrefix(string(status), "Name:\t"+name+"\n")
+		if !ok {
+			continue
+		}
+		field := map[string]string{}
+		for line := range strings.Lines(rest) {
+			if f := strings.Fields(line); len(f) > 1 {
+				field[f[0]] = f[1]
+			}
+		}
+		killed := false
+		for _, key := range []string{"SigPnd:", "ShdPnd:"} {
+			pending, _ := strconv.ParseUint(field[key], 16, 64)
+			killed = killed || pending&(1<<(syscall.SIGKILL-1)) != 0
+		}
+		if field["State:"] == "Z" {
+			killed = field["Threads:"] != "1" // the last thread has ended too
+		}
+		if killed && field["Uid:"] == strconv.FormatUint(uint64(a.UID), 10) {
+			n++
+		}
+	}
+	return n
 }
 
 // Limits on what the client reads back from one helper process.
@@ -81,15 +148,18 @@ func (c *Client) start(ctx context.Context, a Account, op string, stdin io.Reade
 	if a.UID == 0 || a.GID == 0 || slices.Contains(a.Groups, 0) {
 		return fmt.Errorf("as-user %s as %s: refusing an account with root's uid, gid or group", op, a.Name)
 	}
+	if err := c.refuseStuck(a); err != nil {
+		return err
+	}
 	cmd := c.command(ctx, a, op, args...)
 	if c.prepare != nil {
 		c.prepare(cmd)
 	}
 	stderr := &capped{max: maxStderr}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
-	cmd.WaitDelay = 5 * time.Second
-	err := cmd.Run()
+	err := sysexec.Wait(ctx, cmd)
 	if ctx.Err() != nil {
+		c.unstuck.Delete(a.UID)
 		return fmt.Errorf("as-user %s as %s: %w", op, a.Name, ctx.Err())
 	}
 	var exitErr *exec.ExitError
@@ -120,7 +190,8 @@ func (w *capped) Write(p []byte) (int, error) {
 }
 
 // opError is a helper process that exited non-zero, with what it wrote to
-// stderr. Exit code 3 means the path doesn't exist.
+// stderr. Exit code 3 means the path doesn't exist, and -1 that a signal
+// ended it.
 type opError struct {
 	op, account string
 	code        int
@@ -132,6 +203,9 @@ func (e *opError) Error() string {
 	const tail = 500 // the end of stderr holds the reason
 	if len(msg) > tail {
 		msg = msg[len(msg)-tail:]
+	}
+	if e.code < 0 {
+		return fmt.Sprintf("as-user %s as %s: %s", e.op, e.account, sysexec.KilledBySignal)
 	}
 	if len(msg) == 0 {
 		return fmt.Sprintf("as-user %s as %s: exited with code %d", e.op, e.account, e.code)

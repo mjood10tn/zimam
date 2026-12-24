@@ -208,4 +208,7 @@ func TestAptUpdateStopsOnCancel(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}
+	if !updateCmd().KillGroup {
+		t.Error("a stop ends apt-get without the programs it downloads with")
+	}
 }

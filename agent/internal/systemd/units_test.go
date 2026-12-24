@@ -179,7 +179,7 @@ func TestAgentUnitHasLimits(t *testing.T) {
 	if units[i].Enable {
 		t.Error("zimam-agent.service is enabled; its socket starts it")
 	}
-	for _, line := range []string{"TasksMax=512", "LimitNOFILE=4096", "OOMScoreAdjust=-500", "MemoryMax=1G"} {
+	for _, line := range []string{"TasksMax=512", "LimitNOFILE=4096", "OOMScoreAdjust=-500", "MemoryMax=1G", "KillMode=process"} {
 		if !strings.Contains(string(units[i].Content), "\n"+line+"\n") {
 			t.Errorf("zimam-agent.service lacks %s", line)
 		}
@@ -217,7 +217,7 @@ func TestPanelAndMaintenanceUnitsSandboxed(t *testing.T) {
 		}
 	}
 	m := content["zimam-maintenance.service"]
-	for _, line := range []string{"PrivateTmp=yes", "ProtectKernelTunables=yes", "ProtectControlGroups=yes", "LockPersonality=yes"} {
+	for _, line := range []string{"PrivateTmp=yes", "ProtectKernelTunables=yes", "ProtectControlGroups=yes", "LockPersonality=yes", "OOMPolicy=continue", "KillMode=process"} {
 		if !strings.Contains(m, "\n"+line+"\n") {
 			t.Errorf("maintenance lacks %s:\n%s", line, m)
 		}

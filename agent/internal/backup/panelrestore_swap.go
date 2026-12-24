@@ -319,11 +319,13 @@ func (r *panelRestore) prune(ctx context.Context, kept string) {
 		r.d.Logf("Couldn't list the panel's restore folder: %v", err)
 		return
 	}
+	ctx, cancel := removeContext(ctx)
+	defer cancel()
 	for _, e := range l.Entries {
 		if e.Name == kept {
 			continue
 		}
-		if err := r.h.RemoveTree(context.WithoutCancel(ctx), r.a, inRestore(e.Name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := r.h.RemoveTree(ctx, r.a, inRestore(e.Name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			r.d.Logf("Couldn't remove %s from the panel's restore folder: %v", e.Name, err)
 		}
 	}
@@ -335,7 +337,8 @@ func (r *panelRestore) remove(ctx context.Context, name string) {
 	if name == "" {
 		return
 	}
-	ctx = context.WithoutCancel(ctx)
+	ctx, cancel := removeContext(ctx)
+	defer cancel()
 	for _, f := range []string{name, name + "-wal", name + "-shm"} {
 		if err := r.h.RemoveTree(ctx, r.a, inRestore(f)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			r.d.Logf("Couldn't remove %s from the panel's restore folder: %v", f, err)
@@ -348,7 +351,9 @@ func (r *panelRestore) removeCopy(ctx context.Context, id contract.BackupID) {
 	if id == "" {
 		return
 	}
-	if err := r.h.RemoveTree(context.WithoutCancel(ctx), r.a, inRestore(string(id))); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	ctx, cancel := removeContext(ctx)
+	defer cancel()
+	if err := r.h.RemoveTree(ctx, r.a, inRestore(string(id))); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		r.d.Logf("Couldn't remove the downloaded copy: %v", err)
 	}
 }

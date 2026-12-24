@@ -109,15 +109,16 @@ Use the panel's own **Restore the panel** when the panel opens: see [Backups](ba
 
 **Never copy the live database file alone.** The panel keeps the database in WAL mode, so recent writes can sit in `database.sqlite-wal`, and a copy of `database.sqlite` alone misses them. To keep a copy of the live database, make a consistent one with the panel's own command (the target must not exist yet): `cd / && sudo -u zimam /usr/bin/php<panel_php> /home/zimam/panel/current/artisan zimam:snapshot-db /home/zimam/panel/shared/restore/<new name>.sqlite`. To move the database, move the three files together. The steps below do that.
 
-1. Find the backup. The run records are in `/var/lib/zimam/backups/<plan>/runs/` and `/var/lib/zimam/backups/plans.json` names each plan's destination. Take the newest `<backup>` whose record lists a `panel` part. Open a root shell with `sudo -i`, then:
+1. Find the backup. The run records are in `/var/lib/zimam/backups/<plan>/runs/` and `/var/lib/zimam/backups/plans.json` names each plan's destination. Take the newest `<backup>` whose record lists a `panel` part. If its manifest isn't on the destination, its files were deleted: take the one before it. Open a root shell with `sudo -i`, then:
 
    ```bash
+   cat /var/lib/zimam/backups/<plan>/runs/<backup>.json
    RCLONE="/usr/local/lib/zimam/rclone/rclone-1.76.0 --config /etc/zimam/backup/rclone.conf"
    $RCLONE cat <destination>:<plan>/<backup>/manifest.json
    ```
 
-   The manifest lists each part's `bytes` and `sha256`, and the `agent_version` that made it. Don't go on if `agent_version` is newer than `zimam-agent version`: upgrade first. The rclone file's version is in [Paths](../reference/paths.md); use the one you have.
-2. Download the part and check it against the manifest. The part is compressed, and rclone decrypts it with the destination's keys, which this server holds:
+   The run record lists each part's `bytes` and `sha256` as this server uploaded it. The manifest on the destination names the `agent_version` that made the backup. Don't go on if `agent_version` is newer than `zimam-agent version`: upgrade first. The rclone file's version is in [Paths](../reference/paths.md); use the one you have.
+2. Download the part and check it against the run record. The part is compressed, and rclone decrypts it with the destination's keys, which this server holds:
 
    ```bash
    install -d -m 0700 /root/panel-restore && cd /root/panel-restore
@@ -126,7 +127,7 @@ Use the panel's own **Restore the panel** when the panel opens: see [Backups](ba
    tar -tzf panel.tar.gz
    ```
 
-   The hash must equal the `sha256` of the `panel` part. The archive lists folders and one `.sqlite` file, and nothing else. If it lists more, stop.
+   The hash must equal the `sha256` of the `panel` part in the run record. Don't compare it with the manifest: someone who can write to the destination can change both the part and the manifest. If the hash differs, stop. The archive lists folders and one `.sqlite` file, and nothing else. If it lists more, stop.
 3. Put the database in the panel's restore folder, as `by-hand.sqlite`, owned by zimam:
 
    ```bash
@@ -146,7 +147,7 @@ Use the panel's own **Restore the panel** when the panel opens: see [Backups](ba
 5. Swap it in. Follow steps 4 to 7 of [Clear a panel restore that didn't finish](#clear-a-panel-restore-that-didnt-finish), with `restore/by-hand.sqlite` as the chosen file. Step 5 there moves the live database aside, with its `-wal` and `-shm` files, as `restore/before-<time>.sqlite`: that is your copy of the database from before. Step 6 moves `by-hand.sqlite`, and any `-wal` or `-shm` beside it, in its place. Skip steps 1 to 3 there: they are for a restore that is pending, and none is. The maintenance timer that step 7 starts is already running, so that start changes nothing.
 6. Log in with the password and the 2FA code you had at the time of the backup. If you can't, run `sudo zimam-agent panel setup-link`.
 
-The panel now shows the sites, databases and services of the backup's day. The server did not change, and the panel doesn't read it. When the panel works again and the **Backups** page lists that backup, press **Restore the panel** on it once more: the panel then takes everything from the server, and **Undo restore** works.
+The panel now shows the sites, databases and services of the backup's day. The server did not change, and the panel doesn't read it. Each site's webhook secret, deploy URL and password users are the backup's too: if you replaced or removed one after the backup, do it again. When the panel works again and the **Backups** page lists that backup, press **Restore the panel** on it once more: the panel then takes everything from the server, and **Undo restore** works.
 
 ### Clear a panel restore that didn't finish
 
@@ -214,7 +215,7 @@ For a guarded change that is still waiting, the panel shows a dialog with **Keep
 - **Setup link.** A new one-time token in the panel's database. Every unused token is replaced. Only a link to the panel's own domain is printed. With `--clear-ip-allowlist`, the panel's allowlist is emptied first.
 - **Audit log.** Every command on this page except the manual `artisan` run records an entry in `/var/log/zimam/audit.log` as `cli:root`. `bootstrap --repair` records one for each step it runs, and none for a step that is already done. A setup-link entry names the flag and the outcome, never the link.
 - **Revert.** The old UFW rules files, the old SSH drop-in or the old web rules go back, and the record in `/var/lib/zimam/changes` is deleted.
-- **Repair.** The steps, in order, are: the agent config, directories, automatic updates, the sury repository, PHP, Nginx, the panel release, the release record, the panel's site, the panel's certificate, Zimam's systemd units, the log policy and the site templates. On a repair of a finished install, the automatic updates step does nothing (it applies to new installs only), and the setup link is skipped. A first install that failed before the panel was installed counts as a new install when you run it again, so the step turns automatic updates on. It also re-renders any site whose template is older than the last security fix. A site whose new files fail their test keeps its old files: the repair still succeeds, and the step's audit entry says `error:internal` and names the site. An upgrade runs this command with the new agent. The panel's domain comes from the settings and can't change.
+- **Repair.** The steps, in order, are: the agent config, directories, automatic updates, the sury repository, PHP, Nginx, the panel release, the release record, the panel's site, the panel's certificate, Zimam's systemd units, the log policy, the site templates and the owner of the PHP-FPM sockets. On a repair of a finished install, the automatic updates step does nothing (it applies to new installs only), and the setup link is skipped. A first install that failed before the panel was installed counts as a new install when you run it again, so the step turns automatic updates on. It also re-renders any site whose template is older than the last security fix. A site whose new files fail their test, or whose job is still running, keeps its old files: the repair still succeeds, and the step's audit entry says `error:internal` and names the site. If a site's PHP-FPM socket still belongs to the site's user, that PHP version's PHP-FPM is restarted once. An upgrade runs this command with the new agent. The panel's domain comes from the settings and can't change.
 - **Rollback.** The kept agent binary and the kept panel release come back, then that release's repair and health check run. See [Upgrades](upgrades.md).
 
 ## Limits and defaults

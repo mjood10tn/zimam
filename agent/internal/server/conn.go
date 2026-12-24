@@ -38,6 +38,11 @@ const (
 	maxStreams = 16
 )
 
+// handlerWait is how long a stop waits for handlers, just over what sysexec
+// gives a program once its context has ended. A variable, so tests can
+// shorten it.
+var handlerWait = 10 * time.Second
+
 var errLineTooLong = errors.New("line too long")
 
 // Server answers one request on each connection it accepts.
@@ -52,7 +57,8 @@ type Server struct {
 	RequestTimeout time.Duration
 	DirectTimeout  time.Duration
 
-	streams atomic.Int32 // job.follow streams running
+	streams  atomic.Int32   // job.follow streams running
+	handlers sync.WaitGroup // handlers running, abandoned ones too
 }
 
 // Auditor writes audit entries. audit.Writer is the real one.
@@ -61,7 +67,7 @@ type Auditor interface {
 }
 
 // Serve accepts connections until ctx is cancelled. Then it closes the
-// listener, waits for open connections to finish and returns nil.
+// listener, waits for open connections and handlers to finish and returns nil.
 func (s *Server) Serve(ctx context.Context) error {
 	if s.Listener == nil || s.Allowed == nil || s.Audit == nil || s.Handlers == nil {
 		return errors.New("server: Listener, Allowed, Audit and Handlers must all be set")
@@ -72,7 +78,10 @@ func (s *Server) Serve(ctx context.Context) error {
 	stop := context.AfterFunc(ctx, func() { s.Listener.Close() })
 	defer stop()
 	var conns sync.WaitGroup
-	defer conns.Wait()
+	defer func() {
+		conns.Wait()
+		s.waitHandlers()
+	}()
 	slots := make(chan struct{}, maxConns)
 	var delay time.Duration
 	for {
@@ -105,6 +114,22 @@ func (s *Server) Serve(ctx context.Context) error {
 		default:
 			conns.Go(func() { s.serveConn(ctx, c, true) })
 		}
+	}
+}
+
+// waitHandlers waits for the handlers whose connections are done with them.
+// What ends their programs is this process, and nothing does once it is gone:
+// systemd leaves them alone (KillMode=process). A program that can't be ended
+// doesn't hold up the stop for longer than handlerWait.
+func (s *Server) waitHandlers() {
+	done := make(chan struct{})
+	go func() {
+		s.handlers.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(handlerWait):
 	}
 }
 

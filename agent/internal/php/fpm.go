@@ -72,6 +72,21 @@ func ApplyFPM(ctx context.Context, d sysexec.Deps, v contract.PHPVersion) error 
 	})
 }
 
+// RestartFPM restarts v's FPM service, if it runs, after its config passed a
+// test. Unlike a reload it makes every socket again, and it ends the requests
+// in progress.
+func RestartFPM(ctx context.Context, d sysexec.Deps, v contract.PHPVersion) error {
+	return configtx.WithReloadLock(ctx, d.Paths, func() error {
+		if err := testFPM(ctx, d, v); err != nil {
+			return err
+		}
+		unit := "php" + string(v) + "-fpm"
+		d.Logf("Restarting %s, so it makes its sockets again", unit)
+		_, err := d.Run.Run(ctx, sysexec.Cmd{Path: systemctl, Args: []string{"try-restart", unit}})
+		return err
+	})
+}
+
 // testFPM runs php-fpm<v> -t. A failure carries its output.
 func testFPM(ctx context.Context, d sysexec.Deps, v contract.PHPVersion) error {
 	return configtx.RunTest(ctx, d.Run, sysexec.Cmd{Path: "/usr/sbin/php-fpm" + string(v), Args: []string{"-t"}})

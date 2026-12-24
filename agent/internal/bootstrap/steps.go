@@ -49,6 +49,8 @@ func (r *run) steps() []Step {
 		{"units", r.unitsDone, r.unitsApply},
 		{"log-policy", r.logsDone, r.logsApply},
 		{"site-templates", r.siteTemplatesDone, r.siteTemplatesApply},
+		{"pool-sockets", r.poolSocketsDone, r.poolSocketsApply},
+		{"fail2ban", r.fail2banDone, r.fail2banApply},
 		// The link is the run's output, so this step always runs. A new
 		// link only replaces unused ones; an admin's password and 2FA
 		// change only when someone opens it.
@@ -361,8 +363,9 @@ func (r *run) phpApply(ctx context.Context) error {
 	return php.SetDefault(ctx, d, r.cfg.DefaultPHP)
 }
 
-// Step 5: Nginx (§9.3): the default server and the TLS snippet, without
-// the package's default site.
+// Step 5: Nginx (§9.3): the default server and what the sites' vhosts name,
+// the TLS snippet and the format of auth-failures.log, without the package's
+// default site.
 
 func (r *run) nginxDone(ctx context.Context) (bool, error) {
 	p := r.Deps.Paths
@@ -372,7 +375,8 @@ func (r *run) nginxDone(ctx context.Context) (bool, error) {
 	target, err := os.Readlink(p.NginxDefaultEnabled())
 	return err == nil && target == p.NginxDefaultAvailable() &&
 		rendered(p.NginxDefaultAvailable(), "nginx/default.conf", nil) &&
-		rendered(p.NginxTLSConf(), "nginx/tls.conf", nil), nil
+		rendered(p.NginxTLSConf(), "nginx/tls.conf", nil) &&
+		rendered(p.NginxAuthLogConf(), "nginx/zimam-auth-log.conf", nil), nil
 }
 
 func (r *run) nginxApply(ctx context.Context) error {
@@ -382,6 +386,10 @@ func (r *run) nginxApply(ctx context.Context) error {
 		return err
 	}
 	tls, err := templates.Render("nginx/tls.conf", nil)
+	if err != nil {
+		return err
+	}
+	authLog, err := templates.Render("nginx/zimam-auth-log.conf", nil)
 	if err != nil {
 		return err
 	}
@@ -401,6 +409,7 @@ func (r *run) nginxApply(ctx context.Context) error {
 	}
 	err = nginx.ApplySite(ctx, r.deps(), []configtx.Change{
 		configtx.RootFile(p.NginxTLSConf(), tls, 0o644),
+		configtx.RootFile(p.NginxAuthLogConf(), authLog, 0o644),
 		configtx.RootFile(p.NginxDefaultAvailable(), def, 0o644),
 	}, nginx.Link{Path: p.NginxDefaultEnabled(), Target: p.NginxDefaultAvailable()})
 	if err != nil && removed {

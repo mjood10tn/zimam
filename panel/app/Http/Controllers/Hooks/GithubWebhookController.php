@@ -16,7 +16,8 @@ use Throwable;
  * is checked first, over the raw body, whatever its content type, so only a
  * caller holding the secret learns anything: that the content type must be
  * application/json (415), that a push was ignored (202) or malformed (400).
- * A push to the site's branch, with auto-deploy on, deploys its commit; the
+ * A push to the site's branch, with auto-deploy on, deploys its commit, or
+ * the head when a deploy of the site already waits (StartDeployment); the
  * answer comes once the job is submitted, well inside GitHub's 10 seconds.
  * Only that push counts toward the site's deploys a minute; pings and
  * ignored events count toward the higher limit for authenticated requests.
@@ -27,7 +28,6 @@ final class GithubWebhookController
 
     public function __invoke(Request $request, HookGate $gate, string $site): JsonResponse
     {
-        $gate->admit($request, $site);
         $body = $request->getContent();
         $repository = $gate->repository($site);
         $signature = (string) $request->header('X-Hub-Signature-256', '');
@@ -77,10 +77,13 @@ final class GithubWebhookController
         // delivery id is a header the signature doesn't cover, so the same
         // signed body under another id is a duplicate too: GitHub's own
         // redelivery keeps the id, and a replay can't change the body.
+        if (WebhookDelivery::keptWithoutSite($repository->site_id, $delivery, $body)) {
+            return HookGate::answer(202, 'duplicate');
+        }
         $seen = [];
         try {
             DB::transaction(function () use (&$seen, $delivery, $body, $repository): void {
-                foreach ([$delivery, WebhookDelivery::bodyKey($body)] as $key) {
+                foreach (WebhookDelivery::keys($repository->site_id, $delivery, $body) as $key) {
                     $seen[] = WebhookDelivery::create(['delivery_id' => $key, 'site_id' => $repository->site_id, 'received_at' => now()])->id;
                 }
             });

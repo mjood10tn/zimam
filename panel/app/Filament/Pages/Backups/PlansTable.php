@@ -253,7 +253,8 @@ class PlansTable extends Component implements HasActions, HasSchemas, HasTable
                         ->modalHeading(fn (BackupPlan $record): string => __('zimam.backups.plans.edit_heading', ['key' => $record->key]))
                         ->modalSubmitActionLabel(__('zimam.backups.plans.save.submit'))
                         ->fillForm(fn (BackupPlan $record): array => self::formData($record))
-                        ->schema(fn (BackupPlan $record): array => self::fields($record))
+                        // Asked as on delete: with lower keeps, the next run deletes older backups.
+                        ->schema(fn (BackupPlan $record): array => [...self::fields($record), ConfirmsPassword::field()->required()])
                         ->action(fn (BackupPlan $record, array $data) => $this->save($record, $data)),
                     $idle,
                 ),

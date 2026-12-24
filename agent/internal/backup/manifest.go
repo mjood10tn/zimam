@@ -14,7 +14,8 @@ import (
 )
 
 // manifestName is the object that makes a backup complete: uploaded last,
-// it lists every part (R05-D5). A backup without it is never offered.
+// it lists every part the backup holds (R05-D5). A backup without it is never
+// offered.
 const manifestName = "manifest.json"
 
 // Manifest is a complete backup's record on the destination.
@@ -30,7 +31,7 @@ func backupDir(dest contract.DestinationID, plan contract.PlanID, id contract.Ba
 	return string(dest) + ":" + string(plan) + "/" + string(id) + "/"
 }
 
-// WriteManifest uploads the manifest of a backup whose parts all passed.
+// WriteManifest uploads the manifest of a backup, with the parts that passed.
 func WriteManifest(ctx context.Context, d sysexec.Deps, dest contract.DestinationID, plan contract.PlanID, id contract.BackupID, started time.Time, parts []contract.BackupPartInfo) error {
 	m := Manifest{Plan: plan, BackupInfo: contract.BackupInfo{Backup: id, StartedAt: started, FinishedAt: d.Now().UTC(), Parts: parts},
 		AgentVersion: release.Version, RcloneVersion: rclone.Version}

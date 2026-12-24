@@ -231,6 +231,29 @@ final class SmtpTransportTest extends TestCase
         }
     }
 
+    /** The saved password goes to the server it was typed for only: another host or port needs it typed again. */
+    #[TestWith([['host' => '10.0.0.6']])]
+    #[TestWith([['port' => 465]])]
+    public function testSavedPasswordStaysWithItsServer(array $moved): void
+    {
+        $this->actingAs(User::factory()->create());
+        $this->smtp(['security' => 'tls', 'username' => 'zimam', 'password' => 'smtpSECRET']);
+        $before = app(PanelSettings::class)->smtp();
+
+        Livewire::test(Notifications::class)->callAction('smtp', $moved)
+            ->assertHasActionErrors(['password' => __('zimam.notify.smtp.password_moved')]);
+        $this->assertSame($before, app(PanelSettings::class)->smtp());
+
+        Livewire::test(Notifications::class)->callAction('smtp', $moved + ['password' => 'typed again'])->assertHasNoActionErrors();
+        $this->assertSame('typed again', app(PanelSettings::class)->smtp()['password']);
+        $this->assertSame('typed again', $this->transport()->getPassword());
+
+        // Without a username there is no login, so nothing to type; the saved password goes.
+        $this->smtp(['security' => 'tls', 'username' => 'zimam', 'password' => 'smtpSECRET']);
+        Livewire::test(Notifications::class)->callAction('smtp', $moved + ['username' => ''])->assertHasNoActionErrors();
+        $this->assertSame('', app(PanelSettings::class)->smtp()['password']);
+    }
+
     public function testChangedSettingsReachARunningWorker(): void
     {
         $this->smtp(['host' => '10.0.0.5', 'security' => 'starttls']);

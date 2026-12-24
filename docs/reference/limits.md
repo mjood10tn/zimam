@@ -15,6 +15,7 @@ The panel talks to the agent over a Unix socket.
 | Connections served at once | 64 | `maxConns`, `agent/internal/server/conn.go` |
 | Job log streams at once | 16 | `maxStreams`, `agent/internal/server/conn.go` |
 | Time `site.list` spends reading a site's scripts | 5 seconds a site, 15 seconds for the whole list | `siteReadBudget`, `listReadBudget`, `agent/internal/commands/site_list.go` |
+| Worker and cron commands in one `site.list` answer | 512 KiB as JSON for all sites; a command that doesn't fit is listed empty | `commandRoom`, `agent/internal/commands/site_list.go` |
 
 A caller over the connection or stream limit gets a `busy` error at once. A request with an unknown field, a repeated key or an invalid value is refused.
 
@@ -60,13 +61,13 @@ Each job runs in its own systemd unit with a memory limit and a run-time limit. 
 | `ssh.settings` | 256M | 120 |
 | `fail2ban.config` | 512M | 600 |
 | `fail2ban.unban` | 128M | 60 |
-| `cloudflare.mode` | 256M | 120 |
+| `cloudflare.mode` | 256M | 300 |
 | `updates.auto` | 512M | 600 |
 | `updates.install` | 2G | 3600 |
 | `system.reboot` | 64M | 60 |
 | `system.reboot.cancel` | 64M | 60 |
-| `zimam.upgrade` | 1G | 1800 |
-| `zimam.rollback` | 1G | 900 |
+| `zimam.upgrade` | 1G | 1800, and up to 150 seconds to end when stopped (`TimeoutStopSec`) |
+| `zimam.rollback` | 1G | 900, and up to 150 seconds to end when stopped (`TimeoutStopSec`) |
 | `zimam.refresh_updates` | 128M | 120 |
 | `zimam.auto_patch` | 64M | 60 |
 | `site.domains` | 512M | 300 |
@@ -90,7 +91,7 @@ Each job runs in its own systemd unit with a memory limit and a run-time limit. 
 | Failed hook requests from one address for one site name | 30 a minute | `HookGate::FAILURES_PER_MINUTE` |
 | Failed hook requests from one address | 120 a minute | `HookGate::ADDRESS_FAILURES_PER_MINUTE` |
 
-A hook over a limit gets HTTP 429.
+A hook over a limit gets HTTP 429. The two limits for failed requests hold back only requests with a wrong signature or token.
 
 ## Workers and cron jobs
 
@@ -114,6 +115,8 @@ A hook over a limit gets HTTP 429.
 | Limit | Value | Where it is set |
 | --- | --- | --- |
 | Lines or entries per read | 1 to 1000, 200 by default | `MaxLogLimit`, `DefaultLogLimit`, `agent/contract/logs.go` |
+| Size of one read or search reply | 960 KiB of lines or entries, encoded | `maxReplyBytes`, `agent/internal/logs/files.go` |
+| A journal message over 4 KiB, or an entry over 256 KiB | Shown as `[entry too long to show]` | `maxEntryBytes`, `agent/internal/logs/journal.go` |
 | Matches one search returns | 2000 | `MaxSearchMatches`, `agent/internal/logs/files.go` |
 | Time for one search | 10 seconds | `searchTimeout`, `agent/internal/logs/files.go` |
 | A line longer than 16 KiB | Cut and marked | `maxLineBytes`, `agent/internal/logs/files.go` |
@@ -131,8 +134,10 @@ A hook over a limit gets HTTP 429.
 | Sites in one plan | 50 | `maxPlanSites`, `agent/contract/backup.go` |
 | Databases in one plan | 100 | `maxPlanDatabases`, `agent/contract/backup.go` |
 | Path inside a destination | 128 characters | `maxBackupPathLength`, `agent/contract/backup.go` |
-| Skipped links a restore lists | 100 | `MaxSkippedLinks`, `agent/contract/backup.go` |
+| Skipped links a restore lists | 100, each name cut to 1 KiB; the job's log has them all in full | `MaxSkippedLinks`, `agent/contract/backup.go`, `maxLinkName`, `agent/internal/backup/restore.go` |
+| Runs or backups the agent sends the panel in one answer | 768 KiB as JSON. The panel asks for the runs that are left; a plan's oldest backups are left out of its list | `replyRoom`, `agent/internal/backup/records.go` |
 | A backup or restore run | 21600 seconds (6 hours), 1 GiB of memory | `limits`, `agent/internal/jobs/limits.go` |
+| One part of a backup run | At least half of an equal share of the run's time, and more when other parts need less. The run's last 3 minutes are kept for finishing the backup | `partLimit`, `endReserve`, `agent/internal/backup/run.go` |
 
 ## Server security
 
@@ -145,6 +150,7 @@ A hook over a limit gets HTTP 429.
 | fail2ban retries | 1 to 50 | `Fail2banJail::MAX_RETRY`, `panel/app/Models/Fail2banJail.php` |
 | fail2ban find time | 60 to 86400 seconds | `Fail2banJail::FIND_TIME` |
 | fail2ban ban time | 60 to 2592000 seconds | `Fail2banJail::BAN_TIME` |
+| fail2ban bans listed | the newest 500 of each jail | `maxBans`, `agent/internal/fail2ban/fail2ban.go` |
 
 ## Sign-in
 

@@ -104,7 +104,7 @@ func (e *dbEnv) job(t *testing.T, command string, p contract.Params) (any, error
 	if h == nil {
 		t.Fatalf("%s has no job handler", command)
 	}
-	return h(context.Background(), &jobs.Context{ID: "01JBX7Q3A1B2C3D4E5F6G7H8J9", Logf: t.Logf, Paths: e.p, Run: e.run}, p)
+	return h(context.Background(), &jobs.Context{ID: "01JBX7Q3A1B2C3D4E5F6G7H8J9", Logf: t.Logf, Paths: e.p, Run: &connections{Runner: e.run}}, p)
 }
 
 func (e *dbEnv) precheck(t *testing.T, command string, p contract.Params) error {
@@ -321,7 +321,7 @@ func TestCreateUndoesTheDatabaseWhenTheStateCannotBeSaved(t *testing.T) {
 	for range 5 {
 		e.run.Add(sysexec.Script{Path: mysqlClient, Args: mysqlClientArgs})
 	}
-	j := &jobs.Context{ID: "01JBX7Q3A1B2C3D4E5F6G7H8J9", Logf: t.Logf, Paths: e.p, Run: hook}
+	j := &jobs.Context{ID: "01JBX7Q3A1B2C3D4E5F6G7H8J9", Logf: t.Logf, Paths: e.p, Run: &connections{Runner: hook}}
 	_, err := commands.JobHandlers()["db.create"](context.Background(), j, create("blog", "s_blog_a"))
 	if err == nil || !strings.Contains(err.Error(), "saving site blog's state") {
 		t.Fatalf("err = %v", err)
@@ -455,7 +455,7 @@ func TestDropConvergesAfterAFailedStateSave(t *testing.T) {
 		}
 	}}
 	h := commands.JobHandlers()["db.drop"]
-	_, err := h(context.Background(), &jobs.Context{ID: "01JBX7Q3A1B2C3D4E5F6G7H8J9", Logf: t.Logf, Paths: e.p, Run: hook}, drop("blog", "s_blog_a"))
+	_, err := h(context.Background(), &jobs.Context{ID: "01JBX7Q3A1B2C3D4E5F6G7H8J9", Logf: t.Logf, Paths: e.p, Run: &connections{Runner: hook}}, drop("blog", "s_blog_a"))
 	if err == nil || !strings.Contains(err.Error(), "run the command again") {
 		t.Fatalf("err = %v", err)
 	}

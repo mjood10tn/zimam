@@ -9,13 +9,15 @@ use App\Models\BackupPlan;
 use App\Models\BackupRun;
 use App\Settings\PanelSettings;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
- * Makes a plan's succeeded backup_runs match the backups that exist on its
+ * Makes a plan's backup_runs match the backups that exist on its
  * destination, so a backup stays restorable from the panel as long as it
- * exists. A succeeded run whose backup is gone and which is older than the
- * log retention is deleted. A listed backup without a row is added, never
- * over an existing row.
+ * exists. A run whose backup is gone and which is older than the log
+ * retention is deleted. A listed backup without a row is added, never
+ * over an existing row, except one of a failed run that left nothing: the
+ * server had lost its record, and the list shows that its backup is whole.
  *
  * Nothing changes unless the whole list was read. Two rules keep it away
  * from the minute sync (SyncBackupRuns), which reads records after the
@@ -29,10 +31,15 @@ use Carbon\CarbonImmutable;
  * A running row is never touched. Nothing is deleted when the list is
  * empty: the agent answers an empty list, not an error, for a folder or
  * bucket that is missing (a volume that isn't mounted), and retention keeps
- * at least one backup, so an empty list is never its work.
+ * at least one backup, so an empty list is never its work. The agent leaves
+ * the oldest backups out of a list that doesn't fit in one answer, so a long
+ * list says nothing about rows older than its oldest backup.
  */
 final class SyncBackupList
 {
+    /** The agent's answers hold up to 768 KiB of backups, and one backup of the largest plan is under 40 KiB. */
+    private const LONG_LIST = 700 * 1024;
+
     /** @throws AgentException when the list can't be read or is not complete */
     public function run(BackupPlan $plan): void
     {
@@ -41,7 +48,7 @@ final class SyncBackupList
         $backups = self::backups($reply);
 
         $cutoff = now()->utc()->subDay()->format(BackupRun::ID_FORMAT);
-        $known = $plan->runs()->pluck('backup_id')->all();
+        $known = $plan->runs()->whereNot(fn (Builder $q) => $q->leftNothing())->pluck('backup_id')->all();
         foreach ($backups as $backup) {
             if (strcmp($backup['backup'], $cutoff) >= 0 || in_array($backup['backup'], $known, true)) {
                 continue;
@@ -49,10 +56,10 @@ final class SyncBackupList
             if (! BackupPlan::whereKey($plan->id)->exists()) {
                 return;
             }
-            $plan->runs()->create([
-                'backup_id' => $backup['backup'],
+            $plan->runs()->updateOrCreate(['backup_id' => $backup['backup']], [
                 'trigger' => BackupRun::UNKNOWN,
                 'status' => BackupRun::SUCCEEDED,
+                'error' => null,
                 'parts' => $backup['parts'],
                 'size_bytes' => array_sum(array_column($backup['parts'], 'bytes')),
                 'started_at' => CarbonImmutable::parse($backup['started_at']),
@@ -66,11 +73,13 @@ final class SyncBackupList
             return;
         }
         $before = now()->subDays(app(PanelSettings::class)->logRetentionDays());
+        $listed = array_column($backups, 'backup');
         $plan->runs()
-            ->where('status', BackupRun::SUCCEEDED)
+            ->when(strlen(json_encode($backups)) > self::LONG_LIST, fn (Builder $q) => $q->where('backup_id', '>', min($listed)))
+            ->where('status', '!=', BackupRun::RUNNING)
             ->where('started_at', '<', $before)
             ->where('created_at', '<=', $askedAt)
-            ->whereNotIn('backup_id', array_column($backups, 'backup'))
+            ->whereNotIn('backup_id', $listed)
             ->delete();
     }
 

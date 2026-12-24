@@ -220,8 +220,8 @@ type JournalEntry struct {
 // LogsReadResult holds lines for a file source or entries for a journal
 // source, oldest first, with where to read next in each direction: an
 // offset for files, a cursor for the journal, null when there's nothing
-// more that way. A search says why it stopped: end, matches (2,000) or
-// time (10 s).
+// more that way. A search says why it stopped: end, matches (2,000), time
+// (10 s) or size (the answer is full).
 type LogsReadResult struct {
 	Lines         []FileLogLine  `json:"lines"`
 	Entries       []JournalEntry `json:"entries"`

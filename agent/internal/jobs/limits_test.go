@@ -46,22 +46,22 @@ func TestLimitsMatchDesign(t *testing.T) {
 		"backup.destination.test":   {MemoryMax: "256M", RuntimeMaxSec: 300},
 		"backup.plan":               {MemoryMax: "128M", RuntimeMaxSec: 120},
 		"backup.plan.delete":        {MemoryMax: "128M", RuntimeMaxSec: 120},
-		"backup.run":                {MemoryMax: "1G", RuntimeMaxSec: 21600},
+		"backup.run":                {MemoryMax: "1G", RuntimeMaxSec: 21600, SurviveOOM: true},
 		"backup.restore":            {MemoryMax: "1G", RuntimeMaxSec: 21600},
 		// v0.6.0 server security commands (the plan's "New agent commands" table).
 		"firewall.rules":  {MemoryMax: "256M", RuntimeMaxSec: 120},
 		"ssh.settings":    {MemoryMax: "256M", RuntimeMaxSec: 120},
 		"fail2ban.config": {MemoryMax: "512M", RuntimeMaxSec: 600},
 		"fail2ban.unban":  {MemoryMax: "128M", RuntimeMaxSec: 60},
-		"cloudflare.mode": {MemoryMax: "256M", RuntimeMaxSec: 120},
+		"cloudflare.mode": {MemoryMax: "256M", RuntimeMaxSec: 300},
 		// OS updates (R06-D12..D14).
 		"updates.auto":         {MemoryMax: "512M", RuntimeMaxSec: 600},
 		"updates.install":      {MemoryMax: "2G", RuntimeMaxSec: 3600},
 		"system.reboot":        {MemoryMax: "64M", RuntimeMaxSec: 60},
 		"system.reboot.cancel": {MemoryMax: "64M", RuntimeMaxSec: 60},
 		// v0.7.0 upgrade commands (the plan's "New agent commands" table).
-		"zimam.upgrade":         {MemoryMax: "1G", RuntimeMaxSec: 1800},
-		"zimam.rollback":        {MemoryMax: "1G", RuntimeMaxSec: 900},
+		"zimam.upgrade":         {MemoryMax: "1G", RuntimeMaxSec: 1800, TimeoutStopSec: 150},
+		"zimam.rollback":        {MemoryMax: "1G", RuntimeMaxSec: 900, TimeoutStopSec: 150},
 		"zimam.refresh_updates": {MemoryMax: "128M", RuntimeMaxSec: 120},
 		"zimam.auto_patch":      {MemoryMax: "64M", RuntimeMaxSec: 60},
 		// v0.9.0 extra domains and panel restore.
@@ -81,8 +81,8 @@ func TestLimitsMatchDesign(t *testing.T) {
 	}
 }
 
-// Only a job with TimeoutStopSec gets the property; the others keep
-// systemd's default.
+// Only a job with TimeoutStopSec or SurviveOOM gets the property; the others
+// keep systemd's default.
 func TestLimitsProperties(t *testing.T) {
 	l, _ := LimitsFor("panel.restore")
 	if got := l.properties(); got[len(got)-1] != "TimeoutStopSec=240" {
@@ -90,9 +90,13 @@ func TestLimitsProperties(t *testing.T) {
 	}
 	l, _ = LimitsFor("site.deploy")
 	for _, p := range l.properties() {
-		if strings.HasPrefix(p, "TimeoutStopSec=") {
+		if strings.HasPrefix(p, "TimeoutStopSec=") || strings.HasPrefix(p, "OOMPolicy=") {
 			t.Errorf("site.deploy has %s", p)
 		}
+	}
+	l, _ = LimitsFor("backup.run")
+	if got := l.properties(); got[len(got)-1] != "OOMPolicy=continue" {
+		t.Errorf("backup.run's properties %q", got)
 	}
 }
 

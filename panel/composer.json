@@ -84,6 +84,11 @@
         },
         "platform": {
             "php": "8.3"
+        },
+        "audit": {
+            "ignore": {
+                "PKSA-fzw3-cjhk-3239": "GHSA-84qc-g7hh-cwgg, openspout 4: a crafted ODS or XLSX file exhausts memory when read. The panel never reads a spreadsheet, and Filament's exports only write them. 4.x gets no fix. Remove this once filament/actions allows openspout 5."
+            }
         }
     },
     "minimum-stability": "stable",

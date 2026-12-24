@@ -40,9 +40,9 @@ func checkDbUser(d sysexec.Deps, p contract.DbUserParams) (sites.State, error) {
 // nothing else. A site's user is two accounts with one password (localhost
 // and 127.0.0.1); every statement covers both.
 //
-// The steps, and what a failure or a cancellation at each leaves. The last
-// step is the one that commits: until it runs, a new account can't be logged
-// into and an existing one keeps its password.
+// The steps, and what a failure or a cancellation at each leaves. Step 5 is
+// the one that commits: until it runs, a new account can't be logged into and
+// an existing one keeps its password.
 //
 //  1. CREATE USER IF NOT EXISTS, locked and without a password. A new account
 //     is unusable and holds no privilege. An account that exists is left as
@@ -65,6 +65,9 @@ func checkDbUser(d sysexec.Deps, p contract.DbUserParams) (sites.State, error) {
 //     one statement, which MySQL applies to both or to neither. This is the
 //     commit: the new password works and the old one stops, only after every
 //     grant is in place. If it fails, nothing of it has happened.
+//  6. The connections the accounts have open are closed, because MySQL checks
+//     a password only when a connection opens. If that fails the new password
+//     is in force, and the error says that old connections may remain.
 //
 // A failed or cancelled run is repeated by running the command again, which
 // converges. The password travels in the statement on the client's stdin; the
@@ -99,6 +102,9 @@ func dbUser(ctx context.Context, j *jobs.Context, p contract.Params) (any, error
 		return nil, dbError(err)
 	}
 	d.Logf("Set the password of site %s's MySQL user and unlocked it", params.Site)
+	if err := mysql.CloseSiteSessions(ctx, d, params.Site, st.Databases...); err != nil {
+		return nil, fmt.Errorf("the new password of site %s's MySQL user is in force, but its open connections could not be closed, so connections made with the old password may remain; run the command again: %w", params.Site, err)
+	}
 	return contract.ServiceUserResult{Site: params.Site}, nil
 }
 

@@ -63,6 +63,9 @@ func Apply(ctx context.Context, d sysexec.Deps, p contract.SSHSettingsParams) (c
 	if err != nil {
 		return "", time.Time{}, err
 	}
+	if err := firewall.CheckNewSSHPorts(d, ports, p.Ports); err != nil {
+		return "", time.Time{}, err
+	}
 	prev := previous{Ports: ports}
 	prev.DropIn, err = os.ReadFile(d.Paths.SSHDropIn())
 	switch {

@@ -2,7 +2,10 @@ package backup
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"slices"
@@ -94,23 +97,415 @@ func TestRunRecordsEachPart(t *testing.T) {
 	}
 }
 
-func TestRunFailsWhenAnyPartFails(t *testing.T) {
-	e, re := runEnv(t, dumpScript(goodDump, 0))
+// failingSites is the helper with sites whose archive stops part way.
+type failingSites struct {
+	*fakeHelper
+	users []string
+}
+
+func (f failingSites) ArchiveTree(ctx context.Context, a helper.Account, w io.Writer, paths ...string) error {
+	if slices.Contains(f.users, a.Name) {
+		io.WriteString(w, "half a tar")
+		return fmt.Errorf("as-user archive-tree as %s: disk error", a.Name)
+	}
+	return f.fakeHelper.ArchiveTree(ctx, a, w, paths...)
+}
+
+// widePlan is nightly with three sites, one database and the panel.
+func widePlan(t *testing.T, e env) {
+	t.Helper()
+	plan := nightlyPlan()
+	plan.Sites, plan.Panel = []contract.SiteName{"shop", "blog", "docs"}, true
+	if err := savePlans(e.d.Paths, []contract.BackupPlanParams{*plan}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func partNames(parts []contract.BackupPartInfo) []string {
+	out := []string{}
+	for _, p := range parts {
+		out = append(out, string(p.Part))
+	}
+	return out
+}
+
+func deletedObjects(e env) []string {
+	var out []string
+	for _, c := range e.rclone.calls {
+		if c[0] == "deletefile" {
+			out = append(out, c[1])
+		}
+	}
+	return out
+}
+
+// A site or database that can't be backed up fails its own part: the run
+// goes on, and the backup keeps the parts that passed under a manifest that
+// lists only those. The run still counts as failed, says which parts are
+// missing, and deletes no older backup.
+func TestAFailedPartLeavesTheOthers(t *testing.T) {
+	dir := "offsite:nightly/20261123T033000Z/"
+	all := []string{"db-s_shop_main", "files-shop", "files-blog", "files-docs", "panel"}
+	good, down := dumpScript(goodDump, 0), rootSQL("")
+	down.Result = sysexec.Result{ExitCode: 1, Stderr: []byte("ERROR 2002 (HY000): Can't connect to local MySQL server through socket")}
+	for _, tc := range []struct {
+		name    string
+		dump    sysexec.Script
+		counts  []sysexec.Script
+		users   []string
+		failed  []string
+		deleted []string
+		want    []string // in the error
+		refused string   // an object the destination takes no upload of
+	}{
+		{"a site in the middle", good, nil, []string{"s_blog"}, []string{"files-blog"}, []string{"files-blog.tar.gz"}, []string{"1 of 5 parts failed: files-blog.", "as s_blog: disk error"}, ""},
+		{"the panel", good, nil, []string{"zimam"}, []string{"panel"}, []string{"panel.tar.gz"}, []string{"1 of 5 parts failed: panel."}, ""},
+		{"a site and the database", dumpScript(shortDump, 0), nil, []string{"s_blog"}, []string{"db-s_shop_main", "files-blog"},
+			[]string{"db-s_shop_main.sql.gz", "files-blog.tar.gz"}, []string{"2 of 5 parts failed: db-s_shop_main, files-blog.", "-- Dump completed", "disk error"}, ""},
+		{"MySQL down", good, []sysexec.Script{down}, nil, []string{"db-s_shop_main"}, nil, []string{"1 of 5 parts failed: db-s_shop_main.", "MySQL isn't running"}, ""},
+		{"a site too large for the destination", good, nil, nil, []string{"files-blog"}, []string{"files-blog.tar.gz"},
+			[]string{"1 of 5 parts failed: files-blog.", "uploading", "quota exceeded"}, "files-blog.tar.gz"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, re := runEnv(t, tc.dump, tc.counts...)
+			widePlan(t, e)
+			e.fake.Add(sysexec.Script{Path: "/usr/sbin/runuser", Args: []string{"-u", "zimam", "--", "/usr/bin/php8.4", e.d.Paths.PanelCurrent() + "/artisan",
+				"zimam:snapshot-db", e.d.Paths.PanelSharedDir() + "/zimam-backup.sqlite"}})
+			e.d.Config.PanelPHP = "8.4"
+			re.Helper = failingSites{re.Helper.(*fakeHelper), tc.users}
+			e.rclone.answer = func(args []string) (sysexec.Result, error) {
+				if args[0] == "rcat" && args[1] == dir+tc.refused {
+					return sysexec.Result{ExitCode: 1}, &sysexec.ExitError{Path: "rclone", Code: 1, Stderr: []byte("quota exceeded")}
+				}
+				return sysexec.Result{}, nil
+			}
+			res, err := RunPlan(context.Background(), e.d, re, "nightly", contract.TriggerTimer)
+			if err == nil {
+				t.Fatal("the run passed")
+			}
+			passed := slices.DeleteFunc(slices.Clone(all), func(p string) bool { return slices.Contains(tc.failed, p) })
+			rec := readRecord(t, e, runID)
+			if rec.Status != contract.BackupFailed || rec.FinishedAt == nil || !slices.Equal(partNames(rec.Parts), passed) {
+				t.Errorf("record %+v, want failed with %q", rec, passed)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(err.Error(), want) || !strings.Contains(rec.Error, want) {
+					t.Errorf("error %q, record's %q; want %q", err, rec.Error, want)
+				}
+			}
+			if ups := rcats(e); len(ups) == 0 || ups[len(ups)-1] != dir+"manifest.json" {
+				t.Fatalf("uploaded %q, want the manifest last", ups)
+			}
+			var m Manifest
+			for i, c := range e.rclone.calls {
+				if c[0] == "rcat" && c[1] == dir+"manifest.json" {
+					if err := contract.DecodeStrict([]byte(e.rclone.stdins[i]), &m); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if !slices.Equal(m.Parts, rec.Parts) {
+				t.Errorf("the manifest lists %q, the record %q", partNames(m.Parts), partNames(rec.Parts))
+			}
+			var deleted []string
+			for _, o := range tc.deleted {
+				deleted = append(deleted, dir+o)
+			}
+			if got := deletedObjects(e); !slices.Equal(got, deleted) {
+				t.Errorf("deleted %q, want only %q", got, deleted)
+			}
+			if got := purged(e); len(got) != 0 {
+				t.Errorf("purged %q", got)
+			}
+			if n := strings.Count(strings.Join(e.rclone.commands(), " "), "lsf"); n != 1 {
+				t.Errorf("listed the destination %d times: a run with a failed part must not prune", n)
+			}
+			if len(res.Parts) != 0 {
+				t.Errorf("result %+v", res)
+			}
+		})
+	}
+}
+
+// A run whose every part failed leaves nothing on the destination, and its
+// record lists no part.
+func TestARunWithoutAGoodPartIsPurged(t *testing.T) {
+	e, re := runEnv(t, dumpScript(shortDump, 0))
 	re.Helper.(*fakeHelper).err = errors.New("as-user archive-tree as s_shop: disk error")
 	_, err := RunPlan(context.Background(), e.d, re, "nightly", contract.TriggerPanel)
-	if err == nil || !strings.Contains(err.Error(), "disk error") {
+	if err == nil || !strings.Contains(err.Error(), "All 2 parts failed: db-s_shop_main, files-shop.") || !strings.Contains(err.Error(), "disk error") {
 		t.Fatalf("err = %v", err)
 	}
-	if slices.Contains(rcats(e), "offsite:nightly/20261123T033000Z/manifest.json") {
-		t.Error("a failed run uploaded its manifest")
+	nothingLeft(t, e)
+	if rec := readRecord(t, e, runID); rec.Trigger != contract.TriggerPanel || rec.Error != err.Error() {
+		t.Errorf("record %+v", rec)
 	}
-	if got := purged(e); !slices.Equal(got, []string{"offsite:nightly/20261123T033000Z"}) {
+}
+
+// nothingLeft checks a run that purged its whole backup.
+func nothingLeft(t *testing.T, e env) {
+	t.Helper()
+	if slices.Contains(rcats(e), "offsite:nightly/20261123T033000Z/manifest.json") {
+		t.Error("the run uploaded a manifest")
+	}
+	const dir = "offsite:nightly/20261123T033000Z"
+	if got := purged(e); !slices.Equal(got, []string{dir}) {
 		t.Errorf("purged %q, want the failed backup's folder", got)
 	}
+	if got := deletions(e); len(got) < 2 || !slices.Equal(got[len(got)-2:], []string{"deletefile " + dir + "/manifest.json", "purge " + dir}) {
+		t.Errorf("rclone %q, want the manifest deleted before the folder", got)
+	}
 	rec := readRecord(t, e, runID)
-	if rec.Status != contract.BackupFailed || rec.Trigger != contract.TriggerPanel || !strings.Contains(rec.Error, "disk error") ||
-		rec.FinishedAt == nil || len(rec.Parts) != 1 {
-		t.Errorf("record %+v, want failed with the passed part", rec)
+	if rec.Status != contract.BackupFailed || rec.FinishedAt == nil || rec.Parts == nil || len(rec.Parts) != 0 {
+		t.Errorf("record %+v, want failed without parts", rec)
+	}
+}
+
+// A failed part whose object can't be deleted ends the run at once, whatever
+// made the part fail: the destination doesn't answer, and nothing says it
+// still holds the parts it took, so they are purged with the rest. A
+// manifest that can't be uploaded does the same.
+func TestADestinationFailurePurgesTheBackup(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		fail func(args []string) bool
+		site error
+		ups  int // uploads tried
+	}{
+		{"an upload and its clean-up", func(a []string) bool {
+			return a[0] != "purge" && strings.HasSuffix(a[1], "files-shop.tar.gz")
+		}, nil, 2},
+		{"on the manifest", func(a []string) bool { return a[0] == "rcat" && strings.HasSuffix(a[1], "manifest.json") }, nil, 6},
+		{"deleting a failed part", func(a []string) bool { return a[0] == "deletefile" && strings.HasSuffix(a[1], ".tar.gz") }, errors.New("disk error"), 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, re := runEnv(t, dumpScript(goodDump, 0))
+			plan := nightlyPlan()
+			plan.Sites = []contract.SiteName{"shop", "blog", "docs", "news"}
+			if err := savePlans(e.d.Paths, []contract.BackupPlanParams{*plan}); err != nil {
+				t.Fatal(err)
+			}
+			re.Helper.(*fakeHelper).err = tc.site
+			e.rclone.answer = func(args []string) (sysexec.Result, error) {
+				if tc.fail(args) {
+					return sysexec.Result{ExitCode: 1}, &sysexec.ExitError{Path: "rclone", Code: 1, Stderr: []byte("connection reset")}
+				}
+				return sysexec.Result{}, nil
+			}
+			_, err := RunPlan(context.Background(), e.d, re, "nightly", contract.TriggerTimer)
+			if err == nil || !strings.Contains(err.Error(), "connection reset") {
+				t.Fatalf("err = %v, want the destination's failure", err)
+			}
+			if got := rcats(e); len(got) != tc.ups {
+				t.Errorf("uploaded %q, want %d uploads", got, tc.ups)
+			}
+			rec := readRecord(t, e, runID)
+			if got := purged(e); !slices.Equal(got, []string{"offsite:nightly/20261123T033000Z"}) || rec.Status != contract.BackupFailed || len(rec.Parts) != 0 {
+				t.Errorf("purged %q, record %+v; want the whole backup gone", got, rec)
+			}
+		})
+	}
+}
+
+// A cancelled run is not a run with a failed part: it stops, and what it
+// uploaded is purged.
+func TestACancelledRunIsPurged(t *testing.T) {
+	e, re := runEnv(t, dumpScript(goodDump, 0))
+	widePlan(t, e)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
+	defer cancel()
+	re.Helper = cancellingHelper{re.Helper.(*fakeHelper), "s_blog", cancel}
+	if _, err := RunPlan(ctx, e.d, re, "nightly", contract.TriggerPanel); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context canceled", err)
+	}
+	if got := rcats(e); slices.Contains(got, "offsite:nightly/20261123T033000Z/files-docs.tar.gz") {
+		t.Errorf("uploaded %q after the cancel", got)
+	}
+	nothingLeft(t, e)
+}
+
+// cancellingHelper cancels the run part way through a user's archive, and
+// fails then, as the real one does.
+type cancellingHelper struct {
+	*fakeHelper
+	user   string
+	cancel func()
+}
+
+func (h cancellingHelper) ArchiveTree(ctx context.Context, a helper.Account, w io.Writer, paths ...string) error {
+	if a.Name == h.user {
+		io.WriteString(w, "half a tar")
+		h.cancel()
+		return stall(ctx)
+	}
+	return h.fakeHelper.ArchiveTree(ctx, a, w, paths...)
+}
+
+// stall is a program that hangs: it ends when its context does.
+func stall(ctx context.Context) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// stalledStat is the helper when it hangs on a user's home.
+type stalledStat struct {
+	*fakeHelper
+	user string
+}
+
+func (h stalledStat) Stat(ctx context.Context, a helper.Account, name string) (helper.FileInfo, error) {
+	if a.Name == h.user {
+		return helper.FileInfo{}, stall(ctx)
+	}
+	return h.fakeHelper.Stat(ctx, a, name)
+}
+
+func shortReserve(t *testing.T, d time.Duration) {
+	old := endReserve
+	endReserve = d
+	t.Cleanup(func() { endReserve = old })
+}
+
+// A part that hangs, at any step of it, uses up its own time only: it fails,
+// what it uploaded is deleted, and the parts after it and the manifest still
+// have time.
+func TestAStalledPartTimesOutAlone(t *testing.T) {
+	shortReserve(t, 300*time.Millisecond)
+	dir := "offsite:nightly/20261123T033000Z/"
+	const db, shop, blog = "db-s_shop_main", "files-shop", "files-blog"
+	stallProgram := func(path string) func(*env, *RunEnv) {
+		return func(e *env, _ *RunEnv) {
+			run := e.d.Run
+			e.d.Run = runnerFunc(func(ctx context.Context, c sysexec.Cmd) (sysexec.Result, error) {
+				if c.Path != path {
+					return run.Run(ctx, c)
+				}
+				if c.Stdout != nil {
+					io.WriteString(c.Stdout, "-- MySQL dump")
+				}
+				return sysexec.Result{}, stall(ctx)
+			})
+		}
+	}
+	for _, tc := range []struct {
+		name    string
+		stall   func(*env, *RunEnv)
+		failed  string
+		passed  []string
+		deleted []string
+	}{
+		{"the check before a dump", stallProgram("/usr/bin/mysql"), db, []string{shop, blog}, nil},
+		{"a dump", stallProgram(mysqldumpPath), db, []string{shop, blog}, []string{dir + db + ".sql.gz"}},
+		{"an upload", func(*env, *RunEnv) {
+			run := rcloneRun
+			rcloneRun = func(ctx context.Context, d sysexec.Deps, stdin io.Reader, args ...string) (sysexec.Result, error) {
+				if args[0] == "rcat" && args[1] == dir+db+".sql.gz" {
+					return sysexec.Result{}, stall(ctx)
+				}
+				return run(ctx, d, stdin, args...)
+			}
+		}, db, []string{shop, blog}, []string{dir + db + ".sql.gz"}},
+		{"the look at a site", func(_ *env, re *RunEnv) { re.Helper = stalledStat{re.Helper.(*fakeHelper), "s_shop"} }, shop, []string{db, blog}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, re := runEnv(t, dumpScript(goodDump, 0))
+			plan := nightlyPlan()
+			plan.Sites = []contract.SiteName{"shop", "blog"}
+			if err := savePlans(e.d.Paths, []contract.BackupPlanParams{*plan}); err != nil {
+				t.Fatal(err)
+			}
+			tc.stall(&e, &re)
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			_, err := RunPlan(ctx, e.d, re, "nightly", contract.TriggerTimer)
+			if err == nil || !strings.HasPrefix(err.Error(), "1 of 3 parts failed: "+tc.failed+".") || !strings.Contains(err.Error(), tc.failed+": it took longer than the ") {
+				t.Errorf("err = %v, want %s out of time", err, tc.failed)
+			}
+			if ctx.Err() != nil {
+				t.Error("the stalled part used up the run's time")
+			}
+			if rec := readRecord(t, e, runID); rec.Status != contract.BackupFailed || !slices.Equal(partNames(rec.Parts), tc.passed) {
+				t.Errorf("record %+v, want failed with %q", rec, tc.passed)
+			}
+			if !slices.Contains(rcats(e), dir+"manifest.json") || len(purged(e)) != 0 || !slices.Equal(deletedObjects(e), tc.deleted) {
+				t.Errorf("uploaded %q, purged %q, deleted %q; want the manifest, nothing and %q", rcats(e), purged(e), deletedObjects(e), tc.deleted)
+			}
+		})
+	}
+}
+
+// A run whose own time ends is purged, like a cancelled one.
+func TestARunOutOfTimeIsPurged(t *testing.T) {
+	shortReserve(t, 100*time.Millisecond)
+	e, re := runEnv(t, dumpScript(goodDump, 0))
+	run := rcloneRun
+	rcloneRun = func(ctx context.Context, d sysexec.Deps, stdin io.Reader, args ...string) (sysexec.Result, error) {
+		if args[0] == "rcat" && strings.HasSuffix(args[1], manifestName) {
+			return sysexec.Result{}, stall(ctx)
+		}
+		return run(ctx, d, stdin, args...)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
+	defer cancel()
+	if _, err := RunPlan(ctx, e.d, re, "nightly", contract.TriggerTimer); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("err = %v, want the deadline", err)
+	}
+	nothingLeft(t, e)
+}
+
+// Every part is sure of half an equal share of the time, and may use what
+// the parts before it left.
+func TestPartLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		left, total  time.Duration
+		after, parts int
+		want         time.Duration
+	}{
+		{"the first of four", 6 * time.Hour, 6 * time.Hour, 3, 4, 3*time.Hour + 45*time.Minute},
+		{"the second, after one that used all its time", 2*time.Hour + 15*time.Minute, 6 * time.Hour, 2, 4, 45 * time.Minute},
+		{"the second, after one that was quick", 6 * time.Hour, 6 * time.Hour, 2, 4, 4*time.Hour + 30*time.Minute},
+		{"the last, after three that used all their time", 45 * time.Minute, 6 * time.Hour, 0, 4, 45 * time.Minute},
+		{"the first of 151", 6 * time.Hour, 6 * time.Hour, 150, 151, 6*time.Hour - 150*6*time.Hour/302},
+		{"no time left", 10 * time.Minute, 6 * time.Hour, 1, 4, 0},
+	} {
+		if got := partLimit(tc.left, tc.total, tc.after, tc.parts); got != tc.want {
+			t.Errorf("%s: %s, want %s", tc.name, got, tc.want)
+		}
+	}
+}
+
+// The error names every failed part first, then says why. With many of them it
+// gives the first reasons only.
+func TestPartsErrorNamesEveryPart(t *testing.T) {
+	down := conflict("MySQL isn't running. Start it and try again.")
+	disk := errors.New("files-shop: disk error")
+	for _, tc := range []struct {
+		failed []partFailure
+		passed int
+		want   string
+	}{
+		{[]partFailure{{"files-shop", disk}}, 0, "files-shop: disk error"},
+		{[]partFailure{{"db-s_a", down}}, 2, "1 of 3 parts failed: db-s_a. The rest was backed up. Reason: MySQL isn't running. Start it and try again."},
+		{[]partFailure{{"db-s_a", down}, {"db-s_b", down}}, 0, "All 2 parts failed: db-s_a, db-s_b. Reason: MySQL isn't running. Start it and try again."},
+		{[]partFailure{{"db-s_a", conflict("the database s_a has 1 event(s)")}, {"files-shop", disk}}, 1,
+			"2 of 3 parts failed: db-s_a, files-shop. The rest was backed up. Reasons: the database s_a has 1 event(s); files-shop: disk error."},
+	} {
+		if got := partsError(tc.failed, tc.passed).Error(); got != tc.want {
+			t.Errorf("error %q, want %q", got, tc.want)
+		}
+	}
+	var failed []partFailure
+	for i := range 150 {
+		p := contract.BackupPart(fmt.Sprintf("files-site%d", i))
+		failed = append(failed, partFailure{p, fmt.Errorf("%s: %s", p, strings.Repeat("x", 500))})
+	}
+	got := partsError(failed, 3).Error()
+	if !strings.HasPrefix(got, "150 of 153 parts failed: files-site0, files-site1, ") || !strings.Contains(got, ", files-site149. The rest was backed up.") {
+		t.Errorf("error %.200q", got)
+	}
+	if len(got) > 8<<10 || !strings.HasSuffix(got, "; the run's log has the others.") {
+		t.Errorf("%d bytes, ending %q", len(got), got[len(got)-100:])
 	}
 }
 
@@ -161,39 +556,41 @@ func TestRunRefusesExistingBackupID(t *testing.T) {
 }
 
 // mysqldump never finishes a database with an event that has ;; in its
-// code, name or comment, so the run asks every database before it uploads
-// anything, and a hit in the last one fails it at once.
-func TestRunRefusesAnEventMysqldumpCantDump(t *testing.T) {
-	e, re := runEnv(t, dumpScript(goodDump, 0), rootSQL("0"), rootSQL("1"))
+// code, name or comment, so that database is never dumped, and the others
+// are.
+func TestRunSkipsADatabaseMysqldumpCantDump(t *testing.T) {
+	e, re := runEnv(t, dumpScript(goodDump, 0), rootSQL("1"), rootSQL("0"))
 	plan := nightlyPlan()
-	plan.Databases = append(plan.Databases, "s_shop_logs")
+	plan.Databases = []contract.DatabaseName{"s_shop_logs", "s_shop_main"}
 	if err := savePlans(e.d.Paths, []contract.BackupPlanParams{*plan}); err != nil {
 		t.Fatal(err)
 	}
 	_, err := RunPlan(context.Background(), e.d, re, "nightly", contract.TriggerTimer)
-	var ae *contract.AgentError
-	if !errors.As(err, &ae) || ae.Code != contract.ErrConflict {
-		t.Fatalf("err = %v, want conflict", err)
-	}
 	rec := readRecord(t, e, runID)
 	for _, want := range []string{"s_shop_logs", "code, name or comment", ";;", "change or drop"} {
-		if !strings.Contains(ae.Message, want) || !strings.Contains(rec.Error, want) {
-			t.Errorf("error %q, record %q; want %q", ae.Message, rec.Error, want)
+		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(rec.Error, want) {
+			t.Errorf("error %v, record %q; want %q", err, rec.Error, want)
 		}
 	}
-	if rec.Status != contract.BackupFailed || len(rec.Parts) != 0 {
+	if rec.Status != contract.BackupFailed || !slices.Equal(partNames(rec.Parts), []string{"db-s_shop_main", "files-shop"}) {
 		t.Errorf("record %+v", rec)
 	}
-	if n := len(dumps(e)); n != 0 || len(rcats(e)) != 0 || len(purged(e)) != 0 {
-		t.Errorf("%d dumps, uploaded %q, purged %q; want nothing", n, rcats(e), purged(e))
+	if got := dumps(e); len(got) != 1 || !slices.Contains(got[0].Args, "s_shop_main") {
+		t.Errorf("dumps %+v, want s_shop_main's only", got)
 	}
 }
 
-// MySQL that isn't running fails the run before any upload.
+// A plan with nothing but a database keeps the refusal's code and words when
+// MySQL isn't running, and uploads nothing.
 func TestRunWithMySQLDownIsConflict(t *testing.T) {
 	down := rootSQL("")
 	down.Result = sysexec.Result{ExitCode: 1, Stderr: []byte("ERROR 2002 (HY000): Can't connect to local MySQL server through socket")}
 	e, re := runEnv(t, dumpScript(goodDump, 0), down)
+	plan := nightlyPlan()
+	plan.Sites = nil
+	if err := savePlans(e.d.Paths, []contract.BackupPlanParams{*plan}); err != nil {
+		t.Fatal(err)
+	}
 	_, err := RunPlan(context.Background(), e.d, re, "nightly", contract.TriggerTimer)
 	var ae *contract.AgentError
 	if !errors.As(err, &ae) || ae.Code != contract.ErrConflict || !strings.Contains(ae.Message, "MySQL isn't running") {
@@ -235,15 +632,15 @@ func dumps(e env) []sysexec.Call {
 func TestRunMarksStaleRunningRecordFailed(t *testing.T) {
 	e, re := runEnv(t, dumpScript(goodDump, 0))
 	stale := contract.BackupRunRecord{Plan: "nightly", Backup: "20261122T033000Z", Trigger: contract.TriggerTimer,
-		Status: contract.BackupRunning, Parts: []contract.BackupPartInfo{}, StartedAt: time.Date(2026, 11, 22, 3, 30, 0, 0, time.UTC)}
+		Status: contract.BackupRunning, Parts: []contract.BackupPartInfo{partInfo("db-s_shop_main", nil)}, StartedAt: time.Date(2026, 11, 22, 3, 30, 0, 0, time.UTC)}
 	if err := saveRecord(e.d.Paths, stale); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := RunPlan(context.Background(), e.d, re, "nightly", contract.TriggerTimer); err != nil {
 		t.Fatal(err)
 	}
-	if r := readRecord(t, e, "20261122T033000Z"); r.Status != contract.BackupFailed || r.Error == "" {
-		t.Errorf("stale record %+v", r)
+	if r := readRecord(t, e, "20261122T033000Z"); r.Status != contract.BackupFailed || r.Error == "" || len(r.Parts) != 0 {
+		t.Errorf("stale record %+v, want failed without parts: it never got its manifest", r)
 	}
 }
 
@@ -275,5 +672,65 @@ func TestRunsListsRecordsSince(t *testing.T) {
 	}
 	if got, err := Runs(e.d.Paths, "gone", ""); err != nil || got.Runs == nil || len(got.Runs) != 0 {
 		t.Errorf("a plan without records: %+v, %v; want an empty list", got, err)
+	}
+}
+
+// maxReply is the longest answer the panel's client reads.
+const maxReply = 1 << 20
+
+// bigParts are the parts of the largest plan: 50 sites and 100 databases.
+func bigParts() []contract.BackupPartInfo {
+	parts := make([]contract.BackupPartInfo, 150)
+	for i := range parts {
+		parts[i] = partInfo(contract.BackupPart(fmt.Sprintf("db-s_%s_%03d", strings.Repeat("x", 40), i)), []byte{byte(i)})
+	}
+	return parts
+}
+
+// The panel's client refuses an answer over 1 MiB, so a server with more
+// records than fit answers the oldest ones, whole, and the panel asks again
+// from the last id. Runs of two plans that started in the same second stay
+// in one answer: a second question from their id would skip the rest.
+func TestRunsAnswersInPagesUnderTheClientsLimit(t *testing.T) {
+	e := newEnv(t)
+	start := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
+	want := map[string]bool{}
+	for i := range 60 {
+		id := contract.BackupID(start.Add(time.Duration(i) * time.Hour).Format(idLayout))
+		for _, plan := range []contract.PlanID{"nightly", "weekly"} {
+			want[string(plan)+"/"+string(id)] = true
+			if err := saveRecord(e.d.Paths, contract.BackupRunRecord{Plan: plan, Backup: id, Trigger: contract.TriggerTimer, Status: contract.BackupSucceeded, Parts: bigParts()}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	since, pages := contract.BackupID(""), 0
+	for {
+		res, err := Runs(e.d.Paths, "", since)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := json.Marshal(res)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(b) > maxReply-64<<10 {
+			t.Fatalf("an answer of %d bytes", len(b))
+		}
+		if len(res.Runs) == 0 {
+			break
+		}
+		pages++
+		for _, r := range res.Runs {
+			key := string(r.Plan) + "/" + string(r.Backup)
+			if !want[key] {
+				t.Errorf("%s came twice", key)
+			}
+			delete(want, key)
+			since = r.Backup
+		}
+	}
+	if len(want) != 0 || pages < 2 {
+		t.Errorf("%d records never came, in %d pages", len(want), pages)
 	}
 }

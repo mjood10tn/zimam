@@ -48,6 +48,9 @@ return [
             'journal_mode' => 'wal',
             'synchronous' => 'normal',
             'transaction_mode' => 'IMMEDIATE',
+            // An error message goes to logs and job outputs, and some of the
+            // values a query carries are password hashes: it shows none.
+            'mask_bindings_in_exception_messages' => true,
         ],
 
         'mysql' => [

@@ -3,6 +3,7 @@ package sites
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -166,6 +167,48 @@ func TestSwitchStep2FailureRestoresVhostAndRemovesNewPool(t *testing.T) {
 	}
 }
 
+// A switch that is cancelled or runs out of time is undone all the same: Nginx
+// is back on the old vhost, and the new pool is gone.
+func TestSwitchIsUndoneWhenItsJobEnds(t *testing.T) {
+	for name, at := range map[string]string{"while the new pool starts": fpmEnable85, "at Nginx's reload": nginxReload} {
+		t.Run(name, func(t *testing.T) {
+			e := switchEnv(t)
+			vhost, state := e.read(e.p.NginxSiteAvailable("shop")), e.read(e.p.SiteState("shop"))
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			e.onRun[at] = cancel
+			e.d.Run = ctxRunner{Runner: e.d.Run}
+			n := len(e.run.Calls())
+			if _, err := Switch(ctx, e.d, to85); !errors.Is(err, context.Canceled) {
+				t.Fatalf("Switch = %v, want it cancelled", err)
+			}
+			got := e.callsSince(n)
+			if !bytes.Equal(e.read(e.p.NginxSiteAvailable("shop")), vhost) || !bytes.Equal(e.read(e.p.SiteState("shop")), state) {
+				t.Error("the old vhost or state file isn't back")
+			}
+			if exists(e.p.PHPPool("8.5", "shop")) || got[len(got)-1] != fpmDisable85 {
+				t.Errorf("the new pool is left running: ran %q", got)
+			}
+			if reloads := slices.DeleteFunc(slices.Clone(got), func(c string) bool { return c != nginxReload }); at == nginxReload && len(reloads) != 2 {
+				t.Errorf("Nginx wasn't reloaded with the old vhost: ran %q", got)
+			}
+		})
+	}
+}
+
+// While Nginx may still run on the new vhost, its pool stays.
+func TestSwitchKeepsThePoolWhenTheOldVhostIsNotLoaded(t *testing.T) {
+	e := switchEnv(t)
+	e.failOnce[nginxReload] = "Job for nginx.service failed"
+	e.onRun[nginxReload] = func() { e.failOnce[nginxReload] = "Job for nginx.service failed again" }
+	if _, err := e.switchTo(to85); err == nil || !strings.Contains(err.Error(), "restoring the old vhost") {
+		t.Fatalf("Switch = %v, want both failures", err)
+	}
+	if !exists(e.p.PHPPool("8.5", "shop")) || !exists(e.p.PHPPool("8.4", "shop")) {
+		t.Error("a pool is gone")
+	}
+}
+
 // The old version's FPM is stopped and disabled when the site's pool was its
 // last, without php-fpm -t, which refuses a config with no pool. While
 // another pool is left, it is tested and reloaded instead.
@@ -192,7 +235,7 @@ func TestSwitchStopsOldFPMWhenLastPool(t *testing.T) {
 }
 
 // A switch whose step 3 failed is finished by the same switch again: steps 1
-// and 2 find their work done, and the old pool goes.
+// and 2 load the same files again, and the old pool goes.
 func TestSwitchRetryFinishes(t *testing.T) {
 	e := switchEnv(t)
 	e.failOnce[fpmDisable84] = "Failed to stop php8.4-fpm.service"
@@ -207,12 +250,41 @@ func TestSwitchRetryFinishes(t *testing.T) {
 	if _, err := e.switchTo(to85); err != nil {
 		t.Fatalf("the retry: %v", err)
 	}
-	want := []string{fpmActive85, fpmDisable84}
+	want := []string{fpmTest85, fpmTest85, fpmActive85, "/usr/bin/systemctl reload php8.5-fpm", nginxTest, nginxReload, fpmDisable84}
 	if got := e.callsSince(n); !slices.Equal(got, want) {
 		t.Errorf("the retry ran\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	if st, _ := Load(e.p, "shop"); st.PHPVersion != "8.5" {
 		t.Errorf("state says PHP %s, want 8.5", st.PHPVersion)
+	}
+}
+
+// While a switch whose step 3 failed is finished, the site already runs on the
+// new version and its old pool may be gone. A failure then leaves it there.
+func TestSwitchRetryFailureKeepsTheSiteRunning(t *testing.T) {
+	for _, fails := range []string{fpmTest85, "/usr/bin/systemctl reload php8.5-fpm", nginxTest, nginxReload} {
+		t.Run(fails, func(t *testing.T) {
+			e := switchEnv(t)
+			e.failOnce[fpmDisable84] = "Failed to stop php8.4-fpm.service"
+			if _, err := e.switchTo(to85); err == nil {
+				t.Fatal("Switch passed with the old FPM failing to stop")
+			}
+			vhost := e.read(e.p.NginxSiteAvailable("shop"))
+			e.fpmActive("8.5", true)
+			e.failOnce[fails] = "failed"
+			if _, err := e.switchTo(to85); err == nil {
+				t.Fatalf("the retry passed with %s failing", fails)
+			}
+			if !exists(e.p.PHPPool("8.5", "shop")) || !bytes.Equal(e.read(e.p.NginxSiteAvailable("shop")), vhost) {
+				t.Error("the site lost the pool or the vhost it runs on")
+			}
+			if _, err := e.switchTo(to85); err != nil {
+				t.Fatalf("the next retry: %v", err)
+			}
+			if st, _ := Load(e.p, "shop"); st.PHPVersion != "8.5" {
+				t.Errorf("state says PHP %s, want 8.5", st.PHPVersion)
+			}
+		})
 	}
 }
 
@@ -261,5 +333,23 @@ func TestSwitchChecks(t *testing.T) {
 	ae := wantCode(t, CheckSwitch(e.d, contract.SitePHPParams{Name: "shop", PHPVersion: "8.2"}), contract.ErrValidationFailed)
 	if ae.Fields["php_version"] == "" {
 		t.Errorf("fields = %v, want php_version", ae.Fields)
+	}
+}
+
+// A switch whose job runs out of time at Nginx's reload is undone within the
+// job's time.
+func TestSwitchRunsOutOfTime(t *testing.T) {
+	e := switchEnv(t)
+	vhost, state := e.read(e.p.NginxSiteAvailable("shop")), e.read(e.p.SiteState("shop"))
+	n := len(e.run.Calls())
+	ctx, check := e.runsOutAt(nginxReload)
+	_, err := Switch(ctx, e.d, to85)
+	check(err)
+	got := e.callsSince(n)
+	if !bytes.Equal(e.read(e.p.NginxSiteAvailable("shop")), vhost) || !bytes.Equal(e.read(e.p.SiteState("shop")), state) {
+		t.Error("the old vhost or state file isn't back")
+	}
+	if exists(e.p.PHPPool("8.5", "shop")) || got[len(got)-1] != fpmDisable85 {
+		t.Errorf("the new pool is left running: ran %q", got)
 	}
 }

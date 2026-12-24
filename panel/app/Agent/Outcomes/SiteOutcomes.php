@@ -78,8 +78,9 @@ final class SiteOutcomes
                 'last_error' => $status->status === AgentJob::CANCELLED ? __('zimam.sites.switch.cancelled') : $status->message,
             ]);
         });
-        // The settings are stored once the agent has applied them (§9.6); a
-        // failed apply rolled every file back, so the stored ones still hold.
+        // The settings are stored only once the agent has applied them
+        // (§9.6). A refused test puts the old files back; after a failed
+        // reload the new ones stay, and the next save loads its own.
         $outcomes->register('site.security', function (AgentJob $job, AgentJobStatus $status): void {
             $site = $job->related;
             if (! $site instanceof Site) {

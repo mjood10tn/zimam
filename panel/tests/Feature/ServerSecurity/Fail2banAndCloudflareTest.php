@@ -78,6 +78,46 @@ final class Fail2banAndCloudflareTest extends DeploymentsTestCase
         $this->assertSame([['jail' => 'sshd', 'address' => '192.0.2.44']], $this->submitted('fail2ban.unban'));
     }
 
+    public function testUnbanAnAddressTheListLeavesOut(): void
+    {
+        for ($i = 0; $i < 502; $i++) {
+            $this->agent->fail2banBan('sshd', '198.51.'.intdiv($i, 256).'.'.($i % 256));
+        }
+        $this->agent->fail2banBan('zimam-panel', '2001:db8::7');
+
+        Livewire::test(Fail2banForm::class)
+            ->assertSee(__('zimam.server_security.fail2ban.banned.newest', ['jail' => 'SSH', 'total' => 502, 'shown' => 500]))
+            ->assertSee('198.51.1.245')
+            ->assertDontSee('198.51.0.1 ')
+            // A jail whose bans are all there needs no note.
+            ->assertDontSee(__('zimam.server_security.fail2ban.banned.newest', ['jail' => 'Panel sign-in', 'total' => 1, 'shown' => 1]))
+            ->callAction('unbanAddress', ['jail' => 'sshd', 'address' => ' 198.51.0.1 '])
+            ->assertHasNoActionErrors()
+            ->assertNotified(__('zimam.server_security.fail2ban.unban.submitted', ['address' => '198.51.0.1']));
+
+        // Written as fail2ban writes it.
+        Livewire::test(Fail2banForm::class)
+            ->callAction('unbanAddress', ['jail' => 'zimam-panel', 'address' => '2001:DB8:0::7'])
+            ->assertHasNoActionErrors();
+
+        $this->assertSame([
+            ['jail' => 'sshd', 'address' => '198.51.0.1'],
+            ['jail' => 'zimam-panel', 'address' => '2001:db8::7'],
+        ], $this->submitted('fail2ban.unban'));
+    }
+
+    public function testUnbanAddressRefusesAnythingElse(): void
+    {
+        $this->agent->fail2banBan('sshd', '192.0.2.44');
+
+        foreach ([['sshd', '192.0.2.0/24'], ['sshd', 'example.com'], ['sshd', ''], ['zimam-site-auth', '192.0.2.44'], ['recidive', '192.0.2.44']] as [$jail, $address]) {
+            Livewire::test(Fail2banForm::class)
+                ->callAction('unbanAddress', ['jail' => $jail, 'address' => $address])
+                ->assertHasActionErrors();
+        }
+        $this->assertSame([], $this->submitted('fail2ban.unban'));
+    }
+
     public function testCloudflareModeSubmits(): void
     {
         Livewire::test(CloudflareForm::class)

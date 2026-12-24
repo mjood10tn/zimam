@@ -22,6 +22,7 @@ import (
 	guarded "github.com/mjood10tn/zimam/agent/internal/changes"
 	"github.com/mjood10tn/zimam/agent/internal/cloudflare"
 	"github.com/mjood10tn/zimam/agent/internal/configtx"
+	"github.com/mjood10tn/zimam/agent/internal/nginx"
 	"github.com/mjood10tn/zimam/agent/internal/node"
 	"github.com/mjood10tn/zimam/agent/internal/php"
 	"github.com/mjood10tn/zimam/agent/internal/sites"
@@ -40,8 +41,8 @@ var runBudget = 18 * time.Minute
 // step ends rotationReserve before the run's budget, so the steps after it
 // still have time.
 type stepLimits struct {
-	reconcile, updates, caps, retention, keyring, fpmReload, cloudflare, releases time.Duration
-	rotationReserve                                                               time.Duration
+	reconcile, updates, caps, retention, keyring, fpmReload, cloudflare, fail2ban, releases time.Duration
+	rotationReserve                                                                         time.Duration
 }
 
 var limits = stepLimits{
@@ -52,6 +53,7 @@ var limits = stepLimits{
 	keyring:         3 * time.Minute,
 	fpmReload:       3 * time.Minute,
 	cloudflare:      2 * time.Minute,
+	fail2ban:        3 * time.Minute,
 	releases:        3 * time.Minute,
 	rotationReserve: 5 * time.Minute,
 }
@@ -101,8 +103,10 @@ type Releases func(ctx context.Context) error
 // Run is one maintenance run, which never overlaps another. Its steps don't
 // depend on each other: each runs even when one before it failed, and Run
 // returns every failure. A failed keyring refresh is only logged, since the
-// installed keyring keeps working. A run that changed something writes one
-// audit entry, as cli:root.
+// installed keyring keeps working. So is what fails in a site's home: an
+// upgrade's health check takes Run's result as the release's, and a site's
+// user mustn't decide it. A run that changed something writes one audit
+// entry, as cli:root.
 func Run(ctx context.Context, d sysexec.Deps, j Jobs, homes Homes, w interface{ Write(audit.Entry) error }, releases Releases) error {
 	start := d.Now()
 	// The budget starts here, so a wait for the lock counts against it: the
@@ -127,6 +131,12 @@ func Run(ctx context.Context, d sysexec.Deps, j Jobs, homes Homes, w interface{ 
 	for _, path := range c.RestoredConfigs {
 		d.Logf("Restored %s, left untested by a change whose process died", path)
 	}
+	// A new site's vhost that went leaves the link that enabled it.
+	links, err := nginx.RemoveDeadLinks(runCtx, d)
+	if err != nil {
+		errs = append(errs, fmt.Errorf("removing links to vhosts that are gone: %w", err))
+	}
+	c.RestoredConfigs = append(c.RestoredConfigs, links...)
 	// Next, so a change nobody confirmed doesn't outlive its deadline by more
 	// than one run.
 	c.RevertedChanges, err = guarded.RevertOverdue(runCtx, d)
@@ -196,6 +206,14 @@ func Run(ctx context.Context, d sysexec.Deps, j Jobs, homes Homes, w interface{ 
 	if err != nil {
 		errs = append(errs, fmt.Errorf("refreshing Cloudflare's ranges: %w", err))
 	}
+	// After the refresh, so new ranges reach the jails in the same run. An
+	// upgrade's repair or a change of the mode that couldn't renew them is made
+	// up for here too. A failure is only logged.
+	sctx, cancel = step(runCtx, limits.fail2ban)
+	if err := cloudflare.RenewJails(sctx, d); err != nil {
+		d.Logf("%v", err)
+	}
+	cancel()
 	// Best effort: a site made before this agent kept the jail's logs in step,
 	// or whose add failed, is picked up here. A failure is only logged.
 	sites.SyncFail2banLogs(runCtx, d, "")

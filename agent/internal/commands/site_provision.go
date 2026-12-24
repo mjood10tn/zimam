@@ -21,8 +21,9 @@ func init() {
 
 // siteProvision checks again, since another site may have taken the domain
 // since the job was accepted, then provisions the site (§9.2). Last it has
-// fail2ban watch the site's error log, which exists once Nginx has loaded the
-// vhost. The site is made either way, so a failure is only in the job log.
+// fail2ban watch the site's auth-failures.log, which exists once Nginx has
+// loaded the vhost. The site is made either way, so a failure is only in the
+// job log.
 func siteProvision(ctx context.Context, j *jobs.Context, p contract.Params) (any, error) {
 	params := *p.(*contract.SiteProvisionParams)
 	d := j.Deps()

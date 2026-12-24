@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -118,8 +119,13 @@ func startServer(t testing.TB, opts ...func(*Server)) *testServer {
 	go func() { done <- s.Serve(ctx) }()
 	t.Cleanup(func() {
 		cancel()
-		if err := <-done; err != nil {
-			t.Errorf("Serve returned %v", err)
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Errorf("Serve returned %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Error("Serve goes on after its stop")
 		}
 	})
 	return &testServer{sock: sock, paths: p, stop: cancel}
@@ -344,9 +350,40 @@ func TestValidationErrorShape(t *testing.T) {
 	}
 }
 
+// The handler never returns. That holds up neither the reply nor, longer than
+// handlerWait, the stop.
 func TestDirectCommandTimeout(t *testing.T) {
+	wait := handlerWait
+	handlerWait = 50 * time.Millisecond
+	t.Cleanup(func() { handlerWait = wait }) // after the server's own
 	srv := startServer(t, func(s *Server) { s.DirectTimeout = 100 * time.Millisecond })
 	expectError(t, srv, request("test.block", `{"name":"shop"}`), contract.ErrInternal)
+}
+
+// A handler whose reply went out when the stop came still ends its program:
+// Serve returns after it.
+func TestStopWaitsForHandlers(t *testing.T) {
+	var ended atomic.Bool
+	t.Run("serve", func(t *testing.T) {
+		started := make(chan struct{})
+		srv := startServer(t, func(s *Server) {
+			s.Handlers["test.read"] = func(ctx context.Context, _ contract.Params) (any, error) {
+				close(started)
+				<-ctx.Done()
+				time.Sleep(50 * time.Millisecond)
+				ended.Store(true)
+				return nil, ctx.Err()
+			}
+		})
+		go func() {
+			<-started
+			srv.stop()
+		}()
+		expectError(t, srv, request("test.read", `{"name":"shop"}`), contract.ErrInternal)
+	}) // its cleanup waits for Serve
+	if !ended.Load() {
+		t.Error("Serve returned while a handler was still ending")
+	}
 }
 
 // A job.status that the agent's stop interrupts gets no reply, so the panel

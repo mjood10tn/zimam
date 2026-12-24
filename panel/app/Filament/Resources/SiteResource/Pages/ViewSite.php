@@ -22,7 +22,7 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Support\Exceptions\Halt;
 
-/** A site's page: Overview, Jobs, Security, Deployments and Logs tabs; Issue certificate for an active site (§10); Switch PHP version for an active PHP site (§9.5); Retry for a failed site (§9.2); Delete for an active or failed one (§9.8). */
+/** A site's page: Overview, Jobs, Security, Deployments and Logs tabs; Issue certificate for an active site (§10); Switch PHP version for an active PHP site (§9.5); Retry for a site that failed to set up (§9.2); Delete for an active or failed one (§9.8). */
 class ViewSite extends ViewRecord
 {
     protected static string $resource = SiteResource::class;
@@ -65,7 +65,7 @@ class ViewSite extends ViewRecord
             AgentHealth::guard(
                 Action::make('retry')
                     ->label(__('zimam.sites.retry.label'))
-                    ->visible(fn (Site $record): bool => $record->status === Site::FAILED)
+                    ->visible(fn (Site $record): bool => $record->status === Site::FAILED && ! $record->deleteFailed())
                     ->action(fn (Site $record) => $this->retry($record)),
             ),
             AgentHealth::guard(

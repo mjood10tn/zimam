@@ -8,4 +8,6 @@ before = common.conf
 [Definition]
 _daemon = zimam-panel-auth
 failregex = ^%(__prefix_line)sauth failure from <ADDR> kind=(?:password|totp|setup)$
-journalmatch = SYSLOG_IDENTIFIER=zimam-panel-auth
+# Any process on the server can log under the panel's name. The journal
+# itself records the user it ran as, so only the panel's own lines count.
+journalmatch = SYSLOG_IDENTIFIER=zimam-panel-auth _UID={{.UID}}

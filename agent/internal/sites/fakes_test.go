@@ -293,7 +293,7 @@ func newEnv(t *testing.T) *env {
 	for _, dir := range []string{
 		e.p.LocksDir(), filepath.Dir(e.p.SiteHome("shop")), e.p.SitesLogDir(), e.p.NginxZimamDir(),
 		filepath.Dir(e.p.NginxSiteAvailable("shop")), filepath.Dir(e.p.NginxSiteEnabled("shop")), e.p.LogrotateDir(),
-		e.p.PHPPoolDir("8.4"), e.p.PHPPoolDir("8.5"), filepath.Dir(e.p.PHPFPMBinary("8.4")),
+		filepath.Dir(e.p.NginxAuthLogConf()), e.p.PHPPoolDir("8.4"), e.p.PHPPoolDir("8.5"), filepath.Dir(e.p.PHPFPMBinary("8.4")),
 	} {
 		mkdir(t, dir)
 	}
@@ -310,9 +310,11 @@ func newEnv(t *testing.T) *env {
 		{Path: "/usr/sbin/usermod", Args: []string{"-aG", "s_shop", "www-data"}},
 		{Path: "/usr/sbin/nginx", Args: []string{"-t"}},
 		{Path: "/usr/bin/systemctl", Args: []string{"reload-or-restart", "nginx"}},
-		{Path: "/usr/sbin/logrotate", Args: []string{"-d", "--state", e.p.LogrotateState(), e.p.LogrotateConf()}},
+		{Path: "/usr/sbin/logrotate", Args: []string{"-d", "--state", e.p.LogrotateState(), e.p.SiteLogrotateConf("shop") + ".zimam-tmp"}},
 		{Path: "/usr/bin/pkill", Args: []string{"-KILL", "-u", "s_shop"}, Result: sysexec.Result{ExitCode: 1}}, // nothing to kill
-		{Path: "/usr/bin/pgrep", Args: []string{"-u", "s_shop"}, Result: sysexec.Result{ExitCode: 1}},          // nothing left
+		{Path: "/usr/bin/pkill", Args: []string{"-KILL", "-U", "s_shop"}, Result: sysexec.Result{ExitCode: 1}},
+		{Path: "/usr/bin/pgrep", Args: []string{"-u", "s_shop"}, Result: sysexec.Result{ExitCode: 1}}, // nothing left
+		{Path: "/usr/bin/pgrep", Args: []string{"-U", "s_shop"}, Result: sysexec.Result{ExitCode: 1}},
 		{Path: "/usr/sbin/userdel", Args: []string{"s_shop"}},
 		{Path: "/usr/sbin/groupdel", Args: []string{"s_shop"}},
 		{Path: "/usr/bin/certbot", Args: []string{"delete", "--cert-name", "zimam-shop", "--non-interactive"}},

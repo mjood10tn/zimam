@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -284,6 +285,40 @@ func TestListOffersOnlyCompleteBackups(t *testing.T) {
 	var ae *contract.AgentError
 	if _, err := List(context.Background(), f.e.d, "gone"); !errors.As(err, &ae) || ae.Code != contract.ErrNotFound {
 		t.Errorf("a missing plan: %v", err)
+	}
+}
+
+// More backups than fit in an answer: the newest are listed, and the log
+// says how many aren't.
+func TestListKeepsTheNewestBackupsThatFit(t *testing.T) {
+	f := newRestore(t)
+	var logs []string
+	f.e.d.Logf = func(format string, a ...any) { logs = append(logs, fmt.Sprintf(format, a...)) }
+	start := time.Date(2026, 1, 1, 3, 30, 0, 0, time.UTC)
+	var manifests []byte
+	var ids []contract.BackupID
+	for i := range 60 {
+		ids = append(ids, contract.BackupID(start.AddDate(0, 0, i).Format(idLayout)))
+		manifests = append(manifests, manifestJSON(t, ids[i], bigParts()...)...)
+	}
+	f.cat.objects["cat --include /*/manifest.json offsite:nightly"] = manifests
+	res, err := List(context.Background(), f.e.d, "nightly")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b) > maxReply-64<<10 {
+		t.Errorf("an answer of %d bytes", len(b))
+	}
+	n := len(res.Backups)
+	if n == 0 || n == 60 || res.Backups[n-1].Backup != ids[59] || res.Backups[0].Backup != ids[60-n] {
+		t.Fatalf("%d backups, not the newest ones", n)
+	}
+	if want := fmt.Sprintf("the %d older backups", 60-n); len(logs) != 1 || !strings.Contains(logs[0], want) {
+		t.Errorf("log %q, want %q", logs, want)
 	}
 }
 
@@ -707,11 +742,54 @@ func TestRestoreFilesIntoRestoreFolderThroughHelper(t *testing.T) {
 	}
 	// A failed extract leaves no half-made folder behind.
 	f.h.stats, f.h.extractErr = nil, errors.New("as-user extract-tar as s_shop: no space left on device")
-	if _, err := Restore(context.Background(), f.e.d, f.re, restoreParams("files-shop", "", false)); err == nil {
+	if _, err := Restore(t.Context(), f.e.d, f.re, restoreParams("files-shop", "", false)); err == nil {
 		t.Fatal("a failed extract passed")
 	}
-	if !slices.Contains(f.h.removed, "restores/"+string(restoreID)) {
-		t.Errorf("removed %q, want the half-made folder", f.h.removed)
+	if !slices.Contains(f.h.removed, "restores/"+string(restoreID)) || len(f.h.endless) > 0 {
+		t.Errorf("removed %q, want the half-made folder; without a deadline: %q", f.h.removed, f.h.endless)
+	}
+}
+
+// Links with names as long as a path can be don't make the result longer
+// than the panel's client reads, whatever they are made of.
+func TestRestoreCutsLongSkippedLinkNames(t *testing.T) {
+	for name, letter := range map[string]string{"letters": "x", "characters JSON escapes": "<"} {
+		t.Run(name, func(t *testing.T) {
+			f := newRestore(t)
+			var b bytes.Buffer
+			tw := tar.NewWriter(&b)
+			for i := range contract.MaxSkippedLinks {
+				long := fmt.Sprintf("site/shared/%03d", i) + strings.Repeat("/"+strings.Repeat(letter, 200), 60)
+				if err := tw.WriteHeader(&tar.Header{Name: long, Typeflag: tar.TypeSymlink, Linkname: "/etc", Mode: 0o777}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := tw.Close(); err != nil {
+				t.Fatal(err)
+			}
+			files := gz(t, b.Bytes())
+			dir := "cat offsite:nightly/" + string(restoreID) + "/"
+			f.cat.objects[dir+"files-shop.tar.gz"] = files
+			f.cat.objects[dir+"manifest.json"] = manifestJSON(t, restoreID, partInfo("files-shop", files))
+
+			res, err := Restore(context.Background(), f.e.d, f.re, restoreParams("files-shop", "", false))
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := json.Marshal(res)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(out) > maxReply-64<<10 {
+				t.Errorf("a result of %d bytes", len(out))
+			}
+			if len(res.SkippedLinks) != contract.MaxSkippedLinks || !strings.HasPrefix(res.SkippedLinks[7], "site/shared/007/") || !strings.HasSuffix(res.SkippedLinks[7], "…") {
+				t.Errorf("%d links, one of them %.40q", len(res.SkippedLinks), res.SkippedLinks[7])
+			}
+			if !strings.Contains(f.e.logs.String(), strings.Repeat("/"+strings.Repeat(letter, 200), 60)) {
+				t.Error("the log doesn't hold a whole name")
+			}
+		})
 	}
 }
 
@@ -732,5 +810,37 @@ func TestRestoreOtherSitesPartRefused(t *testing.T) {
 	other := &contract.BackupRestoreParams{Plan: "nightly", Backup: restoreID, Part: "files-blog", Site: "shop"}
 	if err := other.Validate(); err == nil {
 		t.Error("another site's files part passed validation")
+	}
+}
+
+// The parts that passed in a run with a failed one are restored like any
+// other backup's, and asking for the failed one says it isn't there.
+func TestRestoreFromARunWithAFailedPart(t *testing.T) {
+	f := newRestore(t, rootSQL("0"), dumpScript(goodDump, 0))
+	plan := nightlyPlan()
+	plan.Sites = []contract.SiteName{"blog", "shop"}
+	if err := savePlans(f.e.d.Paths, []contract.BackupPlanParams{*plan}); err != nil {
+		t.Fatal(err)
+	}
+	h := &fakeHelper{data: string(siteTar(t)), stats: map[string]helper.FileInfo{"site/current": {Mode: fs.ModeSymlink | 0o777, Target: "releases/initial"}}}
+	run := RunEnv{Helper: failingSites{h, []string{"s_blog"}}, Lookup: f.re.Lookup, LogGID: -1}
+	if _, err := RunPlan(context.Background(), f.e.d, run, "nightly", contract.TriggerTimer); err == nil {
+		t.Fatal("the run passed")
+	}
+	clear(f.cat.objects)
+	for i, c := range f.e.rclone.calls {
+		if c[0] == "rcat" {
+			f.cat.objects["cat "+c[1]] = []byte(f.e.rclone.stdins[i])
+		}
+	}
+	p := restoreParams("files-shop", "", false)
+	p.Backup = runID
+	res, err := Restore(context.Background(), f.e.d, f.re, p)
+	if err != nil || res.Folder != "/home/s_shop/restores/"+string(runID) || len(f.h.extracted) == 0 {
+		t.Errorf("restore = %+v, %v", res, err)
+	}
+	p.Part, p.Site = "files-blog", "blog"
+	if _, err := Restore(context.Background(), f.e.d, f.re, p); agentCode(err) != contract.ErrNotFound || !strings.Contains(err.Error(), "has no part files-blog") {
+		t.Errorf("restore of the failed part = %v", err)
 	}
 }

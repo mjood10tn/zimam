@@ -118,7 +118,9 @@ func siteAccount(g mysql.Grantee) (contract.SiteName, bool) {
 // site's jobs run one at a time, so no restore is using them. Another
 // database's definer account is a conflict like any other.
 //
-// The query is asked again after the revokes, and anything left refuses.
+// After the revokes, the connections that have the database selected are
+// closed, since they keep the rights they had. The query is asked again, and
+// anything left refuses.
 func clearStaleGrants(ctx context.Context, d sysexec.Deps, owner contract.SiteName, db contract.DatabaseName) error {
 	grantees, err := mysql.Grantees(ctx, d, db)
 	if err != nil {
@@ -173,6 +175,9 @@ func clearStaleGrants(ctx context.Context, d sysexec.Deps, owner contract.SiteNa
 		if _, err := mysql.Exec(ctx, d, revoke); err != nil {
 			return dbError(err)
 		}
+	}
+	if err := mysql.CloseDatabaseSessions(ctx, d, db); err != nil {
+		return dbError(err)
 	}
 	if grantees, err = mysql.Grantees(ctx, d, db); err != nil {
 		return dbError(err)

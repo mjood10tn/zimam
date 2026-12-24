@@ -68,6 +68,7 @@ server {
 {{- define "nginx/site.conf logs"}}
     access_log /var/log/zimam/sites/{{safe .Name}}/access.log;
     error_log  /var/log/zimam/sites/{{safe .Name}}/error.log;
+    access_log /var/log/zimam/sites/{{safe .Name}}/auth-failures.log zimam_auth_failure if=$zimam_auth_failure;
 {{- end}}
 {{- /* The main name, then the extra names when they serve the site. */ -}}
 {{define "nginx/site.conf names"}}{{safe .Domain}}{{if not .RedirectAliases}}{{range .Aliases}} {{safe .}}{{end}}{{end}}{{end}}

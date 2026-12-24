@@ -8,6 +8,13 @@ ExecStart=/usr/local/sbin/zimam-agent maintenance
 # Longer than a keyring refresh and apt's lock wait together; a hung run
 # would otherwise block every later one.
 TimeoutStartSec=20min
+# What one site's files do to a program that reads them stays that program's
+# problem. One that runs out of memory doesn't stop the run. One that can't be
+# killed, because it waits for the site's own file system, doesn't fail the
+# unit, which would wait minutes for it to end. The agent stops the programs
+# it starts itself.
+OOMPolicy=continue
+KillMode=process
 # Only what doesn't get in its way (R07-D17): it runs the helper as other
 # users, deletes root's logs and starts job units.
 PrivateTmp=yes

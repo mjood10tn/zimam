@@ -27,12 +27,14 @@ func phpV(s string) contract.PHPVersion { return contract.PHPVersion(s) }
 
 var designOrder = []string{
 	"agent-config", "directories", "automatic-updates", "sury-repository", "php", "nginx", "panel-release", "release-state",
-	"panel-site", "panel-certificate", "units", "log-policy", "site-templates", "setup-link",
+	"panel-site", "panel-certificate", "units", "log-policy", "site-templates", "pool-sockets", "fail2ban", "setup-link",
 }
 
 // installOrder is the steps a new install applies: it has no sites to
-// re-render.
-var installOrder = slices.DeleteFunc(slices.Clone(designOrder), func(s string) bool { return s == "site-templates" })
+// re-render, no sockets of theirs, and no jails yet.
+var installOrder = slices.DeleteFunc(slices.Clone(designOrder), func(s string) bool {
+	return s == "site-templates" || s == "pool-sockets" || s == "fail2ban"
+})
 
 func TestStepOrderMatchesDesign(t *testing.T) {
 	if got := StepNames(); !slices.Equal(got, designOrder) {
@@ -668,8 +670,9 @@ func TestRepairKeepsAConcurrentAutoPatch(t *testing.T) {
 }
 
 // Panel commands run in their own session, so they have no controlling
-// terminal to reach root's /dev/tty through.
-func TestArtisanRunsInNewSession(t *testing.T) {
+// terminal to reach root's /dev/tty through. A command that is stopped ends
+// with its PHP, not only runuser, or PHP would keep the database open.
+func TestArtisanRunsInNewSessionAndEndsWhole(t *testing.T) {
 	w := newWorld(t)
 	w.mustRun(opts())
 	seen := 0
@@ -678,8 +681,8 @@ func TestArtisanRunsInNewSession(t *testing.T) {
 			continue
 		}
 		seen++
-		if !c.Setsid {
-			t.Errorf("%s runs without Setsid", argv(c))
+		if !c.Setsid || !c.KillGroup {
+			t.Errorf("%s: Setsid %t, KillGroup %t; want both", argv(c), c.Setsid, c.KillGroup)
 		}
 	}
 	if seen < 2 {

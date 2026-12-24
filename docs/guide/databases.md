@@ -39,6 +39,8 @@ The table lists every database with its **Database** name, **Site**, **Size** an
 5. To put the connection in the site's `.env`, choose the **Database to use as DB_DATABASE** and press **Write to .env**.
 6. Press **I have saved it**. The password is gone from the page.
 
+**A new password closes the site's open connections.** MySQL checks a password only when a connection opens, so Zimam closes the connections that were made with the old one. Web requests open a new connection each time. Queue workers and other programs that keep a connection open must connect again, with the new password: put it in the `.env`, then restart the site's workers.
+
 **Write to .env** sets these keys and leaves every other line alone: `DB_CONNECTION`, `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME` and `DB_PASSWORD`. For what saving the `.env` does to the site's workers and its cached config, see [Edit the `.env`](laravel.md#edit-the-env).
 
 ### Delete a database
@@ -46,7 +48,7 @@ The table lists every database with its **Database** name, **Site**, **Size** an
 1. On the **MySQL** page, press **Delete** on the row.
 2. Confirm with your panel password and press **Delete database**.
 
-The database and all its data are deleted. This cannot be undone. Back it up first: see [Backups](backups.md).
+The database and all its data are deleted. This cannot be undone. Back it up first: see [Backups](backups.md). Zimam also closes every open connection of the site's MySQL user, so a request or worker that uses another of the site's databases can see one lost connection, and connects again.
 
 A row with the status **Failed** has no database behind it. Press **Remove from the list** to clear it.
 
@@ -120,6 +122,8 @@ The site's **Database** tab needs MySQL. Install it from the **MySQL** page.
 
 **Setting a password fails.**
 Zimam refuses to hand out a MySQL account that holds more than the site's own privileges. This can happen if someone changed the account by hand. The old password, if there was one, keeps working. Remove the extra privileges in MySQL and try again.
+
+If the job says that the new password is in force but the open connections could not be closed, press **Rotate password** again. The password of the failed try was never shown.
 
 **The Delete button is disabled.**
 The site has a job that has not finished. Wait for it. The button's hint reads "Wait for this database's current job to finish." If the hint reads "Paused until the agent answers.", the agent is not reachable: see [Troubleshooting](troubleshooting.md).

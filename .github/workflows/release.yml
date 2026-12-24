@@ -24,6 +24,9 @@ permissions:
 jobs:
   panel:
     runs-on: ubuntu-26.04
+    outputs:
+      # build downloads this exact artifact, not whatever has its name.
+      panel-id: ${{ steps.panel.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,6 +44,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: bash .github/scripts/build-panel.sh "${TAG#v}" panel-dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: panel
         with:
           name: panel
           path: panel-dist/
@@ -91,23 +95,29 @@ jobs:
           cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: panel
+          artifact-ids: ${{ needs.panel.outputs.panel-id }}
           path: panel-dist
       - name: download the latest release's channel
-        # R07-D6: this release's channel.json is the latest one plus itself.
-        # Releases before v0.7.0 published none, so the first one starts
-        # the channel. build-release.sh checks its signature.
+        # R07-D6: this release's channel.json is the latest one plus itself,
+        # so a channel that can't be fetched stops the release: starting a
+        # new one would drop every earlier release from it. Only a repository
+        # with no release yet starts a channel. build-release.sh checks the
+        # signature, and that the channel lists the latest release.
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          releases="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 1 --json tagName --jq '.[].tagName')"
+          if [ -z "$releases" ]; then
+            echo "::notice::the repository has no release yet; the channel starts with this release"
+            exit 0
+          fi
+          latest="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
           previous="$RUNNER_TEMP/previous-channel"
           mkdir "$previous"
-          if gh release download --repo "$GITHUB_REPOSITORY" --dir "$previous" \
-            --pattern channel.json --pattern channel.json.sig; then
-            echo "PREVIOUS_CHANNEL=$previous/channel.json" >>"$GITHUB_ENV"
-          else
-            echo "::notice::the latest release has no channel.json; the channel starts with this release"
-          fi
+          gh release download "$latest" --repo "$GITHUB_REPOSITORY" --dir "$previous" \
+            --pattern channel.json --pattern channel.json.sig
+          echo "PREVIOUS_CHANNEL=$previous/channel.json" >>"$GITHUB_ENV"
+          echo "PREVIOUS_CHANNEL_LISTS=${latest#v}" >>"$GITHUB_ENV"
       - name: build and sign
         env:
           TAG: ${{ github.ref_name }}
@@ -116,6 +126,10 @@ jobs:
           # in the release environment (dev for v0.7.0, zimam-2027 from
           # v0.7.1). build-release.sh refuses any other active key.
           RELEASE_KEY_ID: ${{ vars.RELEASE_KEY_ID }}
+          # Set in the release environment only for the first release after
+          # a key rotation, then removed: the retired key that signed the
+          # latest release's channel.
+          PREVIOUS_CHANNEL_KEY_ID: ${{ vars.PREVIOUS_CHANNEL_KEY_ID }}
         run: |
           if [ -z "$RELEASE_KEY_ID" ]; then
             echo "::error::the release environment has no RELEASE_KEY_ID variable"

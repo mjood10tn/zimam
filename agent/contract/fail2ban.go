@@ -115,9 +115,14 @@ type Fail2banStatusResult struct {
 	Jails     []Fail2banJailStatus `json:"jails"`
 }
 
+// Fail2banJailStatus is one running jail. fail2ban.status lists its newest
+// 500 bans, newest first, and gives in Total how many it has; an agent before
+// v0.9.2 lists them all and gives no total. fail2ban.config's result lists no
+// bans.
 type Fail2banJailStatus struct {
 	Name   JailName      `json:"name"`
 	Banned []Fail2banBan `json:"banned"`
+	Total  int           `json:"total,omitempty"`
 }
 
 type Fail2banBan struct {

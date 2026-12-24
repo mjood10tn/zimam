@@ -60,9 +60,11 @@ Zimam splits a server into parts that trust each other as little as they can. Th
 
 ### A panel database from a backup
 
-[Restore the panel](../guide/backups.md#restore-the-panel) treats the downloaded database as untrusted. The panel names only the plan and the backup. The agent downloads the file itself and checks it against the backup's manifest. Before the panel stops, a check that runs as `zimam` accepts only a database made of plain tables and indexes, with one admin, whose authenticator secret and other encrypted values open with this panel's `APP_KEY`. No backup holds that key, so someone who has a destination and its keys can't make an admin with an authenticator of their own.
+[Restore the panel](../guide/backups.md#restore-the-panel) treats the downloaded database as untrusted. The panel names only the plan and the backup. The agent downloads the file itself and checks its size and SHA-256 against its own record of the run that made it, which is kept on the server. A file that was replaced on the destination is refused, even when the backup's manifest there was changed with it. Before the panel stops, a check that runs as `zimam` accepts only a database made of plain tables and indexes, with one admin, whose authenticator secret and other encrypted values open with this panel's `APP_KEY`. No backup holds that key, so someone who has a destination and its keys can't make an admin with an authenticator of their own.
 
-The check doesn't cover what isn't encrypted, such as settings and the password hash: those are as the file holds them. Before the swap, the queue, cache, sessions and unused setup links in the copy are emptied, so no old command is sent.
+The check doesn't cover what isn't encrypted, such as settings and the password hash: those are as the file holds them. Before the swap, the queue, cache, sessions and unused setup links in the copy are emptied, so no old command is sent. The remember-me token is replaced, so a login that ended after the backup doesn't come back with it.
+
+Each site's webhook secret, deploy token and password users are taken from the panel's database of just before the restore, not from the copy, so a restore doesn't bring back one that was replaced or removed. If that database can't be read, the copy's are used, and the banner after the restore says so. An undo does put back the ones in its database. See [Restore the panel](../guide/backups.md#restore-the-panel).
 
 ### Sites from each other
 
@@ -71,6 +73,7 @@ The check doesn't cover what isn't encrypted, such as settings and the password 
 - In MySQL, each site's user has grants only on its own `s_<site>_*` databases and no global privileges. MySQL listens on 127.0.0.1 only, with `local_infile` off.
 - In Valkey, the `default` user is off. Each site's user reaches only its own `s_<site>:` keys and channels. Valkey listens on 127.0.0.1 and ::1 only.
 - Only root may use `crontab` and `at`.
+- A site whose files or database can't be backed up, or take longer than their share of the time, leaves only its own part out of a backup plan's run. The other sites' parts are kept, and can be restored. Sites in one plan still share the run's 6 hours, and plans on one destination share its space, so give a site you don't trust a plan and a destination of its own. See [Backups](../guide/backups.md#what-to-do-when-it-fails).
 
 ### Releases
 
@@ -95,10 +98,10 @@ They can't:
 
 - become root, or run anything as root that isn't one of the agent's commands;
 - send configuration text, package names, APT sources or commands for root;
-- remove Zimam's own SSH, HTTP and HTTPS firewall rules, or set `PermitRootLogin yes`;
+- remove Zimam's own SSH, HTTP and HTTPS firewall rules, add deny or rate-limit rules that together cover every IPv4 or every IPv6 address on those ports, move SSH to a port a deny rule already closes to every address, or set `PermitRootLogin yes`;
 - install a release that isn't signed, or go back further than one step.
 
-The panel asks for your password again before destructive actions, before it shows a site's `.env`, before it connects or changes a site's repository, before it adds or edits a backup destination, and before it saves a changed deploy script, a worker or a cron job. That check is in the panel, not in the agent, so it doesn't stop a compromised panel.
+The panel asks for your password again before destructive actions, before it shows a site's `.env`, before it connects or changes a site's repository, before it adds or edits a backup destination, before it edits a backup plan, and before it saves a changed deploy script, a worker or a cron job. That check is in the panel, not in the agent, so it doesn't stop a compromised panel.
 
 ### A compromised site
 
@@ -130,9 +133,11 @@ They can't read the data. A part changed on the destination fails its SHA-256 ch
 
 Someone who has a site's deploy URL can start deploys of the head of the site's configured branch, at most 6 a minute. Someone who has its webhook secret can do the same with a signed push, while auto-deploy is on.
 
-A signed push names a commit. The agent deploys it only if the branch contains it and it isn't older than the live commit. The live commit itself is deployed again. Nobody who sends a hook can choose the branch, the deploy script or the commands. Without the secret or the token, requests are refused and throttled.
+A signed push names a commit. The agent deploys it only if the branch contains it and it isn't older than the live commit. The live commit itself is deployed again. Nobody who sends a hook can choose the branch, the deploy script or the commands. If another deploy of the site already waits, the push deploys the head of the branch instead.
 
-GitHub's signature has no nonce or timestamp, so a signed push someone captured stays valid. Once a push has started a deploy, the panel refuses the same signed body, or the same delivery id, as a duplicate for at least 24 hours. After that, a replay is accepted again: it can deploy that push's commit once more, if it isn't older than the live commit.
+Without the secret or the token, requests are refused, and throttled for each address. The throttle never holds back a request with the right signature or token, so someone who shares an address with the sender can't block a site's deploys. That also means it doesn't slow down guessing. Both are 32 random bytes, which can't be guessed at any speed.
+
+GitHub's signature has no nonce or timestamp, so a signed push someone captured stays valid. Once a push has started a deploy of a site, the panel refuses the same signed body, or the same delivery id, for that site as a duplicate for at least 24 hours. After that, a replay is accepted again: it can deploy that push's commit once more, if it isn't older than the live commit.
 
 ## Accepted risks
 
@@ -141,6 +146,7 @@ GitHub's signature has no nonce or timestamp, so a signed push someone captured 
 - **Release keys can't be revoked online.** A server trusts its release keys until it is upgraded or reinstalled. See [If a key is compromised](keys.md#if-a-key-is-compromised).
 - **Sites share one Valkey.** Each site can see the names of other sites' keys. One Valkey per site is needed before you host sites of different owners.
 - **The deploy URL can still be in Nginx's error log.** The access log shows `/hooks/deploy/<site>/[redacted]`, so the URL as the panel shows it is masked. The same URL written another way, such as with percent-encoding, is not, but only someone who holds the token can do that. Nginx can't mask the request line in its error log, which holds it after an upstream error. Only root and the `adm` group can read both logs. Access log lines from before the upgrade keep the token until they rotate. If that worries you, make a new deploy URL.
+- **In Cloudflare mode, a name that isn't proxied has no reliable visitor address.** Nginx takes the address from a header, on connections from Cloudflare's ranges. Cloudflare's other customers use those ranges too, and Cloudflare sets the header itself only for names it proxies. If the panel's name isn't proxied, its IP allowlist, sign-in limits and bans can't rely on the address. Proxy the panel too, or leave the mode off. See [Cloudflare](../guide/cloudflare.md).
 - **No per-site quotas.** A site can fill the disk or use the CPU and memory other sites need. Queue workers have a memory limit, and each PHP-FPM pool runs at most 5 processes.
 - **A restored routine or view with `SQL SECURITY INVOKER` runs with its caller's rights.** A database restore keeps the backup's views, triggers, routines and events. A trigger, an event, and a routine or view with `SQL SECURITY DEFINER` run as the target database's definer account, which reaches only that database. An `INVOKER` one runs as whoever calls it: if the site's app calls one that was planted in a backup, it reaches all of that site's databases, but no other site's. Planting one takes the backup's encryption keys or control of the site itself.
 - **Calling a restored object as MySQL's root runs it as root.** If you call such a routine or view with `sudo mysql`, it can write to any database. A site can already plant one in its own database, but until 0.8.2 a restore kept none. Look at a restored copy as the site's MySQL user instead.

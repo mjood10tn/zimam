@@ -720,3 +720,29 @@ func TestRemoveTreeHandles0500Dirs(t *testing.T) {
 		t.Errorf("the home still holds %q", ns)
 	}
 }
+
+// A line that fills the whole window, newline included, comes back as a cut
+// piece, so "older" moves on instead of asking for the same bytes again.
+func TestTailPassesALineThatFillsTheWindow(t *testing.T) {
+	root, home, _ := testHome(t)
+	put(t, home, "log", "a\n"+strings.Repeat("x", 3*MaxReadBytes)+"\n")
+	before := int64(-1)
+	var offsets []int64
+	for range 10 {
+		got, err := tail(root, "log", before, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Lines) == 0 {
+			break
+		}
+		before = got.Lines[0].Offset
+		offsets = append(offsets, before)
+		if before == 0 {
+			break
+		}
+	}
+	if len(offsets) == 0 || offsets[len(offsets)-1] != 0 || !slices.IsSortedFunc(offsets, func(a, b int64) int { return int(b - a) }) {
+		t.Errorf("paged back through %v, want down to 0", offsets)
+	}
+}

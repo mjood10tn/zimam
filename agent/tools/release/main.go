@@ -5,7 +5,8 @@
 //	release pubkey -key <private-key> [-raw]
 //	release keyset -keys <dir>
 //	release manifest -version <v> -expires <RFC 3339 time> -composer <composer.json> [-key-id <id> [-min-upgrade-from <v>] [-notes-url <url>]] -out <file> <artifact>...
-//	release channel -keys <dir> [-previous <channel.json>] -manifest <manifest.json> -out <file>
+//	release channel -keys <dir> [-previous <channel.json> [-previous-lists <v>] [-retired-key <id>]] -manifest <manifest.json> -out <file>
+//	release latest -keys <dir> -lists <v> <channel.json>
 //	release sign -key <private-key> <file>
 //	release verify -keys <dir> -agent-version <v> <dir>
 //	release resign -key <private-key> -days <n> [-keys <dir> -key-id <id>] [-renew-under <days>] <dir>
@@ -56,7 +57,8 @@ var commands = map[string]command{
 	"pubkey":       {"pubkey -key <private-key> [-raw]", pubkey},
 	"keyset":       {"keyset -keys <dir>", keyset},
 	"manifest":     {"manifest -version <v> -expires <RFC 3339 time> -composer <composer.json> [-key-id <id> [-min-upgrade-from <v>] [-notes-url <url>]] -out <file> <artifact>...", manifest},
-	"channel":      {"channel -keys <dir> [-previous <channel.json>] -manifest <manifest.json> -out <file>", channel},
+	"channel":      {"channel -keys <dir> [-previous <channel.json> [-previous-lists <v>] [-retired-key <id>]] -manifest <manifest.json> -out <file>", channel},
+	"latest":       {"latest -keys <dir> -lists <v> <channel.json>", latest},
 	"sign":         {"sign -key <private-key> <file>", sign},
 	"verify":       {"verify -keys <dir> -agent-version <v> <dir>", verify},
 	"resign":       {"resign -key <private-key> -days <n> [-keys <dir> -key-id <id>] [-renew-under <days>] <dir>", resign},

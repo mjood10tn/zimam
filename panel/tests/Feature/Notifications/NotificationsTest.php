@@ -21,12 +21,14 @@ use App\Models\User;
 use App\Notifications\PanelEvent;
 use App\Settings\PanelSettings;
 use App\Support\SmtpHost;
+use Filament\Notifications\Notification as FilamentNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -338,6 +340,40 @@ final class NotificationsTest extends TestCase
 
         Http::assertSent(fn (Request $r): bool => $r->url() === self::DISCORD && $r['allowed_mentions'] === ['parse' => []] && str_contains($r['content'], '\\*\\*bold\\*\\*'));
         Http::assertSent(fn (Request $r): bool => $r->url() === self::SLACK && str_contains($r['text'], '&lt;!channel&gt; &amp; &lt;https://x|y&gt;'));
+    }
+
+    /** A site can put text into a failure's message, for example a view's name in a backup's error. It must stay text. */
+    public function testMailShowsLinksAndImagesAsText(): void
+    {
+        app(PanelSettings::class)->setSmtp(['host' => '10.0.0.5', 'port' => 25, 'security' => 'none', 'username' => '', 'password' => '', 'from' => 'zimam@example.com']);
+        $body = 'View [Open the log](https://site.example/x) and ![log](https://site.example/p.png) in s_shop_main <b>failed</b>';
+
+        $html = (string) (new PanelEvent('backup', 'Backup failed', $body))->toMail(new NotificationChannel)->render();
+
+        $this->assertStringNotContainsString('href="https://site.example', $html);
+        $this->assertStringNotContainsString('src="https://site.example', $html);
+        $this->assertStringContainsString($body, html_entity_decode(strip_tags($html)));
+    }
+
+    /** The HTTP client's error names the URL, which holds the secret; the channel's error and the queue's records must not. */
+    #[TestWith([NotificationChannel::TELEGRAM])]
+    #[TestWith([NotificationChannel::SLACK])]
+    #[TestWith([NotificationChannel::DISCORD])]
+    public function testUnreachableProviderKeepsTheSecretOut(string $type): void
+    {
+        $channel = $this->channel($type);
+        Http::fake(['*' => Http::failedConnection()]);
+
+        Livewire::test(Notifications::class)->callTableAction('test', $channel)
+            ->assertNotified(FilamentNotification::make()->title(__('zimam.notify.test.failed'))->body(__('zimam.notify.unreachable'))->danger());
+        $this->assertSame(__('zimam.notify.unreachable'), $channel->refresh()->last_error);
+
+        try {
+            $channel->notifyNow(new PanelEvent('test', 'Title', 'Body'));
+            $this->fail('Sent without a connection');
+        } catch (RuntimeException $e) {
+            $this->assertStringNotContainsString('SECRET', (string) $e);
+        }
     }
 
     public function testSecretsEncryptedAtRest(): void

@@ -67,7 +67,9 @@ func checkDbCreate(d sysexec.Deps, p contract.DbCreateParams) (sites.State, erro
 // routine or event is a conflict, and is never touched.
 //
 // Whether the database is new or taken over, no account but the site's own
-// may hold privileges on it when the job ends (clearStaleGrants).
+// may hold privileges on it when the job ends (clearStaleGrants), and no
+// connection may keep rights on it from before: those that have the name
+// selected are closed first, while nothing has changed yet.
 //
 // If a step after the create fails, the database, which is still empty, is
 // dropped again and its grant revoked, so MySQL and the state file agree. A
@@ -87,6 +89,10 @@ func dbCreate(ctx context.Context, j *jobs.Context, p contract.Params) (any, err
 		return nil, err
 	}
 	db := params.Database
+	// Connections to a database that had this name before and was dropped.
+	if err := mysql.CloseDatabaseSessions(ctx, d, db); err != nil {
+		return nil, dbError(err)
+	}
 	created := true
 	if _, err := mysql.Exec(ctx, d, mysql.CreateDatabase(db)); err != nil {
 		var me *mysql.Error

@@ -15,6 +15,7 @@ use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use PHPUnit\Framework\Attributes\TestWith;
 
 /**
  * What both hooks share (R02-D11, OQ2): a throttle per site, no session, and
@@ -33,9 +34,10 @@ final class HookAccessTest extends HooksTestCase
         }
         // The seventh deploy in the minute, whichever hook it comes to.
         $this->postRaw("/hooks/deploy/shop/{$token}", '')->assertStatus(429);
-        $this->deliver('shop', $repository->webhook_secret, 'push', $this->push(), ['X-GitHub-Delivery' => 'd-7'])->assertStatus(429);
+        $kept = WebhookDelivery::count();
+        $this->deliver('shop', $repository->webhook_secret, 'push', $this->push())->assertStatus(429);
         // The refused push's delivery isn't kept: its redelivery may deploy.
-        $this->assertFalse(WebhookDelivery::where('delivery_id', 'd-7')->exists());
+        $this->assertSame($kept, WebhookDelivery::count());
 
         // Another site has its own count.
         $other = $this->connected($this->site(name: 'blog'));
@@ -112,16 +114,12 @@ final class HookAccessTest extends HooksTestCase
      */
     public function testFailuresThrottledPerAddressWhateverTheName(): void
     {
-        $repository = $this->connected($this->site(), ['auto_deploy' => true]);
-        $token = $repository->regenerateDeployToken();
-
         for ($i = 0; $i < HookGate::ADDRESS_FAILURES_PER_MINUTE; $i++) {
             $this->deliver('nosuch'.$i, 'x', 'push', $this->push(), ip: '198.51.100.7')->assertNotFound();
         }
         $this->deliver('another', 'x', 'push', $this->push(), ip: '198.51.100.7')->assertStatus(429);
-        $this->postRaw("/hooks/deploy/shop/{$token}", '', ip: '198.51.100.7')->assertStatus(429);
         // Other addresses are unaffected.
-        $this->postRaw("/hooks/deploy/shop/{$token}", '', ip: '203.0.113.9')->assertStatus(202);
+        $this->deliver('another', 'x', 'push', $this->push(), ip: '203.0.113.9')->assertNotFound();
 
         // An IPv6 caller's /64 counts as one address.
         for ($i = 0; $i < HookGate::ADDRESS_FAILURES_PER_MINUTE; $i++) {
@@ -174,8 +172,7 @@ final class HookAccessTest extends HooksTestCase
      */
     public function testFailuresThrottledPerAddressAndName(): void
     {
-        $repository = $this->connected($this->site(), ['auto_deploy' => true]);
-        $token = $repository->regenerateDeployToken();
+        $this->connected($this->site(), ['auto_deploy' => true]);
 
         foreach (['shop', 'nosuchsite'] as $name) {
             for ($i = 0; $i < 30; $i++) {
@@ -183,11 +180,32 @@ final class HookAccessTest extends HooksTestCase
             }
             $this->postRaw("/hooks/deploy/{$name}/".str_repeat('0', 64), '', ip: '198.51.100.7')->assertStatus(429);
             $this->deliver($name, 'x', 'push', $this->push(), ip: '198.51.100.7')->assertStatus(429);
+            // Other addresses are unaffected.
+            $this->deliver($name, 'x', 'push', $this->push(), ip: '203.0.113.9')->assertNotFound();
         }
+    }
 
-        $this->postRaw("/hooks/deploy/shop/{$token}", '', ip: '198.51.100.7')->assertStatus(429);
-        // Other addresses are unaffected.
-        $this->postRaw("/hooks/deploy/shop/{$token}", '', ip: '203.0.113.9')->assertStatus(202);
+    /**
+     * Others may send from the address GitHub or a CI runner sends from. So
+     * failures from an address, for this site's name or for any, never hold
+     * back a delivery signed with the site's secret or a request with its
+     * deploy token.
+     */
+    #[TestWith([HookGate::FAILURES_PER_MINUTE, false])]
+    #[TestWith([HookGate::ADDRESS_FAILURES_PER_MINUTE, true])]
+    public function testFailuresNeverBlockTheRightSecretFromTheSameAddress(int $failures, bool $manyNames): void
+    {
+        $repository = $this->connected($this->site(), ['auto_deploy' => true]);
+        $token = $repository->regenerateDeployToken();
+        for ($i = 0; $i < $failures; $i++) {
+            $this->deliver($manyNames ? 'nosuch'.$i : 'shop', 'not the secret', 'push', $this->push(), ip: '140.82.115.1')->assertNotFound();
+        }
+        $this->deliver('shop', 'not the secret', 'push', $this->push(), ip: '140.82.115.1')->assertStatus(429);
+        $this->postRaw('/hooks/deploy/shop/'.str_repeat('0', 64), '', ip: '140.82.115.1')->assertStatus(429);
+
+        $this->deliver('shop', $repository->webhook_secret, 'push', $this->push(), ip: '140.82.115.1')->assertStatus(202);
+        $this->postRaw("/hooks/deploy/shop/{$token}", '', ip: '140.82.115.1')->assertStatus(202);
+        $this->assertSame(2, Deployment::count());
     }
 
     /**

@@ -12,7 +12,7 @@ A backup has three parts:
 - A **plan** says what to back up, when, and how many backups to keep. A plan uses one destination.
 - A **run** is one backup made by a plan, on its schedule or when you press **Run now**.
 
-A backup counts only when every step succeeded. A run that fails deletes what it uploaded.
+A run succeeds only when every part of the plan was saved. If a site or a database can't be backed up, the run fails, but the backup keeps the parts that were saved, and you can restore those. A run that is stopped, whose destination stops answering, or whose every part failed deletes what it uploaded.
 
 ### What a backup holds
 
@@ -24,7 +24,7 @@ A backup counts only when every step succeeded. A run that fails deletes what it
 
 A files part does not hold the site's logs or its older releases. It does not hold the site's databases: pick those on the plan.
 
-A run uploads the databases first, then the sites' files, then the panel, and last a small `manifest.json` that lists every part. A backup without its manifest is incomplete and is never offered for restore.
+A run uploads the databases first, then the sites' files, then the panel, and last a small `manifest.json` that lists the parts that were saved. A backup without its manifest is incomplete and is never offered for restore.
 
 Everything, including file names and folder names, is encrypted with rclone's `crypt` before it is uploaded.
 
@@ -102,15 +102,15 @@ Before you delete one, press **Show keys again** on it and store the keys somewh
 
 A plan must back up at least one site, database or the panel's database. The rules and defaults are in the table under [Limits and defaults](#limits-and-defaults).
 
-Press **Run now** to start a run at once. **Edit** changes a plan. **Delete** asks for your panel password and stops the plan. Its backups stay on the destination, but the panel can't restore them afterwards. Restore what you need first.
+Press **Run now** to start a run at once. **Edit** changes a plan and asks for your panel password, because a plan that keeps fewer backups deletes the older ones at its next run. **Delete** asks for the password too, and stops the plan. Its backups stay on the destination, but the panel can't restore them afterwards. Restore what you need first.
 
 ### Read the runs
 
-The **Runs** table shows each run's **Plan**, **Status**, **Size** and **Started** time. The status is **Running**, **Succeeded** or **Failed**. A run says whether it was started **On schedule** or **Started here**, or that the backup was **Found on the destination** (it has no run record). Press **Log** to read the end of the run's log.
+The **Runs** table shows each run's **Plan**, **Status**, **Size** and **Started** time. The status is **Running**, **Succeeded** or **Failed**. A run is **Failed** when any part of it failed. The text under the status names the failed parts first, then says why. A run says whether it was started **On schedule** or **Started here**, or that the backup was **Found on the destination** (it has no run record). Press **Log** to read the end of the run's log.
 
 ### Restore
 
-On a run that succeeded, press **Restore**:
+On a run, press **Restore**. A failed run has the button too when its backup holds a site's files or a database, and offers only what was saved.
 
 1. Under **What to restore**, pick **Database *name*** or **Files of *site***.
 2. For a database, type the **New database** name. Zimam adds the site's prefix, as on the [Databases](databases.md) page. The backup is restored into this new database.
@@ -133,29 +133,34 @@ Follow a restore on the site's **Backups** tab. It lists the plans that include 
 
 ### Restore the panel
 
-A run whose plan included the panel's database has a `panel` part. On **Backups**, under **Runs**, a run that succeeded and holds that part has **Restore the panel**. The site's **Backups** tab doesn't offer it.
+A run whose plan included the panel's database has a `panel` part. On **Backups**, under **Runs**, a run that saved that part has **Restore the panel**, also when another part of the run failed. The site's **Backups** tab doesn't offer it.
 
 1. Press **Restore the panel** on the run. The dialog says what comes back, and that the panel is offline for about a minute.
 2. Enter your panel password under **Current password** and press **Restore the panel**.
 3. A progress page follows the job's log. When the swap is done it shows **The panel is restarting…** and opens the login page as soon as the panel answers.
-4. Log in with the password and the two-factor code you had **at the time of the backup**. Every session ends, yours too. If you no longer have that password or device, see [Recovery](recovery.md#get-a-new-setup-link).
+4. Log in with the password and the two-factor code you had **at the time of the backup**. Every session ends, yours too, and so does every login that **Remember me** kept. If you no longer have that password or device, see [Recovery](recovery.md#get-a-new-setup-link).
 
 **What comes back, and what doesn't.** The panel's own data goes back to how it was: settings, notification channels, deploy history, your account, password and 2FA. The server is not touched. Sites, databases, PHP versions, services, backup destinations, backup plans and backup runs stay as they are on the server now, and the panel takes them from the server, so a site or plan made after the backup is there and one deleted since is gone. A plan's sites and databases are the server's too. The panel never held a destination's access keys or encryption keys: they stay on the server, so a destination taken from the server works as it is, and **Show keys again** still shows its keys. The panel's job queue, cache and sessions start empty.
+
+Each site's webhook secret, deploy URL and password users stay the ones from just before the restore, so one you replaced or removed after the backup doesn't come back. Zimam compares the two databases by site name. A site made, or first connected to its repository, after the backup also keeps its deploy key and deploy settings, if the database from just before the restore has it with the repository the server has. Two cases differ. If the database from just before the restore can't be read, the backup's ones are used, and the banner says so. If the site's repository on the server is neither the one in the backup nor the one in the database from just before the restore, the site gets a new webhook secret and deploy URL. So does a site with no repository in the backup, unless that database has it with the server's repository. That can happen when that database can't be read, and after an undo.
 
 **The banner.** After a restore, the panel shows a banner that names the backup and lists what it took from the server. You can't dismiss it. It stays until the next restore. Expect lines like these:
 
 - A site added from the server, removed because it isn't on the server any more, or updated to match the server.
 - A site's repository added from the server **with a new webhook secret and deploy URL**. Open the site's **Deployments** tab, connect the repository again, regenerate both, and update them at GitHub. Until then its pushes don't deploy.
+- A site that has a new webhook secret and deploy URL because it deploys from another repository than in the backup, and the current ones aren't known. Regenerate both on its **Deployments** tab, and update them at GitHub.
+- A site that keeps the webhook secret and deploy URL, or the password users, from just before the restore, because the backup had others, none, or another repository. You don't need to do anything.
+- The webhook secrets, deploy URLs and password users couldn't be compared, so they are the backup's. If you replaced or removed one after the backup, do it again.
 - A worker or cron job that wasn't added because its command couldn't be read from the server. Add it again.
 - A password-protected site whose users stay on the server. Add them again on its **Security** tab before you change its settings.
 - A PHP version or a service that was added or removed to match the server, and how many backup runs were taken from the server.
 - A backup destination or plan added from the server, removed because it isn't on the server any more, or updated to match the server.
 
-**Undo.** The banner has **Undo restore**. Zimam keeps the panel's database from just before the restore as `before-<time>.sqlite` in the panel's restore folder (see [Paths](../reference/paths.md)). **Undo restore** asks for your password and puts that database back, with the same offline minute and the same reconcile with the server. Log in with the password and 2FA that were in use just before the restore. After an undo the banner offers **Undo restore** again, and pressing it goes forward to the database you restored. Only one database is kept, so an undo works until the next restore, which replaces the kept database.
+**Undo.** The banner has **Undo restore**. Zimam keeps the panel's database from just before the restore as `before-<time>.sqlite` in the panel's restore folder (see [Paths](../reference/paths.md)). **Undo restore** asks for your password and puts that database back, with the same offline minute and the same reconcile with the server. Log in with the password and 2FA that were in use just before the restore. An undo compares nothing: the webhook secrets, deploy URLs and password users are the ones in the database it puts back. If you replaced or removed one between the restore and the undo, do it again. After an undo the banner offers **Undo restore** again, and pressing it goes forward to the database you restored. Only one database is kept, so an undo works until the next restore, which replaces the kept database.
 
 **What Zimam checks first.** All of this happens before the panel stops. If a check fails, nothing changes.
 
-- The part must match the SHA-256 and size in its manifest.
+- The part must match the SHA-256 and size that this server recorded when it made the backup. Zimam doesn't rely on the backup's own manifest here, because someone who can write to the destination can change both.
 - The database must come from this panel: its admin's 2FA secret and its other encrypted values (notification channels, repository tokens) must open with this panel's key. The key, `APP_KEY`, and the panel's `.env` are never in a backup. A backup made by another install is refused, and this version restores a backup only on the server that made it. See [Recovery](recovery.md#restore-the-panels-database-by-hand).
 - The database's admin must have a 2FA secret. A backup made before 2FA was set up is refused: restore a newer one.
 - The backup must come from this release or an older one. If a newer Zimam made it, upgrade first.
@@ -197,18 +202,22 @@ Each plan has a systemd timer. It runs `/usr/local/sbin/zimam-agent backup run <
 - An hourly plan runs at the start of each hour.
 - A run that starts while another run of the same plan is going is skipped.
 
-The run's service has `MemoryMax=1G`, `TimeoutStartSec=6h`, `Nice=10` and idle I/O priority, so a backup does not slow your sites. The backup streams to the destination, so memory stays flat however big the backup is.
+The run's service has `MemoryMax=1G`, `TimeoutStartSec=6h`, `Nice=10` and idle I/O priority, so a backup does not slow your sites. The backup streams to the destination, so memory use does not grow with the backup's size, only with the number of files in one folder. If a program that reads a part runs out of memory, that part fails and the run goes on (`OOMPolicy=continue`).
 
 ### Retention
 
-After a successful run, Zimam deletes the backups the plan no longer keeps. It keeps:
+After a run that saved every part, Zimam deletes the backups the plan no longer keeps. It keeps:
 
 - the newest **Keep the last** backups;
 - the newest backup of each of the last *n* days, *n* weeks and *n* months, as you set them, counting only days, weeks and months that have a backup.
 
+A backup whose run failed can lack a part. It doesn't count as a copy of that part: for each part of the backup just made, Zimam also applies these rules to the backups that hold it. So a site that failed for a week keeps its older copies, and for a while the plan can hold a few more backups than you set.
+
+After a run with a failed part, Zimam deletes nothing. The backups add up on the destination until a run saves every part, so fix what makes a run fail.
+
 Days, weeks (ISO weeks) and months are in UTC. Zimam also deletes incomplete backups older than a day. If pruning fails, the backup is still whole, the error is only logged, and the next run tries again.
 
-A backup stays in the **Runs** table, and can be restored, for as long as it exists on the destination. Once a day, at 04:30 UTC, Zimam reads each plan's backups from its destination. A run whose backup is gone, and which is older than **Keep logs for** under **Settings** (14 days by default), is removed from the table. If the destination answers with no backups at all, Zimam removes nothing, so if you empty a destination yourself, the old rows stay until the next successful run. A backup on the destination that has no row is added, with the trigger **Found on the destination**. If Zimam can't read a plan's list that day, it changes nothing for that plan and tries again the next day. Failed runs are removed after **Keep logs for**.
+A backup stays in the **Runs** table, and can be restored, for as long as it exists on the destination. Once a day, at 04:30 UTC, Zimam reads each plan's backups from its destination. A run whose backup is gone, and which is older than **Keep logs for** under **Settings** (14 days by default), is removed from the table. If the destination answers with no backups at all, Zimam removes nothing, so if you empty a destination yourself, the old rows stay until the next successful run. A backup on the destination that has no row is added, with the trigger **Found on the destination**. It shows as **Succeeded** even if a part of its run had failed, because a backup lists only what it holds. A plan can have so many backups that the server can't list them all in one answer (see [Limits](../reference/limits.md#backups)). Then the oldest are left out, and rows older than the oldest one in the list stay as they are. If Zimam can't read a plan's list that day, it changes nothing for that plan and tries again the next day. Failed runs that saved nothing are removed after **Keep logs for**.
 
 The run log files follow **Keep logs for** too. A run older than that shows that its log is gone, and you can still restore it. The first daily read after an upgrade from 0.8.0 or earlier runs at the next 04:30 UTC, and brings back the rows that were removed before. Only a backup older than a day is added this way. A younger one gets its row from the normal sync.
 
@@ -249,10 +258,11 @@ See also [Limits](../reference/limits.md) and [Paths](../reference/paths.md).
 
 **Runs and restores**
 
-- A run may take up to 6 hours. A restore may take up to 6 hours.
+- A run may take up to 6 hours, all its parts together. Each part gets at least half of an equal share of that time, and more when other parts need less. A part that takes longer fails, and the other parts are kept. Give a very large site a plan of its own, so it can use nearly all of the 6 hours.
+- A restore may take up to 6 hours.
 - A files restore refuses an archive of more than 1 TiB or 10 million entries.
 - The **Log** button shows the last 64 KiB of the run's log.
-- Zimam checks each part against the manifest's hash before it writes anything on a restore.
+- Zimam checks each part's hash before it writes anything on a restore: a site's files or database against the backup's manifest, the panel's database against the server's own record of the run.
 
 ## What to do when it fails
 
@@ -263,7 +273,7 @@ The row's details show the error. Check the endpoint, region, bucket and keys fo
 The save did not finish, and nothing was left on the server. Press **Dismiss** and add it again.
 
 **A run fails.**
-Open its **Log** and read the end. The run's error is also in the **Runs** table. The failed backup's files are deleted from the destination. If Zimam could not delete them, retention deletes them a day later. See [Troubleshooting](troubleshooting.md).
+The text under its status in the **Runs** table names the parts that failed and says why. Its **Log** has the details. The other parts were saved: press **Restore** on the run to use them. If the text doesn't say that the rest was backed up, the run saved nothing, and its files are deleted from the destination. If Zimam could not delete them, retention deletes them once they are a day old. See [Troubleshooting](troubleshooting.md).
 
 **"This plan is already running."**
 A run of that plan is going, from the timer or from **Run now**. Wait for it to finish.
@@ -272,13 +282,22 @@ A run of that plan is going, from the timer or from **Run now**. Wait for it to 
 Every site and database of the plan was deleted, and the panel's database is not in it. Edit the plan.
 
 **"the database ... has ... event(s) whose code, name or comment has ;;".**
-`mysqldump` never finishes dumping such an event, so the run stops before it uploads anything, and the plan gets no backup until the event is fixed. Find the event as the site's MySQL user: `SELECT event_name FROM information_schema.events WHERE event_schema = '<database>' AND (INSTR(event_name, ';;') OR INSTR(event_definition, ';;') OR INSTR(event_comment, ';;'));`. Change its code or comment so it has no `;;` (for example `; ;`), rename it, or drop it with `DROP EVENT`. Then press **Run now**.
+`mysqldump` never finishes dumping such an event, so the run leaves that database out and is marked failed. The plan's other parts are saved. The database gets no backup until the event is fixed. Find the event as the site's MySQL user: `SELECT event_name FROM information_schema.events WHERE event_schema = '<database>' AND (INSTR(event_name, ';;') OR INSTR(event_definition, ';;') OR INSTR(event_comment, ';;'));`. Change its code or comment so it has no `;;` (for example `; ;`), rename it, or drop it with `DROP EVENT`. Then press **Run now**.
+
+**"it took longer than the ... this run had for it".**
+The part used up its share of the run's time (see [Limits and defaults](#limits-and-defaults)), so the run left it out. Move the site or database to a plan of its own, which gives it nearly all of the 6 hours. If it fails there too, read the run's **Log**: something may hang, or the destination may be slow.
+
+**"... killed by a signal, as happens when memory runs out".**
+The program that read the part was ended, most often because it used up the run's 1 GB of memory. The other parts are saved. The usual cause is one folder with millions of files, such as a cache or a session folder. Delete what the site doesn't need, or spread the files over subfolders. Then press **Run now**.
 
 **A run says "the run stopped before it finished".**
 The server stopped, or the run was killed. Zimam marked the run failed the next time the plan ran.
 
 **A restore is refused.**
 The message says why. Common cases: the target database name already exists; the files folder `~/restores/<backup>` is already in the site's home, so move or delete it first; the site has a job that is not finished; the part's site no longer exists.
+
+**"backup ... doesn't exist or isn't complete".**
+The backup isn't on the destination any more, or its run never finished. A failed run made before v0.9.2 can still offer **Restore**, but its files were deleted. Nothing was changed. Pick another run.
 
 **"This backup was made by another Zimam install ..."**
 The database in that backup has values sealed with another panel's key, so this panel can't open it. A backup is restored only on the server that made it. See [Recovery](recovery.md#restore-the-panels-database-by-hand).

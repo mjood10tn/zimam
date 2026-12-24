@@ -35,6 +35,19 @@ const dumpTrailer = "-- Dump completed"
 // the run was cancelled.
 const cleanupTimeout = 2 * time.Minute
 
+// removeTimeout is how long removing what a step left in a home goes on after
+// the job was stopped. systemd gives a stopped job 90 s, and a site's own file
+// system may never answer.
+const removeTimeout = time.Minute
+
+// removeContext is the context to remove such files with. Until ctx ends there
+// is no other limit: a half-restored folder can hold millions of files.
+func removeContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	rctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(ctx, func() { time.AfterFunc(removeTimeout, cancel) })
+	return rctx, func() { stop(); cancel() }
+}
+
 // Helper is what backups ask of the site-user helper (D5): archives of a
 // home's paths, a link's target, and removing a file the agent made there.
 type Helper interface {
@@ -88,7 +101,11 @@ func PanelSource(d sysexec.Deps, h Helper, zimam helper.Account) Source {
 		if err := h.RemoveTree(ctx, zimam, panelSnapshot); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
-		defer h.RemoveTree(context.WithoutCancel(ctx), zimam, panelSnapshot)
+		defer func() {
+			ctx, cancel := removeContext(ctx)
+			defer cancel()
+			h.RemoveTree(ctx, zimam, panelSnapshot)
+		}()
 		if _, err := bootstrap.Artisan(ctx, d, d.Paths.PanelCurrent()+"/artisan", "zimam:snapshot-db", d.Paths.PanelHome()+"/"+panelSnapshot); err != nil {
 			return fmt.Errorf("snapshotting the panel's database: %w", err)
 		}
@@ -131,42 +148,60 @@ func ObjectName(p contract.BackupPart) string {
 // errUploadEnded is what a producer gets when rclone stopped reading.
 var errUploadEnded = errors.New("rclone stopped reading the stream before its end")
 
+// leftoverError is the failure of a part whose object couldn't be deleted
+// afterwards: the destination doesn't answer, and the object may still be
+// there. Any other failure of Pipe is the part's own.
+type leftoverError struct{ error }
+
+func (e leftoverError) Unwrap() error { return e.error }
+
 // Pipe streams src to the object dst ("<dest>:<plan>/<backup>/<object>")
 // through rclone rcat, hashing and counting what goes up (R05-D5). The part
 // counts only when the producer finished its stream, every stage took all
 // of it and rclone exited 0; otherwise both ends are stopped, the object
-// rclone may have stored is deleted, and the error says why. Nothing holds
-// the stream: memory stays flat whatever its size.
+// rclone may have stored is deleted, and the error says why: ctx's cause
+// when its end stopped them, and a leftoverError when the object may still
+// be there. Nothing holds the stream: memory stays flat whatever its size.
 func Pipe(ctx context.Context, d sysexec.Deps, src Source, dst string) (contract.BackupPartInfo, error) {
 	info := contract.BackupPartInfo{Part: src.Part}
-	ctx, cancel := context.WithCancel(ctx)
+	pipeCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	pr, pw := io.Pipe()
 	sum := sha256.New()
 	var n counter
 	produced := make(chan error, 1)
 	go func() {
-		err := produce(ctx, src, io.MultiWriter(pw, sum, &n))
+		err := produce(pipeCtx, src, io.MultiWriter(pw, sum, &n))
 		if err != nil {
 			cancel() // stop rclone before it stores a short stream as whole
 		}
 		pw.CloseWithError(err)
 		produced <- err
 	}()
-	_, upErr := rcloneRun(ctx, d, pr, "rcat", dst)
+	_, upErr := rcloneRun(pipeCtx, d, pr, "rcat", dst)
+	// Until here the producer writes to an open pipe, so a stop that isn't
+	// ctx's is its own failure. Once the pipe closes it fails whatever the
+	// reason, often with an error that says nothing about the upload.
+	callerCause, pipeStopped := context.Cause(ctx), pipeCtx.Err() != nil
 	pr.CloseWithError(errUploadEnded)
 	if upErr != nil {
 		cancel()
 	}
 	err := <-produced
 	switch {
-	case upErr != nil && (err == nil || errors.Is(err, errUploadEnded)):
-		err = fmt.Errorf("%s: uploading: %w", src.Part, upErr)
-	case err != nil:
+	case callerCause != nil && (err != nil || upErr != nil):
+		err = fmt.Errorf("%s: %w", src.Part, callerCause)
+	case pipeStopped && err != nil:
 		err = fmt.Errorf("%s: %w", src.Part, err)
+	case upErr != nil:
+		err = fmt.Errorf("%s: uploading: %w", src.Part, upErr)
+	case err != nil: // rclone took less than the whole stream and passed
+		err = fmt.Errorf("%s: uploading: %w", src.Part, err)
 	}
 	if err != nil {
-		deleteObject(ctx, d, dst)
+		if derr := deleteObject(ctx, d, dst); derr != nil {
+			err = leftoverError{fmt.Errorf("%w; deleting the incomplete %s: %w", err, ObjectName(src.Part), derr)}
+		}
 		return info, err
 	}
 	info.Bytes, info.SHA256 = contract.DatabaseSize(n), hex.EncodeToString(sum.Sum(nil))
@@ -199,15 +234,19 @@ func produce(ctx context.Context, src Source, w io.Writer) error {
 }
 
 // deleteObject removes an object a failed part may have left, even after
-// the run was cancelled.
-func deleteObject(ctx context.Context, d sysexec.Deps, dst string) {
+// the run was cancelled. One that was never stored is no error.
+func deleteObject(ctx context.Context, d sysexec.Deps, dst string) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 	defer cancel()
-	if _, err := rcloneRun(ctx, d, nil, "deletefile", dst); err != nil {
-		d.Logf("Could not delete the incomplete %s (it may never have been stored): %v", dst, err)
-		return
+	_, err := rcloneRun(ctx, d, nil, "deletefile", dst)
+	if missing(err) {
+		return nil
+	}
+	if err != nil {
+		return err
 	}
 	d.Logf("Deleted the incomplete %s", dst)
+	return nil
 }
 
 type counter int64

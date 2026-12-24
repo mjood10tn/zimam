@@ -18,6 +18,13 @@
             <div>
                 <h3 class="text-sm font-semibold">{{ __('zimam.server_security.fail2ban.banned.heading') }}</h3>
                 @php($bans = collect($status['jails'])->flatMap(fn (array $j): array => array_map(fn (array $b): array => $b + ['jail' => $j['name']], $j['banned'])))
+                @foreach ($status['jails'] as $jail)
+                    @if (($jail['total'] ?? 0) > count($jail['banned']))
+                        <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">
+                            {{ __('zimam.server_security.fail2ban.banned.newest', ['jail' => __('zimam.server_security.fail2ban.jails.'.$jail['name']), 'total' => \Illuminate\Support\Number::format($jail['total']), 'shown' => count($jail['banned'])]) }}
+                        </p>
+                    @endif
+                @endforeach
                 @if ($bans->isEmpty())
                     <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">{{ __('zimam.server_security.fail2ban.banned.none') }}</p>
                 @else
@@ -33,6 +40,7 @@
                         @endforeach
                     </ul>
                 @endif
+                <div class="mt-3">{{ $this->unbanAddressAction }}</div>
             </div>
         @endif
 

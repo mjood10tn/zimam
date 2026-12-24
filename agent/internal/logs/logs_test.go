@@ -283,12 +283,48 @@ func TestGzipArchive(t *testing.T) {
 	}
 }
 
+// failingHelper answers no read from the offset at on, as when no more helpers
+// are started.
+type failingHelper struct {
+	*fakeHelper
+	at int
+}
+
+var errNoHelper = errors.New("no more helpers")
+
+func (h failingHelper) Read(ctx context.Context, a helper.Account, name string, from, limit int64) (helper.ReadResult, error) {
+	if from >= int64(h.at) {
+		return helper.ReadResult{}, errNoHelper
+	}
+	return h.fakeHelper.Read(ctx, a, name, from, min(limit, int64(h.at)-from))
+}
+
+// A cut-off archive shows what is left of it. One that can't be read to its
+// end doesn't pass for a shorter one.
+func TestHalfAnArchive(t *testing.T) {
+	const name = "php-error.log-20261101-1761955200.gz"
+	archive := gz(t, numbered(20_000))
+	half := len(archive) / 2
+	e := newEnv(t)
+	for _, search := range []contract.LogSearch{"", "needle"} {
+		p := contract.LogsReadParams{Source: "site.php-error", Name: "shop", Archive: name, Direction: contract.LogBack, Search: search}
+		e.e.Helper, e.h.files["logs/"+name] = e.h, archive[:half]
+		if res := read(t, e.e, p); search == "" && len(res.Lines) == 0 || search != "" && res.SearchStopped != "end" {
+			t.Errorf("cut off, search %q: %d lines, stopped %q", search, len(res.Lines), res.SearchStopped)
+		}
+		e.e.Helper, e.h.files["logs/"+name] = failingHelper{e.h, half}, archive
+		if res, err := Read(context.Background(), e.e, p); !errors.Is(err, errNoHelper) {
+			t.Errorf("not read to its end, search %q: err = %v with %d lines, want %v", search, err, len(res.Lines), errNoHelper)
+		}
+	}
+}
+
 const journalOut = `{"__CURSOR":"s=a;i=1","__REALTIME_TIMESTAMP":"1762160400000000","PRIORITY":"6","_SYSTEMD_UNIT":"nginx.service","MESSAGE":"started"}
 {"__CURSOR":"s=a;i=2","__REALTIME_TIMESTAMP":"1762160401000000","PRIORITY":"3","_SYSTEMD_UNIT":"nginx.service","MESSAGE":[104,105,255]}
 `
 
 func journalArgs(extra ...string) []string {
-	return append([]string{"--output=json", "--no-pager", "-u", "nginx.service"}, extra...)
+	return append([]string{"--output=json", "--output-fields=MESSAGE,PRIORITY,_SYSTEMD_UNIT,SYSLOG_IDENTIFIER", "--no-pager", "-u", "nginx.service"}, extra...)
 }
 
 func TestJournalCursorPaging(t *testing.T) {
@@ -331,7 +367,7 @@ func TestPriorityFilter(t *testing.T) {
 	pr := contract.LogPriority(3)
 	e.run.Add(sysexec.Script{Path: journalctl, Args: journalArgs("-p", "3", "--reverse", "-n", "200")})
 	read(t, e.e, contract.LogsReadParams{Source: "journal.nginx", Direction: contract.LogBack, Priority: &pr})
-	e.run.Add(sysexec.Script{Path: journalctl, Args: []string{"--output=json", "--no-pager", "-k", "--reverse", "-n", "200"}})
+	e.run.Add(sysexec.Script{Path: journalctl, Args: []string{"--output=json", "--output-fields=MESSAGE,PRIORITY,_SYSTEMD_UNIT,SYSLOG_IDENTIFIER", "--no-pager", "-k", "--reverse", "-n", "200"}})
 	read(t, e.e, contract.LogsReadParams{Source: "journal.kernel", Direction: contract.LogBack})
 	if p := (contract.LogsReadParams{Source: "file.zimam-audit", Direction: contract.LogBack, Priority: &pr}); p.Validate() == nil {
 		t.Error("a priority on a file source passed")
@@ -641,7 +677,7 @@ func TestSearchStopsInsideALongLine(t *testing.T) {
 	t.Cleanup(func() { searchTimeout = old })
 	r := &repeatReader{n: 64 << 20, b: 'B', delay: 2 * time.Millisecond}
 	begin := time.Now()
-	_, _, stopped := search(context.Background(), r, 0, "needle")
+	_, _, stopped := search(context.Background(), r, 0, 0, "needle")
 	if took := time.Since(begin); took > 500*time.Millisecond || stopped != "time" {
 		t.Errorf("stopped %q after %v, want \"time\" within 500ms", stopped, took)
 	}
@@ -668,7 +704,7 @@ func TestReadReturnsContextError(t *testing.T) {
 // the validated name: "_" ends it, so shop never reaches shop2's units.
 func TestWorkersSourceMatchesOnlyThatSitesUnits(t *testing.T) {
 	e := laravelEnv(t)
-	e.run.Add(sysexec.Script{Path: journalctl, Args: []string{"--output=json", "--no-pager", "-u", "zimam-worker-shop_*", "--reverse", "-n", "200"}})
+	e.run.Add(sysexec.Script{Path: journalctl, Args: []string{"--output=json", "--output-fields=MESSAGE,PRIORITY,_SYSTEMD_UNIT,SYSLOG_IDENTIFIER", "--no-pager", "-u", "zimam-worker-shop_*", "--reverse", "-n", "200"}})
 	read(t, e.e, contract.LogsReadParams{Source: "site.workers", Name: "shop", Direction: contract.LogBack})
 	if !contract.LogSource("site.workers").IsJournal() {
 		t.Error("site.workers is a journal source")

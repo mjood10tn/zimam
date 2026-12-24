@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mjood10tn/zimam/agent/contract"
 	"github.com/mjood10tn/zimam/agent/internal/audit"
 	"github.com/mjood10tn/zimam/agent/internal/backup"
 	"github.com/mjood10tn/zimam/agent/internal/paths"
@@ -50,6 +51,33 @@ func TestCLIRunIsAudited(t *testing.T) {
 		if e["actor"] != "cli:root" || e["command"] != "backup run" || e["outcome"] != want || params["plan"] != "nightly" {
 			t.Errorf("entry %d = %v, want cli:root backup run nightly %s", i, e, want)
 		}
+	}
+}
+
+// The timer's run has a deadline, before the plan's service is stopped after
+// 6 hours: the parts' time limits come from it.
+func TestCLIRunHasADeadline(t *testing.T) {
+	p := paths.Paths{Root: t.TempDir()}
+	for _, dir := range []string{p.LogDir(), p.LocksDir()} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var left time.Duration
+	old := runPlan
+	runPlan = func(ctx context.Context, _ sysexec.Deps, _ backup.RunEnv, _ contract.PlanID, _ contract.BackupTrigger) (contract.BackupRunResult, error) {
+		if end, ok := ctx.Deadline(); ok {
+			left = time.Until(end)
+		}
+		return contract.BackupRunResult{}, nil
+	}
+	t.Cleanup(func() { runPlan = old })
+	d := sysexec.Deps{Paths: p, Run: sysexec.NewFakeRunner(), Logf: t.Logf, Now: time.Now}
+	if code := runBackup(context.Background(), d, backup.RunEnv{LogGID: -1}, audit.Writer{Paths: p}, "nightly", new(bytes.Buffer)); code != 0 {
+		t.Errorf("exit %d", code)
+	}
+	if left <= 5*time.Hour+59*time.Minute || left >= 6*time.Hour {
+		t.Errorf("the run has %s, want a little under 6h", left)
 	}
 }
 

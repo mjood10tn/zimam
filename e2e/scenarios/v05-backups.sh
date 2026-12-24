@@ -15,10 +15,12 @@
 #      event made by root: all four objects come back defined by the
 #      database's own zimam_d_ account, which is locked, the view counts
 #      the rows, the trigger fires and the procedure answers;
-#   5. a run whose database has an event with ;; in its code fails at once
-#      and names the database; then a run whose mysqldump is killed fails,
-#      leaves no manifest and no new backup, and its run record says why;
-#   6. with keep_last 2, two more runs leave two backups;
+#   5. a run whose database has an event with ;; in its code, then one whose
+#      mysqldump is killed: each fails, names the database in its run record
+#      and leaves a backup of the other parts, which restore, and deletes no
+#      older backup;
+#   6. with keep_last 2, a whole run keeps the first backup, the only other
+#      copy of the database, and a second one leaves two backups;
 #   7. the plan's timer runs it (a daily time two minutes ahead), audited
 #      as cli:root;
 #   8. the SFTP plan runs and lists one backup;
@@ -191,20 +193,35 @@ copy=$(in_c find "$folder" -name e2e-marker.txt)
 [[ $(in_c stat -c %U "$copy") == "$user" ]] || die "FAIL the restored marker belongs to $(in_c stat -c %U "$copy")"
 pass "files-$site restored into $folder, the marker's hash the same, owned by $user"
 
-# 5. An event with ;; in its code fails the run at once, naming the database.
+# 5. A database that can't be dumped leaves its part out of the backup.
+# without_db <backups before> dies unless the plan's last run failed, names
+# the database, and left a new backup that lists the other parts only.
+without_db() {
+	local last kept
+	last=$(data backup.runs "{\"plan\":\"$plan\"}" | jq_py '(lambda r: r["status"] + " " + ",".join(sorted(p["part"] for p in r["parts"])) + " " + r["backup"] + ": " + r.get("error", ""))(d["runs"][-1])')
+	[[ $last == "failed files-$site,panel "*"db-$db"* ]] || die "FAIL the run record without db-$db: $last"
+	partial=$(cut -d' ' -f3 <<<"$last")
+	partial=${partial%:}
+	[[ $(backups "$plan") == "$1 $partial" ]] || die "FAIL want $1 and $partial, backup.list says $(backups "$plan")"
+	kept=$(data backup.list "{\"plan\":\"$plan\"}" | jq_py '",".join(sorted(p["part"] for p in d["backups"][-1]["parts"]))')
+	[[ $kept == "files-$site,panel" ]] || die "FAIL backup $partial lists $kept"
+	pass "$2: the run failed and backup $partial holds the other parts; record: ${last:0:200}"
+}
 mysql_q "CREATE EVENT $db.e_semi ON SCHEDULE EVERY 1 HOUR DO SELECT 'a;;b'"
-start=$SECONDS
 id=$(submit backup.run "{\"plan\":\"$plan\"}") || die "FAIL backup.run wasn't accepted"
-status=$(job_end "$id" 60)
-took=$((SECONDS - start))
-[[ $status == failed* && $took -lt 60 ]] || die "FAIL the run with a ;; event ended $status after ${took}s"
-[[ $(backups "$plan") == "$first" ]] || die "FAIL after the ;; run backup.list says $(backups "$plan")"
-last=$(data backup.runs "{\"plan\":\"$plan\"}" | jq_py 'd["runs"][-1]["status"] + ": " + d["runs"][-1].get("error", "")')
-[[ $last == failed:*"$db"* ]] || die "FAIL the ;; run's record doesn't name $db: $last"
+status=$(job_end "$id" 300)
+[[ $status == failed* ]] || die "FAIL the run with a ;; event ended $status"
+without_db "$first" "a ;; event"
 mysql_q "DROP EVENT $db.e_semi"
-pass "a run with a ;; event failed in ${took}s, left no backup; record: ${last:0:200}"
+folder=$(job backup.restore "{\"plan\":\"$plan\",\"backup\":\"$partial\",\"part\":\"files-$site\",\"site\":\"$site\"}" | jq_py 'd["folder"]')
+[[ -n $(in_c find "$folder" -name e2e-marker.txt) ]] || die "FAIL files-$site of $partial has no marker in $folder"
+id=$(submit backup.restore "{\"plan\":\"$plan\",\"backup\":\"$partial\",\"part\":\"db-$db\",\"site\":\"$site\",\"database\":\"s_bk_missing\"}") || die "FAIL backup.restore wasn't accepted"
+status=$(job_end "$id" 300)
+[[ $status == failed*"no part db-$db"* ]] || die "FAIL restoring the part $partial doesn't hold ended $status"
+pass "files-$site restored from $partial; db-$db is refused, since it isn't in it"
 
-# A killed mysqldump fails the run and leaves no backup.
+# A killed mysqldump fails its part too.
+semi=$partial
 # shellcheck disable=SC2016 # expanded by the container's bash
 in_c bash -c 'for _ in $(seq 1200); do pkill -KILL -x mysqldump && exit 0; sleep 0.05; done; exit 1' &
 killer=$!
@@ -212,18 +229,17 @@ id=$(submit backup.run "{\"plan\":\"$plan\"}") || die "FAIL backup.run wasn't ac
 status=$(job_end "$id" 900)
 wait "$killer" || die "FAIL the test never saw mysqldump to kill it"
 [[ $status == failed* ]] || die "FAIL the run with a killed mysqldump ended $status"
-[[ $(backups "$plan") == "$first" ]] || die "FAIL after the killed run backup.list says $(backups "$plan")"
-last=$(data backup.runs "{\"plan\":\"$plan\"}" | jq_py 'd["runs"][-1]["status"] + ": " + d["runs"][-1].get("error", "")')
-[[ $last == failed:* ]] || die "FAIL the killed run's record: $last"
-pass "a run whose mysqldump was killed failed ($status), left no backup; record: ${last:0:160}"
+without_db "$first $semi" "a killed mysqldump"
 
-# 6. Retention keeps the last 2.
-for _ in 1 2; do
-	sleep 1
-	job backup.run "{\"plan\":\"$plan\"}" 21600 >/dev/null
-done
+# 6. Retention keeps the last 2 backups, and the last 2 copies of each part.
+sleep 1
+job backup.run "{\"plan\":\"$plan\"}" 21600 >/dev/null
 kept=$(backups "$plan")
-[[ $(wc -w <<<"$kept") == 2 && $kept != *"$first"* ]] || die "FAIL keep_last 2 after three backups: $kept"
+[[ $(wc -w <<<"$kept") == 3 && $kept == "$first $partial "* ]] || die "FAIL keep_last 2 with one older copy of db-$db ($first): $kept"
+sleep 1
+job backup.run "{\"plan\":\"$plan\"}" 21600 >/dev/null
+kept=$(backups "$plan")
+[[ $(wc -w <<<"$kept") == 2 && $kept != *"$first"* && $kept != *"$partial"* ]] || die "FAIL keep_last 2 after two whole backups: $kept"
 pass "keep_last 2: $kept"
 
 # 7. The timer: a daily time two minutes ahead, in the server's zone.

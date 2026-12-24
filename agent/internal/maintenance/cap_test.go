@@ -251,36 +251,154 @@ func (f failingList) List(ctx context.Context, a helper.Account, dir string) (he
 	return f.homeHelper.List(ctx, a, dir)
 }
 
-// The helper failing for one site skips that site only: its root archives
-// stay, and the next site's cap still runs.
-func TestCapHelperFailureSkipsOnlyThatSite(t *testing.T) {
-	e := newCapEnv(t, blk)
+// twoSites adds sites alpha and beta, each with two root archives of one
+// block and, in the shared fake home, whatever e.home adds.
+func (e *capEnv) twoSites() {
+	e.t.Helper()
 	for _, n := range []contract.SiteName{"alpha", "beta"} {
 		if err := sites.Save(e.d.Paths, sites.State{Name: n, Domain: contract.Domain(string(n) + ".example.com"), Type: contract.SiteStatic, TemplateVersion: 1, Security: sites.DefaultSecurity()}); err != nil {
-			t.Fatal(err)
+			e.t.Fatal(err)
 		}
 		if err := os.MkdirAll(e.d.Paths.SiteLogDir(n), 0o750); err != nil {
-			t.Fatal(err)
+			e.t.Fatal(err)
 		}
 		for _, f := range []string{"access.log-20261101-1761955200.gz", "access.log-20261102-1762041600.gz"} {
 			if err := os.WriteFile(filepath.Join(e.d.Paths.SiteLogDir(n), f), make([]byte, blk), 0o640); err != nil {
-				t.Fatal(err)
+				e.t.Fatal(err)
 			}
 		}
 	}
+}
+
+// logged collects what the step logs.
+func (e *capEnv) logged() *[]string {
+	var logs []string
+	e.d.Logf = func(format string, args ...any) { logs = append(logs, fmt.Sprintf(format, args...)) }
+	return &logs
+}
+
+func containing(lines []string, part string) int {
+	n := 0
+	for _, l := range lines {
+		if strings.Contains(l, part) {
+			n++
+		}
+	}
+	return n
+}
+
+// The helper failing in one site's home, whose user can make it fail, is
+// logged and doesn't fail the run: root's archives of that site are still
+// capped, and so is the next site.
+func TestCapHelperFailureKeepsRootsBudget(t *testing.T) {
+	e := newCapEnv(t, blk)
+	e.twoSites()
+	logs := e.logged()
 	homes := e.homes
 	homes.Helper = failingList{e.h, "s_alpha"}
 	deleted, err := enforceCaps(context.Background(), e.d, homes)
-	if err == nil || !strings.Contains(err.Error(), "site alpha's logs") {
-		t.Errorf("err = %v, want site a's listing failure", err)
+	if err != nil {
+		t.Errorf("err = %v, want site alpha's listing failure only logged", err)
 	}
-	for _, d := range deleted {
-		if strings.Contains(d, "/alpha/") {
-			t.Errorf("deleted %s of the site whose listing failed", d)
+	if containing(*logs, "Site alpha's logs: list logs: helper failed") != 1 {
+		t.Errorf("logged %q, want site alpha's listing failure", *logs)
+	}
+	want := []string{
+		e.d.Paths.SiteLogDir("alpha") + "/access.log-20261101-1761955200.gz",
+		e.d.Paths.SiteLogDir("beta") + "/access.log-20261101-1761955200.gz",
+	}
+	if !slices.Equal(deleted, want) {
+		t.Errorf("deleted %v, want both sites' oldest archives", deleted)
+	}
+}
+
+// stalledList is a helper whose listing never ends for one site's user.
+type stalledList struct {
+	*homeHelper
+	user string
+}
+
+func (s stalledList) List(ctx context.Context, a helper.Account, dir string) (helper.Listing, error) {
+	if a.Name == s.user {
+		<-ctx.Done()
+	}
+	if err := ctx.Err(); err != nil {
+		return helper.Listing{}, err
+	}
+	return s.homeHelper.List(ctx, a, dir)
+}
+
+// A site whose helper stalls uses up its own time only: root's archives of
+// every site and the later sites' homes are still handled.
+func TestCapStalledHelperDoesNotHoldUpLaterSites(t *testing.T) {
+	defer func(d time.Duration) { siteCapBudget = d }(siteCapBudget)
+	siteCapBudget = 100 * time.Millisecond
+	e := newCapEnv(t, 0)
+	e.twoSites()
+	e.home("php-error.log-20261101-1761955200.gz", blk, 40*time.Hour, 0o640)
+	logs := e.logged()
+	homes := e.homes
+	homes.Helper = stalledList{e.h, "s_alpha"}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	deleted, err := enforceCaps(ctx, e.d, homes)
+	if err != nil || ctx.Err() != nil {
+		t.Errorf("err = %v, the step's context = %v; want alpha's timeout only logged", err, ctx.Err())
+	}
+	if containing(*logs, "Site alpha's logs: context deadline exceeded") != 1 {
+		t.Errorf("logged %q, want site alpha's timeout", *logs)
+	}
+	for _, n := range []string{"alpha", "beta"} {
+		if got := containing(deleted, "/sites/"+n+"/access.log-"); got != 2 {
+			t.Errorf("deleted %d of site %s's root archives, want 2: %v", got, n, deleted)
 		}
 	}
-	if len(deleted) != 1 || !strings.Contains(deleted[0], "/beta/access.log-20261101") {
-		t.Errorf("deleted %v, want site beta's oldest archive", deleted)
+	if want := []string{"s_beta logs/php-error.log-20261101-1761955200.gz"}; !slices.Equal(e.h.removed, want) {
+		t.Errorf("helper removed %v, want %v", e.h.removed, want)
+	}
+}
+
+// failingRemove is a helper that lists but can't delete: the site's logs/
+// is read-only.
+type failingRemove struct{ *homeHelper }
+
+func (f failingRemove) RemoveTree(context.Context, helper.Account, string) error {
+	return fs.ErrPermission
+}
+
+// Archives the site user keeps from being deleted don't fail the run, and
+// one line says so, however many there are.
+func TestCapFailedHomeDeletionIsLoggedOnce(t *testing.T) {
+	e := newCapEnv(t, 0)
+	e.root("access.log-20261101-1761955200.gz", blk, 50*time.Hour)
+	e.home("a.log-20250101-1.gz", blk, 400*day, 0o640)
+	e.home("b.log-20250101-2.gz", blk, 399*day, 0o640)
+	logs := e.logged()
+	homes := e.homes
+	homes.Helper = failingRemove{e.h}
+	deleted, err := enforceCaps(context.Background(), e.d, homes)
+	if err != nil {
+		t.Errorf("err = %v, want the failed deletions only logged", err)
+	}
+	if want := []string{e.dir + "/access.log-20261101-1761955200.gz"}; !slices.Equal(deleted, want) {
+		t.Errorf("deleted %v, want %v", deleted, want)
+	}
+	if n := containing(*logs, fs.ErrPermission.Error()); n != 1 {
+		t.Errorf("%d lines about the failed deletions, want 1: %q", n, *logs)
+	}
+}
+
+// Root's own log folder failing still fails the run.
+func TestCapRootFolderFailureIsAnError(t *testing.T) {
+	e := newCapEnv(t, blk)
+	if err := os.Remove(e.dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(e.dir, nil, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := enforceCaps(context.Background(), e.d, e.homes); err == nil || !strings.Contains(err.Error(), "site shop's logs") {
+		t.Errorf("err = %v, want the root folder's failure", err)
 	}
 }
 
@@ -484,7 +602,7 @@ func (f failingShared) List(ctx context.Context, a helper.Account, dir string) (
 	return f.homeHelper.List(ctx, a, dir)
 }
 
-// The shared logs' listing failing is reported, but the site's other
+// The shared logs' listing failing is logged, and the site's other
 // budgets still run: root's Nginx archives and the home's logs/ archives
 // are still capped from what was listed.
 func TestCapLaravelListingFailureKeepsOtherBudgets(t *testing.T) {
@@ -494,11 +612,12 @@ func TestCapLaravelListingFailureKeepsOtherBudgets(t *testing.T) {
 	e.root("access.log-20261101-1761955200.gz", 2*blk, 50*time.Hour)
 	e.root("access.log-20261102-1762041600.gz", blk, 26*time.Hour)
 	e.home("php-error.log-20261101-1761955200.gz", blk, 40*time.Hour, 0o640)
+	logs := e.logged()
 	homes := e.homes
 	homes.Helper = failingShared{e.h}
 	deleted, err := enforceCaps(context.Background(), e.d, homes)
-	if err == nil || !strings.Contains(err.Error(), "site shop's logs") || !strings.Contains(err.Error(), laravelLogs) {
-		t.Errorf("err = %v, want the shared listing's failure", err)
+	if err != nil || containing(*logs, "Site shop's "+laravelLogs+": ") != 1 {
+		t.Errorf("err = %v, logged %q; want the shared listing's failure only logged", err, *logs)
 	}
 	// 5 units: the home archive goes (4), then root's oldest (2), and that fits.
 	want := []string{"/home/s_shop/logs/php-error.log-20261101-1761955200.gz", e.dir + "/access.log-20261101-1761955200.gz"}

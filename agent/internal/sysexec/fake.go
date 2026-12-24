@@ -4,9 +4,24 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os/exec"
 	"slices"
 	"sync"
+	"time"
 )
+
+// HangWaits makes every program started from now on one whose process doesn't
+// end, however it is killed, and shortens the time Start gives it. It returns
+// what undoes that. For tests.
+func HangWaits() (undo func()) {
+	pipe, reap, wait := pipeWait, reapWait, waitCmd
+	pipeWait, reapWait = 10*time.Millisecond, 50*time.Millisecond
+	waitCmd = func(cmd *exec.Cmd) error {
+		wait(cmd)
+		select {}
+	}
+	return func() { pipeWait, reapWait, waitCmd = pipe, reap, wait }
+}
 
 // Script is one scripted answer for FakeRunner. Scripts for the same Path
 // and Args answer in order; the last one then repeats.

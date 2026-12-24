@@ -420,8 +420,9 @@ func cutLine(offset int64, b []byte) Line {
 // tail returns the last n lines that end at or before the byte offset
 // before, or at the end of the file when before is negative or past it. It
 // reads at most MaxReadBytes back, so a page of long lines holds fewer than
-// n; the first line's offset is where the next page back ends. A window
-// inside one long line comes back as that piece of it, at the window's start.
+// n; the first line's offset is where the next page back ends. A window in
+// which no line starts, inside one long line, comes back as that piece of it,
+// at the window's start.
 func tail(root *os.Root, name string, before int64, n int) (Lines, error) {
 	if n < 1 || n > MaxTailLines {
 		return Lines{}, fmt.Errorf("%d lines: want 1 to %d", n, MaxTailLines)
@@ -445,8 +446,8 @@ func tail(root *os.Root, name string, before int64, n int) (Lines, error) {
 	// A window that starts inside a line leaves that line out.
 	if start > 0 {
 		i := bytes.IndexByte(buf, '\n')
-		if i < 0 {
-			return Lines{Lines: []Line{cutLine(start, buf)}, Size: size}, nil
+		if i < 0 || i == len(buf)-1 {
+			return Lines{Lines: []Line{cutLine(start, bytes.TrimSuffix(buf, []byte("\n")))}, Size: size}, nil
 		}
 		buf, start = buf[i+1:], start+int64(i+1)
 	}

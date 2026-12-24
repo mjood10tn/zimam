@@ -2,6 +2,7 @@ package commands
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -34,8 +35,9 @@ func listSites(ctx context.Context, d sysexec.Deps, h siteprocs.ScriptReader, lo
 	res := contract.SiteListResult{Sites: make([]contract.SiteSummary, 0, len(all))}
 	reads, cancel := context.WithTimeout(ctx, listReadBudget)
 	defer cancel()
+	room := commandRoom
 	for _, st := range all {
-		s, err := siteSummary(ctx, reads, d, h, lookup, st)
+		s, err := siteSummary(ctx, reads, &room, d, h, lookup, st)
 		if err != nil {
 			return contract.SiteListResult{}, err
 		}
@@ -45,8 +47,9 @@ func listSites(ctx context.Context, d sysexec.Deps, h siteprocs.ScriptReader, lo
 }
 
 // siteSummary is one site's entry. Its script reads share one budget,
-// taken from reads, the whole list's.
-func siteSummary(ctx, reads context.Context, d sysexec.Deps, h siteprocs.ScriptReader, lookup sites.Lookup, st sites.State) (contract.SiteSummary, error) {
+// taken from reads, the whole list's. Its commands take their size from
+// room, the whole list's too.
+func siteSummary(ctx, reads context.Context, room *int, d sysexec.Deps, h siteprocs.ScriptReader, lookup sites.Lookup, st sites.State) (contract.SiteSummary, error) {
 	sec := st.Security
 	hsts := contract.HSTS{IncludeSubdomains: sec.HSTSIncludeSubdomains}
 	if sec.HSTSMaxAge != 0 {
@@ -82,7 +85,7 @@ func siteSummary(ctx, reads context.Context, d sysexec.Deps, h siteprocs.ScriptR
 	for _, w := range st.Workers {
 		spec := w.Spec()
 		if w.Kind == contract.WorkerCustom {
-			cmd, err := scriptCommand(ctx, budget, d, st.Name, "worker "+string(w.ID), func(ctx context.Context) (contract.OwnerCommand, error) {
+			cmd, err := scriptCommand(ctx, budget, room, d, st.Name, "worker "+string(w.ID), func(ctx context.Context) (contract.OwnerCommand, error) {
 				return siteprocs.ReadWorkerCommand(ctx, h, a, w.ID)
 			})
 			if err != nil {
@@ -99,7 +102,7 @@ func siteSummary(ctx, reads context.Context, d sysexec.Deps, h siteprocs.ScriptR
 			// Only an enabled job has a script; a disabled one's command
 			// isn't kept on the server.
 			if j.Enabled {
-				cmd, err := scriptCommand(ctx, budget, d, st.Name, "cron job "+string(j.ID), func(ctx context.Context) (contract.OwnerCommand, error) {
+				cmd, err := scriptCommand(ctx, budget, room, d, st.Name, "cron job "+string(j.ID), func(ctx context.Context) (contract.OwnerCommand, error) {
 					return siteprocs.ReadCronCommand(ctx, h, a, j.ID)
 				})
 				if err != nil {
@@ -123,6 +126,12 @@ var (
 	listReadBudget = 15 * time.Second
 )
 
+// commandRoom is how much of the answer the commands may take together, as
+// JSON, which can write one byte as six. The panel refuses an answer over
+// 1 MiB. One site with every worker and cron job it may have needs about
+// 250 KB.
+const commandRoom = 512 << 10
+
 // scriptCommand is one command line read back for the listing. The script
 // lives in the site's home, so the site user can remove it, chmod it or
 // rewrite it: anything wrong with it lists the job or worker with an empty
@@ -130,9 +139,10 @@ var (
 // site could fail every panel restore, whose after-restore step needs the
 // list (D10). A line that reads back is checked as an OwnerCommand too,
 // because the panel sends it back in site.workers or site.cron. Once the
-// site's budget is spent, its other scripts aren't read at all. Only ctx,
+// site's budget is spent, its other scripts aren't read at all. A command
+// that doesn't fit in what is left of room is listed empty too. Only ctx,
 // the command's own context, ending fails the list.
-func scriptCommand(ctx, budget context.Context, d sysexec.Deps, site contract.SiteName, what string, read func(context.Context) (contract.OwnerCommand, error)) (contract.OwnerCommand, error) {
+func scriptCommand(ctx, budget context.Context, room *int, d sysexec.Deps, site contract.SiteName, what string, read func(context.Context) (contract.OwnerCommand, error)) (contract.OwnerCommand, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -145,6 +155,12 @@ func scriptCommand(ctx, budget context.Context, d sysexec.Deps, site contract.Si
 		err = cmd.Validate()
 	}
 	if err == nil {
+		b, _ := json.Marshal(cmd) // a string: this can't fail
+		if len(b) > *room {
+			d.Logf("Listing site %s's %s with no command: the commands of all sites don't fit in one answer", site, what)
+			return "", nil
+		}
+		*room -= len(b)
 		return cmd, nil
 	}
 	if ctx.Err() != nil {

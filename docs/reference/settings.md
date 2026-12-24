@@ -8,7 +8,7 @@ The main settings you can change in the panel, with their ranges and defaults. T
 
 | Setting | Range | Default | Notes |
 | --- | --- | --- | --- |
-| Keep logs for | 1 to 365 days | 14 | Sent to the agent, which applies it to Zimam's logs. It also sets how long a failed backup run stays and how long the log of a backup run stays. A backup that exists on its destination stays in the Runs table whatever its age. See [Backups](../guide/backups.md#retention). |
+| Keep logs for | 1 to 365 days | 14 | Sent to the agent, which applies it to Zimam's logs. It also sets how long a failed backup run that saved nothing stays, and how long the log of a backup run stays. A backup that exists on its destination stays in the Runs table whatever its age. See [Backups](../guide/backups.md#retention). |
 | Keep the audit log for | 1 to 3650 days | 365 | The audit log has its own retention. |
 | Logs per site, at most | 1 to 100 GiB | 5 GiB | The most one site's logs may take. |
 | Time zone | Any time zone the server's PHP knows | UTC | Changes only how the panel shows times. The panel keeps storing UTC. |
@@ -28,7 +28,7 @@ The SMTP server that email notifications use. It is empty until you set it.
 | Port | 1 to 65535 | 587 |
 | Security | `starttls`, `tls` or `none`. With `starttls` and `tls`, mail is sent only over TLS. `none` is accepted only for a host on a private network, without a username or password. | `starttls` |
 | Username | Up to 254 characters | None |
-| Password | Up to 254 characters. Kept encrypted. | None |
+| Password | Up to 254 characters. Kept encrypted. Asked for again when the host or port changes. | None |
 | From address | A valid email address, up to 254 characters | None |
 
 ### Updates

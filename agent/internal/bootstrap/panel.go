@@ -331,10 +331,11 @@ func (r *run) download(ctx context.Context, m *release.Manifest, name string) (s
 // Artisan runs a panel command as zimam (§4): runuser, the panel's PHP,
 // and the runner's environment plus HOME. It runs in /, so root never
 // enters zimam's home, and in its own session, so it has no controlling
-// terminal to open root's /dev/tty through.
+// terminal to open root's /dev/tty through. The end of ctx kills PHP too, not
+// only runuser.
 func Artisan(ctx context.Context, d sysexec.Deps, script string, args ...string) (sysexec.Result, error) {
 	argv := append([]string{"-u", "zimam", "--", "/usr/bin/php" + string(d.Config.PanelPHP), script}, args...)
-	return d.Run.Run(ctx, sysexec.Cmd{Path: runuser, Args: argv, Env: []string{"HOME=" + zimamHome}, Dir: "/", Setsid: true})
+	return d.Run.Run(ctx, sysexec.Cmd{Path: runuser, Args: argv, Env: []string{"HOME=" + zimamHome}, Dir: "/", Setsid: true, KillGroup: true})
 }
 
 // setupLinkLine is the link zimam:setup-link prints first; the host must

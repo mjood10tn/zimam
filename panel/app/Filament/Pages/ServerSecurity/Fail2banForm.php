@@ -19,6 +19,7 @@ use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -34,9 +35,10 @@ use Livewire\Component;
 /**
  * The Server security page's fail2ban (R06-D5): the three jails, the
  * addresses never banned (first offered as the owner's own, so a few wrong
- * passwords can't lock them out), and the bans with Unban. Times are shown
- * in minutes and sent in seconds. In Cloudflare mode the jails stay on, and
- * the section says what a ban still stops (OQ5).
+ * passwords can't lock them out), and the bans with Unban. The agent lists a
+ * jail's newest bans only, so any other address is unbanned by typing it.
+ * Times are shown in minutes and sent in seconds. In Cloudflare mode the
+ * jails stay on, and the section says what a ban still stops (OQ5).
  *
  * @property-read Schema $form
  */
@@ -48,7 +50,7 @@ class Fail2banForm extends Component implements HasActions, HasSchemas
     /** @var array<string, mixed> */
     public ?array $data = [];
 
-    /** @var array{installed: bool, running: bool, jails: list<array{name: string, banned: list<array{address: string, until: string}>}>}|null fail2ban.status, or null when the agent didn't answer */
+    /** @var array{installed: bool, running: bool, jails: list<array{name: string, banned: list<array{address: string, until: string}>, total?: int}>}|null fail2ban.status, or null when the agent didn't answer */
     public ?array $status = null;
 
     public function mount(): void
@@ -157,6 +159,42 @@ class Fail2banForm extends Component implements HasActions, HasSchemas
                         return;
                     }
                     $this->submit(new Fail2banUnban($jail, $address), __('zimam.server_security.fail2ban.unban.submitted', ['address' => $address]));
+                }),
+        );
+    }
+
+    /** For a ban the list leaves out: any address, in one of the running jails. */
+    public function unbanAddressAction(): Action
+    {
+        return AgentHealth::guard(
+            Action::make('unbanAddress')
+                ->label(__('zimam.server_security.fail2ban.unban_address.label'))
+                ->color('gray')
+                ->size('sm')
+                ->modalDescription(__('zimam.server_security.fail2ban.unban_address.description'))
+                ->modalSubmitActionLabel(__('zimam.server_security.fail2ban.unban.label'))
+                ->schema([
+                    Select::make('jail')
+                        ->label(__('zimam.server_security.fail2ban.unban_address.jail'))
+                        ->options(fn (): array => collect($this->status['jails'] ?? [])->pluck('name')
+                            ->intersect(array_keys(Fail2banJail::DEFAULTS))
+                            ->mapWithKeys(fn (string $name): array => [$name => __("zimam.server_security.fail2ban.jails.{$name}")])->all())
+                        ->required(),
+                    TextInput::make('address')
+                        ->label(__('zimam.server_security.fail2ban.unban_address.address'))
+                        ->trim()
+                        ->required()
+                        ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
+                            // fail2ban bans single addresses, never a prefix.
+                            if (! is_string($value) || str_contains($value, '/') || IpEntry::error($value) !== null) {
+                                $fail(__('zimam.server_security.fail2ban.validation.address'));
+                            }
+                        }),
+                ])
+                ->action(function (array $data): void {
+                    // As fail2ban writes it, so 2001:DB8::1 is found too.
+                    $address = inet_ntop(inet_pton($data['address']));
+                    $this->submit(new Fail2banUnban($data['jail'], $address), __('zimam.server_security.fail2ban.unban.submitted', ['address' => $address]));
                 }),
         );
     }

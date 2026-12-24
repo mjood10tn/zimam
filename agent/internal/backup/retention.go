@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -19,26 +20,26 @@ const staleIncomplete = 24 * time.Hour
 const idLayout = "20060102T150405Z"
 
 // listBackups lists a plan's folder on its destination: each backup id
-// found, and whether its manifest is there. Names that aren't backup ids
-// are left out, so nothing else is ever touched. A folder that doesn't
-// exist yet (rclone's exit 3) holds none.
-func listBackups(ctx context.Context, d sysexec.Deps, dest contract.DestinationID, plan contract.PlanID) (map[contract.BackupID]bool, error) {
+// found, and the objects in it, the manifest too when it is there. Names
+// that aren't backup ids are left out, so nothing else is ever touched. A
+// folder that doesn't exist yet (rclone's exit 3) holds none.
+func listBackups(ctx context.Context, d sysexec.Deps, dest contract.DestinationID, plan contract.PlanID) (map[contract.BackupID][]string, error) {
 	res, err := rcloneRun(ctx, d, nil, "lsf", "--max-depth", "2", string(dest)+":"+string(plan))
 	var exit *sysexec.ExitError
 	if errors.As(err, &exit) && exit.Code == 3 {
-		return map[contract.BackupID]bool{}, nil
+		return map[contract.BackupID][]string{}, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("listing the backups of %s: %w", plan, err)
 	}
-	out := map[contract.BackupID]bool{}
+	out := map[contract.BackupID][]string{}
 	for line := range strings.SplitSeq(strings.TrimSpace(string(res.Stdout)), "\n") {
 		dir, rest, _ := strings.Cut(line, "/")
 		id := contract.BackupID(dir)
 		if id.Validate() != nil {
 			continue
 		}
-		out[id] = out[id] || rest == manifestName
+		out[id] = append(out[id], rest)
 	}
 	return out, nil
 }
@@ -77,17 +78,24 @@ func keep(complete []contract.BackupID, r contract.Retention) map[contract.Backu
 }
 
 // Prune deletes the plan's backups no rule keeps, and incomplete ones older
-// than a day, with rclone purge on <dest>:<plan>/<id> for valid ids only
-// (R05-D8). It runs after a successful run, under the plan's lock.
-func Prune(ctx context.Context, d sysexec.Deps, dest contract.DestinationID, plan contract.PlanID, r contract.Retention) error {
-	found, err := listBackups(ctx, d, dest, plan)
+// than a day, for valid ids only (R05-D8). It is called once run has ended
+// with every part passed, under the plan's lock; that run's own backup always
+// stays. Other backups can lack the parts that failed in their runs, so the
+// rules also count for each part of run among the backups that hold it: a
+// part that failed for a while keeps its older copies. A whole backup with a
+// later id than run's was made while the clock was ahead: it takes no place in
+// the rules, and stays until runs have passed its id.
+func Prune(ctx context.Context, d sysexec.Deps, plan contract.BackupPlanParams, run contract.BackupRunRecord) error {
+	found, err := listBackups(ctx, d, plan.Destination, plan.ID)
 	if err != nil {
 		return err
 	}
 	var complete, doomed []contract.BackupID
-	for id, ok := range found {
-		if ok {
-			complete = append(complete, id)
+	for id, objects := range found {
+		if slices.Contains(objects, manifestName) {
+			if id <= run.Backup {
+				complete = append(complete, id)
+			}
 			continue
 		}
 		// An id that matches but isn't a real time has no age: it stays.
@@ -95,7 +103,12 @@ func Prune(ctx context.Context, d sysexec.Deps, dest contract.DestinationID, pla
 			doomed = append(doomed, id)
 		}
 	}
-	kept := keep(complete, r)
+	kept := keep(complete, plan.Retention)
+	kept[run.Backup] = true
+	for _, p := range run.Parts {
+		holders := slices.DeleteFunc(slices.Clone(complete), func(id contract.BackupID) bool { return !slices.Contains(found[id], ObjectName(p.Part)) })
+		maps.Copy(kept, keep(holders, plan.Retention))
+	}
 	for _, id := range complete {
 		if !kept[id] {
 			doomed = append(doomed, id)
@@ -105,11 +118,25 @@ func Prune(ctx context.Context, d sysexec.Deps, dest contract.DestinationID, pla
 	slices.Reverse(doomed)
 	var errs []error
 	for _, id := range doomed {
-		if _, err := rcloneRun(ctx, d, nil, "purge", string(dest)+":"+string(plan)+"/"+string(id)); err != nil {
+		if err := deleteBackup(ctx, d, plan.Destination, plan.ID, id); err != nil {
 			errs = append(errs, fmt.Errorf("deleting backup %s: %w", id, err))
 			continue
 		}
-		d.Logf("Deleted backup %s of %s", id, plan)
+		d.Logf("Deleted backup %s of %s", id, plan.ID)
 	}
 	return errors.Join(errs...)
+}
+
+// deleteBackup deletes a backup, or what is left of one, from its
+// destination. The manifest goes first: a purge that is cut short then leaves
+// an incomplete backup, never one that is listed as whole and lacks parts.
+func deleteBackup(ctx context.Context, d sysexec.Deps, dest contract.DestinationID, plan contract.PlanID, id contract.BackupID) error {
+	dir := string(dest) + ":" + string(plan) + "/" + string(id)
+	if _, err := rcloneRun(ctx, d, nil, "deletefile", dir+"/"+manifestName); err != nil && !missing(err) {
+		return fmt.Errorf("its manifest: %w", err)
+	}
+	if _, err := rcloneRun(ctx, d, nil, "purge", dir); err != nil && !missing(err) {
+		return err
+	}
+	return nil
 }

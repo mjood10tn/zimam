@@ -359,3 +359,19 @@ func TestSetsidKillGroupKillsGrandchildren(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 }
+
+// Root prints a failed program's stderr to a terminal, and the program may be
+// one an unprivileged user owns: only printable text, newlines and tabs stay.
+func TestExitErrorStripsControlCharacters(t *testing.T) {
+	err := &ExitError{Path: "/bin/x", Code: 1, Stderr: []byte("a\x1b[2J\x07b\r\u009bc\x9bd\x7f\u0085e\n\tf é")}
+	if got, want := err.Error(), "/bin/x exited with code 1: a[2Jbcde\n\tf é"; got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
+	}
+}
+
+func TestAKilledProgramSaysSo(t *testing.T) {
+	res, err := ExecRunner{}.Run(context.Background(), Cmd{Path: "/usr/bin/sh", Args: []string{"-c", "kill -9 $$"}})
+	if err == nil || !strings.Contains(err.Error(), "/usr/bin/sh was killed by a signal") || res.ExitCode != -1 {
+		t.Errorf("err = %v, code %d", err, res.ExitCode)
+	}
+}

@@ -51,7 +51,7 @@ The buttons at the top of the page:
 
 - **Issue certificate** (or **Retry certificate**): see [Certificates](certificates.md).
 - **Switch PHP version**: for an active PHP or Laravel site. See [PHP versions](php.md).
-- **Retry**: for a failed site. Zimam continues where the last attempt stopped.
+- **Retry**: for a site that failed to set up. Zimam continues where the last attempt stopped, and tests and loads the site's PHP-FPM pool and Nginx config again. A site whose delete failed has no **Retry**: press **Delete** again.
 - **Delete**: for an active or failed site. See below.
 
 **Issue certificate**, **Switch PHP version** and **Delete** are disabled while one of the site's jobs is still running. **Retry** is not.
@@ -90,6 +90,8 @@ When the site has a certificate, each name must have a DNS record that this serv
 
 If the site has a certificate, adding or removing a name asks for it again, for every name, and the dialog says so first. Every name must point at this server, or Let's Encrypt refuses the request. When it does, nothing changes and the job's log shows Certbot's message. See [Certificates](certificates.md).
 
+If adding a name fails or is cancelled at any step, the site goes back to the names it had.
+
 The buttons are disabled while one of the site's jobs is still running.
 
 ### Delete a site
@@ -108,7 +110,7 @@ If the site has MySQL databases, tick **Also delete its databases**. Without it,
 | Home | `/home/s_<name>`, mode `0750`. |
 | Files | `site/releases/initial/public/` (a placeholder), `site/current` (a link to the live release), `logs/` (`0750`) and `tmp/` (`0700`). A Laravel site also gets `site/shared/`. |
 | Nginx | `/etc/nginx/sites-available/zimam-<name>.conf`, linked from `sites-enabled`, and `/etc/nginx/zimam/<name>/security.conf`. |
-| Nginx logs | `/var/log/zimam/sites/<name>/access.log` and `error.log`, owned by root, mode `0750` for the folder. |
+| Nginx logs | `/var/log/zimam/sites/<name>/access.log`, `error.log` and `auth-failures.log`, owned by root, mode `0750` for the folder. |
 | PHP-FPM pool | `/etc/php/<v>/fpm/pool.d/zimam-<name>.conf`, for PHP and Laravel sites. |
 | Log rules | `/etc/zimam/logrotate.d/site-<name>.conf`. |
 | State | `/var/lib/zimam/sites/<name>.json`. |
@@ -134,13 +136,14 @@ See [Paths](../reference/paths.md).
 - **Address lists:** at most 100 entries each. A CIDR range can't have host bits set.
 - **Password protection:** at most 20 users. A username is 1 to 32 letters, digits, dots, underscores or hyphens. A password is at most 72 characters and is hashed in the panel with bcrypt. Only hashes reach the agent.
 - **Job limits:** creating, deleting, switching PHP, changing domains and saving security settings each stop after 5 minutes.
-- **PHP pool:** at most 5 PHP processes per site, started on demand.
+- **PHP pool:** at most 5 PHP processes per site. It starts with 1, adds more when requests need them, and keeps 1 or 2 idle.
 
 See [Limits](../reference/limits.md).
 
 ## What to do when it fails
 
-- **A site is Failed.** Open **Jobs** and read the log, then press **Retry** or **Delete**. A retry continues where the last attempt stopped and redoes nothing that is in place.
+- **A site is Failed.** Open **Jobs** and read the log. If the site failed to set up, press **Retry** or **Delete**. A retry creates only what is missing and keeps the rest, such as the site's files and databases. It always tests and loads the PHP-FPM pool and the Nginx config again. If a delete failed, press **Delete** again.
+- **Nginx or PHP-FPM didn't reload.** The test passed and the new files are in place, but the service still runs on the old ones. For security settings, press **Save security settings** again: a save always tests and reloads both, even when nothing changed. For a new extra domain, the old names go back, so add it again.
 - **Nginx or PHP-FPM refused the config.** The job fails and the previous files are back. The log has the test's output.
 - **PHP isn't installed, or its support has ended.** Install or choose another version under **PHP versions**.
 - **Delete didn't finish.** Press **Delete** again. Each step skips what is already gone.

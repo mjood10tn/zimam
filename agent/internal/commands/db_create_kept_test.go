@@ -71,7 +71,7 @@ func TestCreateWhoseStateAndCleanupFailSaysTheDatabaseWasLeft(t *testing.T) {
 		e.run.Add(sysexec.Script{Path: mysqlClient, Args: mysqlClientArgs})
 	}
 	e.run.Add(sysexec.Script{Path: mysqlClient, Args: mysqlClientArgs, Result: sysexec.Result{ExitCode: 1, Stderr: []byte(lostConnection)}})
-	j := &jobs.Context{ID: "01JBX7Q3A1B2C3D4E5F6G7H8J9", Logf: t.Logf, Paths: e.p, Run: hook}
+	j := &jobs.Context{ID: "01JBX7Q3A1B2C3D4E5F6G7H8J9", Logf: t.Logf, Paths: e.p, Run: &connections{Runner: hook}}
 	_, err := commands.JobHandlers()["db.create"](context.Background(), j, create("blog", "s_blog_a"))
 	if err == nil {
 		t.Fatal("no error")

@@ -26,6 +26,7 @@ import (
 	"github.com/mjood10tn/zimam/agent/contract"
 	"github.com/mjood10tn/zimam/agent/internal/composer/pin"
 	"github.com/mjood10tn/zimam/agent/internal/paths"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // The exec operation (R02-D1) runs one program of a fixed set as the site
@@ -42,7 +43,8 @@ import (
 // forge the end.
 
 // Output limits (R02-D1): each line is cut at MaxExecLineBytes, and the job
-// log gets at most MaxExecLogBytes of a run, then one notice.
+// log gets at most MaxExecLogBytes of a run, newlines counted so blank lines
+// aren't free, then one notice.
 const (
 	MaxExecLineBytes = 16 << 10
 	MaxExecLogBytes  = 16 << 20
@@ -289,11 +291,11 @@ func (l *lineLog) add(line []byte, cut bool) error {
 	if l.full {
 		return nil // dropped; the program keeps running
 	}
-	if l.logged+len(line) > MaxExecLogBytes {
+	if l.logged+len(line)+1 > MaxExecLogBytes {
 		l.full = true
 		return l.out.frame('L', []byte(execTotalCapNotice))
 	}
-	l.logged += len(line)
+	l.logged += len(line) + 1
 	if cut {
 		line = append(line, execLineCutMarker...)
 	}
@@ -649,16 +651,19 @@ func (c *Client) Exec(ctx context.Context, a Account, r ExecRequest) (int, error
 	if err != nil {
 		return 0, err
 	}
+	if err := c.refuseStuck(a); err != nil {
+		return 0, err
+	}
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	cmd := c.command(runCtx, a, "exec", string(arg))
-	if c.prepare != nil {
-		c.prepare(cmd)
-	}
 	// The helper turns SIGTERM into a kill of the program's group; SIGKILL
 	// after WaitDelay is the backstop.
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = 2 * execKillWait
+	if c.prepare != nil {
+		c.prepare(cmd)
+	}
 	cmd.Stdin = r.Stdin
 	stderr := &capped{max: maxStderr}
 	cmd.Stderr = stderr
@@ -666,7 +671,8 @@ func (c *Client) Exec(ctx context.Context, a Account, r ExecRequest) (int, error
 	if err != nil {
 		return 0, err
 	}
-	if err := cmd.Start(); err != nil {
+	wait, err := sysexec.Start(runCtx, cmd)
+	if err != nil {
 		return 0, fmt.Errorf("as-user exec as %s: %w", a.Name, err)
 	}
 	logf := r.Log
@@ -678,7 +684,10 @@ func (c *Client) Exec(ctx context.Context, a Account, r ExecRequest) (int, error
 		cancel()
 		io.Copy(io.Discard, stdout) // until the helper exits
 	}
-	err = cmd.Wait()
+	err = wait()
+	if runCtx.Err() != nil {
+		c.unstuck.Delete(a.UID)
+	}
 	if ctx.Err() != nil {
 		return 0, fmt.Errorf("as-user exec %s as %s: %w", r.Program, a.Name, ctx.Err())
 	}
@@ -746,7 +755,7 @@ func readExecFrames(r io.Reader, log func(string), capture io.Writer, captureMax
 				return execResult{}, fmt.Errorf("reading the helper's output: %w", err)
 			}
 			// The helper caps the log; this only bounds a helper that doesn't.
-			if logged += int64(n); logged <= MaxExecLogBytes+maxExecFrame {
+			if logged += int64(n) + 1; logged <= MaxExecLogBytes+maxExecFrame {
 				log(strings.ToValidUTF8(string(buf[:n]), "�"))
 			}
 		case 'C':

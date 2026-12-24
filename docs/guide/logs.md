@@ -51,6 +51,7 @@ See [Settings](../reference/settings.md).
 | Log | Where |
 | --- | --- |
 | Site Nginx logs | `/var/log/zimam/sites/<site>/access.log` and `error.log`, owned by root. |
+| Wrong passwords on a protected site | `/var/log/zimam/sites/<site>/auth-failures.log`, owned by root: the time and the address of each, for fail2ban. The panel doesn't show it. |
 | Site PHP errors | `logs/php-error.log` in the site's home. |
 | Site cron output | `logs/cron.log` in the site's home. |
 | Laravel log | `site/shared/storage/logs/laravel.log` in the site's home. |
@@ -68,7 +69,7 @@ The journal sources read these units: `ssh.service` and `ssh.socket`; `nginx.ser
 
 ### Rotation and pruning
 
-- Zimam writes the rules in `/etc/zimam/logrotate.conf` and `/etc/zimam/logrotate.d/`, one file per site, plus `zimam-own.conf` for the audit log and the panel's log. It tests them with `logrotate -d` before they stay.
+- Zimam writes the rules in `/etc/zimam/logrotate.conf` and `/etc/zimam/logrotate.d/`, one file per site, plus `zimam-own.conf` for the audit log and the panel's log. It tests the rules with `logrotate -d` before they stay. The test of a site's rules leaves out the log folders in the site's home, so nothing a site does there can block a new site or a change of these settings.
 - Each rule rotates daily, or sooner when a file passes the rotation size (see Limits and defaults). Rotated files are compressed and named with a date. A rotated file is deleted after the retention period.
 - Nginx is reloaded after a site's logs rotate, so it writes to the new files.
 - The journal gets a drop-in, `/etc/systemd/journald.conf.d/50-zimam.conf`, with `SystemMaxFileSize=200M` and `MaxRetentionSec` set to your retention in days. Zimam restarts journald when you save.
@@ -76,6 +77,7 @@ The journal sources read these units: `ssh.service` and `ssh.socket`; `nginx.ser
   - It deletes site log archives older than the retention. logrotate alone would never age out the archives of an idle site.
   - It enforces the per-site cap. It deletes the oldest archives first, while the site's logs (Nginx plus its own) pass the cap. Nginx's archives for the site go only when they alone pass the cap. Only archives are deleted, never a live log.
   - It deletes job logs, job records, backup run logs and the server's finished backup run records older than the retention.
+- If the maintenance run can't work in a site's home, because the site's user closed its `logs/` folder or its helper takes longer than 15 seconds, it writes the reason to its journal and goes on. Nginx's logs for that site and the other sites are still handled, and the run doesn't fail.
 
 ## Limits and defaults
 
@@ -85,12 +87,13 @@ The journal sources read these units: `ssh.service` and `ssh.socket`; `nginx.ser
 | **Keep the audit log for** | 365 days | 1 to 3650 days |
 | **Logs per site, at most** | 5 GiB | 1 to 100 GiB |
 
-- The retention for logs covers sites' logs, the journal, the panel's log, job logs, failed backup runs and the logs of all backup runs. A succeeded backup run stays in the Runs table while its backup exists. See [Backups](backups.md#retention). The audit log has its own retention.
+- The retention for logs covers sites' logs, the journal, the panel's log, job logs, backup runs that saved nothing and the logs of all backup runs. A backup run that saved something stays in the Runs table while its backup exists. See [Backups](backups.md#retention). The audit log has its own retention.
 - Rotation size: 200 MB per file.
 - A read returns 200 lines by default, and 1,000 at most.
 - A line longer than 16 KiB is cut and marked.
+- One read returns less than 1 MiB. Long lines can make a page hold fewer than you asked for; **Load older** goes on from there. A journal message over 4 KiB, or an entry too long to read, is shown as `[entry too long to show]`.
 - A search text is at most 200 characters, with no control characters.
-- A search stops at 2,000 matches or after 10 seconds, and says why. A search in a site's PHP, Laravel or cron log also stops after 1 MiB of matching text. A search in the panel's own log reads the whole file. A line longer than 16 KiB is cut, so text past the cut isn't found. The search keeps the newest matches, at most 2,000 and 1 MiB of text, and says the list is cut when it drops older ones. A journal search looks through the newest 20,000 entries.
+- A search stops at 2,000 matches, after 10 seconds or when its matches fill one read, and says why. A search in a site's PHP, Laravel or cron log also stops after 1 MiB of matching text. A search in the panel's own log reads the whole file. A line longer than 16 KiB is cut, so text past the cut isn't found. The search keeps the newest matches, at most 2,000 and 1 MiB of text, and says the list is cut when it drops older ones. A journal search looks through the newest 20,000 entries.
 - The agent holds at most 64 connections at once.
 
 ## What to do when it fails
@@ -101,7 +104,9 @@ The journal sources read these units: `ssh.service` and `ssh.socket`; `nginx.ser
 
 **A log file is missing.** A site's cron log appears only after a cron job runs. The Laravel log appears after Laravel writes to it.
 
-**Saving the log settings fails.** The page says that the log settings are still being applied while another save runs. Wait, then try again. If logrotate rejects the rules, the old rules stay. Read the job's log under **Jobs**, or run `logrotate -d /etc/zimam/logrotate.conf` over SSH to see why.
+**Saving the log settings fails.** The page says that the log settings are still being applied while another save runs. Wait, then try again. If logrotate rejects the rules, the old rules and settings stay. The job's log under **Jobs** has logrotate's message.
+
+**One site's own logs don't rotate, or its old archives stay.** Run `journalctl -u zimam-maintenance.service` over SSH. It names the site and the reason. Repair the site's `logs/` folder as the site's user: for `Permission denied`, set its mode back to 750; for `not a directory`, delete the file that took its place and create the folder again.
 
 **The disk fills with logs anyway.** Lower **Keep logs for** or **Logs per site, at most**. The cap counts archives, not live logs. A very busy site can fill a live log between rotations. The maintenance run starts logrotate every 15 minutes, so a file that passes the rotation size rotates within that time.
 

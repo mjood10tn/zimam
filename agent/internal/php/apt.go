@@ -55,8 +55,10 @@ func AptUpdateTest(ctx context.Context, d sysexec.Deps) error {
 	return configtx.RunTest(ctx, aptUpdater{d}, updateCmd())
 }
 
+// updateCmd ends, when it is stopped, with the programs apt-get downloads
+// with: maintenance runs it too, whose unit doesn't end them.
 func updateCmd() sysexec.Cmd {
-	return sysexec.Cmd{Path: AptGet, Args: append(slices.Clone(AptLockWait), "update"), Env: AptEnv}
+	return sysexec.Cmd{Path: AptGet, Args: append(slices.Clone(AptLockWait), "update"), Env: AptEnv, KillGroup: true}
 }
 
 // aptUpdater is the Runner behind both, so RunTest sees only the last try.

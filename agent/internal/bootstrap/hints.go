@@ -25,7 +25,9 @@ func hint(step string, o Options) string {
 	case "units":
 		return "systemd rejected Zimam's units. Run `systemd-analyze verify /etc/systemd/system/zimam-*` to see why."
 	case "log-policy":
-		return "logrotate rejected the log rules. Run `logrotate -d /etc/zimam/logrotate.conf` to see why."
+		return "logrotate rejected the log rules. The message above names the rules file. Run `logrotate -d` on that file to see why."
+	case "pool-sockets":
+		return "PHP-FPM didn't start again. Run `journalctl -u 'php*-fpm'` to see why."
 	case "setup-link":
 		return "The panel couldn't issue a setup link. Run `sudo zimam-agent panel setup-link` to try again."
 	}

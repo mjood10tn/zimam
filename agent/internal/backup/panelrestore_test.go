@@ -37,6 +37,7 @@ type panelHome struct {
 	modes    map[string]fs.FileMode
 	order    *[]string
 	extracts int
+	endless  []string // removals nothing ends: neither a deadline nor a stop
 }
 
 func (h *panelHome) log(s string) { *h.order = append(*h.order, s) }
@@ -77,9 +78,12 @@ func (h *panelHome) ExtractTar(_ context.Context, _ helper.Account, dest string,
 	}
 }
 
-func (h *panelHome) RemoveTree(_ context.Context, _ helper.Account, name string) error {
+func (h *panelHome) RemoveTree(ctx context.Context, _ helper.Account, name string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if ctx.Done() == nil {
+		h.endless = append(h.endless, name)
+	}
 	found := false
 	for f := range h.files {
 		if f == name || strings.HasPrefix(f, name+"/") {
@@ -294,7 +298,11 @@ func (f *panelFixture) setArchive(t *testing.T, archive []byte, agentVersion str
 func (f *panelFixture) restore(t *testing.T, p contract.PanelRestoreParams) (contract.PanelRestoreResult, error) {
 	t.Helper()
 	f.order = nil
-	return RestorePanel(context.Background(), f.d, f.env, p)
+	res, err := RestorePanel(t.Context(), f.d, f.env, p)
+	if len(f.home.endless) > 0 {
+		t.Errorf("removing %q has no deadline", f.home.endless)
+	}
+	return res, err
 }
 
 func (f *panelFixture) record(t *testing.T) PanelRestoreRecord {
@@ -461,6 +469,53 @@ func TestPanelRestoreRefusals(t *testing.T) {
 				t.Errorf("after the refusal: %d extracts, live %q, steps %q", f.home.extracts, f.home.live(), f.order)
 			}
 		})
+	}
+}
+
+// The panel part must be the one this server recorded when it made the
+// backup: a part replaced on the destination together with the manifest that
+// describes it is refused, before the panel stops.
+func TestPanelRestoreChecksTheServersOwnRecord(t *testing.T) {
+	f := newPanelRestore(t)
+	f.setArchive(t, panelArchive(t, map[string]string{"panel/shared/zimam-backup.sqlite": "replaced"}), "0.9.0")
+	_, err := f.restore(t, fromBackup())
+	if agentCode(err) != contract.ErrConflict || !strings.Contains(err.Error(), "this server recorded") {
+		t.Fatalf("restore = %v", err)
+	}
+	if f.home.extracts != 0 || f.home.live() != "live" || f.stopped() || len(f.run.calls) != 0 {
+		t.Errorf("after the refusal: %d extracts, live %q, steps %q", f.home.extracts, f.home.live(), f.order)
+	}
+}
+
+// A run with a failed part still holds the panel's database when that part
+// passed. A failed run whose parts were purged, as its record may still list
+// them, is refused because the destination has no manifest of it.
+func TestPanelRestoreFromAFailedRun(t *testing.T) {
+	f := newPanelRestore(t)
+	saveRecord(f.d.Paths, contract.BackupRunRecord{Plan: "nightly", Backup: panelID, Trigger: contract.TriggerTimer, Status: contract.BackupFailed,
+		Error: "1 of 2 parts failed: files-shop.",
+		Parts: []contract.BackupPartInfo{partInfo(contract.PanelPart, f.cat.objects["cat offsite:nightly/"+string(panelID)+"/panel.tar.gz"])}})
+	if _, err := f.restore(t, fromBackup()); err != nil || f.home.live() != "restored" {
+		t.Errorf("restore = %v, live %q", err, f.home.live())
+	}
+
+	f = newPanelRestore(t)
+	saveRecord(f.d.Paths, contract.BackupRunRecord{Plan: "nightly", Backup: panelID, Trigger: contract.TriggerTimer, Status: contract.BackupFailed,
+		Error: "files-shop: disk error", Parts: []contract.BackupPartInfo{partInfo(contract.PanelPart, nil)}})
+	clear(f.cat.objects)
+	_, err := f.restore(t, fromBackup())
+	if agentCode(err) != contract.ErrNotFound || !strings.Contains(err.Error(), "doesn't exist or isn't complete") {
+		t.Errorf("restore of a purged backup = %v", err)
+	}
+	if f.home.live() != "live" || f.stopped() {
+		t.Errorf("after the refusal: live %q, steps %q", f.home.live(), f.order)
+	}
+
+	// Nothing is complete before its run ends.
+	saveRecord(f.d.Paths, contract.BackupRunRecord{Plan: "nightly", Backup: panelID, Trigger: contract.TriggerTimer, Status: contract.BackupRunning,
+		Parts: []contract.BackupPartInfo{partInfo(contract.PanelPart, nil)}})
+	if _, err := CheckPanelRestore(f.d, ptr(fromBackup())); agentCode(err) != contract.ErrConflict {
+		t.Errorf("precheck of a running backup = %v", err)
 	}
 }
 

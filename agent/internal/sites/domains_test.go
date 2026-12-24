@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 	"net"
 	"os"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mjood10tn/zimam/agent/contract"
 )
@@ -183,7 +185,10 @@ func TestDomainsRemoveCertbotFails(t *testing.T) {
 	}
 }
 
-func TestDomainsSameListIsNoop(t *testing.T) {
+// Sending the list the site already has loads its vhost again, since an
+// earlier job may have failed at the reload, and never runs certbot.
+func TestDomainsSameListOnlyReloads(t *testing.T) {
+	want := []string{nginxTest, nginxReload}
 	e := certEnv(t)
 	if _, err := e.domains(true, "www.shop.example.com"); err != nil {
 		t.Fatal(err)
@@ -192,8 +197,8 @@ func TestDomainsSameListIsNoop(t *testing.T) {
 	if _, err := e.domains(true, "www.shop.example.com"); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.callsSince(n); len(got) != 0 {
-		t.Errorf("ran %q", got)
+	if got := e.callsSince(n); !slices.Equal(got, want) {
+		t.Errorf("ran %q, want %q", got, want)
 	}
 	// The same, with a certificate: no certbot either.
 	if _, err := e.issue(); err != nil {
@@ -204,11 +209,11 @@ func TestDomainsSameListIsNoop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := e.callsSince(n); len(got) != 0 {
-		t.Errorf("ran %q", got)
+	if got := e.callsSince(n); !slices.Equal(got, want) {
+		t.Errorf("ran %q, want %q", got, want)
 	}
 	if res.CertificateExpires == nil {
-		t.Error("a no-op with a certificate lost its expiry")
+		t.Error("the same list with a certificate lost its expiry")
 	}
 }
 
@@ -303,8 +308,8 @@ func wantConflict(t *testing.T, err error, msg string) {
 	}
 }
 
-// ctxRunner fails every command once ctx has ended, as exec does, and has
-// certbot end ctx while it runs.
+// ctxRunner fails every command once ctx has ended, also while the command
+// runs, as exec does, and has certbot end ctx while it runs.
 type ctxRunner struct {
 	sysexec.Runner
 	cancel context.CancelFunc
@@ -319,7 +324,11 @@ func (r ctxRunner) Run(ctx context.Context, c sysexec.Cmd) (sysexec.Result, erro
 		r.cancel()
 		return sysexec.Result{}, ctx.Err()
 	}
-	return r.Runner.Run(ctx, c)
+	res, err := r.Runner.Run(ctx, c)
+	if ctx.Err() != nil {
+		return sysexec.Result{}, ctx.Err()
+	}
+	return res, err
 }
 
 // When the job's time ends during certbot, the old vhost still goes back.
@@ -337,6 +346,60 @@ func TestDomainsAddRollbackWhenJobEnds(t *testing.T) {
 	}
 	if !bytes.Equal(e.read(e.p.NginxSiteAvailable("shop")), vhost) || !bytes.Equal(e.read(e.p.SiteState("shop")), state) {
 		t.Error("the vhost or state differ from before")
+	}
+}
+
+// An addition that fails after its vhost is on disk, at a failed or
+// cancelled reload or at the state file, puts the old vhost back: the state
+// file doesn't hold the new name, so another site may take it.
+func TestDomainsAddPutsTheVhostBack(t *testing.T) {
+	const www = "www.shop.example.com"
+	failures := map[string]func(e *env, cancel func()){
+		"the reload fails":        func(e *env, _ func()) { e.failOnce[nginxReload] = "Job for nginx.service failed" },
+		"cancelled at the reload": func(e *env, cancel func()) { e.onRun[nginxReload] = cancel },
+		"the state file isn't written": func(e *env, _ func()) {
+			e.onRun[nginxReload] = func() {
+				if err := os.Rename(e.p.SitesStateDir(), e.p.SitesStateDir()+"-aside"); err != nil {
+					t.Fatal(err)
+				}
+				writeFile(t, e.p.SitesStateDir(), "in the way")
+			}
+		},
+	}
+	for _, https := range []bool{false, true} {
+		for name, fail := range failures {
+			t.Run(fmt.Sprintf("%s, https %v", name, https), func(t *testing.T) {
+				e := certEnv(t)
+				if https {
+					if _, err := e.issue(); err != nil {
+						t.Fatal(err)
+					}
+				}
+				vhost, state := e.read(e.p.NginxSiteAvailable("shop")), e.read(e.p.SiteState("shop"))
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				fail(e, cancel)
+				run := e.d.Run
+				e.d.Run = ctxRunner{Runner: run}
+				if _, err := ApplyDomains(ctx, e.d, contract.SiteDomainsParams{Name: "shop", Aliases: contract.Aliases{www}, Redirect: true}); err == nil {
+					t.Fatal("ApplyDomains passed")
+				}
+				if aside := e.p.SitesStateDir() + "-aside"; exists(aside) {
+					if err := errors.Join(os.Remove(e.p.SitesStateDir()), os.Rename(aside, e.p.SitesStateDir())); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if got := e.read(e.p.NginxSiteAvailable("shop")); !bytes.Equal(got, vhost) {
+					t.Errorf("the vhost kept the new name:\n%s", got)
+				}
+				if !bytes.Equal(e.read(e.p.SiteState("shop")), state) {
+					t.Error("the state file changed")
+				}
+				if got := e.calls(); got[len(got)-1] != nginxReload {
+					t.Errorf("Nginx wasn't reloaded last: ran %q", got)
+				}
+			})
+		}
 	}
 }
 
@@ -443,5 +506,79 @@ func TestDomainsLookupErrorChangesNothing(t *testing.T) {
 	}
 	if len(e.callsSince(n)) != 0 || !bytes.Equal(e.read(e.p.NginxSiteAvailable("shop")), vhost) || !bytes.Equal(e.read(e.p.SiteState("shop")), state) {
 		t.Error("something changed or ran")
+	}
+}
+
+// stuckRunner holds the first command that starts with at until that
+// command's context ends, and keeps the context's deadline. A command whose
+// context outlasts the test's patience passes.
+type stuckRunner struct {
+	sysexec.Runner
+	at       string
+	stuck    bool
+	deadline time.Time
+}
+
+func (r *stuckRunner) Run(ctx context.Context, c sysexec.Cmd) (sysexec.Result, error) {
+	if ctx.Err() != nil {
+		return sysexec.Result{}, ctx.Err()
+	}
+	res, err := r.Runner.Run(ctx, c)
+	if !r.stuck && strings.HasPrefix(c.Path+" "+strings.Join(c.Args, " "), r.at) {
+		r.stuck = true
+		r.deadline, _ = ctx.Deadline()
+		select {
+		case <-ctx.Done():
+			return sysexec.Result{}, ctx.Err()
+		case <-time.After(800 * time.Millisecond):
+		}
+	}
+	return res, err
+}
+
+// runsOutAt gives a job whose time for steps ends while the command at runs,
+// and returns a check that it did: the steps end cleanupTimeout before the
+// job, so the undo is over before the job ends, and the log says why.
+func (e *env) runsOutAt(at string) (context.Context, func(error)) {
+	r := &stuckRunner{Runner: e.d.Run, at: at}
+	e.d.Run = r
+	var logs strings.Builder
+	e.d.Logf = func(format string, args ...any) { fmt.Fprintf(&logs, format+"\n", args...) }
+	ctx, cancel := context.WithTimeout(context.Background(), cleanupTimeout+300*time.Millisecond)
+	e.t.Cleanup(cancel)
+	return ctx, func(err error) {
+		e.t.Helper()
+		if !errors.Is(err, context.DeadlineExceeded) {
+			e.t.Errorf("err = %v, want the deadline", err)
+		}
+		job, _ := ctx.Deadline()
+		if got := job.Sub(r.deadline); got != cleanupTimeout {
+			e.t.Errorf("the step ran until %v before the job's end, want %v", got, cleanupTimeout)
+		}
+		if ctx.Err() != nil {
+			e.t.Error("the undo wasn't over before the job's time")
+		}
+		if !strings.Contains(logs.String(), "Ran out of time") {
+			e.t.Errorf("the log doesn't say the job ran out of time:\n%s", &logs)
+		}
+	}
+}
+
+// An addition whose job runs out of time during certbot puts the old vhost
+// back within the job's time.
+func TestDomainsAddRunsOutOfTime(t *testing.T) {
+	e := certEnv(t)
+	if _, err := e.issue(); err != nil {
+		t.Fatal(err)
+	}
+	vhost, state := e.read(e.p.NginxSiteAvailable("shop")), e.read(e.p.SiteState("shop"))
+	ctx, check := e.runsOutAt("/usr/bin/certbot ")
+	_, err := ApplyDomains(ctx, e.d, contract.SiteDomainsParams{Name: "shop", Aliases: contract.Aliases{"www.shop.example.com"}})
+	check(err)
+	if !bytes.Equal(e.read(e.p.NginxSiteAvailable("shop")), vhost) || !bytes.Equal(e.read(e.p.SiteState("shop")), state) {
+		t.Error("the old vhost or state file isn't back")
+	}
+	if got := e.calls(); got[len(got)-1] != nginxReload {
+		t.Errorf("Nginx wasn't reloaded last: ran %q", got)
 	}
 }

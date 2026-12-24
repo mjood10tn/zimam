@@ -101,7 +101,10 @@ func (p Paths) SSHDRunDir() string { return p.at("run/sshd") }
 // fail2ban's files Zimam writes (R06-D5), and its client.
 func (p Paths) Fail2banJails() string       { return p.at("etc/fail2ban/jail.d/zimam.local") }
 func (p Paths) Fail2banPanelFilter() string { return p.at("etc/fail2ban/filter.d/zimam-panel.conf") }
-func (p Paths) Fail2banClient() string      { return p.at("usr/bin/fail2ban-client") }
+func (p Paths) Fail2banSiteFilter() string {
+	return p.at("etc/fail2ban/filter.d/zimam-site-auth.conf")
+}
+func (p Paths) Fail2banClient() string { return p.at("usr/bin/fail2ban-client") }
 
 // Cloudflare mode (R06-D7): Nginx's realip settings, which exist only while
 // the mode is on, and the ranges maintenance last fetched.
@@ -333,6 +336,12 @@ func (p Paths) SiteErrorLog(name contract.SiteName) string {
 	return filepath.Join(p.SiteLogDir(name), "error.log")
 }
 
+// SiteAuthFailuresLog holds one line per wrong password on a protected site,
+// for fail2ban.
+func (p Paths) SiteAuthFailuresLog(name contract.SiteName) string {
+	return filepath.Join(p.SiteLogDir(name), "auth-failures.log")
+}
+
 // Nginx
 
 func (p Paths) ACMEWebroot() string   { return p.at("var/www/zimam-acme") }
@@ -355,6 +364,11 @@ func (p Paths) NginxSiteEnabled(name contract.SiteName) string {
 
 // NginxTLSConf is the TLS snippet every HTTPS vhost includes (§9.3).
 func (p Paths) NginxTLSConf() string { return p.at("etc/nginx/zimam/tls.conf") }
+
+// NginxAuthLogConf defines the format and the condition of the sites'
+// auth-failures.log, which every site's vhost names. Nginx reads conf.d
+// before sites-enabled.
+func (p Paths) NginxAuthLogConf() string { return p.at("etc/nginx/conf.d/zimam-auth-log.conf") }
 
 // The default server (§9.3), which answers names no site serves, and the
 // stock default site's link that bootstrap removes (§4 step 5).

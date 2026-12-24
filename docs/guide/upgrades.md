@@ -64,10 +64,10 @@ An upgrade does what an installer repair run does, without SSH. The steps are:
 4. **stage-agent.** Puts the new agent beside the running one as `/usr/local/sbin/zimam-agent.new` and keeps a copy of the running agent in `/usr/local/lib/zimam/agent/`.
 5. **swap.** Writes the swap into `/var/lib/zimam/release.json` first, then replaces the agent binary, repoints `/home/zimam/panel/current` to the new release, and restarts the agent and the panel.
 6. **repair.** Runs the new agent's `zimam-agent bootstrap --repair`. Units, templates and the log policy converge to the new release.
-7. **health.** The new agent must answer `agent.version` with the new version, the panel must answer `GET /up` with 200 over HTTPS (or HTTP before it has a certificate), and the maintenance service must start. The health check asks `GET /up` from the server itself, and the panel's IP allowlist lets that one request through, so an allowlist without `127.0.0.1` does not fail it.
+7. **health.** The new agent must answer `agent.version` with the new version, the panel must answer `GET /up` with 200 over HTTPS (or HTTP before it has a certificate), and a maintenance run must succeed. A problem in a site's own log folders is only logged there, so it doesn't fail the run. The health check asks `GET /up` from the server itself, and the panel's IP allowlist lets that one request through, so an allowlist without `127.0.0.1` does not fail it.
 8. **record.** The new release becomes the installed one. The old one is kept for one rollback, and only that one old agent binary is kept. If an older binary can't be deleted, the upgrade still succeeds and its log names the file.
 
-A failure in verify, download or stage-panel changes nothing that is live. A failure from stage-agent on swaps the agent and the panel back to the installed release and restarts it. That includes a `release.json` that can't be written in the record step, for example because the disk is full.
+A failure in verify, download or stage-panel changes nothing that is live. A failure from stage-agent on swaps the agent and the panel back to the installed release and restarts it. That includes a `release.json` that can't be written in the record step, for example because the disk is full. It also includes an upgrade that is stopped or runs out of time: the steps end two minutes before the job's limit, which leaves time to swap back, and a stopped job gets 150 seconds to do it.
 
 If the server crashes during the swap, or the swap back fails too, `release.json` still says a swap was pending. The agent puts the installed release back when it starts, and when the maintenance run starts.
 
@@ -114,6 +114,7 @@ A rollback takes the agent and the panel back to the release the last upgrade re
 - A rollback is refused while an upgrade was interrupted or a panel restore is unfinished, when no earlier release is kept, and when the kept agent or panel release is missing.
 - The floor stays where it was. A rollback is the one way to go below it. After it, the next upgrade may go to the floor release or newer.
 - A failure after the swap puts the newer release back.
+- While v0.9.1 runs again after a rollback or a failed upgrade, a site that you create or whose settings you change has no log for fail2ban to read. Wrong passwords on that site's password protection then don't count towards a ban. The next upgrade puts that right.
 
 ### Re-run the installer
 
@@ -139,7 +140,11 @@ The upgrade re-renders every site's config files, because the site templates cha
 - HSTS and the password-protection login are served over HTTPS only. A password-protected site with a certificate also redirects HTTP to HTTPS.
 - A site's `security.conf` is `0640` with owner `root` and group `www-data`.
 
-A site whose new files fail their test keeps its old files and tries again at the next repair. The audit entry of the `site-templates` step then starts with `error:internal` and names the site, although the upgrade itself succeeds.
+A site whose new files fail their test keeps its old files and tries again at the next repair. So does a site with a job that is still running, such as a long deploy: the upgrade does the other sites first, tries that one once more, and then goes on. The audit entry of the `site-templates` step then starts with `error:internal` and names the site, although the upgrade itself succeeds. To finish it, run `sudo zimam-agent bootstrap --repair` when the job is done.
+
+v0.9.2 re-renders every site's config files again: each site gets a log of its own for wrong passwords, which fail2ban reads. The repair also brings fail2ban's jails up to date and keeps your settings. If the new jails fail their test, the old ones are put back and run, and the upgrade goes on. The audit entry of the `fail2ban` step then starts with `error:internal`, and the maintenance run (every 15 minutes) tries again. Until it succeeds, the old jails do the counting, and wrong passwords on a site that you create meanwhile are not counted. The old jails also stay if `zimam.local` was edited by hand and can't be read back: then [save the fail2ban settings](server-security.md#fail2ban) once.
+
+From v0.9.2, the repair also restarts a PHP version's PHP-FPM once if one of its site sockets still belongs to a site's user, because a reload doesn't change that. PHP requests that are running at that moment on that version fail.
 
 ## Limits and defaults
 

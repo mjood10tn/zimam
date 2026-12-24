@@ -15,10 +15,11 @@ func init() {
 	jobHandlers["logs.policy"] = logsPolicy
 }
 
-// logsPolicy stores the retention periods and the per-site cap in
-// agent.json, then re-renders every rotation rule and the journald drop-in
-// and restarts journald (§11.4). Maintenance reads the cap and the job
-// retention from agent.json on its next run.
+// logsPolicy re-renders every rotation rule and the journald drop-in and
+// restarts journald, then stores the retention periods and the per-site cap in
+// agent.json (§11.4): stored first, a failed job would leave values the rules
+// don't have. Maintenance reads the cap and the job retention from agent.json
+// on its next run.
 func logsPolicy(ctx context.Context, j *jobs.Context, p contract.Params) (any, error) {
 	params := *p.(*contract.LogsPolicyParams)
 	d := j.Deps()
@@ -46,11 +47,10 @@ func logsPolicy(ctx context.Context, j *jobs.Context, p contract.Params) (any, e
 			list = append(list, logpolicy.Site{Name: st.Name, Type: st.Type})
 		}
 		d.Logf("Keeping logs %d days, the audit log %d days, and at most %d bytes of logs per site", params.RetentionDays, params.AuditRetentionDays, params.SiteCapBytes)
-		if err := config.Save(d.Paths, cfg); err != nil {
+		if err := logpolicy.Apply(ctx, d, logpolicy.Policy{RetentionDays: params.RetentionDays, AuditRetentionDays: params.AuditRetentionDays, SiteCapBytes: params.SiteCapBytes}, list); err != nil {
 			return err
 		}
-		d.Config = cfg
-		return logpolicy.Apply(ctx, d, logpolicy.Policy{RetentionDays: params.RetentionDays, AuditRetentionDays: params.AuditRetentionDays, SiteCapBytes: params.SiteCapBytes}, list)
+		return config.Save(d.Paths, cfg)
 	})
 	if err != nil {
 		return nil, err

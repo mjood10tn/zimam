@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -306,5 +307,81 @@ func TestSiteListStallsAcrossSitesStopAtTheListBudget(t *testing.T) {
 	}
 	if n := h.reads.Load(); n > 3 {
 		t.Errorf("%d reads, want at most 3: one per site until the list budget ends", n)
+	}
+}
+
+// fullSite has as many custom workers and enabled cron jobs as a site may
+// have, each with the longest command, made of one letter.
+func fullSite(t *testing.T, d sysexec.Deps, h listScripts, name contract.SiteName, letter string) {
+	t.Helper()
+	st := sites.State{
+		Name: name, Domain: contract.Domain(name + ".example.com"), Type: contract.SiteLaravel, PHPVersion: "8.4", TemplateVersion: 3, Security: sites.DefaultSecurity(),
+		Cron: &sites.CronState{},
+	}
+	command := contract.OwnerCommand(strings.Repeat(letter, 4096))
+	for i := range 10 {
+		id := contract.WorkerID(fmt.Sprintf("w%d", i))
+		st.Workers = append(st.Workers, sites.WorkerState{ID: id, Kind: contract.WorkerCustom, Processes: 1})
+		h.put(t, string(name), ".zimam/workers/"+string(id)+".sh", "site/worker.sh", templates.WorkerScript{Command: command})
+	}
+	for i := range 50 {
+		id := contract.WorkerID(fmt.Sprintf("c%d", i))
+		st.Cron.Jobs = append(st.Cron.Jobs, sites.CronJobState{ID: id, Schedule: "0 * * * *", Enabled: true})
+		h.put(t, string(name), ".zimam/cron/"+string(id)+".sh", "site/cron.sh", templates.CronScript{ID: id, Command: command})
+	}
+	saveListSite(t, d, st)
+}
+
+func commandBytes(s contract.SiteSummary) (total int) {
+	for _, w := range s.Workers {
+		total += len(w.Command)
+	}
+	for _, j := range s.Cron.Jobs {
+		total += len(j.Command)
+	}
+	return total
+}
+
+// The panel's client refuses an answer over 1 MiB, and a panel restore needs
+// this one, so the commands share a budget of the JSON they take: the ones
+// that don't fit are listed empty.
+func TestSiteListKeepsItsCommandsWithinABudget(t *testing.T) {
+	d := listTestDeps(t)
+	var logs strings.Builder
+	d.Logf = func(format string, a ...any) { fmt.Fprintf(&logs, format+"\n", a...) }
+	h := listScripts{}
+	// JSON writes this letter as six bytes.
+	for _, name := range []contract.SiteName{"aa", "bb", "cc"} {
+		fullSite(t, d, h, name, "\x01")
+	}
+	res, err := listSites(context.Background(), d, h, listLookup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := json.Marshal(res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) > 1<<20-64<<10 {
+		t.Errorf("an answer of %d bytes", len(out))
+	}
+	if len(res.Sites) != 3 || len(res.Sites[2].Workers) != 10 || len(res.Sites[2].Cron.Jobs) != 50 || commandBytes(res.Sites[0]) == 0 {
+		t.Errorf("not every worker and job is listed, or none has its command")
+	}
+	if !strings.Contains(logs.String(), "Listing site cc's cron job c49 with no command") {
+		t.Error("the log doesn't name a command that was left out")
+	}
+}
+
+func TestSiteListReturnsAFullSitesCommands(t *testing.T) {
+	d := listTestDeps(t)
+	h := listScripts{}
+	fullSite(t, d, h, "shop", "x")
+	res, err := listSites(context.Background(), d, h, listLookup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := commandBytes(res.Sites[0]); got != 60*4096 {
+		t.Errorf("%d bytes of commands, want %d", got, 60*4096)
 	}
 }

@@ -3,6 +3,7 @@ package commands_test
 import (
 	"context"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -31,7 +32,9 @@ func TestPolicyStoresAndRerenders(t *testing.T) {
 	if err := sites.Save(e.p, sites.State{Name: "app", Domain: "app.example.com", Type: contract.SiteLaravel, PHPVersion: "8.4", TemplateVersion: 2, Security: sites.DefaultSecurity()}); err != nil {
 		t.Fatal(err)
 	}
-	e.run.Add(sysexec.Script{Path: "/usr/sbin/logrotate", Args: []string{"-d", "--state", e.p.LogrotateState(), e.p.LogrotateConf()}})
+	for _, file := range []string{e.p.OwnLogrotateConf(), e.p.SiteLogrotateConf("app") + ".zimam-tmp", e.p.SiteLogrotateConf("shop") + ".zimam-tmp"} {
+		e.run.Add(sysexec.Script{Path: "/usr/sbin/logrotate", Args: []string{"-d", "--state", e.p.LogrotateState(), file}})
+	}
 	e.run.Add(sysexec.Script{Path: "/usr/bin/systemctl", Args: []string{"restart", "systemd-journald"}})
 	cfg, err := config.Load(e.p)
 	if err != nil {
@@ -76,5 +79,29 @@ func TestPolicyStoresAndRerenders(t *testing.T) {
 	}
 	if calls := e.calls(); len(calls) == 0 || calls[len(calls)-1] != "/usr/bin/systemctl restart systemd-journald" {
 		t.Errorf("ran %v", calls)
+	}
+}
+
+// Rules that fail their test leave agent.json as it was too: with the new
+// values stored and the old rules live, every later repair would find the log
+// policy not done and run into the same failure.
+func TestFailedPolicyKeepsAgentJSON(t *testing.T) {
+	e := newPHPEnv(t)
+	e.run.Add(sysexec.Script{Path: "/usr/sbin/logrotate", AnyArgs: true, Result: sysexec.Result{ExitCode: 1, Stderr: []byte("error: bad rules")}})
+	before, err := config.Load(e.p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := &jobs.Context{ID: "01JBX7Q3A1B2C3D4E5F6G7H8J9", Logf: t.Logf, Config: before, Paths: e.p, Run: e.run}
+	p := contract.LogsPolicyParams{RetentionDays: 30, AuditRetentionDays: 730, SiteCapBytes: contract.SiteCapBytes(2 * contract.GiB)}
+	if _, err := commands.JobHandlers()["logs.policy"](context.Background(), j, &p); err == nil || !strings.Contains(err.Error(), "bad rules") {
+		t.Fatalf("logs.policy = %v, want logrotate's failure", err)
+	}
+	after, err := config.Load(e.p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(after, before) {
+		t.Errorf("agent.json = %+v, want it as before the failed job: %+v", after, before)
 	}
 }

@@ -129,6 +129,23 @@ func TestRollbackNeedsWhatItSwapsTo(t *testing.T) {
 	wantConflict(t, err, "panel release")
 }
 
+// A rollback whose job ends during the repair puts the newer release back.
+func TestRollbackPutsNewerBackWhenItsJobEnds(t *testing.T) {
+	for _, stopped := range []bool{false, true} {
+		w := upgraded(t)
+		ctx, cancel := w.endsInRepair(stopped)
+		defer cancel()
+		_, err := Rollback(ctx, w.d)
+		wantStep(t, err, "repair")
+		if st := w.state(); st.Installed.Version != to || st.Previous == nil || st.Previous.Version != from || st.Pending != nil {
+			t.Errorf("stopped %v: release.json %+v", stopped, st)
+		}
+		if got := readFile(t, w.p.AgentBinary()); got != "agent "+to || w.current() != "releases/"+to {
+			t.Errorf("stopped %v: the agent is %q and current %q", stopped, got, w.current())
+		}
+	}
+}
+
 // The previous release converges the server with its own agent.
 func TestRollbackRunsPreviousRepair(t *testing.T) {
 	w := upgraded(t)

@@ -36,6 +36,9 @@
               "zimam-site-auth"
             ],
             "type": "string"
+          },
+          "total": {
+            "type": "integer"
           }
         },
         "required": [

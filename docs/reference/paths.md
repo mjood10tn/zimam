@@ -64,7 +64,7 @@ These live in `/run`, so a reboot clears them.
 | `/var/log/zimam/audit.log` | The audit log: one JSON line for each audited call or refusal. |
 | `/var/log/zimam/jobs/<id>.log` | A job's log. |
 | `/var/log/zimam/backups/<plan>/<backup id>.log` | A backup run's log. |
-| `/var/log/zimam/sites/<name>/` | A site's `access.log` and `error.log`. |
+| `/var/log/zimam/sites/<name>/` | A site's `access.log` and `error.log`, and `auth-failures.log`, the wrong passwords on its password protection, for fail2ban. |
 
 ### Web server, PHP and certificates
 
@@ -75,6 +75,7 @@ These live in `/run`, so a reboot clears them.
 | `/etc/nginx/sites-available/zimam-<name>.conf` | A site's Nginx configuration, linked from `/etc/nginx/sites-enabled/`. |
 | `/etc/nginx/sites-available/zimam-panel.conf` | The panel's Nginx configuration, linked from `sites-enabled`. |
 | `/etc/nginx/sites-available/zimam-default.conf` | The default server, which answers names no site serves, linked from `sites-enabled`. |
+| `/etc/nginx/conf.d/zimam-auth-log.conf` | What the sites' `auth-failures.log` files hold. |
 | `/etc/nginx/conf.d/zimam-realip.conf` | Nginx's real-IP settings. It exists only while Cloudflare mode is on. |
 | `/var/www/zimam-acme/` | The web root for Let's Encrypt HTTP-01 challenges. |
 | `/etc/letsencrypt/live/zimam-panel/` and `/etc/letsencrypt/live/zimam-<name>/` | Certbot's certificate for the panel and for each site. |
@@ -98,6 +99,7 @@ These live in `/run`, so a reboot clears them.
 | `/etc/ssh/sshd_config.d/10-zimam.conf` | Zimam's SSH settings. |
 | `/etc/fail2ban/jail.d/zimam.local` | Zimam's fail2ban jails. |
 | `/etc/fail2ban/filter.d/zimam-panel.conf` | The filter for the panel's login jail. |
+| `/etc/fail2ban/filter.d/zimam-site-auth.conf` | The filter for the sites' password protection jail. |
 | `/etc/apt/apt.conf.d/21zimam-auto-upgrades` | Automatic OS updates. |
 | `/etc/apt/apt.conf.d/52zimam-unattended-reboot` | Automatic reboot after updates. |
 | `/etc/needrestart/conf.d/50-zimam.conf` | Zimam's needrestart settings. |
@@ -130,7 +132,7 @@ A site's home is `/home/s_<name>/`. Only the site's own user and the agent's hel
 | `/home/s_<name>/.zimam/site.env.sh` | Holds the site's PHP version for its workers and cron jobs. Switching PHP rewrites this file, and the site's workers restart onto it. |
 | `/home/s_<name>/tmp/` | The site's temporary files. |
 | `/home/s_<name>/logs/php-error.log` | The site's PHP error log. |
-| `/var/log/zimam/sites/<name>/access.log` and `error.log` | The site's Nginx logs. |
+| `/var/log/zimam/sites/<name>/access.log`, `error.log` and `auth-failures.log` | The site's Nginx logs. |
 | `/var/lib/zimam/sites/<name>.json` | The site's state file. |
 | `/etc/nginx/sites-available/zimam-<name>.conf` | The site's Nginx configuration. |
 | `/etc/nginx/zimam/<name>/security.conf` and `htpasswd` | The site's security settings and basic-auth users. |

@@ -142,6 +142,17 @@ func Enabled(p paths.Paths) (bool, error) {
 	return err == nil, err
 }
 
+// InUse returns Cloudflare's ranges while the mode is on, and nothing while
+// it is off. Then fail2ban must not ban them: a ban there would block every
+// visitor who comes through that address.
+func InUse(p paths.Paths) ([]netip.Prefix, error) {
+	if on, err := Enabled(p); err != nil || !on {
+		return nil, err
+	}
+	r, _, err := Current(p)
+	return r.prefixes(), err
+}
+
 // Refresh fetches Cloudflare's lists once a week while the mode is on, and
 // applies them when they changed: the realip file, and the origin
 // restriction if it is on (R06-D9). A list that fails a check, or a failed

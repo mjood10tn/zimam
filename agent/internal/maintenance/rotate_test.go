@@ -31,11 +31,12 @@ func writeRules(t *testing.T, p paths.Paths, names ...string) {
 }
 
 // rotateRunner answers each logrotate run by the rules file it was given:
-// a file in block waits for its context to end.
+// a file in block waits for its context to end, one in fail exits 1.
 type rotateRunner struct {
 	mu    sync.Mutex
 	calls []sysexec.Cmd
 	block map[string]bool
+	fail  map[string]bool
 }
 
 func (r *rotateRunner) Run(ctx context.Context, c sysexec.Cmd) (sysexec.Result, error) {
@@ -45,6 +46,9 @@ func (r *rotateRunner) Run(ctx context.Context, c sysexec.Cmd) (sysexec.Result, 
 	if r.block[c.Args[len(c.Args)-1]] {
 		<-ctx.Done()
 		return sysexec.Result{}, ctx.Err()
+	}
+	if r.fail[c.Args[len(c.Args)-1]] {
+		return sysexec.Result{ExitCode: 1}, &sysexec.ExitError{Path: c.Path, Code: 1, Stderr: []byte("error: stat failed: Permission denied")}
 	}
 	return sysexec.Result{}, nil
 }
@@ -131,5 +135,53 @@ func TestRotateEachStopsWhenTheRunIsCancelled(t *testing.T) {
 	timedOut, err := rotateEach(ctx, d, time.Minute)
 	if !errors.Is(err, context.Canceled) || len(timedOut) != 0 || len(r.calls) != 0 {
 		t.Errorf("rotateEach = %v, %v after %d runs; want it to stop at once", timedOut, err, len(r.calls))
+	}
+}
+
+// A site's user can make logrotate fail over its own logs, so that is logged
+// and doesn't fail the run. Zimam's own rules failing does.
+func TestRotateFailureOfASiteIsOnlyLogged(t *testing.T) {
+	d := rotateDeps(t, nil)
+	var logs []string
+	d.Logf = func(f string, args ...any) { logs = append(logs, fmt.Sprintf(f, args...)) }
+	a := filepath.Join(d.Paths.LogrotateDir(), "site-a.conf")
+	r := &rotateRunner{fail: map[string]bool{a: true}}
+	d.Run = r
+	if _, err := rotateEach(context.Background(), d, time.Minute); err != nil {
+		t.Errorf("rotateEach = %v, want site a's failure only logged", err)
+	}
+	if len(r.calls) != 3 {
+		t.Errorf("ran logrotate over %q, want all three files", r.files())
+	}
+	if containing(logs, "Rotating logs over "+a) != 1 || containing(logs, "Permission denied") != 1 {
+		t.Errorf("logged %q, want site a's failure with its reason", logs)
+	}
+
+	own := d.Paths.OwnLogrotateConf()
+	d.Run = &rotateRunner{fail: map[string]bool{own: true}}
+	if _, err := rotateEach(context.Background(), d, time.Minute); err == nil || !strings.Contains(err.Error(), own) {
+		t.Errorf("rotateEach = %v, want the failure of Zimam's own rules", err)
+	}
+}
+
+// Sites whose logs take long can use up the whole step. That is logged as
+// well; running out of time before Zimam's own rules is an error.
+func TestRotateStepOutOfTimeOverSites(t *testing.T) {
+	d := rotateDeps(t, nil)
+	var logs []string
+	d.Logf = func(f string, args ...any) { logs = append(logs, fmt.Sprintf(f, args...)) }
+	a := filepath.Join(d.Paths.LogrotateDir(), "site-a.conf")
+	r := &rotateRunner{block: map[string]bool{a: true}}
+	d.Run = r
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if _, err := rotateEach(ctx, d, time.Minute); err != nil {
+		t.Errorf("rotateEach = %v, want the step's end only logged", err)
+	}
+	if got := r.files(); len(got) != 2 || containing(logs, "context deadline exceeded") == 0 {
+		t.Errorf("ran %q and logged %q; want it to stop after site a and say why", got, logs)
+	}
+	if _, err := rotateEach(ctx, d, time.Minute); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("rotateEach with no time left = %v, want an error", err)
 	}
 }

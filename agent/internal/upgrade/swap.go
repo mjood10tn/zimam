@@ -19,6 +19,19 @@ const systemctl = "/usr/bin/systemctl"
 // can't keep the agent from starting or maintenance from ending.
 const recoverTimeout = 30 * time.Second
 
+// swapBackTime is how long swapping back may take. Restarting the queue worker
+// waits for its running job: up to 60 s (queue:work's default), and systemd
+// kills the worker after 90 s. An upgrade's and a rollback's steps end this
+// long before their job does, and systemd gives a stopped one a little longer
+// (TimeoutStopSec in jobs' limits).
+const swapBackTime = 2 * time.Minute
+
+// swapBackContext is the context to swap back with after a step failed. The
+// end of the job may be why it failed, so it doesn't end with the job's.
+func swapBackContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), swapBackTime)
+}
+
 // stageAgent writes the new agent beside the running one, and keeps a copy
 // of the running one for a rollback (R07-D7 step 4).
 func (u *run) stageAgent(ctx context.Context) error {
@@ -162,9 +175,9 @@ func Recover(ctx context.Context, d Deps) (bool, error) {
 }
 
 // queueRestart queues a unit's restart without waiting for it: the agent
-// can't wait for its own. A stop of the calling unit kills its systemctl too,
-// perhaps before anything was queued, so a failure is tried once more; a
-// second restart does no harm.
+// can't wait for its own. A calling unit without KillMode=process loses its
+// systemctl when it is stopped, perhaps before anything was queued, so a
+// failure is tried once more; a second restart does no harm.
 func queueRestart(ctx context.Context, d Deps, unit string) error {
 	try := func() error {
 		ctx, cancel := context.WithTimeout(ctx, recoverTimeout)

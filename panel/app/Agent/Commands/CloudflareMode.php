@@ -31,6 +31,6 @@ final class CloudflareMode extends AgentCommand
 
     public function runtimeMaxSeconds(): ?int
     {
-        return 120;
+        return 300;
     }
 }

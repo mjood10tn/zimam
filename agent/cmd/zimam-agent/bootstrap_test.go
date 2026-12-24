@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mjood10tn/zimam/agent/contract"
 	"github.com/mjood10tn/zimam/agent/internal/bootstrap"
 	"github.com/mjood10tn/zimam/agent/internal/paths"
 	"github.com/mjood10tn/zimam/agent/internal/sysexec"
@@ -118,5 +120,32 @@ func TestBootstrapWithoutLocksDir(t *testing.T) {
 	var se *bootstrap.StepError
 	if !errors.As(err, &se) || se.Step != "directories" {
 		t.Fatalf("err = %v; want the run to reach the directories step", err)
+	}
+}
+
+// A repair also brings the backup plans' units up to date. That failing (here
+// systemd-analyze does) never fails the repair, which an upgrade needs.
+func TestRepairRefreshesBackupPlans(t *testing.T) {
+	b, run := testBootstrap(t)
+	p := b.Deps.Paths
+	for _, dir := range []string{filepath.Dir(p.BackupPlansState()), p.SystemdUnitDir()} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plans, err := json.Marshal(map[string]any{"plans": []contract.BackupPlanParams{{ID: "nightly", Destination: "offsite",
+		Panel: true, Schedule: "daily 03:30", Retention: contract.Retention{KeepLast: 7}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p.BackupPlansState(), plans, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = runAfterPanelRestore(context.Background(), b, bootstrap.Options{Repair: true, Version: "1.2.3"})
+	if err == nil || !strings.Contains(err.Error(), "a repair needs an installed server") {
+		t.Errorf("err = %v, want the repair's own", err)
+	}
+	if calls := run.Calls(); len(calls) == 0 || !slices.Contains(calls[0].Args, p.SystemdUnit("zimam-backup-nightly.service")) {
+		t.Errorf("calls %+v, want the plan's unit verified", calls)
 	}
 }

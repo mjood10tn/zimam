@@ -118,7 +118,7 @@ From the sury repository: the PHP packages for the panel's PHP version, and for 
 | --- | --- |
 | `/usr/local/sbin/zimam-agent` | The agent binary, installed only after its signature and checksum pass. |
 | `/etc/systemd/system/zimam-agent.socket` | Listens on `/run/zimam/agent.sock`, owned by `root:zimam-agent`, mode `0660`. |
-| `/etc/systemd/system/zimam-agent.service` | Runs `zimam-agent serve` as root. `MemoryMax=1G`, `TasksMax=512`, `LimitNOFILE=4096`. |
+| `/etc/systemd/system/zimam-agent.service` | Runs `zimam-agent serve` as root. `MemoryMax=1G`, `TasksMax=512`, `LimitNOFILE=4096`, `KillMode=process`. |
 
 ### Settings and state
 
@@ -200,7 +200,8 @@ When bootstrap stops, it prints the step that failed and what to check:
 | `panel-site` | Nginx or PHP-FPM rejected the panel's configuration. Run `nginx -t`. |
 | `panel-certificate` | That DNS for the panel domain points at this server and port 80 is reachable. |
 | `units` | Run `systemd-analyze verify /etc/systemd/system/zimam-*`. |
-| `log-policy` | Run `logrotate -d /etc/zimam/logrotate.conf`. |
+| `log-policy` | The message above names the rules file. Run `logrotate -d` on that file. |
+| `pool-sockets` | PHP-FPM did not start again. Run `journalctl -u 'php*-fpm'`. |
 | `setup-link` | Run `sudo zimam-agent panel setup-link` to try again. |
 
 More: [Troubleshooting](troubleshooting.md), [Command line](../reference/cli.md).

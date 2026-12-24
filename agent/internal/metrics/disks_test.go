@@ -94,3 +94,14 @@ func TestTenantStringsQuotedInLogs(t *testing.T) {
 		t.Errorf("logged %q, want the mount point quoted on one line", logged)
 	}
 }
+
+// Any user can mount a FUSE filesystem, and statfs on one waits for that
+// user's program, so none is asked. fuseblk is a disk root mounted.
+func TestMountsSkipFUSE(t *testing.T) {
+	in := "/dev/sda1 / ext4 rw 0 0\nx /srv/a fuse rw 0 0\ny /srv/b fuse.sshfs rw 0 0\n/dev/sdb1 /srv/c fuseblk rw 0 0\n" +
+		"/dev/sdc1 /srv/d ext4 rw 0 0\nz /srv/d fuse.x rw 0 0\n"
+	want := []Mount{{Point: "/", FSType: "ext4"}, {Point: "/srv/c", FSType: "fuseblk"}}
+	if got := ParseMounts([]byte(in)); !reflect.DeepEqual(got, want) {
+		t.Errorf("ParseMounts = %+v, want %+v", got, want)
+	}
+}

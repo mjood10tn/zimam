@@ -53,7 +53,8 @@ final class DatabaseOutcomes
             self::syncAfterCommit();
         });
         // Only the fact that the user exists and when its password changed is
-        // kept; a failed rotation leaves the old password working.
+        // kept. A failed job changes neither, though the new password may be
+        // in force already, when only closing the open connections failed.
         $outcomes->register('db.user', function (AgentJob $job, AgentJobStatus $status): void {
             $site = $job->related;
             if ($site instanceof Site && $status->status === AgentJob::SUCCEEDED) {

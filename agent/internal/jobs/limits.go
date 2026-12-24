@@ -8,8 +8,13 @@ type Limits struct {
 	RuntimeMaxSec int
 	// TimeoutStopSec, when set, is how long a stopped job may take to end
 	// before systemd kills it (default 90 s): a panel restore puts the
-	// database from before back after a stop.
+	// database from before back after a stop, and an upgrade or a rollback
+	// swaps back.
 	TimeoutStopSec int
+	// SurviveOOM lets the job go on when one of its programs is killed for
+	// lack of memory (OOMPolicy=continue); by default systemd stops the job.
+	// A backup run then loses one part, as in the plan's own service.
+	SurviveOOM bool
 }
 
 // limits copies the §5.7 table.
@@ -48,22 +53,23 @@ var limits = map[string]Limits{
 	"backup.destination.test":   {MemoryMax: "256M", RuntimeMaxSec: 300},
 	"backup.plan":               {MemoryMax: "128M", RuntimeMaxSec: 120},
 	"backup.plan.delete":        {MemoryMax: "128M", RuntimeMaxSec: 120},
-	"backup.run":                {MemoryMax: "1G", RuntimeMaxSec: 21600},
+	"backup.run":                {MemoryMax: "1G", RuntimeMaxSec: 21600, SurviveOOM: true},
 	"backup.restore":            {MemoryMax: "1G", RuntimeMaxSec: 21600},
 	// v0.6.0 server security commands (the plan's "New agent commands" table).
 	"firewall.rules":  {MemoryMax: "256M", RuntimeMaxSec: 120},
 	"ssh.settings":    {MemoryMax: "256M", RuntimeMaxSec: 120},
 	"fail2ban.config": {MemoryMax: "512M", RuntimeMaxSec: 600},
 	"fail2ban.unban":  {MemoryMax: "128M", RuntimeMaxSec: 60},
-	"cloudflare.mode": {MemoryMax: "256M", RuntimeMaxSec: 120},
+	"cloudflare.mode": {MemoryMax: "256M", RuntimeMaxSec: 300},
 	// OS updates (R06-D12..D14).
 	"updates.auto":         {MemoryMax: "512M", RuntimeMaxSec: 600},
 	"updates.install":      {MemoryMax: "2G", RuntimeMaxSec: 3600},
 	"system.reboot":        {MemoryMax: "64M", RuntimeMaxSec: 60},
 	"system.reboot.cancel": {MemoryMax: "64M", RuntimeMaxSec: 60},
 	// v0.7.0 upgrade commands (the plan's "New agent commands" table).
-	"zimam.upgrade":  {MemoryMax: "1G", RuntimeMaxSec: 1800},
-	"zimam.rollback": {MemoryMax: "1G", RuntimeMaxSec: 900},
+	// A stop leaves them swapBackTime (2 min) and a margin to swap back.
+	"zimam.upgrade":  {MemoryMax: "1G", RuntimeMaxSec: 1800, TimeoutStopSec: 150},
+	"zimam.rollback": {MemoryMax: "1G", RuntimeMaxSec: 900, TimeoutStopSec: 150},
 	// R07-D6, D10: a refresh may wait 30 s for its one retry.
 	"zimam.refresh_updates": {MemoryMax: "128M", RuntimeMaxSec: 120},
 	"zimam.auto_patch":      {MemoryMax: "64M", RuntimeMaxSec: 60},
@@ -93,6 +99,9 @@ func (l Limits) properties() []string {
 	}
 	if l.TimeoutStopSec > 0 {
 		props = append(props, "TimeoutStopSec="+strconv.Itoa(l.TimeoutStopSec))
+	}
+	if l.SurviveOOM {
+		props = append(props, "OOMPolicy=continue")
 	}
 	return props
 }

@@ -13,8 +13,10 @@ import (
 	"net/http"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/mjood10tn/zimam/agent/internal/config"
 	"github.com/mjood10tn/zimam/agent/internal/fetch"
@@ -61,21 +63,36 @@ type Runner interface {
 	Run(ctx context.Context, c Cmd) (Result, error)
 }
 
+// KilledBySignal is what the errors say of a program that didn't exit by
+// itself. docs/guide/backups.md quotes it.
+const KilledBySignal = "killed by a signal, as happens when memory runs out"
+
 // ExitError reports a program that ran and exited non-zero.
 type ExitError struct {
 	Path   string
-	Code   int
+	Code   int // -1 when a signal ended it
 	Stderr []byte
 }
 
 func (e *ExitError) Error() string {
 	msg := fmt.Sprintf("%s exited with code %d", e.Path, e.Code)
+	if e.Code < 0 {
+		msg = e.Path + " was " + KilledBySignal
+	}
 	if s := bytes.TrimSpace(e.Stderr); len(s) > 0 {
 		const tail = 500 // the end of stderr usually holds the reason
 		if len(s) > tail {
 			s = s[len(s)-tail:]
 		}
-		msg += ": " + string(s)
+		// Root prints this to a terminal, and the program may be one an
+		// unprivileged user controls: no control characters, so no escape
+		// sequences (C1 ones and raw bytes of them too).
+		msg += ": " + strings.Map(func(r rune) rune {
+			if r != '\n' && r != '\t' && unicode.IsControl(r) {
+				return -1
+			}
+			return r
+		}, strings.ToValidUTF8(string(s), ""))
 	}
 	return msg
 }
@@ -154,17 +171,17 @@ func (ExecRunner) Run(ctx context.Context, c Cmd) (Result, error) {
 	if c.KillGroup {
 		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	}
-	cmd.WaitDelay = 5 * time.Second // don't hang on pipes a killed child's children still hold
 	stdout, stderr := &headBuffer{max: maxStdout}, &tailBuffer{max: maxStderr}
 	cmd.Stdout = stdout
 	if c.Stdout != nil {
 		cmd.Stdout = c.Stdout
 	}
 	cmd.Stderr = stderr
-	err := cmd.Run()
+	err := Wait(ctx, cmd)
 	res := Result{Stdout: stdout.buf.Bytes(), Stderr: stderr.buf}
-	if cmd.ProcessState != nil {
-		res.ExitCode = cmd.ProcessState.ExitCode()
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		res.ExitCode = exitErr.ExitCode()
 	}
 	if ctx.Err() != nil {
 		return res, ctx.Err()
@@ -172,11 +189,21 @@ func (ExecRunner) Run(ctx context.Context, c Cmd) (Result, error) {
 	if stdout.over {
 		return res, fmt.Errorf("sysexec: %s wrote more than %d bytes: %w", c.Path, maxStdout, ErrOutputTooLarge)
 	}
-	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) {
+	if exitErr != nil {
 		return res, &ExitError{Path: c.Path, Code: res.ExitCode, Stderr: res.Stderr}
 	}
 	return res, err
+}
+
+// EndEarly returns a ctx that ends that much before its deadline, for steps
+// whose undo has to fit within ctx's own time. Without a deadline it only
+// follows ctx.
+func EndEarly(ctx context.Context, by time.Duration) (context.Context, context.CancelFunc) {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return context.WithCancel(ctx)
+	}
+	return context.WithDeadline(ctx, deadline.Add(-by))
 }
 
 // Deps is what every system-touching package takes (php, nginx, systemd,

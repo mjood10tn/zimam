@@ -45,6 +45,7 @@ var goldenCases = map[string][]goldenFile{
 	// What bootstrap writes for Nginx (§4 step 5).
 	"nginx-base": {
 		{path: "/etc/nginx/zimam/tls.conf", tmpl: "nginx/tls.conf"},
+		authLogConf(),
 		{path: "/etc/nginx/sites-available/zimam-default.conf", tmpl: "nginx/default.conf"},
 	},
 	// The sury repository (§8.2), from the default php_repo_url and from a
@@ -76,13 +77,21 @@ var goldenCases = map[string][]goldenFile{
 	// root off and four ports.
 	"ssh-default": {sshDropIn(SSHSettings{RootLogin: "prohibit-password", Ports: []contract.TCPPort{22}, MaxAuthTries: 6, LoginGraceSeconds: 120})},
 	// What fail2ban.config writes (R06-D5): every jail on with an ignore
-	// list, and only SSH on.
-	"fail2ban-all": fail2banFiles(contract.IPList{"203.0.113.0/24", "2001:db8::7"}, true),
-	"fail2ban-ssh": fail2banFiles(contract.IPList{}, false),
+	// list, the same in Cloudflare mode, and only SSH on.
+	"fail2ban-all":        fail2banFiles(contract.IPList{"203.0.113.0/24", "2001:db8::7"}, nil, true),
+	"fail2ban-cloudflare": fail2banFiles(contract.IPList{"203.0.113.0/24", "2001:db8::7"}, testCloudflare, true),
+	"fail2ban-ssh":        fail2banFiles(contract.IPList{}, nil, false),
+	// A password-protected site with the jails that watch it and its log
+	// rules, in Cloudflare mode: configcheck sends it wrong passwords and
+	// looks at who is banned.
+	"fail2ban-site": slices.Concat(
+		secured(SiteSecurity{HeadersPreset: true, PasswordProtection: true}, SitePool{}),
+		fail2banFiles(contract.IPList{"203.0.113.0/24"}, testCloudflare, true),
+		logPolicy(),
+		realIP(),
+	),
 	// What cloudflare.mode writes (R06-D7), with ranges of both families.
-	"cloudflare-realip": {{path: paths.Paths{}.NginxRealIPConf(), tmpl: "nginx/zimam-realip.conf", data: func() any {
-		return CloudflareRealIP{Ranges: []netip.Prefix{netip.MustParsePrefix("173.245.48.0/20"), netip.MustParsePrefix("103.21.244.0/22"), netip.MustParsePrefix("2400:cb00::/32")}}
-	}}},
+	"cloudflare-realip": realIP(),
 	// What updates.auto writes (R06-D12, D16), on and off, and what
 	// updates.install writes for needrestart (R06-D13).
 	"apt-21zimam-auto-upgrades-on":      {{path: paths.Paths{}.AptAutoUpgrades(), tmpl: "apt/21zimam-auto-upgrades", data: func() any { return AutoUpgrades{Enabled: true} }}},
@@ -166,9 +175,10 @@ var goldenCases = map[string][]goldenFile{
 // testAllow and testDeny are parsed entries, as contract.ParseIPEntry
 // returns them: a bare address is a /32 or /128 prefix (D21).
 var (
-	testAllow = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("192.0.2.7/32"), netip.MustParsePrefix("2001:db8::/32")}
-	testDeny  = []netip.Prefix{netip.MustParsePrefix("10.1.0.0/16"), netip.MustParsePrefix("2001:db8:dead::1/128")}
-	testUsers = contract.BasicAuthUsers{
+	testAllow      = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("192.0.2.7/32"), netip.MustParsePrefix("2001:db8::/32")}
+	testCloudflare = []netip.Prefix{netip.MustParsePrefix("173.245.48.0/20"), netip.MustParsePrefix("103.21.244.0/22"), netip.MustParsePrefix("2400:cb00::/32")}
+	testDeny       = []netip.Prefix{netip.MustParsePrefix("10.1.0.0/16"), netip.MustParsePrefix("2001:db8:dead::1/128")}
+	testUsers      = contract.BasicAuthUsers{
 		{Username: "alice", PasswordHash: "$2y$12$Mda0LhSrcwEX8fAIrkvr/eP5OR7zhBWHVUNmE9n4xm8B76JOYiAI."},
 		{Username: "bob.smith", PasswordHash: "$2y$12$ifXGrP1eih89gNPFeFYepuBiF7nCxjSFFfo5RtwlJTtWL9TDH4Hdq"},
 	}
@@ -196,6 +206,7 @@ func securedVhost(v SiteVhost, sec SiteSecurity, pool SitePool) []goldenFile {
 		{path: p.NginxSiteAvailable("shop"), tmpl: "nginx/site.conf", data: func() any { return v }},
 		{path: p.SiteSecurityConf("shop"), tmpl: "nginx/security.conf", data: func() any { return sec }},
 		{path: "/etc/nginx/zimam/tls.conf", tmpl: "nginx/tls.conf"},
+		authLogConf(),
 		{path: p.PHPPool("8.4", "shop"), tmpl: "php/site-pool.conf", data: func() any { return pool }},
 	}
 	if sec.PasswordProtection {
@@ -214,12 +225,22 @@ func valkeyACLFile(sites []ValkeySite) goldenFile {
 	}}
 }
 
+func realIP() []goldenFile {
+	return []goldenFile{{path: paths.Paths{}.NginxRealIPConf(), tmpl: "nginx/zimam-realip.conf", data: func() any { return CloudflareRealIP{Ranges: testCloudflare} }}}
+}
+
+// authLogConf defines what every site's vhost logs its auth failures with.
+func authLogConf() goldenFile {
+	return goldenFile{path: paths.Paths{}.NginxAuthLogConf(), tmpl: "nginx/zimam-auth-log.conf"}
+}
+
 func site(v SiteVhost) []goldenFile {
 	var p paths.Paths
 	sec := SiteSecurity{Name: v.Name, HeadersPreset: true, PasswordProtection: v.PasswordProtection}
 	files := []goldenFile{
 		{path: p.NginxSiteAvailable(v.Name), tmpl: "nginx/site.conf", data: func() any { return v }},
 		{path: p.SiteSecurityConf(v.Name), tmpl: "nginx/security.conf", data: func() any { return sec }},
+		authLogConf(),
 	}
 	if v.PasswordProtection {
 		files = append(files, goldenFile{path: p.SiteHtpasswd(v.Name), tmpl: "nginx/htpasswd", data: func() any { return Htpasswd{Users: testUsers} }})
@@ -569,8 +590,8 @@ func sshDropIn(s SSHSettings) goldenFile {
 	return goldenFile{path: paths.Paths{}.SSHDropIn(), tmpl: "ssh/10-zimam.conf", data: func() any { return s }}
 }
 
-func fail2banFiles(ignore contract.IPList, all bool) []goldenFile {
-	data := Fail2banJails{Jails: []contract.Fail2banJail{
+func fail2banFiles(ignore contract.IPList, cloudflare []netip.Prefix, all bool) []goldenFile {
+	data := Fail2banJails{Cloudflare: cloudflare, Jails: []contract.Fail2banJail{
 		{Name: "sshd", Enabled: true, MaxRetry: 5, FindTime: 600, BanTime: 3600},
 		{Name: "zimam-panel", Enabled: all, MaxRetry: 5, FindTime: 600, BanTime: 3600},
 		{Name: "zimam-site-auth", Enabled: all, MaxRetry: 10, FindTime: 600, BanTime: 600},
@@ -581,7 +602,8 @@ func fail2banFiles(ignore contract.IPList, all bool) []goldenFile {
 	}
 	return []goldenFile{
 		{path: paths.Paths{}.Fail2banJails(), tmpl: "fail2ban/zimam.local", data: func() any { return data }},
-		{path: paths.Paths{}.Fail2banPanelFilter(), tmpl: "fail2ban/zimam-panel.conf"},
+		{path: paths.Paths{}.Fail2banPanelFilter(), tmpl: "fail2ban/zimam-panel.conf", data: func() any { return Fail2banPanelFilter{UID: 999} }},
+		{path: paths.Paths{}.Fail2banSiteFilter(), tmpl: "fail2ban/zimam-site-auth.conf"},
 	}
 }
 

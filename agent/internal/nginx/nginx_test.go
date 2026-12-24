@@ -129,6 +129,45 @@ func TestApplySiteKeepsAnExistingLink(t *testing.T) {
 	}
 }
 
+// A run that died after it enabled a new site leaves the link while its vhost
+// is undone. When the next run's vhost fails too, the link goes with it: a
+// link to nothing fails nginx -t for every site.
+func TestApplySiteRemovesALinkToNothing(t *testing.T) {
+	bad := nginxTest
+	bad.Result = sysexec.Result{ExitCode: 1, Stderr: []byte("nginx: [emerg] bad")}
+	d, run := newDeps(t, bad, nginxTest)
+	changes, link := panelSite(d, "servr {}\n")
+	if err := os.Symlink(link.Target, link.Path); err != nil {
+		t.Fatal(err)
+	}
+	watcher := &linkWatcher{Runner: run, link: link.Path}
+	d.Run = watcher
+	if err := ApplySite(context.Background(), d, changes, link); err == nil {
+		t.Fatal("ApplySite succeeded although nginx -t failed")
+	}
+	if want := []bool{true, false}; !slices.Equal(watcher.seen, want) {
+		t.Errorf("the link existed during the tests: %v, want %v", watcher.seen, want)
+	}
+}
+
+// Another site's link to a vhost that isn't there goes before the test, also
+// when nothing is changed.
+func TestApplySiteRemovesAnotherSitesLinkToNothing(t *testing.T) {
+	d, run := newDeps(t, nginxTest, reloadNginx)
+	link := d.Paths.NginxSiteEnabled("gone")
+	if err := os.Symlink(d.Paths.NginxSiteAvailable("gone"), link); err != nil {
+		t.Fatal(err)
+	}
+	watcher := &linkWatcher{Runner: run, link: link}
+	d.Run = watcher
+	if err := ApplySite(context.Background(), d, nil, Link{}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []bool{false, false}; !slices.Equal(watcher.seen, want) { // the test and the reload
+		t.Errorf("the link existed: %v, want %v", watcher.seen, want)
+	}
+}
+
 func TestApplySiteLeavesADisabledSiteDisabled(t *testing.T) {
 	// The vhost exists but isn't enabled. After a failed test it is back
 	// as it was, and so is sites-enabled: no link.
@@ -186,6 +225,57 @@ func TestReloadTakesTheLock(t *testing.T) {
 		t.Fatalf("Reload: %v", err)
 	}
 	if got := commands(run); !slices.Equal(got, []string{line(reloadNginx)}) {
+		t.Errorf("ran %q", got)
+	}
+}
+
+// Only Zimam's own links to a vhost that isn't there go, and only once no one
+// holds the reload lock: ApplySite makes the link before the vhost.
+func TestRemoveDeadLinks(t *testing.T) {
+	d, run := newDeps(t)
+	enabled := filepath.Dir(d.Paths.NginxPanelEnabled())
+	vhost := d.Paths.NginxSiteAvailable("shop")
+	if err := os.WriteFile(vhost, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(enabled, "zimam-file.conf"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dead := d.Paths.NginxSiteEnabled("dead")
+	for link, target := range map[string]string{
+		d.Paths.NginxSiteEnabled("shop"): vhost,
+		dead:                             d.Paths.NginxSiteAvailable("dead"),
+		filepath.Join(enabled, "mine"):   filepath.Join(enabled, "not-there"),
+	} {
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	unlock, err := sysexec.Lock(context.Background(), d.Paths.ReloadLock())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if removed, err := RemoveDeadLinks(ctx, d); !errors.Is(err, context.DeadlineExceeded) || len(removed) != 0 {
+		t.Errorf("RemoveDeadLinks with the lock held = %q, %v; want it to wait", removed, err)
+	}
+	unlock()
+	if removed, err := RemoveDeadLinks(context.Background(), d); err != nil || !slices.Equal(removed, []string{dead}) {
+		t.Errorf("RemoveDeadLinks = %q, %v; want only %q", removed, err, dead)
+	}
+	var left []string
+	entries, err := os.ReadDir(enabled)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		left = append(left, e.Name())
+	}
+	if want := []string{"mine", "zimam-file.conf", "zimam-shop.conf"}; !slices.Equal(left, want) {
+		t.Errorf("sites-enabled holds %q, want %q", left, want)
+	}
+	if got := commands(run); len(got) != 0 {
 		t.Errorf("ran %q", got)
 	}
 }

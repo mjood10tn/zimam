@@ -1,9 +1,13 @@
 package templates
 
 import (
+	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/mjood10tn/zimam/agent/contract"
 )
 
 // R07-D14: these are template version 4's security fixes, which `bootstrap
@@ -132,8 +136,52 @@ func TestHistoryMatchesVersions(t *testing.T) {
 			newest = h.Version
 		}
 	}
-	if newest != SecurityVersion || SecurityVersion != 5 {
-		t.Errorf("SecurityVersion = %d, newest security entry %d; want both 5", SecurityVersion, newest)
+	if newest != SecurityVersion || SecurityVersion != 6 {
+		t.Errorf("SecurityVersion = %d, newest security entry %d; want both 6", SecurityVersion, newest)
+	}
+}
+
+// What fail2ban reads decides who is banned, so no visitor and no site may
+// choose any of it. configcheck shows the same with real programs.
+func TestJailsReadNothingAVisitorOrASiteChose(t *testing.T) {
+	conf := renderS(t, "nginx/zimam-auth-log.conf", nil)
+	_, format, _ := strings.Cut(conf, "\nlog_format ")
+	if vars := regexp.MustCompile(`\$\w+`).FindAllString(format, -1); !slices.Equal(vars, []string{"$time_iso8601", "$remote_addr"}) {
+		t.Errorf("auth-failures.log holds %v, want only the time and the address", vars)
+	}
+	jails := renderS(t, "fail2ban/zimam.local", Fail2banJails{Jails: []contract.Fail2banJail{{Name: "sshd"}, {Name: "zimam-panel"}, {Name: "zimam-site-auth"}}})
+	if strings.Contains(jails, "error.log") || strings.Contains(jails, "nginx-http-auth") {
+		t.Errorf("a jail reads an error.log, where visitors and sites can write lines of their own:\n%s", jails)
+	}
+	// The trusted fields, which journald sets itself.
+	if !strings.Contains(jails, "\njournalmatch = _SYSTEMD_UNIT=ssh.service\n") {
+		t.Errorf("the sshd jail doesn't read the SSH service's own lines only:\n%s", jails)
+	}
+	if f := renderS(t, "fail2ban/zimam-panel.conf", Fail2banPanelFilter{UID: 997}); !strings.Contains(f, "\njournalmatch = SYSLOG_IDENTIFIER=zimam-panel-auth _UID=997\n") {
+		t.Errorf("the panel's jail doesn't match the panel's user:\n%s", f)
+	}
+}
+
+// A ban on SSH covers every port sshd may listen on, whatever ssh.settings
+// chose or is changing, and leaves Nginx's ports open.
+func TestSSHJailCoversEveryPortSSHCanHave(t *testing.T) {
+	jails := renderS(t, "fail2ban/zimam.local", Fail2banJails{Jails: []contract.Fail2banJail{{Name: "sshd"}}})
+	_, ports, _ := strings.Cut(jails, "\nport = ")
+	ports, _, _ = strings.Cut(ports, "\n")
+	covered := map[int]bool{}
+	for r := range strings.SplitSeq(ports, ",") {
+		var from, to int
+		if _, err := fmt.Sscanf(r, "%d:%d", &from, &to); err != nil {
+			t.Fatalf("port = %q: %v", ports, err)
+		}
+		for p := from; p <= to; p++ {
+			covered[p] = true
+		}
+	}
+	for p := 1; p <= 65535; p++ {
+		if want := p != 80 && p != 443; covered[p] != want {
+			t.Fatalf("port = %s covers %d: %v, want %v", ports, p, covered[p], want)
+		}
 	}
 }
 

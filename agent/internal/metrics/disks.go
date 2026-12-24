@@ -21,7 +21,7 @@ type Mount struct {
 var pseudoFS = map[string]bool{
 	"autofs": true, "binfmt_misc": true, "bpf": true, "cgroup": true, "cgroup2": true,
 	"configfs": true, "debugfs": true, "devpts": true, "devtmpfs": true, "efivarfs": true,
-	"fuse.lxcfs": true, "fuse.gvfsd-fuse": true, "fuse.portal": true, "fusectl": true,
+	"fuse": true, "fusectl": true,
 	"hugetlbfs": true, "mqueue": true, "nsfs": true, "proc": true, "pstore": true,
 	"ramfs": true, "rpc_pipefs": true, "securityfs": true, "selinuxfs": true,
 	"squashfs": true, "sysfs": true, "tmpfs": true, "tracefs": true, "nfsd": true,
@@ -34,11 +34,19 @@ func ParseMounts(b []byte) []Mount {
 	var out []Mount
 	for line := range strings.Lines(string(b)) {
 		f := strings.Fields(line)
-		if len(f) < 3 || pseudoFS[f[2]] {
+		if len(f) < 3 {
 			continue
 		}
 		m := Mount{Point: unescapeMount(f[1]), FSType: f[2]}
+		// Also for a filesystem left out: mounted over a real one, it is
+		// what statfs would see there.
 		out = slices.DeleteFunc(out, func(o Mount) bool { return o.Point == m.Point })
+		// Any user can mount a FUSE filesystem ("fuse", "fuse.sshfs"), and
+		// statfs on one can wait for that user's program. A disk on FUSE is
+		// "fuseblk", which only root mounts.
+		if pseudoFS[m.FSType] || strings.HasPrefix(m.FSType, "fuse.") {
+			continue
+		}
 		out = append(out, m)
 	}
 	return out

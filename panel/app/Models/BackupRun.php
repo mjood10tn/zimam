@@ -2,12 +2,16 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * One run of a plan, copied from the agent's run record (R05-D9). A
- * succeeded run is a complete backup: its manifest lists every part.
+ * One run of a plan, copied from the agent's run record (R05-D9). Once it
+ * ended, its parts are the ones its backup holds: every part of the plan
+ * for a succeeded run, those that didn't fail for a failed one, none when
+ * it left no backup. A failed run from before v0.9.2 can list parts that
+ * were deleted; the agent then refuses to restore them.
  *
  * @property list<array{part: string, bytes: int, sha256: string}> $parts
  */
@@ -56,6 +60,12 @@ class BackupRun extends Model
     public function plan(): BelongsTo
     {
         return $this->belongsTo(BackupPlan::class, 'backup_plan_id');
+    }
+
+    /** Failed runs that left no backup on the destination. */
+    public function scopeLeftNothing(Builder $query): void
+    {
+        $query->where('status', self::FAILED)->whereJsonLength('parts', 0);
     }
 
     /** Whether the run saved the panel's own database, which panel.restore can put back. */

@@ -93,6 +93,17 @@ If the units are wrong, `sudo zimam-agent bootstrap --repair` checks them and wr
 
 The message "The panel stopped checking this job, so its result is unknown. Check the server over SSH." means the panel gave up following the job. Look at the job's log in `/var/log/zimam/jobs/`, or at **Zimam agent and jobs** under **Logs**.
 
+### "... programs that read files as s_<site> wait for a file system that doesn't answer"
+
+Something is mounted in the site's home, such as a remote folder over `sshfs`, and its server doesn't answer. A program that reads it can't be stopped until it does, so Zimam starts no more programs that read this site's files. Other sites are not affected. Over SSH, find the mount and unmount it:
+
+```bash
+findmnt -l | grep /home/s_<site>
+sudo umount -f <folder>
+```
+
+Use `-f`, which also ends the reads that wait. If the message stays, end the program that serves the mount, such as `sshfs`.
+
 ### You can't sign in
 
 - **Wrong password too often.** Login is throttled. Wait, then try again. Repeated failed sign-ins can ban your address in fail2ban's **Panel sign-in** jail. See [Server security](server-security.md).

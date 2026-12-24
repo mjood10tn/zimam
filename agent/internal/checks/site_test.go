@@ -32,6 +32,7 @@ type fakeHelper struct {
 	ops      []string
 	writeErr error
 	scan     helper.ScanResult
+	scanErr  error
 }
 
 func (h *fakeHelper) Write(_ context.Context, a helper.Account, name string, _ fs.FileMode, r io.Reader) error {
@@ -58,7 +59,7 @@ func (h *fakeHelper) ScanWorldWritable(_ context.Context, a helper.Account, dir 
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.ops = append(h.ops, a.Name+" scan-world-writable "+dir)
-	return h.scan, nil
+	return h.scan, h.scanErr
 }
 
 func (h *fakeHelper) has(name string) bool {
@@ -354,4 +355,25 @@ func TestLaravelSitePHPChecks(t *testing.T) {
 	wantStatus(t, poolUser(se.e, se.st), "pool_runs_as_site_user", contract.FindingPass)
 	os.Remove(se.e.D.Paths.PHPPool("8.4", "shop"))
 	wantStatus(t, poolUser(se.e, se.st), "pool_runs_as_site_user", contract.FindingFail)
+}
+
+// A site chooses its paths' length, so each is cut in the finding: the job's
+// result has to fit in one reply line.
+func TestLongPathsCutInFindings(t *testing.T) {
+	se := newSiteEnv(t, nil)
+	long := "site/" + strings.Repeat(strings.Repeat("\x01", 250)+"/", 45) + "f"
+	var paths []string
+	for range 20 {
+		paths = append(paths, long)
+	}
+	se.h.scan = helper.ScanResult{Count: 20, Paths: paths, Scanned: 100}
+	f := worldWritable(context.Background(), se.e, se.acct)
+	if len(f.Detail) > 20*(maxShownPath+20)+200 || !strings.Contains(f.Detail, `"site/\x01`) || !strings.Contains(f.Detail, "(cut)") {
+		t.Errorf("detail is %d bytes: %.300q", len(f.Detail), f.Detail)
+	}
+	// A failed scan's error names a path too.
+	se.h.scanErr = errors.New("open " + long + ": permission denied")
+	if f := worldWritable(context.Background(), se.e, se.acct); len(f.Detail) > maxShownPath+100 {
+		t.Errorf("the failed scan's detail is %d bytes", len(f.Detail))
+	}
 }

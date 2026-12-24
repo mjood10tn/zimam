@@ -30,18 +30,29 @@ func rotationStep(ctx context.Context) (context.Context, context.CancelFunc) {
 // in name order. Each file's rules stand alone, so one run needs nothing
 // from the others. A run that passes perFile is killed with its children,
 // logged and returned in timedOut, and the next file still runs. A file
-// whose run fails otherwise is reported in err and doesn't stop the rest;
-// a cancelled ctx does.
+// whose run fails otherwise doesn't stop the rest; ctx ending does. err
+// reports a failure of zimam-own.conf and a cancelled ctx. A site's failure,
+// or the sites using up the step's time, is only logged: a site's user can
+// make logrotate fail or run long on its own logs, and an upgrade is undone
+// when this run fails.
 func rotateEach(ctx context.Context, d sysexec.Deps, perFile time.Duration) (timedOut []string, err error) {
 	sites, err := filepath.Glob(filepath.Join(d.Paths.LogrotateDir(), "site-*.conf"))
 	if err != nil {
 		return nil, fmt.Errorf("listing the sites' rotation rules: %w", err)
 	}
 	slices.Sort(sites)
+	own := d.Paths.OwnLogrotateConf()
 	var errs []error
-	for _, file := range append([]string{d.Paths.OwnLogrotateConf()}, sites...) {
+	failed := func(file string, err error) {
+		if file == own || errors.Is(err, context.Canceled) {
+			errs = append(errs, fmt.Errorf("rotating logs over %s: %w", file, err))
+			return
+		}
+		d.Logf("Rotating logs over %s: %v", file, err)
+	}
+	for _, file := range append([]string{own}, sites...) {
 		if err := ctx.Err(); err != nil {
-			errs = append(errs, fmt.Errorf("rotating logs: %w", err))
+			failed(file, err)
 			break
 		}
 		fctx, cancel := context.WithTimeout(ctx, perFile)
@@ -56,10 +67,8 @@ func rotateEach(ctx context.Context, d sysexec.Deps, perFile time.Duration) (tim
 		case ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded):
 			d.Logf("Rotating %s took longer than %s; the next file continues", file, perFile)
 			timedOut = append(timedOut, file)
-		case ctx.Err() != nil:
-			errs = append(errs, fmt.Errorf("rotating logs: %w", ctx.Err()))
 		default:
-			errs = append(errs, fmt.Errorf("rotating logs over %s: %w", file, err))
+			failed(file, err)
 		}
 	}
 	return timedOut, errors.Join(errs...)

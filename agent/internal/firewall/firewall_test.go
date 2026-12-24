@@ -439,3 +439,85 @@ func ufwActiveScript() sysexec.Script {
 	s.Result.Stdout = []byte("Status: active\n")
 	return s
 }
+
+// Deny and limit rules that together cover every address of a family close a
+// locked port, however they are split; anything less is the owner's choice.
+func TestSourcesCoveringAFamilyRefused(t *testing.T) {
+	e := newEnv(t, "", "")
+	e.run.Add(sshdT("22"))
+	rule := func(action contract.FirewallAction, from, to contract.TCPPort, src ...string) contract.FirewallRule {
+		return contract.FirewallRule{ID: "r", Action: action, Proto: "tcp", PortFrom: from, PortTo: to, From: src}
+	}
+	for name, tc := range map[string]struct {
+		rules []contract.FirewallRule
+		ok    bool
+	}{
+		"IPv4 /0":                     {[]contract.FirewallRule{rule("deny", 22, 22, "0.0.0.0/0")}, false},
+		"IPv6 /0":                     {[]contract.FirewallRule{rule("deny", 443, 443, "::/0")}, false},
+		"two halves":                  {[]contract.FirewallRule{rule("deny", 1, 65535, "128.0.0.0/1", "0.0.0.0/1")}, false},
+		"halves in two rules":         {[]contract.FirewallRule{rule("deny", 80, 80, "::/1"), rule("limit", 1, 100, "8000::/1")}, false},
+		"nested and overlapping":      {[]contract.FirewallRule{rule("deny", 22, 22, "0.0.0.0/2", "0.0.0.0/1", "64.0.0.0/2", "128.0.0.0/1")}, false},
+		"all but one address":         {[]contract.FirewallRule{rule("deny", 22, 22, "0.0.0.0/1", "128.0.0.0/2", "192.0.0.0/3", "224.0.0.0/4", "240.0.0.0/5", "248.0.0.0/6", "252.0.0.0/7")}, true},
+		"one half":                    {[]contract.FirewallRule{rule("deny", 22, 22, "0.0.0.0/1", "::/1")}, true},
+		"halves on different ports":   {[]contract.FirewallRule{rule("deny", 22, 22, "0.0.0.0/1"), rule("deny", 80, 80, "128.0.0.0/1")}, true},
+		"everywhere but not locked":   {[]contract.FirewallRule{rule("deny", 3306, 3306, "0.0.0.0/0", "::/0")}, true},
+		"allow from everywhere twice": {[]contract.FirewallRule{rule("allow", 22, 22, "0.0.0.0/0", "::/0")}, true},
+	} {
+		err := CheckLockout(context.Background(), e.d, tc.rules)
+		var ae *contract.AgentError
+		switch {
+		case tc.ok && err != nil:
+			t.Errorf("%s: refused: %v", name, err)
+		case !tc.ok && (!errors.As(err, &ae) || ae.Code != contract.ErrValidationFailed):
+			t.Errorf("%s: CheckLockout = %v, want validation_failed", name, err)
+		}
+	}
+}
+
+// UFW records a logged rule's action with a suffix; the rule's action is the
+// plain one.
+func TestLoggedRulesKeepTheirAction(t *testing.T) {
+	v4 := tupleLine("deny_log", "tcp", "25", "0.0.0.0/0", "") + tupleLine("allow_log-all", "tcp", "8080", "0.0.0.0/0", "")
+	e := newEnv(t, v4, "", ufwActiveScript())
+	s, err := Status(context.Background(), e.d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.External) != 2 || s.External[0].Action != "deny" || s.External[1].Action != "allow" {
+		t.Errorf("external = %+v", s.External)
+	}
+}
+
+// UFW finds a logged rule only when the delete names its log type.
+func TestDeletingALoggedRuleNamesItsLogType(t *testing.T) {
+	tuples := parseTuples([]byte(tupleLine("allow_log", "tcp", "9000", "0.0.0.0/0", "zimam:old")+
+		tupleLine("deny_log-all", "tcp", "9001", "192.0.2.9", "zimam:older")+
+		tupleLine("allow_log", "tcp", "80", "0.0.0.0/0", "")+
+		tupleLine("allow_log-all", "tcp", "443", "0.0.0.0/0", "")), false)
+	got, err := plan(nil, tuples, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	web, err := webCalls(contract.IPList{"192.0.2.0/24"}, tuples, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range web {
+		if c[0] == "delete" {
+			got = append(got, c)
+		}
+	}
+	var lines []string
+	for _, c := range got {
+		lines = append(lines, strings.Join(c, " "))
+	}
+	want := []string{
+		"delete allow log proto tcp from any to any port 9000",
+		"delete deny log-all proto tcp from 192.0.2.9 to any port 9001",
+		"delete allow log proto tcp from any to any port 80",
+		"delete allow log-all proto tcp from any to any port 443",
+	}
+	if !slices.Equal(lines, want) {
+		t.Errorf("deletes = %q, want %q", lines, want)
+	}
+}
