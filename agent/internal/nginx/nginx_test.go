@@ -129,6 +129,27 @@ func TestApplySiteKeepsAnExistingLink(t *testing.T) {
 	}
 }
 
+// A run that died after it enabled a new site leaves the link while its vhost
+// is undone. When the next run's vhost fails too, the link goes with it: a
+// link to nothing fails nginx -t for every site.
+func TestApplySiteRemovesALinkToNothing(t *testing.T) {
+	bad := nginxTest
+	bad.Result = sysexec.Result{ExitCode: 1, Stderr: []byte("nginx: [emerg] bad")}
+	d, run := newDeps(t, bad, nginxTest)
+	changes, link := panelSite(d, "servr {}\n")
+	if err := os.Symlink(link.Target, link.Path); err != nil {
+		t.Fatal(err)
+	}
+	watcher := &linkWatcher{Runner: run, link: link.Path}
+	d.Run = watcher
+	if err := ApplySite(context.Background(), d, changes, link); err == nil {
+		t.Fatal("ApplySite succeeded although nginx -t failed")
+	}
+	if want := []bool{true, false}; !slices.Equal(watcher.seen, want) {
+		t.Errorf("the link existed during the tests: %v, want %v", watcher.seen, want)
+	}
+}
+
 func TestApplySiteLeavesADisabledSiteDisabled(t *testing.T) {
 	// The vhost exists but isn't enabled. After a failed test it is back
 	// as it was, and so is sites-enabled: no link.

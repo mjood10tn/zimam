@@ -41,7 +41,8 @@ func (e *TestFailed) Error() string { return "configuration test failed:\n" + e.
 
 // Apply stages every change and keeps the result only if test passes (§5.5).
 // On any failure it restores every previous file, removes files that didn't
-// exist, runs test again, and returns the first failure.
+// exist, runs test again, and returns the first failure. An earlier change to
+// one of the paths whose process died is undone first (settle).
 func Apply(ctx context.Context, changes []Change, test func(context.Context) error) error {
 	// A second change to one path would replace the first one's .zimam-prev,
 	// and the original file could no longer be restored.
@@ -52,6 +53,9 @@ func Apply(ctx context.Context, changes []Change, test func(context.Context) err
 			return fmt.Errorf("%s is changed more than once", p)
 		}
 		seen[p] = true
+	}
+	if err := settle(seen); err != nil {
+		return err
 	}
 	rec, err := begin(changes)
 	if err != nil {

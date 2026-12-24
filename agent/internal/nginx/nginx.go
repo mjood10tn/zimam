@@ -42,9 +42,10 @@ func reload(ctx context.Context, d sysexec.Deps) error {
 
 // ApplySite writes changes and enables the site, tests Nginx and reloads
 // it, all under the reload lock. If the test fails, the files come back as
-// they were and a link ApplySite made is removed. A zero enable leaves
-// sites-enabled alone; a link already there that points elsewhere, or a
-// file in its place, is refused rather than replaced.
+// they were, and a link ApplySite made or one to a vhost that isn't there is
+// removed. A zero enable leaves sites-enabled alone; a link already there
+// that points elsewhere, or a file in its place, is refused rather than
+// replaced.
 func ApplySite(ctx context.Context, d sysexec.Deps, changes []configtx.Change, enable Link) error {
 	return configtx.WithReloadLock(ctx, d.Paths, func() error {
 		made, err := makeLink(enable)
@@ -52,9 +53,10 @@ func ApplySite(ctx context.Context, d sysexec.Deps, changes []configtx.Change, e
 			return err
 		}
 		err = configtx.Apply(ctx, changes, func(ctx context.Context) error {
-			// configtx tests again after restoring the files. A link made
-			// here to a vhost that is gone again would fail that test.
-			if made && !exists(enable.Target) {
+			// configtx tests again after restoring the files. A link to a
+			// vhost that is gone again would fail that test. An earlier run that
+			// died may have made it: configtx has just undone that run's files.
+			if enable.Path != "" && !exists(enable.Target) {
 				if err := os.Remove(enable.Path); err != nil {
 					return err
 				}

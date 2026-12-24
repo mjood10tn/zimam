@@ -31,6 +31,11 @@ type entry struct {
 	HadPrev bool   `json:"had_prev"`
 }
 
+// contents is what a journal file holds.
+type contents struct {
+	Changes []entry `json:"changes"`
+}
+
 // record is one change's journal file, held under an exclusive flock until
 // done.
 type record struct {
@@ -52,9 +57,7 @@ func begin(changes []Change) (*record, error) {
 		}
 		entries = append(entries, entry{Path: c.Path, HadPrev: err == nil})
 	}
-	data, err := json.Marshal(struct {
-		Changes []entry `json:"changes"`
-	}{entries})
+	data, err := json.Marshal(contents{entries})
 	if err != nil {
 		return nil, err
 	}
@@ -96,6 +99,33 @@ func (r *record) done() {
 	r.f.Close()
 }
 
+// settle undoes every change whose process died and that touches one of paths,
+// before a new change to them is staged. Recover would undo it later, but it
+// can't tell the dead change's files from the ones a later change tested and
+// kept, so it would take those away. A record that can't be read is left for
+// Recover to report.
+func settle(paths map[string]bool) error {
+	if Journal == "" {
+		return nil
+	}
+	names, err := filepath.Glob(filepath.Join(Journal, "*.json"))
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		var rec contents
+		data, err := os.ReadFile(name)
+		if err != nil || json.Unmarshal(data, &rec) != nil ||
+			!slices.ContainsFunc(rec.Changes, func(e entry) bool { return paths[filepath.Clean(e.Path)] }) {
+			continue
+		}
+		if _, err := recoverRecord(name); err != nil {
+			return fmt.Errorf("undoing an earlier change whose process died: %w", err)
+		}
+	}
+	return nil
+}
+
 // Recover undoes every change in dir whose process died before it finished,
 // recognised by a record no process holds a lock on. It puts back each
 // previous file, removes the files the change created, and returns the paths
@@ -103,7 +133,8 @@ func (r *record) done() {
 // restored as they were. A change still in flight keeps its lock and is left
 // alone. It holds the reload lock (reloadLock) throughout, as every Apply
 // that reloads does, so it can't restore a file under a later change that is
-// being tested or has just gone live (R07-D13).
+// being tested (R07-D13). One that has gone live has settled the records of
+// its paths.
 func Recover(ctx context.Context, dir, reloadLock string) ([]string, error) {
 	names, err := filepath.Glob(filepath.Join(dir, "*"))
 	if err != nil || len(names) == 0 {
@@ -136,6 +167,9 @@ func Recover(ctx context.Context, dir, reloadLock string) ([]string, error) {
 
 func recoverRecord(name string) ([]string, error) {
 	f, err := os.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil // finished since the caller listed it
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -143,9 +177,12 @@ func recoverRecord(name string) ([]string, error) {
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return nil, nil // in flight
 	}
-	var rec struct {
-		Changes []entry `json:"changes"`
+	// A change that finished between the open and the lock has removed its
+	// record: it is done, not dead.
+	if _, err := os.Lstat(name); errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
 	}
+	var rec contents
 	if err := json.NewDecoder(f).Decode(&rec); err != nil {
 		return nil, err
 	}

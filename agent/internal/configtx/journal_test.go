@@ -173,3 +173,75 @@ func TestRecoverTakesReloadLock(t *testing.T) {
 		t.Errorf("Recover once the lock is free = %q, %v; want kept.conf restored", touched, err)
 	}
 }
+
+// dead stages changes as a process that dies before its test does.
+func dead(t *testing.T, changes ...Change) {
+	t.Helper()
+	stageAll(t, changes).f.Close()
+}
+
+// A change to a path that a dead change left staged undoes the dead change
+// first. Its record is gone then, so Recover can't take the later change's
+// file away, and the dead change's other files are back too.
+func TestApplySettlesADeadChange(t *testing.T) {
+	dir := t.TempDir()
+	journal := filepath.Join(dir, "configtx")
+	setJournal(t, journal)
+	kept, added, other := filepath.Join(dir, "kept.conf"), filepath.Join(dir, "added.conf"), filepath.Join(dir, "other.conf")
+	writeFile(t, kept, "old")
+	writeFile(t, other, "old")
+	dead(t, change(kept, "untested"), change(added, "untested"), change(other, "untested"))
+
+	if err := Apply(context.Background(), []Change{change(kept, "later"), change(added, "later")}, pass); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if touched, err := Recover(context.Background(), journal, filepath.Join(dir, "reload.lock")); err != nil || len(touched) != 0 {
+		t.Errorf("Recover = %q, %v; want nothing left to undo", touched, err)
+	}
+	for path, want := range map[string]string{kept: "later", added: "later", other: "old"} {
+		if got := readFile(t, path); got != want {
+			t.Errorf("%s = %q, want %q", filepath.Base(path), got, want)
+		}
+	}
+}
+
+// When the later change fails its test, what comes back is the last tested
+// file, not the one the dead change left.
+func TestFailedApplyAfterADeadChangeRestoresTheTestedFile(t *testing.T) {
+	dir := t.TempDir()
+	setJournal(t, filepath.Join(dir, "configtx"))
+	kept, added := filepath.Join(dir, "kept.conf"), filepath.Join(dir, "added.conf")
+	writeFile(t, kept, "old")
+	dead(t, change(kept, "untested"), change(added, "untested"))
+
+	failing := func(context.Context) error { return errors.New("bad") }
+	if err := Apply(context.Background(), []Change{change(kept, "later"), change(added, "later")}, failing); err == nil {
+		t.Fatal("Apply kept a change whose test failed")
+	}
+	if got := readFile(t, kept); got != "old" {
+		t.Errorf("kept.conf = %q, want the last tested file", got)
+	}
+	if _, err := os.Lstat(added); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("added.conf is still there (%v)", err)
+	}
+	if left := records(t, filepath.Join(dir, "configtx")); len(left) != 0 {
+		t.Errorf("records left: %q", left)
+	}
+}
+
+// Apply leaves a dead change to other paths for Recover, which holds the lock
+// their writers take.
+func TestApplyLeavesOtherRecords(t *testing.T) {
+	dir := t.TempDir()
+	journal := filepath.Join(dir, "configtx")
+	setJournal(t, journal)
+	kept := filepath.Join(dir, "kept.conf")
+	writeFile(t, kept, "old")
+	dead(t, change(kept, "untested"))
+	if err := Apply(context.Background(), []Change{change(filepath.Join(dir, "other.conf"), "new")}, pass); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if got := readFile(t, kept); got != "untested" || len(records(t, journal)) != 1 {
+		t.Errorf("kept.conf = %q with %d records, want the dead change left for Recover", got, len(records(t, journal)))
+	}
+}
