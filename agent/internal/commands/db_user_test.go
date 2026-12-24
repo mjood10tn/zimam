@@ -188,7 +188,7 @@ func TestDbUserFailurePoints(t *testing.T) {
 						e.answer("", "")
 					}
 				}
-				j := &jobs.Context{ID: "01JBX7Q3A1B2C3D4E5F6G7H8J9", Logf: t.Logf, Paths: e.p, Run: e.run}
+				j := &jobs.Context{ID: "01JBX7Q3A1B2C3D4E5F6G7H8J9", Logf: t.Logf, Paths: e.p, Run: &connections{Runner: e.run}}
 				_, err := commands.JobHandlers()["db.user"](context.Background(), j, userParams("shop", pwOne))
 				if err == nil {
 					t.Fatal("no error")
@@ -256,7 +256,7 @@ func TestDbUserStateSaveFailureSaysRunAgain(t *testing.T) {
 	for range 4 {
 		e.run.Add(sysexec.Script{Path: mysqlClient, Args: mysqlClientArgs})
 	}
-	j := &jobs.Context{ID: "01JBX7Q3A1B2C3D4E5F6G7H8J9", Logf: t.Logf, Paths: e.p, Run: hook}
+	j := &jobs.Context{ID: "01JBX7Q3A1B2C3D4E5F6G7H8J9", Logf: t.Logf, Paths: e.p, Run: &connections{Runner: hook}}
 	_, err := commands.JobHandlers()["db.user"](context.Background(), j, userParams("shop", pwOne))
 	if err == nil || !strings.Contains(err.Error(), "run the command again") || strings.Contains(err.Error(), string(pwOne)) {
 		t.Fatalf("err = %v", err)
@@ -308,7 +308,7 @@ func TestPasswordNeverInJobLogOrArgv(t *testing.T) {
 				}
 			}
 			var logs []string
-			j := &jobs.Context{ID: "01JBX7Q3A1B2C3D4E5F6G7H8J9", Logf: func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }, Paths: e.p, Run: e.run}
+			j := &jobs.Context{ID: "01JBX7Q3A1B2C3D4E5F6G7H8J9", Logf: func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }, Paths: e.p, Run: &connections{Runner: e.run}}
 			res, err := commands.JobHandlers()["db.user"](context.Background(), j, userParams("shop", pwOne))
 			if (err != nil) != (failAt >= 0) {
 				t.Fatalf("err = %v", err)

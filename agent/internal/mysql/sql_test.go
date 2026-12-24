@@ -191,6 +191,7 @@ var allowedParams = map[string]bool{
 	"context.Context":          true,
 	"sysexec.Deps":             true,
 	"contract.DatabaseName":    true,
+	"...contract.DatabaseName": true,
 	"contract.SiteName":        true,
 	"contract.ServicePassword": true,
 	"Statement":                true,
