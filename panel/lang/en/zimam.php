@@ -1805,6 +1805,7 @@ return [
         'server' => 'the server',
         'last_error' => 'Last send failed: :error',
         'http_failed' => 'The provider answered HTTP :status.',
+        'unreachable' => 'The panel couldn’t reach the provider.',
         'bad_target' => 'The channel’s address isn’t one Zimam sends to.',
         'types' => [
             'email' => 'Email',
@@ -1873,7 +1874,8 @@ return [
             'unresolved' => 'The host :host has no address. Check its name.',
             'username' => 'Username',
             'password' => 'Password',
-            'password_help' => 'Leave empty to keep the saved one.',
+            'password_help' => 'Leave empty to keep the saved one. For another host or port, type it again.',
+            'password_moved' => 'The saved password is kept for the host and port it was saved with. Type it again to use it with these.',
             'from' => 'From address',
             'saved' => 'Email server saved',
             'link_local' => 'This host is a link-local address (:address), which Zimam never connects to.',

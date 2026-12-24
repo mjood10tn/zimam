@@ -4,6 +4,7 @@ namespace App\Notifications\Channels;
 
 use App\Models\NotificationChannel;
 use App\Notifications\PanelEvent;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
@@ -30,11 +31,16 @@ final class WebhookChannel
             ]],
             default => throw new RuntimeException("Not a webhook channel: {$notifiable->type}"),
         };
-        $response = Http::withOptions(['allow_redirects' => false])
-            ->timeout(self::TIMEOUT_SECONDS)
-            ->connectTimeout(self::TIMEOUT_SECONDS)
-            ->asJson()
-            ->post($url, $payload);
+        try {
+            $response = Http::withOptions(['allow_redirects' => false])
+                ->timeout(self::TIMEOUT_SECONDS)
+                ->connectTimeout(self::TIMEOUT_SECONDS)
+                ->asJson()
+                ->post($url, $payload);
+        } catch (ConnectionException) {
+            // Its message names the URL, which holds the secret, so it isn't passed on, not even as the previous exception.
+            throw new RuntimeException(__('zimam.notify.unreachable'));
+        }
         if (! $response->successful()) {
             throw new RuntimeException(__('zimam.notify.http_failed', ['status' => $response->status()]));
         }

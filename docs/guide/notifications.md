@@ -27,7 +27,7 @@ Skip this if you use only Telegram, Slack or Discord.
    - **From address**.
 3. Press **Submit**.
 
-To change the email server later, open it again. Leave **Password** empty to keep the saved one. If you choose **None**, clear **Username**; the saved password is deleted.
+To change the email server later, open it again. Leave **Password** empty to keep the saved one. If you change the **Host** or **Port**, type the password again: the panel never sends the saved one to another server. If you choose **None**, clear **Username**; the saved password is deleted.
 
 A private address, such as a relay on your own network, is fine. A link-local address is refused.
 
@@ -48,7 +48,7 @@ The table shows each channel's **Name**, **Events** and **State** (**On** or **O
 
 ### Test, edit and delete
 
-- **Send test** sends a test message now. The panel then shows "Test sent", or "The test wasn't sent" with the provider's answer.
+- **Send test** sends a test message now. The panel then shows "Test sent", or "The test wasn't sent" with the provider's answer. If the provider didn't answer, it says that the panel couldn't reach it.
 - **Edit** changes the **Name**, the **Events** and **On**. On a Telegram, Slack or Discord channel it also replaces the **Bot token** or **Webhook URL**: leave the field empty to keep the saved one. It cannot change the type, the email address or the chat ID. To change one of those, press **Delete** and add the channel again.
 - **Delete** removes the channel, after a confirmation.
 

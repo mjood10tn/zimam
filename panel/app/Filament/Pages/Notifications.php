@@ -144,13 +144,15 @@ class Notifications extends Page implements HasTable
                     TextInput::make('username')->label(__('zimam.notify.smtp.username'))->maxLength(254)->autocomplete('off'),
                     TextInput::make('password')->label(__('zimam.notify.smtp.password'))
                         ->helperText(__('zimam.notify.smtp.password_help'))
+                        ->required(fn (Get $get): bool => (string) $get('username') !== '' && $get('security') !== 'none' && self::leavesSavedServer((string) $get('host'), (int) $get('port')))
+                        ->validationMessages(['required' => __('zimam.notify.smtp.password_moved')])
                         ->password()->revealable()->maxLength(254)->autocomplete('new-password'),
                     TextInput::make('from')->label(__('zimam.notify.smtp.from'))->required()->email()->maxLength(254),
                 ])
                 ->action(function (#[SensitiveParameter] array $data): void {
                     $settings = app(PanelSettings::class);
-                    // Without TLS there is no login, so a saved password goes too.
-                    $saved = $data['security'] === 'none' ? '' : ($settings->smtp()['password'] ?? '');
+                    // Without TLS there is no login, so a saved password goes too. It never follows to another server.
+                    $saved = $data['security'] === 'none' || self::leavesSavedServer($data['host'], (int) $data['port']) ? '' : ($settings->smtp()['password'] ?? '');
                     $settings->setSmtp([
                         'host' => $data['host'],
                         'port' => (int) $data['port'],
@@ -162,6 +164,14 @@ class Notifications extends Page implements HasTable
                     Notification::make()->title(__('zimam.notify.smtp.saved'))->success()->send();
                 }),
         ];
+    }
+
+    /** Whether a password is saved and $host and $port aren't the server it was typed for. */
+    private static function leavesSavedServer(string $host, int $port): bool
+    {
+        $smtp = app(PanelSettings::class)->smtp();
+
+        return ($smtp['password'] ?? '') !== '' && [$smtp['host'], (int) $smtp['port']] !== [$host, $port];
     }
 
     /** @param array<string, mixed> $data */
