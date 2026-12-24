@@ -50,6 +50,9 @@ final class FakeAgentClient implements AgentClient
 
     private const MAX_UNFINISHED = 2;
 
+    /** The newest bans fail2ban.status lists for a jail. */
+    private const MAX_BANS = 500;
+
     /** @var array<string, string> the Node majors the agent allowlists, with their end of life (OQ5) */
     private const NODE_MAJORS = ['24' => '2028-04-30', '26' => '2029-04-30'];
 
@@ -137,7 +140,7 @@ final class FakeAgentClient implements AgentClient
     /** @var array{password_auth: bool, root_login: string, ports: list<int>, max_auth_tries: int, login_grace_seconds: int} sshd's settings as ssh.status answers them */
     private array $ssh = ['password_auth' => true, 'root_login' => 'prohibit-password', 'ports' => [22], 'max_auth_tries' => 6, 'login_grace_seconds' => 120];
 
-    /** @var array{installed: bool, running: bool, jails: list<array{name: string, banned: list<array{address: string, until: string}>}>} fail2ban as fail2ban.status answers it */
+    /** @var array{installed: bool, running: bool, jails: list<array{name: string, banned: list<array{address: string, until: string}>}>} fail2ban with every ban, the newest first */
     private array $fail2ban = ['installed' => false, 'running' => false, 'jails' => []];
 
     /** @var array{enabled: bool, restrict_origin: bool} Cloudflare mode on the fake's server */
@@ -453,7 +456,7 @@ final class FakeAgentClient implements AgentClient
         $until = self::goTime(CarbonImmutable::now('UTC')->addHour());
         foreach ($this->fail2ban['jails'] as &$j) {
             if ($j['name'] === $jail) {
-                $j['banned'][] = ['address' => $address, 'until' => $until];
+                array_unshift($j['banned'], ['address' => $address, 'until' => $until]);
 
                 return $this;
             }
@@ -465,15 +468,29 @@ final class FakeAgentClient implements AgentClient
     }
 
     /**
-     * fail2ban's status once fail2ban.config applied: installed, running
-     * the enabled jails, their bans kept.
+     * fail2ban.status, as the agent answers it: a jail's newest 500 bans and
+     * how many it has.
      *
-     * @param  array<string, mixed>  $params
      * @return array<string, mixed>
      */
-    private function fail2banAfter(array $params): array
+    private function fail2banStatus(): array
     {
-        $banned = array_column($this->fail2ban['jails'], 'banned', 'name');
+        return ['jails' => array_map(
+            fn (array $j): array => ['name' => $j['name'], 'banned' => array_slice($j['banned'], 0, self::MAX_BANS)] + ($j['banned'] === [] ? [] : ['total' => count($j['banned'])]),
+            $this->fail2ban['jails'],
+        )] + $this->fail2ban;
+    }
+
+    /**
+     * fail2ban once fail2ban.config applied: installed, running the enabled
+     * jails. The bans given stay; its result, as the agent's, has none.
+     *
+     * @param  array<string, mixed>  $params
+     * @param  array<string, list<array{address: string, until: string}>>  $banned  by jail
+     * @return array<string, mixed>
+     */
+    private static function fail2banAfter(array $params, array $banned = []): array
+    {
         $jails = [];
         foreach ($params['jails'] as $jail) {
             if ($jail['enabled']) {
@@ -624,7 +641,7 @@ final class FakeAgentClient implements AgentClient
             $command->name() === 'backup.list' => $this->backupList($command->params()['plan']),
             $command->name() === 'backup.plans' => $this->backupPlansList(),
             $command->name() === 'firewall.status' => $this->firewall,
-            $command->name() === 'fail2ban.status' => $this->fail2ban,
+            $command->name() === 'fail2ban.status' => $this->fail2banStatus(),
             $command->name() === 'ssh.status' => $this->sshStatus(),
             $command->name() === 'zimam.updates' => $this->zimam,
             $command->name() === 'change.confirm' => $this->endChange($command->params()['change'], revert: false),
@@ -801,7 +818,7 @@ final class FakeAgentClient implements AgentClient
             'ssh.settings' => $this->beginChange('ssh.settings', 300),
             // Only a change to the origin restriction is guarded (R06-D9).
             'cloudflare.mode' => $params + ($params['restrict_origin'] !== $this->cloudflare['restrict_origin'] ? $this->beginChange('cloudflare.mode', 120) : []),
-            'fail2ban.config' => $this->fail2banAfter($params),
+            'fail2ban.config' => self::fail2banAfter($params),
             'updates.auto' => ['enabled' => $params['enabled'], 'auto_reboot' => $params['auto_reboot']] + ($params['auto_reboot'] ? ['reboot_time' => $params['reboot_time']] : []),
             'updates.install' => [
                 'scope' => $params['scope'],
@@ -992,8 +1009,8 @@ final class FakeAgentClient implements AgentClient
         if ($command === 'cloudflare.mode') {
             $this->cloudflare = ['enabled' => $params['enabled'], 'restrict_origin' => $params['restrict_origin']];
         }
-        if ($command === 'fail2ban.config' && is_array($result)) {
-            $this->fail2ban = $result;
+        if ($command === 'fail2ban.config') {
+            $this->fail2ban = self::fail2banAfter($params, array_column($this->fail2ban['jails'], 'banned', 'name'));
         }
         if ($command === 'fail2ban.unban') {
             foreach ($this->fail2ban['jails'] as &$jail) {

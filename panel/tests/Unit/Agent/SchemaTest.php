@@ -593,7 +593,12 @@ final class SchemaTest extends TestCase
         $this->assertResult('fail2ban.status', $fake->call(new Fail2banStatus)->data, 'fake fail2ban.status, not installed');
         $fake->fail2banBan('zimam-panel', '192.0.2.44');
         $this->assertResult('fail2ban.status', $fake->call(new Fail2banStatus)->data, 'fake fail2ban.status with a ban');
-        foreach ([new Fail2banConfig(self::fail2banJails(), []), new Fail2banUnban('zimam-panel', '192.0.2.44'), new CloudflareMode(true, false), new CloudflareMode(true, true)] as $command) {
+        // The settings' own result lists no bans, and the ban is still there after it.
+        $config = $fake->follow($fake->submit(new Fail2banConfig(self::fail2banJails(), []))->id, 0, function (): void {});
+        $this->assertResult('fail2ban.config', $config->result, 'fake fail2ban.config result');
+        $this->assertSame([[], []], array_column($config->result['jails'], 'banned'));
+        $this->assertSame(1, $fake->call(new Fail2banStatus)->data['jails'][1]['total']);
+        foreach ([new Fail2banUnban('zimam-panel', '192.0.2.44'), new CloudflareMode(true, false), new CloudflareMode(true, true)] as $command) {
             $final = $fake->follow($fake->submit($command)->id, 0, function (): void {});
             $this->assertSame('succeeded', $final->status);
             $this->assertResult($command->name(), $final->result, "fake {$command->name()} result");

@@ -1605,6 +1605,7 @@ return [
             'validation' => [
                 'ignore' => 'Line :line :error',
                 'too_many' => 'At most 100 entries.',
+                'address' => 'Enter one IP address, without a prefix.',
             ],
             'save' => [
                 'label' => 'Save fail2ban settings',
@@ -1617,11 +1618,18 @@ return [
                 'heading' => 'Banned now',
                 'none' => 'Nobody is banned.',
                 'until' => 'until :time',
+                'newest' => ':jail bans :total addresses. These are the newest :shown.',
             ],
             'unban' => [
                 'label' => 'Unban',
                 'heading' => 'Unban :address?',
                 'submitted' => 'Unbanning :address.',
+            ],
+            'unban_address' => [
+                'label' => 'Unban another address',
+                'description' => 'For an address that is not in the list. Nothing happens when it is not banned.',
+                'jail' => 'Banned by',
+                'address' => 'IP address',
             ],
         ],
         'cloudflare' => [
