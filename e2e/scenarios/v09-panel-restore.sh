@@ -266,7 +266,8 @@ untamper() {
 }
 
 # foreign <fingerprint>: a backup whose panel database was made under another
-# key (a reinstalled panel) is refused before anything changes.
+# key (a reinstalled panel) is refused before anything changes. The server's
+# run record is rewritten with the part, so the refusal is the key's.
 foreign() {
 	local result backup id status other=pr-foreign
 	e2e_job backup.plan "{\"id\":\"$other\",\"destination\":\"s3\",\"panel\":true,\"schedule\":\"weekly sun 06:30\",\"retention\":{\"keep_last\":1}}" >/dev/null
@@ -289,6 +290,7 @@ foreign() {
 	in_c cat /tmp/v09-foreign/panel.tar.gz >"$dir/foreign.tar.gz"
 	in_c rm -rf /tmp/v09-foreign
 	forge_part "s3:$other/$backup" panel panel.tar.gz "$dir/foreign.tar.gz"
+	forge_record "$other/$backup" panel "$dir/foreign.tar.gz"
 	rm -f "$dir/foreign.tar.gz"
 	id=$(submit panel.restore "{\"plan\":\"$other\",\"backup\":\"$backup\"}") || die "FAIL the restore of the foreign backup wasn't accepted"
 	status=$(job_end "$id" 600)

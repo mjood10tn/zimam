@@ -109,15 +109,16 @@ Use the panel's own **Restore the panel** when the panel opens: see [Backups](ba
 
 **Never copy the live database file alone.** The panel keeps the database in WAL mode, so recent writes can sit in `database.sqlite-wal`, and a copy of `database.sqlite` alone misses them. To keep a copy of the live database, make a consistent one with the panel's own command (the target must not exist yet): `cd / && sudo -u zimam /usr/bin/php<panel_php> /home/zimam/panel/current/artisan zimam:snapshot-db /home/zimam/panel/shared/restore/<new name>.sqlite`. To move the database, move the three files together. The steps below do that.
 
-1. Find the backup. The run records are in `/var/lib/zimam/backups/<plan>/runs/` and `/var/lib/zimam/backups/plans.json` names each plan's destination. Take the newest `<backup>` whose record lists a `panel` part. Open a root shell with `sudo -i`, then:
+1. Find the backup. The run records are in `/var/lib/zimam/backups/<plan>/runs/` and `/var/lib/zimam/backups/plans.json` names each plan's destination. Take the newest `<backup>` whose record lists a `panel` part. If its manifest isn't on the destination, its files were deleted: take the one before it. Open a root shell with `sudo -i`, then:
 
    ```bash
+   cat /var/lib/zimam/backups/<plan>/runs/<backup>.json
    RCLONE="/usr/local/lib/zimam/rclone/rclone-1.76.0 --config /etc/zimam/backup/rclone.conf"
    $RCLONE cat <destination>:<plan>/<backup>/manifest.json
    ```
 
-   The manifest lists each part's `bytes` and `sha256`, and the `agent_version` that made it. Don't go on if `agent_version` is newer than `zimam-agent version`: upgrade first. The rclone file's version is in [Paths](../reference/paths.md); use the one you have.
-2. Download the part and check it against the manifest. The part is compressed, and rclone decrypts it with the destination's keys, which this server holds:
+   The run record lists each part's `bytes` and `sha256` as this server uploaded it. The manifest on the destination names the `agent_version` that made the backup. Don't go on if `agent_version` is newer than `zimam-agent version`: upgrade first. The rclone file's version is in [Paths](../reference/paths.md); use the one you have.
+2. Download the part and check it against the run record. The part is compressed, and rclone decrypts it with the destination's keys, which this server holds:
 
    ```bash
    install -d -m 0700 /root/panel-restore && cd /root/panel-restore
@@ -126,7 +127,7 @@ Use the panel's own **Restore the panel** when the panel opens: see [Backups](ba
    tar -tzf panel.tar.gz
    ```
 
-   The hash must equal the `sha256` of the `panel` part. The archive lists folders and one `.sqlite` file, and nothing else. If it lists more, stop.
+   The hash must equal the `sha256` of the `panel` part in the run record. Don't compare it with the manifest: someone who can write to the destination can change both the part and the manifest. If the hash differs, stop. The archive lists folders and one `.sqlite` file, and nothing else. If it lists more, stop.
 3. Put the database in the panel's restore folder, as `by-hand.sqlite`, owned by zimam:
 
    ```bash

@@ -121,8 +121,10 @@ var checkRefusals = map[string]string{
 // CheckPanelRestore is panel.restore's precheck, run again by the job (D9
 // step 1, the refusals that need no download): no upgrade or earlier
 // restore is mid-swap, and there is a kept database to put back, or the
-// backup's run record lists the panel's part. It returns the last
-// restore's record.
+// backup's run record lists the panel's part. A failed run's backup can hold
+// it too. An older agent's record can list parts that were deleted: such a
+// backup has no manifest, which refuses it before the download. It returns
+// the last restore's record.
 func CheckPanelRestore(d sysexec.Deps, p *contract.PanelRestoreParams) (PanelRestoreRecord, error) {
 	var rec PanelRestoreRecord
 	st, err := release.LoadState(d.Paths, release.Version)
@@ -156,7 +158,7 @@ func CheckPanelRestore(d sysexec.Deps, p *contract.PanelRestoreParams) (PanelRes
 		return rec, err
 	}
 	hasPanel := slices.ContainsFunc(run.Parts, func(x contract.BackupPartInfo) bool { return x.Part == contract.PanelPart })
-	if run.Status != contract.BackupSucceeded || !hasPanel {
+	if run.Status == contract.BackupRunning || !hasPanel {
 		return rec, conflict("backup %s of %s doesn't hold the panel's database", p.Backup, p.Plan)
 	}
 	return rec, nil
@@ -346,7 +348,15 @@ func (r *panelRestore) unpack(ctx context.Context, dest contract.DestinationID, 
 	if release.CompareVersions(m.AgentVersion, release.Version) > 0 {
 		return conflict("Upgrade Zimam to %s or later first", m.AgentVersion)
 	}
-	spool, done, err := download(ctx, r.d, dest, plan, id, m, contract.PanelPart)
+	// The panel holds the server's secrets, so its part is checked against
+	// the record this server kept of the run. Whoever can write to the
+	// destination can change the part and its manifest together.
+	var run contract.BackupRunRecord
+	if err := loadJSON(r.d.Paths.BackupRunRecord(plan, id), &run); err != nil {
+		return err
+	}
+	m.Parts = run.Parts
+	spool, done, err := download(ctx, r.d, dest, plan, id, m, contract.PanelPart, "this server recorded")
 	if err != nil {
 		return err
 	}

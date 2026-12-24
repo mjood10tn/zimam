@@ -162,14 +162,30 @@ forge_part() {
 	local dir=$1 part=$2 object=$3 file=$4 manifest
 	rcl rcat "$dir/$object" <"$file" || die "$object wasn't uploaded to $dir"
 	manifest=$(rcl cat "$dir/manifest.json") || die "the manifest of $dir wasn't read"
-	manifest=$(python3 -I -c '
+	manifest=$(with_part "$manifest" "$part" "$file") || die "the manifest of $dir wasn't rewritten"
+	rcl rcat "$dir/manifest.json" <<<"$manifest" || die "the manifest of $dir wasn't uploaded"
+}
+
+# forge_record <plan>/<backup> <part> <file> rewrites the part's entry in the
+# server's own run record to the file's size and SHA-256. A panel restore
+# checks the part against that record, so a probe of a later check needs it.
+forge_record() {
+	local path=/var/lib/zimam/backups/${1%/*}/runs/${1#*/}.json record
+	record=$(in_c cat "$path") || die "$path wasn't read"
+	record=$(with_part "$record" "$2" "$3") || die "$path wasn't rewritten"
+	in_c tee "$path" <<<"$record" >/dev/null || die "$path wasn't written"
+}
+
+# with_part <json> <part> <file> prints a manifest or run record with the
+# part's entry set to the file's size and SHA-256.
+with_part() {
+	python3 -I -c '
 import hashlib, json, sys
 m = json.loads(sys.argv[1])
-data = open(sys.argv[2], "rb").read()
-parts = [p for p in m["parts"] if p["part"] == sys.argv[3]]
+data = open(sys.argv[3], "rb").read()
+parts = [p for p in m["parts"] if p["part"] == sys.argv[2]]
 if len(parts) != 1:
-    sys.exit("the manifest has no part " + sys.argv[3])
+    sys.exit("no part " + sys.argv[2])
 parts[0]["bytes"], parts[0]["sha256"] = len(data), hashlib.sha256(data).hexdigest()
-print(json.dumps(m))' "$manifest" "$file" "$part") || die "the manifest of $dir wasn't rewritten"
-	rcl rcat "$dir/manifest.json" <<<"$manifest" || die "the manifest of $dir wasn't uploaded"
+print(json.dumps(m))' "$1" "$2" "$3"
 }

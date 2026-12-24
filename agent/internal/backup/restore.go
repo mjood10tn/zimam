@@ -224,7 +224,7 @@ func fetch(ctx context.Context, d sysexec.Deps, dest contract.DestinationID, pla
 	if err != nil {
 		return nil, nil, err
 	}
-	return download(ctx, d, dest, plan, id, m, part)
+	return download(ctx, d, dest, plan, id, m, part, "its manifest records")
 }
 
 // readManifest reads a complete backup's manifest.
@@ -245,7 +245,8 @@ func readManifest(ctx context.Context, d sysexec.Deps, dest contract.Destination
 }
 
 // download is fetch's second half, for the manifest of backup id of plan.
-func download(ctx context.Context, d sysexec.Deps, dest contract.DestinationID, plan contract.PlanID, id contract.BackupID, m Manifest, part contract.BackupPart) (*os.File, func(), error) {
+// source says in the messages where m's sizes and hashes come from.
+func download(ctx context.Context, d sysexec.Deps, dest contract.DestinationID, plan contract.PlanID, id contract.BackupID, m Manifest, part contract.BackupPart, source string) (*os.File, func(), error) {
 	dir := backupDir(dest, plan, id)
 	i := slices.IndexFunc(m.Parts, func(x contract.BackupPartInfo) bool { return x.Part == part })
 	if m.Plan != plan || m.Backup != id || i < 0 {
@@ -272,9 +273,9 @@ func download(ctx context.Context, d sysexec.Deps, dest contract.DestinationID, 
 	}
 	if got := hex.EncodeToString(sum.Sum(nil)); int64(n) != int64(want.Bytes) || got != want.SHA256 {
 		done()
-		return nil, nil, conflict("%s of backup %s doesn't match the size and SHA-256 its manifest records: it was changed or damaged on the destination; nothing was restored", part, id)
+		return nil, nil, conflict("%s of backup %s doesn't match the size and SHA-256 %s: it was changed or damaged on the destination; nothing was restored", part, id, source)
 	}
-	d.Logf("%s matches its manifest: %d bytes, SHA-256 %s", part, n, want.SHA256)
+	d.Logf("%s matches the size and SHA-256 %s: %d bytes, %s", part, source, n, want.SHA256)
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		done()
 		return nil, nil, err
