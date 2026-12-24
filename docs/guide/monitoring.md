@@ -40,7 +40,7 @@ Nothing. Monitoring only reads.
 
 - The agent reads `/proc` for CPU, memory, load and network, and the mounted filesystems for disks. It asks systemd for the state of each watched unit.
 - The panel's scheduler, run by the timer `zimam-panel-scheduler.timer`, stores one sample every minute in the panel's own database. A daily job deletes samples older than 7 days. If the agent doesn't answer, no sample is stored, so a chart shows a gap, not zeros.
-- Disks: Zimam lists real filesystems and leaves out kernel and memory-backed ones, and `squashfs` (snap images, which are always 100% full).
+- Disks: Zimam lists real filesystems and leaves out kernel and memory-backed ones, `squashfs` (snap images, which are always 100% full) and FUSE mounts (`fuse` and `fuse.*`, which any user can make). Disks on `fuseblk` are listed.
 - Watched services:
   - `nginx.service`;
   - `php<version>-fpm.service` for each PHP version that has a Zimam pool;
