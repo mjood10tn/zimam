@@ -132,8 +132,8 @@ func TestSecondPoolReloadsFPM(t *testing.T) {
 	}
 }
 
-// A provision that failed at step 5 is retried: steps 1–4 find their work
-// done and change nothing; only reads run before Nginx is tried again.
+// A provision that failed at step 5 is retried: steps 1–3 find their work
+// done and change nothing, and the pool is tested and loaded again.
 func TestProvisionRetryResumes(t *testing.T) {
 	e := newEnv(t)
 	e.fpmActive("8.4", false, true)
@@ -149,7 +149,7 @@ func TestProvisionRetryResumes(t *testing.T) {
 	if _, err := e.provision(php84); err != nil {
 		t.Fatalf("the retry: %v", err)
 	}
-	want := []string{fpmActive84, nginxTest, nginxReload, e.logrotateTest()}
+	want := []string{fpmTest84, fpmTest84, fpmActive84, fpmReload84, nginxTest, nginxReload, e.logrotateTest()}
 	if got := e.callsSince(calls); !slices.Equal(got, want) {
 		t.Errorf("the retry ran\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
@@ -158,6 +158,32 @@ func TestProvisionRetryResumes(t *testing.T) {
 	}
 	if !exists(e.p.SiteState("shop")) {
 		t.Error("the retry wrote no state file")
+	}
+}
+
+// A reload that failed leaves the new files on disk, so a retry reloads that
+// service again instead of taking the files as proof that it runs them.
+func TestProvisionRetryReloadsAfterAFailedReload(t *testing.T) {
+	for _, reload := range []string{fpmReload84, nginxReload} {
+		t.Run(reload, func(t *testing.T) {
+			e := newEnv(t)
+			e.fpmActive("8.4", true)
+			// FPM already runs and has the site's socket from an earlier try.
+			sock := e.p.PHPSocket("shop", "8.4")
+			mkdir(t, filepath.Dir(sock))
+			writeFile(t, sock, "")
+			e.failOnce[reload] = "Job failed"
+			if _, err := e.provision(php84); err == nil {
+				t.Fatal("Provision passed with a failed reload")
+			}
+			n := len(e.run.Calls())
+			if _, err := e.provision(php84); err != nil {
+				t.Fatalf("the retry: %v", err)
+			}
+			if got := e.callsSince(n); !slices.Contains(got, reload) {
+				t.Errorf("the retry never ran %s: ran %q", reload, got)
+			}
+		})
 	}
 }
 
@@ -399,31 +425,116 @@ func TestPolicyWaitingOnProvisionSeesTheSite(t *testing.T) {
 	}
 }
 
-// A provision run again for a site that exists keeps what site.repo and
-// site.deploy stored: its repository, deploy key and releases. Dropping
-// them would let the next deploy prune releases it should keep.
-func TestProvisionRetryKeepsDeployFields(t *testing.T) {
+// fullState is shop's state with every field set.
+func fullState(t *testing.T) State {
+	t.Helper()
+	tries := 3
+	st := State{
+		Name: "shop", Domain: "shop.example.com", Aliases: []contract.Domain{"www.shop.example.com"}, RedirectAliases: true,
+		Type: contract.SitePHP, PHPVersion: "8.4", TemplateVersion: templates.Version,
+		Security:   Security{HSTSMaxAge: 86400, HeadersPreset: true, BlockRiskyFunctions: true, IPAllow: contract.IPList{"192.0.2.0/24"}, IPDeny: contract.IPList{}},
+		Repository: "octo/app", Branch: "main", DeployKeyFingerprint: "SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU",
+		KeepReleases:  3,
+		Releases:      []contract.Release{{ID: "20261115120000-1111111", Commit: "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Created: time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC), Active: true}},
+		Databases:     []contract.DatabaseName{"s_shop_main"},
+		DBUser:        true,
+		CacheUserHash: strings.Repeat("ab", 32),
+		CachePurge:    &CachePurge{Pass: 1, Cursor: "42"},
+		Workers:       []WorkerState{{ID: "queue", Kind: contract.WorkerLaravelQueue, Processes: 2, Tries: &tries}},
+		Cron:          &CronState{Scheduler: true, Jobs: []CronJobState{{ID: "nightly", Schedule: "0 3 * * *", Enabled: true}}},
+	}
+	for v, i := reflect.ValueOf(st), 0; i < v.NumField(); i++ {
+		if v.Field(i).IsZero() {
+			t.Fatalf("fullState leaves %s empty: set it, so the tests cover it", v.Type().Field(i).Name)
+		}
+	}
+	return st
+}
+
+// A provision run again for a site that exists, as Retry does, changes
+// nothing its state records: a later site.destroy needs the databases and the
+// Valkey user to remove them, and the next deploy must not prune releases it
+// should keep.
+func TestProvisionRetryKeepsTheState(t *testing.T) {
 	e := newEnv(t)
 	e.fpmActive("8.4", false, true)
 	if _, err := e.provision(php84); err != nil {
+		t.Fatal(err)
+	}
+	st := fullState(t)
+	st.TemplateVersion = 1
+	if err := Save(e.p, st); err != nil {
+		t.Fatal(err)
+	}
+	mkdir(t, e.p.SystemdUnitDir())
+	writeFile(t, e.p.SystemdUnit("zimam-worker-shop_queue@.service"), "[Service]\n")
+	mkdir(t, e.p.CronDDir())
+	writeFile(t, e.p.CronDFile("shop"), "SHELL=/bin/sh\n")
+	if _, err := e.provision(php84); err != nil {
+		t.Fatalf("the second provision: %v", err)
+	}
+	st.TemplateVersion = templates.Version
+	got, err := Load(e.p, "shop")
+	if err != nil || !reflect.DeepEqual(got, st) {
+		t.Errorf("after the second provision, state = %+v, %v; want %+v", got, err, st)
+	}
+}
+
+// A site.destroy that failed after it removed the worker units and the cron
+// file: the retry records neither, because a deploy restarts every worker the
+// state lists and would fail on a unit that is gone. The databases stay, so
+// the next destroy still finds them.
+func TestProvisionRetryForgetsRemovedWorkersAndCron(t *testing.T) {
+	e := newEnv(t)
+	e.fpmActive("8.4", false, true)
+	if _, err := e.provision(php84); err != nil {
+		t.Fatal(err)
+	}
+	if err := Save(e.p, fullState(t)); err != nil {
+		t.Fatal(err)
+	}
+	e.failOnce[userdelCmd] = "userdel: user s_shop is currently used by process 4242"
+	if _, err := e.destroy(); err == nil {
+		t.Fatal("Destroy passed with userdel failing")
+	}
+	if _, err := e.provision(php84); err != nil {
+		t.Fatalf("the retry: %v", err)
+	}
+	st, err := Load(e.p, "shop")
+	if err != nil || len(st.Workers) != 0 || st.Cron != nil {
+		t.Errorf("state = %+v, %v; want no workers and no cron jobs", st, err)
+	}
+	if !st.HasDatabase("s_shop_main") || !st.DBUser || st.CacheUserHash == "" {
+		t.Errorf("state = %+v; want its database, MySQL user and Valkey user kept", st)
+	}
+	if _, err := e.destroy(); err != nil {
+		t.Fatalf("destroying it after the retry: %v", err)
+	}
+	if exists(e.p.SiteState("shop")) {
+		t.Error("the state file is left")
+	}
+}
+
+// Jobs that are all disabled have no cron file, so a missing one says nothing
+// about them.
+func TestProvisionRetryKeepsDisabledCronJobs(t *testing.T) {
+	e := newEnv(t)
+	if _, err := e.provision(static); err != nil {
 		t.Fatal(err)
 	}
 	st, err := Load(e.p, "shop")
 	if err != nil {
 		t.Fatal(err)
 	}
-	st.Repository, st.Branch, st.DeployKeyFingerprint = "octo/app", "main", "SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU"
-	st.KeepReleases = 3
-	st.Releases = []contract.Release{{ID: "20261115120000-1111111", Commit: "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Created: time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC), Active: true}}
+	st.Cron = &CronState{Jobs: []CronJobState{{ID: "nightly", Schedule: "0 3 * * *"}}}
 	if err := Save(e.p, st); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.provision(php84); err != nil {
-		t.Fatalf("the second provision: %v", err)
+	if _, err := e.provision(static); err != nil {
+		t.Fatal(err)
 	}
-	got, err := Load(e.p, "shop")
-	if err != nil || !reflect.DeepEqual(got, st) {
-		t.Errorf("after the second provision, state = %+v, %v; want %+v", got, err, st)
+	if got, err := Load(e.p, "shop"); err != nil || !reflect.DeepEqual(got, st) {
+		t.Errorf("state = %+v, %v; want %+v", got, err, st)
 	}
 }
 

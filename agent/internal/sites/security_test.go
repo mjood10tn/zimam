@@ -21,6 +21,10 @@ const (
 	hashBob   = "$2y$12$ifXGrP1eih89gNPFeFYepuBiF7nCxjSFFfo5RtwlJTtWL9TDH4Hdq"
 )
 
+// securityRun is what a save of a PHP site's settings runs: both tests, then
+// both reloads.
+var securityRun = []string{nginxTest, fpmTest84, nginxReload, fpmTest84, fpmActive84, fpmReload84}
+
 // securityEnv is the PHP site shop provisioned on 8.4, with FPM running.
 // www-data's group is the test's own, so htpasswd can be given to it.
 func securityEnv(t *testing.T) *env {
@@ -168,9 +172,8 @@ func TestSecurityAppliesAndStores(t *testing.T) {
 	if res != (contract.SiteSecurityResult{Name: "shop"}) {
 		t.Errorf("result = %+v", res)
 	}
-	got := e.callsSince(n)
-	if want := []string{nginxTest, fpmTest84, nginxReload, fpmTest84, fpmActive84, fpmReload84}; !slices.Equal(got, want) {
-		t.Errorf("ran\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	if got := e.callsSince(n); !slices.Equal(got, securityRun) {
+		t.Errorf("ran\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(securityRun, "\n"))
 	}
 	st, err := Load(e.p, "shop")
 	if err != nil {
@@ -189,15 +192,6 @@ func TestSecurityAppliesAndStores(t *testing.T) {
 	}
 	if vhost := string(e.read(e.p.NginxSiteAvailable("shop"))); !strings.Contains(vhost, "return 301 https://") {
 		t.Errorf("the vhost doesn't redirect:\n%s", vhost)
-	}
-
-	// Sending the same set again changes nothing and reloads nothing.
-	n = len(e.run.Calls())
-	if _, err := e.secure(p); err != nil {
-		t.Fatal(err)
-	}
-	if got := e.callsSince(n); len(got) != 0 {
-		t.Errorf("the same settings again ran %v", got)
 	}
 
 	// site.php and cert.issue re-render the vhost through ensureVhost, which
@@ -298,32 +292,84 @@ func securityEqual(a, b Security) bool {
 	return bytes.Equal(ja, jb)
 }
 
-// A save rewrites an htpasswd whose content and mode are right but whose
-// group was changed by hand: allApplied compares the owner too.
-func TestSecuritySaveCorrectsHtpasswdGroup(t *testing.T) {
+// A save that failed or was cancelled at a reload leaves its files in place
+// with a service still on the old ones. The same save again tests and reloads
+// both, whatever is on disk: only a reload loads the settings.
+func TestSecuritySaveAfterAMissedReload(t *testing.T) {
+	for name, miss := range map[string]func(e *env, cancel func()){
+		"Nginx's reload fails":        func(e *env, _ func()) { e.failOnce[nginxReload] = "Job for nginx.service failed" },
+		"PHP-FPM's reload fails":      func(e *env, _ func()) { e.failOnce[fpmReload84] = "Job for php8.4-fpm.service failed" },
+		"cancelled at Nginx's reload": func(e *env, cancel func()) { e.onRun[nginxReload] = cancel },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := securityEnv(t)
+			p := defaults()
+			p.BlockRiskyFunctions = true
+			p.IPAllow = contract.IPList{"192.0.2.0/24"}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			miss(e, cancel)
+			run := e.d.Run
+			e.d.Run = ctxRunner{Runner: run}
+			if _, err := ApplySecurity(ctx, e.d, p); err == nil {
+				t.Fatal("ApplySecurity passed with a reload missed")
+			}
+			if st, _ := Load(e.p, "shop"); st.Security.BlockRiskyFunctions {
+				t.Error("the state file has the settings of the failed save")
+			}
+			e.d.Run = run
+			n := len(e.run.Calls())
+			if _, err := e.secure(p); err != nil {
+				t.Fatal(err)
+			}
+			if got := e.callsSince(n); !slices.Equal(got, securityRun) {
+				t.Errorf("the second save ran\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(securityRun, "\n"))
+			}
+		})
+	}
+}
+
+// A job killed during its test leaves its files in place, untested, with a
+// record of them for maintenance to undo. The same save again tests and loads
+// the settings, and maintenance then leaves them alone.
+func TestSecuritySaveAfterAKilledJob(t *testing.T) {
 	e := securityEnv(t)
+	old := configtx.Journal
+	t.Cleanup(func() { configtx.Journal = old })
+	configtx.Journal = e.p.ConfigTxDir()
 	p := defaults()
-	p.PasswordProtection = contract.PasswordProtection{Enabled: true, Users: contract.BasicAuthUsers{{Username: "alice", PasswordHash: hashAlice}}}
+	p.IPAllow = contract.IPList{"192.0.2.7"}
+
+	// What the killed job left.
+	st, err := Load(e.p, "shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Security = securityFrom(p)
+	staged, _, _, err := siteFiles(e.d, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conf := e.p.SiteSecurityConf("shop")
+	if err := os.Rename(conf, conf+".zimam-prev"); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, conf, string(staged))
+	mkdir(t, configtx.Journal)
+	writeFile(t, configtx.Journal+"/0123456789abcdef.json", `{"changes":[{"path":"`+conf+`","had_prev":true}]}`)
+
+	n := len(e.run.Calls())
 	if _, err := e.secure(p); err != nil {
 		t.Fatal(err)
 	}
-	path := e.p.SiteHtpasswd("shop")
-	content := e.read(path)
-	same := configtx.Change{Path: path, Content: content, Mode: 0o640, UID: -1, GID: os.Getgid()}
-	if !allApplied([]configtx.Change{same}) {
-		t.Fatal("allApplied = false for a file with the right content, mode and group")
+	if got := e.callsSince(n); !slices.Equal(got, securityRun) {
+		t.Errorf("the second save ran %q, want %q", got, securityRun)
 	}
-	// A test user can't chown to gid 0, so the wanted group is one the file
-	// doesn't have, which is the same mismatch seen from the other side.
-	wrong := same
-	wrong.GID = os.Getgid() + 1
-	if allApplied([]configtx.Change{wrong}) {
-		t.Error("allApplied = true for a file whose group differs from the wanted one")
+	if touched, err := configtx.Recover(context.Background(), configtx.Journal, e.p.ReloadLock()); err != nil || len(touched) != 0 {
+		t.Errorf("Recover = %q, %v; want nothing to undo", touched, err)
 	}
-	wrong = same
-	wrong.UID = os.Getuid() + 1
-	if allApplied([]configtx.Change{wrong}) {
-		t.Error("allApplied = true for a file whose owner differs from the wanted one")
+	if got := string(e.read(conf)); !strings.Contains(got, "allow 192.0.2.7/32;\ndeny all;\n") {
+		t.Errorf("security.conf lost the allow list:\n%s", got)
 	}
 }
 

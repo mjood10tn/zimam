@@ -312,7 +312,9 @@ func newEnv(t *testing.T) *env {
 		{Path: "/usr/bin/systemctl", Args: []string{"reload-or-restart", "nginx"}},
 		{Path: "/usr/sbin/logrotate", Args: []string{"-d", "--state", e.p.LogrotateState(), e.p.SiteLogrotateConf("shop") + ".zimam-tmp"}},
 		{Path: "/usr/bin/pkill", Args: []string{"-KILL", "-u", "s_shop"}, Result: sysexec.Result{ExitCode: 1}}, // nothing to kill
-		{Path: "/usr/bin/pgrep", Args: []string{"-u", "s_shop"}, Result: sysexec.Result{ExitCode: 1}},          // nothing left
+		{Path: "/usr/bin/pkill", Args: []string{"-KILL", "-U", "s_shop"}, Result: sysexec.Result{ExitCode: 1}},
+		{Path: "/usr/bin/pgrep", Args: []string{"-u", "s_shop"}, Result: sysexec.Result{ExitCode: 1}}, // nothing left
+		{Path: "/usr/bin/pgrep", Args: []string{"-U", "s_shop"}, Result: sysexec.Result{ExitCode: 1}},
 		{Path: "/usr/sbin/userdel", Args: []string{"s_shop"}},
 		{Path: "/usr/sbin/groupdel", Args: []string{"s_shop"}},
 		{Path: "/usr/bin/certbot", Args: []string{"delete", "--cert-name", "zimam-shop", "--non-interactive"}},

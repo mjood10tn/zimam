@@ -2,6 +2,9 @@ package bootstrap
 
 import (
 	"context"
+	"errors"
+	"slices"
+	"time"
 
 	"github.com/mjood10tn/zimam/agent/internal/sites"
 	"github.com/mjood10tn/zimam/agent/internal/templates"
@@ -10,6 +13,11 @@ import (
 // securityVersion is templates.SecurityVersion; a variable, so a test can
 // put a non-security version above it.
 var securityVersion = templates.SecurityVersion
+
+// siteLockWait is how long a site's re-render waits for the site's running
+// job. Most jobs end within it; a deploy may take half an hour, longer than an
+// upgrade has. A variable, so tests can shorten it.
+var siteLockWait = 10 * time.Second
 
 // Step: site templates (R07-D12). A repair after an upgrade re-renders every
 // site whose template_version is below the newest security version, so a
@@ -29,23 +37,31 @@ func (r *run) siteTemplatesDone(context.Context) (bool, error) {
 	return true, nil
 }
 
-// siteTemplatesApply re-renders each site below the security version. A
-// site whose new files fail their test keeps its old ones and its version,
-// and the next repair tries again: one site can't fail an upgrade. The step's
-// audit entry names it.
+// siteTemplatesApply re-renders each site below the security version. A site
+// with a job running is left for last, and tried once more when the others are
+// done. A site whose job still runs then, or whose new files fail their test,
+// keeps its old files and its version, and the next repair tries again: one
+// site can't fail an upgrade. The step's audit entry names it.
 func (r *run) siteTemplatesApply(ctx context.Context) error {
 	all, err := sites.All(r.Deps.Paths)
 	if err != nil {
 		return err
 	}
-	for _, st := range all {
-		if st.TemplateVersion >= securityVersion {
-			continue
+	todo := slices.DeleteFunc(all, func(st sites.State) bool { return st.TemplateVersion >= securityVersion })
+	for _, last := range []bool{false, true} {
+		var busy []sites.State
+		for _, st := range todo {
+			err := sites.Rerender(ctx, r.deps(), st.Name, siteLockWait)
+			switch {
+			case errors.Is(err, sites.ErrBusy) && !last:
+				r.Deps.Logf("%s has a job running, so its files wait until the other sites are done", st.Name)
+				busy = append(busy, st)
+			case err != nil:
+				r.Deps.Logf("Re-rendering %s failed, so it keeps its files and template version %d until the next repair: %v", st.Name, st.TemplateVersion, err)
+				r.notRendered = append(r.notRendered, string(st.Name))
+			}
 		}
-		if err := sites.Rerender(ctx, r.deps(), st.Name); err != nil {
-			r.Deps.Logf("Re-rendering %s failed, so it keeps its files and template version %d until the next repair: %v", st.Name, st.TemplateVersion, err)
-			r.notRendered = append(r.notRendered, string(st.Name))
-		}
+		todo = busy
 	}
 	return nil
 }

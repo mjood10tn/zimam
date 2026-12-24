@@ -44,9 +44,8 @@ func CheckSwitch(d sysexec.Deps, p contract.SitePHPParams) error {
 // Switch moves a PHP site to another version without downtime (§9.5): the
 // new pool serves before Nginx points at it, and the old pool goes only
 // after. If the new pool or the new vhost fails, the site is left as it was
-// and the new pool is removed. Each step checks before it acts, so a switch
-// that failed at step 3 is finished by sending it again; until then the
-// state file keeps the old version.
+// and the new pool is removed. A switch that failed at step 3 is finished by
+// sending it again; until then the state file keeps the old version.
 func Switch(ctx context.Context, d sysexec.Deps, p contract.SitePHPParams) (contract.SitePHPResult, error) {
 	if err := p.Validate(); err != nil {
 		return contract.SitePHPResult{}, err
@@ -69,8 +68,10 @@ func Switch(ctx context.Context, d sysexec.Deps, p contract.SitePHPParams) (cont
 	// nginx -t refuses the new one; after any other failure it is rendered
 	// again here.
 	if err := ensureVhost(ctx, d, next); err != nil {
-		if rerr := ensureVhost(ctx, d, st); rerr != nil {
-			err = fmt.Errorf("%w; restoring the old vhost: %v", err, rerr)
+		if !vhostInSync(d, st) {
+			if rerr := ensureVhost(ctx, d, st); rerr != nil {
+				err = fmt.Errorf("%w; restoring the old vhost: %v", err, rerr)
+			}
 		}
 		return contract.SitePHPResult{}, undoNewPool(ctx, d, st.Name, next.PHPVersion, err)
 	}

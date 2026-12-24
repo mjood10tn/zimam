@@ -16,11 +16,13 @@ import (
 )
 
 const (
-	pkillCmd    = "/usr/bin/pkill -KILL -u s_shop"
-	pgrepCmd    = "/usr/bin/pgrep -u s_shop"
-	userdelCmd  = "/usr/sbin/userdel s_shop"
-	groupdelCmd = "/usr/sbin/groupdel s_shop"
-	certDelete  = "/usr/bin/certbot delete --cert-name zimam-shop --non-interactive"
+	pkillCmd     = "/usr/bin/pkill -KILL -u s_shop"
+	pkillRealCmd = "/usr/bin/pkill -KILL -U s_shop"
+	pgrepCmd     = "/usr/bin/pgrep -u s_shop"
+	pgrepRealCmd = "/usr/bin/pgrep -U s_shop"
+	userdelCmd   = "/usr/sbin/userdel s_shop"
+	groupdelCmd  = "/usr/sbin/groupdel s_shop"
+	certDelete   = "/usr/bin/certbot delete --cert-name zimam-shop --non-interactive"
 )
 
 func (e *env) destroy() (contract.SiteNameResult, error) {
@@ -51,7 +53,7 @@ func TestDestroySequence(t *testing.T) {
 	if res != (contract.SiteNameResult{Name: "shop"}) {
 		t.Errorf("result = %+v", res)
 	}
-	want := []string{nginxTest, nginxReload, fpmDisable84, pkillCmd, pgrepCmd, userdelCmd, groupdelCmd}
+	want := []string{nginxTest, nginxReload, fpmDisable84, pkillCmd, pkillRealCmd, pgrepCmd, pgrepRealCmd, userdelCmd, groupdelCmd}
 	if got := e.callsSince(n); !slices.Equal(got, want) {
 		t.Errorf("ran\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
@@ -136,6 +138,50 @@ func TestDestroyWaitsForProcesses(t *testing.T) {
 	}
 }
 
+// setuidRunner has one process that is the site user's by its real uid only,
+// as a setuid program the site started is: -u finds nothing, and userdel
+// refuses while it lives.
+type setuidRunner struct {
+	sysexec.Runner
+	alive bool
+}
+
+func (r *setuidRunner) Run(ctx context.Context, c sysexec.Cmd) (sysexec.Result, error) {
+	cmd := strings.Join(append([]string{c.Path}, c.Args...), " ")
+	if r.alive {
+		switch cmd {
+		case pgrepRealCmd:
+			return sysexec.Result{Stdout: []byte("4242\n")}, nil
+		case pkillRealCmd:
+			r.alive = false
+			return sysexec.Result{}, nil
+		case userdelCmd:
+			return sysexec.Result{ExitCode: 8}, &sysexec.ExitError{Path: c.Path, Code: 8, Stderr: []byte("userdel: user s_shop is currently used by process 4242")}
+		}
+	}
+	return r.Runner.Run(ctx, c)
+}
+
+// A setuid program the site started runs with the site's real uid and root's
+// effective one. It is killed too, or userdel would refuse for as long as it
+// lives.
+func TestDestroyKillsSetuidProcesses(t *testing.T) {
+	e := provisioned(t)
+	e.d.Run = &setuidRunner{Runner: e.d.Run, alive: true}
+	if _, err := e.destroy(); err != nil {
+		t.Fatalf("Destroy: %v", err)
+	}
+
+	// One that appears after the first kill is found by its real uid.
+	e = provisioned(t)
+	r := &setuidRunner{Runner: e.d.Run}
+	e.d.Run = r
+	e.onRun[pgrepCmd] = func() { r.alive = true }
+	if _, err := e.destroy(); err != nil {
+		t.Fatalf("Destroy with a process that appears late: %v", err)
+	}
+}
+
 // certbot delete runs only when the site has a certificate, and the expiry
 // record goes with it.
 func TestDestroyWithoutCertificate(t *testing.T) {
@@ -176,7 +222,7 @@ func TestDestroyIsRerunnable(t *testing.T) {
 	if _, err := e.destroy(); err != nil {
 		t.Fatalf("the rerun: %v", err)
 	}
-	want := []string{fpmDisable84, pkillCmd, pgrepCmd, userdelCmd, groupdelCmd}
+	want := []string{fpmDisable84, pkillCmd, pkillRealCmd, pgrepCmd, pgrepRealCmd, userdelCmd, groupdelCmd}
 	if got := e.callsSince(n); !slices.Equal(got, want) {
 		t.Errorf("the rerun ran\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}

@@ -26,6 +26,7 @@ import (
 	"github.com/mjood10tn/zimam/agent/internal/paths"
 	"github.com/mjood10tn/zimam/agent/internal/php"
 	"github.com/mjood10tn/zimam/agent/internal/sysexec"
+	"github.com/mjood10tn/zimam/agent/internal/systemd"
 	"github.com/mjood10tn/zimam/agent/internal/templates"
 )
 
@@ -148,9 +149,9 @@ func conflict(format string, args ...any) error {
 // Provision creates a site (§9.2): its user and home, its files through the
 // helper (for a laravel site also its shared .env and storage, R02-D8), its
 // log directory, its pool for a PHP site, its security.conf and
-// HTTP vhost, its log rules, and last its state file. Each step checks
-// before it acts, so a retry continues where the last attempt stopped and
-// redoes nothing that is already in place.
+// HTTP vhost, its log rules, and last its state file. A retry creates only
+// what is missing, but writes, tests and loads the pool and the vhost again:
+// the last attempt may have failed at a reload.
 func Provision(ctx context.Context, d sysexec.Deps, h Helper, lookup Lookup, p contract.SiteProvisionParams) (contract.SiteProvisionResult, error) {
 	if err := p.Validate(); err != nil {
 		return contract.SiteProvisionResult{}, err
@@ -169,14 +170,15 @@ func Provision(ctx context.Context, d sysexec.Deps, h Helper, lookup Lookup, p c
 	st := State{Name: p.Name, Domain: p.Domain, Aliases: p.Aliases, RedirectAliases: p.RedirectAliases && len(p.Aliases) > 0, Type: p.Type, PHPVersion: p.PHPVersion, TemplateVersion: templates.Version, Security: DefaultSecurity()}
 	switch old, err := Load(d.Paths, p.Name); {
 	case err == nil:
-		// A retry keeps the site's settings, and what site.repo and
-		// site.deploy stored: dropping the releases would let the next
-		// deploy prune ones it should keep.
-		st.Security = old.Security
-		// site.domains owns the extra domains once the site exists.
-		st.Aliases, st.RedirectAliases = old.Aliases, old.RedirectAliases
-		st.Repository, st.Branch, st.DeployKeyFingerprint = old.Repository, old.Branch, old.DeployKeyFingerprint
-		st.KeepReleases, st.Releases = old.KeepReleases, old.Releases
+		// A retry keeps everything the state records: site.destroy needs the
+		// databases and the Valkey user to remove them, and the next deploy
+		// the releases, so that it prunes none it should keep. site.domains
+		// owns the extra domains once the site exists.
+		st = old
+		st.TemplateVersion = templates.Version
+		if err := forgetRemoved(d, &st); err != nil {
+			return contract.SiteProvisionResult{}, err
+		}
 	case !errors.Is(err, fs.ErrNotExist):
 		return contract.SiteProvisionResult{}, err
 	}
@@ -225,6 +227,24 @@ func Provision(ctx context.Context, d sysexec.Deps, h Helper, lookup Lookup, p c
 		return contract.SiteProvisionResult{}, err
 	}
 	return contract.SiteProvisionResult{Name: p.Name, TemplateVersion: templates.Version}, nil
+}
+
+// forgetRemoved takes the workers and cron jobs that are gone from the server
+// out of st: a site.destroy that failed late has already removed their units
+// and the cron file. A deploy restarts every worker the state lists, and
+// fails on a unit that isn't there. Jobs that are all disabled have no cron
+// file to miss.
+func forgetRemoved(d sysexec.Deps, st *State) error {
+	ids, err := systemd.WorkerIDs(d, st.Name)
+	if err != nil {
+		return err
+	}
+	st.Workers = slices.DeleteFunc(st.Workers, func(w WorkerState) bool { return !slices.Contains(ids, w.ID) })
+	if c := st.Cron; c != nil && !exists(d.Paths.CronDFile(st.Name)) &&
+		(c.Scheduler || slices.ContainsFunc(c.Jobs, func(j CronJobState) bool { return j.Enabled })) {
+		st.Cron = nil
+	}
+	return nil
 }
 
 // ensureUser is step 1: the user s_<name> with its own group, its home
@@ -467,13 +487,9 @@ func ensurePool(ctx context.Context, d sysexec.Deps, name contract.SiteName, v c
 	if err != nil {
 		return err
 	}
-	path, sock := d.Paths.PHPPool(v, name), d.Paths.PHPSocket(name, v)
-	if fileIs(path, pool) && exists(sock) && unitActive(ctx, d, "php"+string(v)+"-fpm") {
-		return nil
-	}
 	d.Logf("Writing %s's PHP %s pool, then running php-fpm%s -t", name, v, v)
 	err = configtx.WithReloadLock(ctx, d.Paths, func() error {
-		return configtx.Apply(ctx, []configtx.Change{configtx.RootFile(path, pool, 0o644)}, func(ctx context.Context) error {
+		return configtx.Apply(ctx, []configtx.Change{configtx.RootFile(d.Paths.PHPPool(v, name), pool, 0o644)}, func(ctx context.Context) error {
 			return testPools(ctx, d, v)
 		})
 	})
@@ -483,7 +499,7 @@ func ensurePool(ctx context.Context, d sysexec.Deps, name contract.SiteName, v c
 	if err := php.ApplyFPM(ctx, d, v); err != nil {
 		return err
 	}
-	return waitForSocket(ctx, sock)
+	return waitForSocket(ctx, d.Paths.PHPSocket(name, v))
 }
 
 // socketWait is how long FPM gets to make a new pool's socket. A reload
@@ -530,18 +546,16 @@ func checkPHPInstalled(d sysexec.Deps, v contract.PHPVersion) error {
 
 // ensureVhost is step 5: security.conf, with every setting in the state
 // file, and the vhost, HTTP only until the site's certificate exists,
-// enabled, tested and Nginx reloaded. If Nginx
-// rejects them, they are removed again, or the previous ones restored.
-// site.php re-renders the vhost through it too.
+// enabled, tested and Nginx reloaded. If Nginx rejects them, they are removed
+// again, or the previous ones restored. site.php re-renders the vhost through
+// it too. It reloads Nginx even when the files are already right, since they
+// don't prove that Nginx runs on them.
 func ensureVhost(ctx context.Context, d sysexec.Deps, st State) error {
 	secConf, vhost, _, err := siteFiles(d, st)
 	if err != nil {
 		return err
 	}
 	avail, enabled := d.Paths.NginxSiteAvailable(st.Name), d.Paths.NginxSiteEnabled(st.Name)
-	if vhostFilesMatch(d, st, secConf, vhost) {
-		return nil
-	}
 	if err := os.MkdirAll(d.Paths.SiteNginxDir(st.Name), 0o755); err != nil {
 		return err
 	}
@@ -556,21 +570,13 @@ func ensureVhost(ctx context.Context, d sysexec.Deps, st State) error {
 	}, nginx.Link{Path: enabled, Target: avail})
 }
 
-// unitActive runs systemctl is-active: exit 0 means active, any other exit
-// code that it isn't.
-func unitActive(ctx context.Context, d sysexec.Deps, unit string) bool {
-	_, err := d.Run.Run(ctx, sysexec.Cmd{Path: systemctl, Args: []string{"is-active", "--quiet", unit}})
-	return err == nil
-}
-
 // vhostInSync reports whether the site's vhost and security.conf on disk are
 // what its state renders to.
 func vhostInSync(d sysexec.Deps, st State) bool {
 	secConf, vhost, _, err := siteFiles(d, st)
-	return err == nil && vhostFilesMatch(d, st, secConf, vhost)
-}
-
-func vhostFilesMatch(d sysexec.Deps, st State, secConf, vhost []byte) bool {
+	if err != nil {
+		return false
+	}
 	avail := d.Paths.NginxSiteAvailable(st.Name)
 	target, err := os.Readlink(d.Paths.NginxSiteEnabled(st.Name))
 	return err == nil && target == avail && fileIs(avail, vhost) && fileIs(d.Paths.SiteSecurityConf(st.Name), secConf)

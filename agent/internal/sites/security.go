@@ -12,7 +12,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
-	"syscall"
+	"time"
 
 	"github.com/mjood10tn/zimam/agent/contract"
 	"github.com/mjood10tn/zimam/agent/internal/config"
@@ -162,10 +162,11 @@ func ApplySecurity(ctx context.Context, d sysexec.Deps, p contract.SiteSecurityP
 	if pool != nil {
 		changes = append(changes, configtx.RootFile(d.Paths.PHPPool(st.PHPVersion, p.Name), pool, 0o644))
 	}
-	if !allApplied(changes) {
-		if err := applySecurityFiles(ctx, d, next, changes); err != nil {
-			return contract.SiteSecurityResult{}, err
-		}
+	// Files that already match don't prove Nginx and PHP-FPM run on them: an
+	// earlier save may have failed at a reload. So a save always tests and
+	// reloads, and its success means the settings are loaded.
+	if err := applySecurityFiles(ctx, d, next, changes); err != nil {
+		return contract.SiteSecurityResult{}, err
 	}
 	if !reflect.DeepEqual(st, next) {
 		if err := Save(d.Paths, next); err != nil {
@@ -182,14 +183,24 @@ func securityConf(d sysexec.Deps, name contract.SiteName, content []byte, wwwDat
 	return configtx.Change{Path: d.Paths.SiteSecurityConf(name), Content: content, Mode: 0o640, UID: -1, GID: wwwData}
 }
 
+// ErrBusy is what Rerender returns when one of the site's jobs ran for the
+// whole wait.
+var ErrBusy = errors.New("another job of this site is running")
+
 // Rerender writes a site's vhost, security.conf, pool and log rules from
 // this release's templates and records templates.Version in its state file
 // (R07-D12). It holds the site's subject lock, so no site job runs
-// meanwhile, and tests the files as site.security does: a failed test puts
-// every file back and leaves the state file as it was.
-func Rerender(ctx context.Context, d sysexec.Deps, name contract.SiteName) error {
-	unlock, err := sysexec.Lock(ctx, d.Paths.SubjectLock("site_"+string(name)))
+// meanwhile, and waits up to wait for one that does. It tests the files as
+// site.security does: a failed test puts every file back and leaves the state
+// file as it was.
+func Rerender(ctx context.Context, d sysexec.Deps, name contract.SiteName, wait time.Duration) error {
+	lctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	unlock, err := sysexec.Lock(lctx, d.Paths.SubjectLock("site_"+string(name)))
 	if err != nil {
+		if lctx.Err() != nil && ctx.Err() == nil {
+			return ErrBusy
+		}
 		return err
 	}
 	defer unlock()
@@ -267,27 +278,6 @@ func applySecurityFiles(ctx context.Context, d sysexec.Deps, st State, changes [
 		return err
 	}
 	return waitForSocket(ctx, d.Paths.PHPSocket(st.Name, st.PHPVersion))
-}
-
-// allApplied reports whether every change is already on disk, content, mode
-// and owner (a uid or gid of -1 keeps whatever it is), or already absent for a removal.
-func allApplied(changes []configtx.Change) bool {
-	for _, c := range changes {
-		if c.Remove {
-			if exists(c.Path) {
-				return false
-			}
-			continue
-		}
-		fi, err := os.Lstat(c.Path)
-		if err != nil || fi.Mode().Perm() != c.Mode.Perm() || !fileIs(c.Path, c.Content) {
-			return false
-		}
-		if st, ok := fi.Sys().(*syscall.Stat_t); ok && (c.UID >= 0 && int(st.Uid) != c.UID || c.GID >= 0 && int(st.Gid) != c.GID) {
-			return false
-		}
-	}
-	return true
 }
 
 // groupID reads a group's id from /etc/group, as getent would: htpasswd

@@ -51,7 +51,7 @@ The buttons at the top of the page:
 
 - **Issue certificate** (or **Retry certificate**): see [Certificates](certificates.md).
 - **Switch PHP version**: for an active PHP or Laravel site. See [PHP versions](php.md).
-- **Retry**: for a failed site. Zimam continues where the last attempt stopped.
+- **Retry**: for a failed site. Zimam continues where the last attempt stopped, and tests and loads the site's PHP-FPM pool and Nginx config again.
 - **Delete**: for an active or failed site. See below.
 
 **Issue certificate**, **Switch PHP version** and **Delete** are disabled while one of the site's jobs is still running. **Retry** is not.
@@ -89,6 +89,8 @@ The **Domains** tab lists the main domain, marked **main domain**, and each extr
 When the site has a certificate, each name must have a DNS record that this server can look up before it is added. A name with none is refused with a message that says so. Add the record, wait for it to spread, then add the name again. Without a certificate there is no such check. A name can't be the main domain of the site, the panel's own domain, or a name of another site.
 
 If the site has a certificate, adding or removing a name asks for it again, for every name, and the dialog says so first. Every name must point at this server, or Let's Encrypt refuses the request. When it does, nothing changes and the job's log shows Certbot's message. See [Certificates](certificates.md).
+
+If adding a name fails or is cancelled at any step, the site goes back to the names it had.
 
 The buttons are disabled while one of the site's jobs is still running.
 
@@ -140,7 +142,8 @@ See [Limits](../reference/limits.md).
 
 ## What to do when it fails
 
-- **A site is Failed.** Open **Jobs** and read the log, then press **Retry** or **Delete**. A retry continues where the last attempt stopped and redoes nothing that is in place.
+- **A site is Failed.** Open **Jobs** and read the log, then press **Retry** or **Delete**. A retry creates only what is missing and keeps the rest, such as the site's files and databases. It always tests and loads the PHP-FPM pool and the Nginx config again.
+- **Nginx or PHP-FPM didn't reload.** The test passed and the new files are in place, but the service still runs on the old ones. For security settings, press **Save security settings** again: a save always tests and reloads both, even when nothing changed. For a new extra domain, the old names go back, so add it again.
 - **Nginx or PHP-FPM refused the config.** The job fails and the previous files are back. The log has the test's output.
 - **PHP isn't installed, or its support has ended.** Install or choose another version under **PHP versions**.
 - **Delete didn't finish.** Press **Delete** again. Each step skips what is already gone.

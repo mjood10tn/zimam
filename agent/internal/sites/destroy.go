@@ -210,14 +210,28 @@ func Destroy(ctx context.Context, d sysexec.Deps, h Helper, lookup Lookup, name 
 // killAll sends SIGKILL to every process of username, and again whenever
 // pgrep finds one, until pgrep has found none for processQuiet: a process
 // that forks during pkill outlives a single pass. pkill and pgrep exit 1
-// when nothing matches.
+// when nothing matches. -u matches the effective uid and -U the real one,
+// which is all a setuid program keeps of the user who started it, and userdel
+// refuses for either. They are separate runs: in one, both would have to match.
 func killAll(ctx context.Context, d sysexec.Deps, username string) error {
 	d.Logf("Stopping every process of %s", username)
+	uids := []string{"-u", "-U"}
 	kill := func() error {
-		if _, err := d.Run.Run(ctx, sysexec.Cmd{Path: pkill, Args: []string{"-KILL", "-u", username}}); err != nil && !exitCode(err, 1) {
-			return err
+		for _, uid := range uids {
+			if _, err := d.Run.Run(ctx, sysexec.Cmd{Path: pkill, Args: []string{"-KILL", uid, username}}); err != nil && !exitCode(err, 1) {
+				return err
+			}
 		}
 		return nil
+	}
+	// find answers nil for a process that is left, and exit code 1 for none.
+	find := func() (err error) {
+		for _, uid := range uids {
+			if _, err = d.Run.Run(ctx, sysexec.Cmd{Path: pgrep, Args: []string{uid, username}}); !exitCode(err, 1) {
+				return err
+			}
+		}
+		return err
 	}
 	if err := kill(); err != nil {
 		return err
@@ -225,7 +239,7 @@ func killAll(ctx context.Context, d sysexec.Deps, username string) error {
 	deadline := time.Now().Add(processWait)
 	var quiet time.Time // since when pgrep has found nothing
 	for {
-		_, err := d.Run.Run(ctx, sysexec.Cmd{Path: pgrep, Args: []string{"-u", username}})
+		err := find()
 		switch {
 		case exitCode(err, 1):
 			if quiet.IsZero() {

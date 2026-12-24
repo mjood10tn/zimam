@@ -192,7 +192,7 @@ func TestSwitchStopsOldFPMWhenLastPool(t *testing.T) {
 }
 
 // A switch whose step 3 failed is finished by the same switch again: steps 1
-// and 2 find their work done, and the old pool goes.
+// and 2 load the same files again, and the old pool goes.
 func TestSwitchRetryFinishes(t *testing.T) {
 	e := switchEnv(t)
 	e.failOnce[fpmDisable84] = "Failed to stop php8.4-fpm.service"
@@ -207,7 +207,7 @@ func TestSwitchRetryFinishes(t *testing.T) {
 	if _, err := e.switchTo(to85); err != nil {
 		t.Fatalf("the retry: %v", err)
 	}
-	want := []string{fpmActive85, fpmDisable84}
+	want := []string{fpmTest85, fpmTest85, fpmActive85, "/usr/bin/systemctl reload php8.5-fpm", nginxTest, nginxReload, fpmDisable84}
 	if got := e.callsSince(n); !slices.Equal(got, want) {
 		t.Errorf("the retry ran\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}

@@ -92,7 +92,7 @@ func lockSites(ctx context.Context, d sysexec.Deps) (func(), error) {
 //   - adding names: the vhost with the new names goes in first (its port-80
 //     server must answer the HTTP-01 challenge for them), then certbot gets
 //     the whole new list, then the HTTPS vhost is checked again and the
-//     state file saved. If certbot fails the old vhost comes back and the
+//     state file saved. If any step fails the old vhost comes back and the
 //     state file is untouched.
 //   - removing names only: the vhost goes first, then certbot, then the
 //     state file. If certbot fails the shorter vhost stays and the state
@@ -102,7 +102,12 @@ func lockSites(ctx context.Context, d sysexec.Deps) (func(), error) {
 // rendered with the new names: the old certificate keeps the HTTPS server
 // working for the old names, and the new names only show a certificate
 // mismatch until certbot has run. A nginx -t failure restores every file
-// (configtx). Unchanged names and redirect setting do nothing at all.
+// (configtx). Unchanged names and redirect setting only test and reload the
+// vhost again: an earlier job may have failed at the reload.
+//
+// Whatever stops an addition, the vhost goes back to the names the state file
+// holds: the name checks read the state files, so another site may take a name
+// that isn't in one, and both vhosts would then answer on it.
 //
 // The sites lock is held throughout, like site.provision, so no other job
 // takes a name between the check and the state file. certbot's deploy hook
@@ -141,15 +146,16 @@ func ApplyDomains(ctx context.Context, d sysexec.Deps, p contract.SiteDomainsPar
 		// before the state file left the vhost with other names than the
 		// state's (D6): then the state's list is put back, vhost first and
 		// certbot after, as for a removal, so the site converges.
-		if vhostInSync(d, st) {
+		drifted := !vhostInSync(d, st)
+		if drifted {
+			d.Logf("%s's vhost differs from its extra domains, so it is written again", p.Name)
+		} else {
 			d.Logf("%s's extra domains are already as asked", p.Name)
-			return result, nil
 		}
-		d.Logf("%s's vhost differs from its extra domains, so it is written again", p.Name)
 		// certbot runs only when the certificate itself lacks a name the
 		// state has (or holds one it doesn't): any other drift, such as a
 		// hand edit, costs no rate-limited issuance.
-		reissue := https && !certHasNames(d, st)
+		reissue := drifted && https && !certHasNames(d, st)
 		if reissue {
 			if _, err := acme.CheckNames(ctx, d, certNames(st.Domain, st.Aliases)); err != nil {
 				return contract.SiteDomainsResult{}, err
@@ -167,28 +173,13 @@ func ApplyDomains(ctx context.Context, d sysexec.Deps, p contract.SiteDomainsPar
 		}
 		return result, nil
 	}
-	if !https || slices.Equal(st.Aliases, next.Aliases) {
-		// No certificate to change, or only the redirect setting.
-		if err := ensureVhost(ctx, d, next); err != nil {
-			return contract.SiteDomainsResult{}, err
-		}
-		return result, Save(d.Paths, next)
-	}
 	adding := slices.ContainsFunc(next.Aliases, func(n contract.Domain) bool { return !slices.Contains(st.Aliases, n) })
-	// Every name on the new list must resolve before anything changes (D2).
-	if _, err := acme.CheckNames(ctx, d, certNames(next.Domain, next.Aliases)); err != nil {
-		return contract.SiteDomainsResult{}, err
-	}
-	d.Logf("Writing %s's vhost with its new names", p.Name)
-	if err := ensureVhost(ctx, d, next); err != nil {
-		return contract.SiteDomainsResult{}, err
-	}
-	expiry, err := issueAndRecord(ctx, d, p.Name, certNames(next.Domain, next.Aliases), true)
-	if err != nil {
-		if adding {
+	// fail puts the old vhost back after an addition that failed with err. A
+	// refused nginx -t has already done it.
+	fail := func(err error) (contract.SiteDomainsResult, error) {
+		if adding && !vhostInSync(d, st) {
 			// The job may be ending (its time is up, or it was cancelled),
-			// which is why certbot failed: the vhost still goes back, or it
-			// would serve names the state file doesn't hold.
+			// which is why the step failed: the vhost still goes back.
 			d.Logf("Putting %s's vhost back", p.Name)
 			rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 			defer cancel()
@@ -198,11 +189,35 @@ func ApplyDomains(ctx context.Context, d sysexec.Deps, p contract.SiteDomainsPar
 		}
 		return contract.SiteDomainsResult{}, err
 	}
-	if err := ensureVhost(ctx, d, next); err != nil {
+	if !https || slices.Equal(st.Aliases, next.Aliases) {
+		// No certificate to change, or only the redirect setting.
+		if err := ensureVhost(ctx, d, next); err != nil {
+			return fail(err)
+		}
+		if err := Save(d.Paths, next); err != nil {
+			return fail(err)
+		}
+		return result, nil
+	}
+	// Every name on the new list must resolve before anything changes (D2).
+	if _, err := acme.CheckNames(ctx, d, certNames(next.Domain, next.Aliases)); err != nil {
 		return contract.SiteDomainsResult{}, err
 	}
+	d.Logf("Writing %s's vhost with its new names", p.Name)
+	if err := ensureVhost(ctx, d, next); err != nil {
+		return fail(err)
+	}
+	expiry, err := issueAndRecord(ctx, d, p.Name, certNames(next.Domain, next.Aliases), true)
+	if err != nil {
+		return fail(err)
+	}
+	if !vhostInSync(d, next) {
+		if err := ensureVhost(ctx, d, next); err != nil {
+			return fail(err)
+		}
+	}
 	if err := Save(d.Paths, next); err != nil {
-		return contract.SiteDomainsResult{}, err
+		return fail(err)
 	}
 	result.CertificateExpires = &expiry
 	d.Logf("%s's certificate expires on %s", p.Name, expiry.Format(time.DateOnly))

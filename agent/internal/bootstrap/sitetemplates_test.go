@@ -5,7 +5,9 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/mjood10tn/zimam/agent/contract"
 	"github.com/mjood10tn/zimam/agent/internal/sites"
@@ -110,6 +112,55 @@ func TestRerenderFailureRestoresSite(t *testing.T) {
 	}
 	if templateVersion(t, w, "shop") != templates.Version {
 		t.Error("shop wasn't re-rendered after blog failed")
+	}
+}
+
+// A site with a job running, a long deploy above all, doesn't hold up a
+// repair: the other sites go first, and it gets its turn at the end if its job
+// has finished by then. If not, it is named, for the next repair.
+func TestRepairSkipsABusySite(t *testing.T) {
+	defer func(d time.Duration) { siteLockWait = d }(siteLockWait)
+	siteLockWait = 10 * time.Millisecond
+	for name, finishes := range map[string]bool{"its job goes on": false, "its job finishes meanwhile": true} {
+		t.Run(name, func(t *testing.T) {
+			w := installedWithSites(t, 1, "blog", "shop")
+			unlock, err := sysexec.Lock(context.Background(), w.p.SubjectLock("site_blog"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			release := sync.OnceFunc(unlock)
+			defer release()
+			if finishes {
+				w.sys.fail = func(c sysexec.Cmd) error {
+					if c.Path == "/usr/sbin/nginx" { // shop's test
+						release()
+					}
+					return nil
+				}
+			}
+			entries := len(w.auditEntries())
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if _, err := w.b.Run(ctx, Options{Repair: true}); err != nil {
+				t.Fatalf("a busy site failed the repair: %v", err)
+			}
+			if ctx.Err() != nil {
+				t.Fatal("the repair waited for blog's job")
+			}
+			wantVersion, wantAudit := 1, "site-templates error:internal: not re-rendered: blog"
+			if finishes {
+				wantVersion, wantAudit = templates.Version, "site-templates"
+			}
+			if v := templateVersion(t, w, "blog"); v != wantVersion {
+				t.Errorf("blog's template_version = %d, want %d", v, wantVersion)
+			}
+			if v := templateVersion(t, w, "shop"); v != templates.Version {
+				t.Errorf("shop's template_version = %d, want %d", v, templates.Version)
+			}
+			if got := w.auditedSteps(entries); !slices.Equal(got, []string{wantAudit}) {
+				t.Errorf("audited %q, want %q", got, wantAudit)
+			}
+		})
 	}
 }
 
