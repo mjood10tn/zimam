@@ -9,9 +9,14 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/mjood10tn/zimam/agent/internal/paths"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // TestMain lets the client tests run this test binary as the helper: started
@@ -278,5 +283,152 @@ func TestClientRefusesRootAccount(t *testing.T) {
 		if err := c.RemoveTree(context.Background(), a, "."); err == nil || !strings.Contains(err.Error(), "refusing") {
 			t.Errorf("%+v: %v, want a refusal", a, err)
 		}
+	}
+}
+
+// A helper stuck in the site's own file system outlives SIGKILL. No operation
+// waits for it past its context.
+func TestAHelperThatNeverEndsIsLeftBehind(t *testing.T) {
+	c, a := testClient(t)
+	defer sysexec.HangWaits()()
+	prepare := c.prepare
+	c.prepare = func(cmd *exec.Cmd) {
+		prepare(cmd)
+		cmd.WaitDelay = 10 * time.Millisecond // exec's own is 10 s
+	}
+	for name, op := range map[string]func(context.Context) error{
+		"stat": func(ctx context.Context) error {
+			_, err := c.Stat(ctx, a, ".")
+			return err
+		},
+		"exec": func(ctx context.Context) error {
+			_, err := c.Exec(ctx, a, ExecRequest{Program: "git", Args: []string{"--version"}})
+			return err
+		},
+	} {
+		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		ended := make(chan error, 1)
+		go func() { ended <- op(ctx) }()
+		select {
+		case err := <-ended:
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("%s: err = %v, want context.DeadlineExceeded", name, err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Errorf("%s: still waiting for a helper that never ends", name)
+		}
+		cancel()
+	}
+}
+
+// Helpers left behind stay until the site's file system answers, whichever
+// agent process started them. An account with maxStuck of them gets no more
+// until one ends, and another account's don't count.
+func TestAnAccountOfStuckHelpersGetsNoMore(t *testing.T) {
+	const pending, none = "0000000000000100", "0000000000000000"
+	for name, op := range map[string]func(context.Context, *Client, Account) error{
+		"stat": func(ctx context.Context, c *Client, a Account) error {
+			_, err := c.Stat(ctx, a, ".")
+			return err
+		},
+		"exec": func(ctx context.Context, c *Client, a Account) error {
+			_, err := c.Exec(ctx, a, ExecRequest{Program: "git", Args: []string{"--version"}})
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, a := testClient(t)
+			c.proc = paths.Paths{Root: t.TempDir()}
+			prepare := c.prepare
+			c.prepare = func(cmd *exec.Cmd) {
+				prepare(cmd)
+				cmd.WaitDelay = 10 * time.Millisecond // exec's own is 10 s
+			}
+			process := func(pid, name string, uid uint32, state string, threads int, sigPnd, shdPnd string) {
+				t.Helper()
+				dir := c.proc.ProcPID(pid)
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				status := fmt.Sprintf("Name:\t%s\nState:\t%s\nUid:\t%[3]d\t%[3]d\t%[3]d\t%[3]d\nThreads:\t%[4]d\nSigPnd:\t%[5]s\nShdPnd:\t%[6]s\n", name, state, uid, threads, sigPnd, shdPnd)
+				if err := os.WriteFile(filepath.Join(dir, "status"), []byte(status), 0o444); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// What Linux 6.18 shows of a stuck helper: with the main thread stuck
+			// or another one, after SIGKILL alone and after SIGTERM first, as a
+			// stopped job's gets.
+			stuck := func(pid string) {
+				t.Helper()
+				switch pid {
+				case "21":
+					process(pid, "helper.test", a.UID, "D (disk sleep)", 2, pending, pending)
+				case "22":
+					process(pid, "helper.test", a.UID, "Z (zombie)", 2, none, pending)
+				case "23":
+					process(pid, "helper.test", a.UID, "D (disk sleep)", 2, pending, none)
+				case "24":
+					process(pid, "helper.test", a.UID, "Z (zombie)", 2, none, none)
+				}
+			}
+			end := func(pid string) { os.RemoveAll(c.proc.ProcPID(pid)) }
+			run := func() error { return op(context.Background(), c, a) }
+			refused := func(when string) {
+				t.Helper()
+				if err := run(); err == nil || !strings.Contains(err.Error(), "4 programs that read files as s_test wait for a file system that doesn't answer") {
+					t.Errorf("%s: err = %v, want a refusal that says why", when, err)
+				}
+			}
+			started := func(when string) {
+				t.Helper()
+				if err := run(); err != nil {
+					t.Errorf("%s: %v", when, err)
+				}
+			}
+
+			process("10", "helper.test", a.UID+1, "D (disk sleep)", 2, pending, pending)
+			process("11", "helper.test", a.UID, "S (sleeping)", 2, none, none)
+			process("12", "sshfs", a.UID, "D (disk sleep)", 2, pending, pending)
+			process("13", "helper.test", a.UID, "Z (zombie)", 1, none, pending) // ended, not reaped yet
+			for _, pid := range []string{"21", "22", "23"} {
+				stuck(pid)
+			}
+			started("three stuck helpers")
+			stuck("24")
+			refused("four stuck helpers")
+			end("24")
+			started("one of the four ended")
+
+			// Without any, no helper start looks again until one is cut short.
+			for _, pid := range []string{"21", "22", "23"} {
+				end(pid)
+			}
+			started("no stuck helpers")
+			for _, pid := range []string{"21", "22", "23", "24"} {
+				stuck(pid)
+			}
+			started("no helper of this client cut short")
+			undo := sysexec.HangWaits()
+			ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+			defer cancel()
+			if err := op(ctx, c, a); !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("a helper that hangs: err = %v, want context.DeadlineExceeded", err)
+			}
+			undo()
+			refused("after a helper that hangs")
+		})
+	}
+}
+
+// A helper the kernel killed for lack of memory left no reason of its own.
+func TestAKilledHelperSaysSo(t *testing.T) {
+	c, a := testClient(t)
+	prepare := c.prepare
+	c.prepare = func(cmd *exec.Cmd) {
+		prepare(cmd)
+		cmd.Path, cmd.Args = "/usr/bin/sh", []string{"sh", "-c", "kill -9 $$"}
+	}
+	if _, err := c.Stat(context.Background(), a, "."); err == nil || !strings.Contains(err.Error(), "as-user stat as s_test: killed by a signal") {
+		t.Errorf("err = %v, want one that says it was killed", err)
 	}
 }

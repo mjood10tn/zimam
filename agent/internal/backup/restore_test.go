@@ -742,11 +742,11 @@ func TestRestoreFilesIntoRestoreFolderThroughHelper(t *testing.T) {
 	}
 	// A failed extract leaves no half-made folder behind.
 	f.h.stats, f.h.extractErr = nil, errors.New("as-user extract-tar as s_shop: no space left on device")
-	if _, err := Restore(context.Background(), f.e.d, f.re, restoreParams("files-shop", "", false)); err == nil {
+	if _, err := Restore(t.Context(), f.e.d, f.re, restoreParams("files-shop", "", false)); err == nil {
 		t.Fatal("a failed extract passed")
 	}
-	if !slices.Contains(f.h.removed, "restores/"+string(restoreID)) {
-		t.Errorf("removed %q, want the half-made folder", f.h.removed)
+	if !slices.Contains(f.h.removed, "restores/"+string(restoreID)) || len(f.h.endless) > 0 {
+		t.Errorf("removed %q, want the half-made folder; without a deadline: %q", f.h.removed, f.h.endless)
 	}
 }
 

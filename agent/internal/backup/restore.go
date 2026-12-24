@@ -466,7 +466,9 @@ func restoreFiles(ctx context.Context, d sysexec.Deps, h RestoreHelper, a helper
 	err = h.ExtractTar(ctx, a, folder, pr, restoreLimits)
 	pr.CloseWithError(errUploadEnded)
 	if err != nil {
-		if rerr := h.RemoveTree(context.WithoutCancel(ctx), a, folder); rerr != nil && !errors.Is(rerr, fs.ErrNotExist) {
+		ctx, cancel := removeContext(ctx)
+		defer cancel()
+		if rerr := h.RemoveTree(ctx, a, folder); rerr != nil && !errors.Is(rerr, fs.ErrNotExist) {
 			d.Logf("Could not remove the half-restored ~/%s: %v", folder, rerr)
 		}
 		return nil, fmt.Errorf("extracting into ~/%s: %w", folder, err)

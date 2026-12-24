@@ -7,6 +7,8 @@ Type=oneshot
 ExecStart=/usr/local/sbin/zimam-agent backup run nightly
 # The run's limits (OQ5); the pipeline streams, so memory stays flat.
 MemoryMax=1G
+# A program that runs out of memory fails its part of the backup, not the run.
+OOMPolicy=continue
 TimeoutStartSec=6h
 Nice=10
 IOSchedulingClass=idle

@@ -100,6 +100,13 @@ func runAfterPanelRestore(ctx context.Context, b *bootstrap.Bootstrap, o bootstr
 		return "", err
 	}
 	defer unlock()
+	if o.Repair {
+		// Not a step: a plan that keeps its old units still runs, and must
+		// not fail the upgrade that asked for the repair.
+		if err := backup.RefreshUnits(ctx, b.Deps); err != nil {
+			b.Deps.Logf("Bringing the backup plans' units up to date failed; the next repair tries again: %v", err)
+		}
+	}
 	return b.Run(ctx, o)
 }
 

@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -129,6 +130,43 @@ func SetPlan(ctx context.Context, d sysexec.Deps, plan *contract.BackupPlanParam
 	}
 	d.Logf("Backup plan %s runs %s to %s", plan.ID, plan.Schedule, plan.Destination)
 	return res, nil
+}
+
+// refreshUnitsWait bounds RefreshUnits, the wait for plans.json included, so
+// it can't hold up the repair that runs it.
+const refreshUnitsWait = time.Minute
+
+// RefreshUnits writes the units of every plan again whose units aren't what
+// this agent's templates say. An upgrade's repair runs it.
+func RefreshUnits(ctx context.Context, d sysexec.Deps) error {
+	ctx, cancel := context.WithTimeout(ctx, refreshUnitsWait)
+	defer cancel()
+	unlock, err := lockPlans(ctx, d.Paths)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	plans, err := loadPlans(d.Paths)
+	if err != nil {
+		return err
+	}
+	for _, plan := range plans {
+		units, err := systemd.BackupUnits(plan.ID, plan.Schedule)
+		if err != nil {
+			return err
+		}
+		stale := func(u systemd.Unit) bool {
+			b, err := os.ReadFile(d.Paths.SystemdUnit(u.Name))
+			return err != nil || !bytes.Equal(b, u.Content)
+		}
+		if !slices.ContainsFunc(units, stale) {
+			continue
+		}
+		if err := systemd.InstallUnits(ctx, d, units); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // DeletePlan removes a plan and its units. Its backups stay on the

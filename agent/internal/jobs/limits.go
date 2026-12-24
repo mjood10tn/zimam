@@ -11,6 +11,10 @@ type Limits struct {
 	// database from before back after a stop, and an upgrade or a rollback
 	// swaps back.
 	TimeoutStopSec int
+	// SurviveOOM lets the job go on when one of its programs is killed for
+	// lack of memory (OOMPolicy=continue); by default systemd stops the job.
+	// A backup run then loses one part, as in the plan's own service.
+	SurviveOOM bool
 }
 
 // limits copies the §5.7 table.
@@ -49,7 +53,7 @@ var limits = map[string]Limits{
 	"backup.destination.test":   {MemoryMax: "256M", RuntimeMaxSec: 300},
 	"backup.plan":               {MemoryMax: "128M", RuntimeMaxSec: 120},
 	"backup.plan.delete":        {MemoryMax: "128M", RuntimeMaxSec: 120},
-	"backup.run":                {MemoryMax: "1G", RuntimeMaxSec: 21600},
+	"backup.run":                {MemoryMax: "1G", RuntimeMaxSec: 21600, SurviveOOM: true},
 	"backup.restore":            {MemoryMax: "1G", RuntimeMaxSec: 21600},
 	// v0.6.0 server security commands (the plan's "New agent commands" table).
 	"firewall.rules":  {MemoryMax: "256M", RuntimeMaxSec: 120},
@@ -95,6 +99,9 @@ func (l Limits) properties() []string {
 	}
 	if l.TimeoutStopSec > 0 {
 		props = append(props, "TimeoutStopSec="+strconv.Itoa(l.TimeoutStopSec))
+	}
+	if l.SurviveOOM {
+		props = append(props, "OOMPolicy=continue")
 	}
 	return props
 }

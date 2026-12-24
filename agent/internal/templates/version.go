@@ -32,6 +32,12 @@ package templates
 // The format is in conf.d/zimam-auth-log.conf, which goes out with every vhost
 // and which bootstrap's nginx step keeps in place. `bootstrap --repair`
 // re-renders every existing site.
+//
+// It also changes three of Zimam's own units, so that one site can't hold
+// them up: a backup plan's service and maintenance go on when a program they
+// started runs out of memory (OOMPolicy=continue), and maintenance and the
+// agent stop without waiting for one that can't be killed (KillMode=process).
+// No site has these files; `bootstrap --repair` writes them again.
 const Version = 6
 
 // SecurityVersion is the newest Version whose changes are marked security

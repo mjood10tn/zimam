@@ -202,7 +202,7 @@ Each plan has a systemd timer. It runs `/usr/local/sbin/zimam-agent backup run <
 - An hourly plan runs at the start of each hour.
 - A run that starts while another run of the same plan is going is skipped.
 
-The run's service has `MemoryMax=1G`, `TimeoutStartSec=6h`, `Nice=10` and idle I/O priority, so a backup does not slow your sites. The backup streams to the destination, so memory stays flat however big the backup is.
+The run's service has `MemoryMax=1G`, `TimeoutStartSec=6h`, `Nice=10` and idle I/O priority, so a backup does not slow your sites. The backup streams to the destination, so memory use does not grow with the backup's size, only with the number of files in one folder. If a program that reads a part runs out of memory, that part fails and the run goes on (`OOMPolicy=continue`).
 
 ### Retention
 
@@ -211,7 +211,7 @@ After a run that saved every part, Zimam deletes the backups the plan no longer 
 - the newest **Keep the last** backups;
 - the newest backup of each of the last *n* days, *n* weeks and *n* months, as you set them, counting only days, weeks and months that have a backup.
 
-A backup whose run failed can lack a part. It doesn't count as a copy of that part: for each part of the newest backup, Zimam also applies these rules to the backups that hold it. So a site that failed for a week keeps its older copies, and for a while the plan can hold a few more backups than you set.
+A backup whose run failed can lack a part. It doesn't count as a copy of that part: for each part of the backup just made, Zimam also applies these rules to the backups that hold it. So a site that failed for a week keeps its older copies, and for a while the plan can hold a few more backups than you set.
 
 After a run with a failed part, Zimam deletes nothing. The backups add up on the destination until a run saves every part, so fix what makes a run fail.
 
@@ -286,6 +286,9 @@ Every site and database of the plan was deleted, and the panel's database is not
 
 **"it took longer than the ... this run had for it".**
 The part used up its share of the run's time (see [Limits and defaults](#limits-and-defaults)), so the run left it out. Move the site or database to a plan of its own, which gives it nearly all of the 6 hours. If it fails there too, read the run's **Log**: something may hang, or the destination may be slow.
+
+**"... killed by a signal, as happens when memory runs out".**
+The program that read the part was ended, most often because it used up the run's 1 GB of memory. The other parts are saved. The usual cause is one folder with millions of files, such as a cache or a session folder. Delete what the site doesn't need, or spread the files over subfolders. Then press **Run now**.
 
 **A run says "the run stopped before it finished".**
 The server stopped, or the run was killed. Zimam marked the run failed the next time the plan ran.

@@ -54,10 +54,10 @@ setup() {
 	[ -z "$output" ]
 }
 
-@test "the agent unit carries the limits" {
+@test "the agent unit carries the limits and its kill mode" {
 	installer 'service_unit >"$T/service"'
 	[ "$status" -eq 0 ]
-	for line in TasksMax=512 LimitNOFILE=4096 OOMScoreAdjust=-500 MemoryMax=1G; do
+	for line in TasksMax=512 LimitNOFILE=4096 OOMScoreAdjust=-500 MemoryMax=1G KillMode=process; do
 		grep -qx "$line" "$T/service"
 	done
 }

@@ -118,7 +118,7 @@ From the sury repository: the PHP packages for the panel's PHP version, and for 
 | --- | --- |
 | `/usr/local/sbin/zimam-agent` | The agent binary, installed only after its signature and checksum pass. |
 | `/etc/systemd/system/zimam-agent.socket` | Listens on `/run/zimam/agent.sock`, owned by `root:zimam-agent`, mode `0660`. |
-| `/etc/systemd/system/zimam-agent.service` | Runs `zimam-agent serve` as root. `MemoryMax=1G`, `TasksMax=512`, `LimitNOFILE=4096`. |
+| `/etc/systemd/system/zimam-agent.service` | Runs `zimam-agent serve` as root. `MemoryMax=1G`, `TasksMax=512`, `LimitNOFILE=4096`, `KillMode=process`. |
 
 ### Settings and state
 

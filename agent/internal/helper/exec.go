@@ -26,6 +26,7 @@ import (
 	"github.com/mjood10tn/zimam/agent/contract"
 	"github.com/mjood10tn/zimam/agent/internal/composer/pin"
 	"github.com/mjood10tn/zimam/agent/internal/paths"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
 // The exec operation (R02-D1) runs one program of a fixed set as the site
@@ -650,16 +651,19 @@ func (c *Client) Exec(ctx context.Context, a Account, r ExecRequest) (int, error
 	if err != nil {
 		return 0, err
 	}
+	if err := c.refuseStuck(a); err != nil {
+		return 0, err
+	}
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	cmd := c.command(runCtx, a, "exec", string(arg))
-	if c.prepare != nil {
-		c.prepare(cmd)
-	}
 	// The helper turns SIGTERM into a kill of the program's group; SIGKILL
 	// after WaitDelay is the backstop.
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = 2 * execKillWait
+	if c.prepare != nil {
+		c.prepare(cmd)
+	}
 	cmd.Stdin = r.Stdin
 	stderr := &capped{max: maxStderr}
 	cmd.Stderr = stderr
@@ -667,7 +671,8 @@ func (c *Client) Exec(ctx context.Context, a Account, r ExecRequest) (int, error
 	if err != nil {
 		return 0, err
 	}
-	if err := cmd.Start(); err != nil {
+	wait, err := sysexec.Start(runCtx, cmd)
+	if err != nil {
 		return 0, fmt.Errorf("as-user exec as %s: %w", a.Name, err)
 	}
 	logf := r.Log
@@ -679,7 +684,10 @@ func (c *Client) Exec(ctx context.Context, a Account, r ExecRequest) (int, error
 		cancel()
 		io.Copy(io.Discard, stdout) // until the helper exits
 	}
-	err = cmd.Wait()
+	err = wait()
+	if runCtx.Err() != nil {
+		c.unstuck.Delete(a.UID)
+	}
 	if ctx.Err() != nil {
 		return 0, fmt.Errorf("as-user exec %s as %s: %w", r.Program, a.Name, ctx.Err())
 	}

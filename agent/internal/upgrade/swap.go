@@ -175,9 +175,9 @@ func Recover(ctx context.Context, d Deps) (bool, error) {
 }
 
 // queueRestart queues a unit's restart without waiting for it: the agent
-// can't wait for its own. A stop of the calling unit kills its systemctl too,
-// perhaps before anything was queued, so a failure is tried once more; a
-// second restart does no harm.
+// can't wait for its own. A calling unit without KillMode=process loses its
+// systemctl when it is stopped, perhaps before anything was queued, so a
+// failure is tried once more; a second restart does no harm.
 func queueRestart(ctx context.Context, d Deps, unit string) error {
 	try := func() error {
 		ctx, cancel := context.WithTimeout(ctx, recoverTimeout)

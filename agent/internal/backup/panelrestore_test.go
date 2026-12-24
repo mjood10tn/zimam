@@ -37,6 +37,7 @@ type panelHome struct {
 	modes    map[string]fs.FileMode
 	order    *[]string
 	extracts int
+	endless  []string // removals nothing ends: neither a deadline nor a stop
 }
 
 func (h *panelHome) log(s string) { *h.order = append(*h.order, s) }
@@ -77,9 +78,12 @@ func (h *panelHome) ExtractTar(_ context.Context, _ helper.Account, dest string,
 	}
 }
 
-func (h *panelHome) RemoveTree(_ context.Context, _ helper.Account, name string) error {
+func (h *panelHome) RemoveTree(ctx context.Context, _ helper.Account, name string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if ctx.Done() == nil {
+		h.endless = append(h.endless, name)
+	}
 	found := false
 	for f := range h.files {
 		if f == name || strings.HasPrefix(f, name+"/") {
@@ -294,7 +298,11 @@ func (f *panelFixture) setArchive(t *testing.T, archive []byte, agentVersion str
 func (f *panelFixture) restore(t *testing.T, p contract.PanelRestoreParams) (contract.PanelRestoreResult, error) {
 	t.Helper()
 	f.order = nil
-	return RestorePanel(context.Background(), f.d, f.env, p)
+	res, err := RestorePanel(t.Context(), f.d, f.env, p)
+	if len(f.home.endless) > 0 {
+		t.Errorf("removing %q has no deadline", f.home.endless)
+	}
+	return res, err
 }
 
 func (f *panelFixture) record(t *testing.T) PanelRestoreRecord {

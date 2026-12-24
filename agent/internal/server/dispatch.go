@@ -175,7 +175,8 @@ func missingFields(r contract.Request) []string {
 }
 
 // run calls h under the direct-command timeout. A handler that ignores its
-// context is abandoned at the deadline and finishes on its own.
+// context is abandoned at the deadline and finishes on its own; only a stop
+// still waits for it.
 func (s *Server) run(ctx context.Context, h commands.Handler, p contract.Params) (any, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.DirectTimeout)
 	defer cancel()
@@ -184,7 +185,7 @@ func (s *Server) run(ctx context.Context, h commands.Handler, p contract.Params)
 		err error
 	}
 	done := make(chan outcome, 1)
-	go func() {
+	s.handlers.Go(func() {
 		defer func() {
 			if r := recover(); r != nil {
 				done <- outcome{err: fmt.Errorf("panic: %v\n%s", r, debug.Stack())}
@@ -192,7 +193,7 @@ func (s *Server) run(ctx context.Context, h commands.Handler, p contract.Params)
 		}()
 		v, err := h(ctx, p)
 		done <- outcome{v, err}
-	}()
+	})
 	select {
 	case o := <-done:
 		return o.v, o.err

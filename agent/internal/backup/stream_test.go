@@ -16,6 +16,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/mjood10tn/zimam/agent/contract"
@@ -219,6 +220,7 @@ type fakeHelper struct {
 	stats    map[string]helper.FileInfo
 	archived [][]string
 	removed  []string
+	endless  []string  // removals nothing ends: neither a deadline nor a stop
 	order    *[]string // shared with a runner, to check the order of steps
 
 	mkdirs      []string
@@ -275,10 +277,13 @@ func (f *fakeHelper) Stat(_ context.Context, _ helper.Account, name string) (hel
 	return fi, nil
 }
 
-func (f *fakeHelper) RemoveTree(_ context.Context, _ helper.Account, name string) error {
+func (f *fakeHelper) RemoveTree(ctx context.Context, _ helper.Account, name string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.removed = append(f.removed, name)
+	if ctx.Done() == nil {
+		f.endless = append(f.endless, name)
+	}
 	if f.order != nil {
 		*f.order = append(*f.order, "remove")
 	}
@@ -343,7 +348,7 @@ func TestPanelSourceSnapshotsArchivesAndRemoves(t *testing.T) {
 	e.d.Config.PanelPHP = "8.4"
 	zimam := helper.Account{Name: "zimam", UID: 999, GID: 999, Home: "/home/zimam"}
 	h := &fakeHelper{data: "panel tar"}
-	if _, err := Pipe(context.Background(), e.d, PanelSource(e.d, h, zimam), "offsite:nightly/20261123T033000Z/panel.tar.gz"); err != nil {
+	if _, err := Pipe(t.Context(), e.d, PanelSource(e.d, h, zimam), "offsite:nightly/20261123T033000Z/panel.tar.gz"); err != nil {
 		t.Fatal(err)
 	}
 	if len(h.archived) != 1 || !slices.Equal(h.archived[0], []string{"zimam", "panel/shared/zimam-backup.sqlite"}) {
@@ -352,6 +357,29 @@ func TestPanelSourceSnapshotsArchivesAndRemoves(t *testing.T) {
 	if !slices.Equal(h.removed, []string{"panel/shared/zimam-backup.sqlite", "panel/shared/zimam-backup.sqlite"}) {
 		t.Errorf("removed %q, want the snapshot before (a killed run's) and after", h.removed)
 	}
+	if len(h.endless) > 0 {
+		t.Errorf("removing %q has no deadline", h.endless)
+	}
+}
+
+// What a step leaves in a home is removed for as long as its job may run, and
+// for a minute after the job was stopped.
+func TestRemovalsEndAMinuteAfterTheirJob(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		job, stop := context.WithCancel(t.Context())
+		ctx, cancel := removeContext(job)
+		defer cancel()
+		time.Sleep(time.Hour)
+		stop()
+		time.Sleep(removeTimeout - time.Second)
+		if err := ctx.Err(); err != nil {
+			t.Errorf("ended early: %v", err)
+		}
+		time.Sleep(2 * time.Second)
+		if ctx.Err() == nil {
+			t.Error("still going more than a minute after the job was stopped")
+		}
+	})
 }
 
 func TestObjectNames(t *testing.T) {

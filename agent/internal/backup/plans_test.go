@@ -190,3 +190,33 @@ func TestDestroyRemovesSiteFromPlans(t *testing.T) {
 		t.Errorf("a site in no plan: %v", err)
 	}
 }
+
+// An upgrade brings the plans' units up to the new agent's templates. A plan
+// whose units are current is left alone.
+func TestRefreshUnitsRewritesOldOnes(t *testing.T) {
+	e := planEnv(t)
+	if _, err := SetPlan(context.Background(), e.d, nightlyPlan()); err != nil {
+		t.Fatal(err)
+	}
+	path := e.d.Paths.SystemdUnit("zimam-backup-nightly.service")
+	current, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(current), "\nOOMPolicy=continue\n") {
+		t.Fatalf("service %q, %v", current, err)
+	}
+	before := len(e.fake.Calls())
+	if err := RefreshUnits(context.Background(), e.d); err != nil || len(e.fake.Calls()) != before {
+		t.Fatalf("current units: %v, %d calls", err, len(e.fake.Calls())-before)
+	}
+	if err := os.WriteFile(path, []byte("[Service]\nType=oneshot\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := RefreshUnits(context.Background(), e.d); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != string(current) {
+		t.Errorf("service %q, want %q", got, current)
+	}
+	if got := systemctlCalls(e.fake); !slices.Contains(got[2:], "daemon-reload") {
+		t.Errorf("systemctl %q, want a reload", got)
+	}
+}

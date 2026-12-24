@@ -520,6 +520,10 @@ TasksMax=512
 LimitNOFILE=4096
 OOMScoreAdjust=-500
 MemoryMax=1G
+# A program that can't be killed, because it waits for a site's own file
+# system, must not hold up a stop or a restart, which would wait minutes for
+# it to end. The agent stops the programs it starts itself.
+KillMode=process
 EOF
 }
 

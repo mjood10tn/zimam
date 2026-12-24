@@ -368,3 +368,10 @@ func TestExitErrorStripsControlCharacters(t *testing.T) {
 		t.Errorf("Error() = %q, want %q", got, want)
 	}
 }
+
+func TestAKilledProgramSaysSo(t *testing.T) {
+	res, err := ExecRunner{}.Run(context.Background(), Cmd{Path: "/usr/bin/sh", Args: []string{"-c", "kill -9 $$"}})
+	if err == nil || !strings.Contains(err.Error(), "/usr/bin/sh was killed by a signal") || res.ExitCode != -1 {
+		t.Errorf("err = %v, code %d", err, res.ExitCode)
+	}
+}

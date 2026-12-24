@@ -35,6 +35,19 @@ const dumpTrailer = "-- Dump completed"
 // the run was cancelled.
 const cleanupTimeout = 2 * time.Minute
 
+// removeTimeout is how long removing what a step left in a home goes on after
+// the job was stopped. systemd gives a stopped job 90 s, and a site's own file
+// system may never answer.
+const removeTimeout = time.Minute
+
+// removeContext is the context to remove such files with. Until ctx ends there
+// is no other limit: a half-restored folder can hold millions of files.
+func removeContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	rctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(ctx, func() { time.AfterFunc(removeTimeout, cancel) })
+	return rctx, func() { stop(); cancel() }
+}
+
 // Helper is what backups ask of the site-user helper (D5): archives of a
 // home's paths, a link's target, and removing a file the agent made there.
 type Helper interface {
@@ -88,7 +101,11 @@ func PanelSource(d sysexec.Deps, h Helper, zimam helper.Account) Source {
 		if err := h.RemoveTree(ctx, zimam, panelSnapshot); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
-		defer h.RemoveTree(context.WithoutCancel(ctx), zimam, panelSnapshot)
+		defer func() {
+			ctx, cancel := removeContext(ctx)
+			defer cancel()
+			h.RemoveTree(ctx, zimam, panelSnapshot)
+		}()
 		if _, err := bootstrap.Artisan(ctx, d, d.Paths.PanelCurrent()+"/artisan", "zimam:snapshot-db", d.Paths.PanelHome()+"/"+panelSnapshot); err != nil {
 			return fmt.Errorf("snapshotting the panel's database: %w", err)
 		}

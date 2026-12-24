@@ -670,8 +670,9 @@ func TestRepairKeepsAConcurrentAutoPatch(t *testing.T) {
 }
 
 // Panel commands run in their own session, so they have no controlling
-// terminal to reach root's /dev/tty through.
-func TestArtisanRunsInNewSession(t *testing.T) {
+// terminal to reach root's /dev/tty through. A command that is stopped ends
+// with its PHP, not only runuser, or PHP would keep the database open.
+func TestArtisanRunsInNewSessionAndEndsWhole(t *testing.T) {
 	w := newWorld(t)
 	w.mustRun(opts())
 	seen := 0
@@ -680,8 +681,8 @@ func TestArtisanRunsInNewSession(t *testing.T) {
 			continue
 		}
 		seen++
-		if !c.Setsid {
-			t.Errorf("%s runs without Setsid", argv(c))
+		if !c.Setsid || !c.KillGroup {
+			t.Errorf("%s: Setsid %t, KillGroup %t; want both", argv(c), c.Setsid, c.KillGroup)
 		}
 	}
 	if seen < 2 {
