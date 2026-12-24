@@ -34,8 +34,14 @@ func newDeps(t *testing.T) (sysexec.Deps, *sysexec.FakeRunner) {
 	return sysexec.Deps{Paths: p, Run: run, Logf: t.Logf}, run
 }
 
-func logrotateTest(p paths.Paths) sysexec.Script {
-	return sysexec.Script{Path: "/usr/sbin/logrotate", Args: []string{"-d", "--state", p.LogrotateState(), p.LogrotateConf()}}
+// logrotateTest is logrotate -d over one rules file.
+func logrotateTest(p paths.Paths, file string) sysexec.Script {
+	return sysexec.Script{Path: "/usr/sbin/logrotate", Args: []string{"-d", "--state", p.LogrotateState(), file}}
+}
+
+// siteTest is the test of a site's rules, over their copy without the home.
+func siteTest(p paths.Paths, name contract.SiteName) sysexec.Script {
+	return logrotateTest(p, p.SiteLogrotateConf(name)+".zimam-tmp")
 }
 
 var restartJournald = sysexec.Script{Path: "/usr/bin/systemctl", Args: []string{"restart", "systemd-journald"}}
@@ -54,7 +60,9 @@ func files(p paths.Paths, sites ...contract.SiteName) []string {
 
 func TestPolicyRestartsJournald(t *testing.T) {
 	d, run := newDeps(t)
-	run.Add(logrotateTest(d.Paths))
+	run.Add(logrotateTest(d.Paths, d.Paths.OwnLogrotateConf()))
+	run.Add(siteTest(d.Paths, "shop"))
+	run.Add(siteTest(d.Paths, "blog"))
 	run.Add(restartJournald)
 	if err := Apply(context.Background(), d, policy, []Site{{Name: "shop", Type: contract.SiteStatic}, {Name: "blog", Type: contract.SiteLaravel}}); err != nil {
 		t.Fatalf("Apply: %v", err)
@@ -83,8 +91,17 @@ func TestPolicyRestartsJournald(t *testing.T) {
 			t.Errorf("%s lacks %q or maxage 30:\n%s", filepath.Base(path), want, b)
 		}
 	}
-	if got, want := commands(run), []string{line(logrotateTest(d.Paths)), line(restartJournald)}; !slices.Equal(got, want) {
+	want := []string{
+		line(logrotateTest(d.Paths, d.Paths.OwnLogrotateConf())),
+		line(siteTest(d.Paths, "shop")),
+		line(siteTest(d.Paths, "blog")),
+		line(restartJournald),
+	}
+	if got := commands(run); !slices.Equal(got, want) {
 		t.Errorf("ran %q, want %q", got, want)
+	}
+	if left, _ := filepath.Glob(filepath.Join(d.Paths.LogrotateDir(), "*.zimam-tmp")); len(left) != 0 {
+		t.Errorf("the tested copies were left: %q", left)
 	}
 }
 
@@ -98,10 +115,11 @@ func TestPolicyRollbackOnLogrotateFailure(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	bad := logrotateTest(d.Paths)
+	run.Add(logrotateTest(d.Paths, d.Paths.OwnLogrotateConf()))
+	bad := siteTest(d.Paths, "shop")
 	bad.Result = sysexec.Result{ExitCode: 1, Stderr: []byte("error: site-shop.conf:3 unknown user 's_shop'\n")}
 	run.Add(bad)
-	run.Add(logrotateTest(d.Paths)) // the retest
+	run.Add(siteTest(d.Paths, "shop")) // the retest
 	err := Apply(context.Background(), d, policy, []Site{{Name: "shop", Type: contract.SitePHP}})
 	var failed *configtx.TestFailed
 	if !errors.As(err, &failed) || !strings.Contains(err.Error(), "unknown user 's_shop'") {
@@ -146,11 +164,11 @@ func TestPolicyRefusesInvalidValues(t *testing.T) {
 // left alone.
 func TestApplySite(t *testing.T) {
 	d, run := newDeps(t)
-	run.Add(logrotateTest(d.Paths))
+	run.Add(siteTest(d.Paths, "shop"))
 	if err := ApplySite(context.Background(), d, "shop", contract.SiteStatic, 30); err != nil {
 		t.Fatalf("ApplySite: %v", err)
 	}
-	if got := commands(run); !slices.Equal(got, []string{line(logrotateTest(d.Paths))}) {
+	if got := commands(run); !slices.Equal(got, []string{line(siteTest(d.Paths, "shop"))}) {
 		t.Errorf("ran %q, want only logrotate -d", got)
 	}
 	b, err := os.ReadFile(d.Paths.SiteLogrotateConf("shop"))
@@ -172,12 +190,82 @@ func TestApplySite(t *testing.T) {
 
 	// A laravel site's rules also rotate its storage's logs, and a retry
 	// that finds them written changes nothing.
-	run.Add(logrotateTest(d.Paths))
+	run.Add(siteTest(d.Paths, "app"))
 	if err := ApplySite(context.Background(), d, "app", contract.SiteLaravel, 30); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(d.Paths.SiteLogrotateConf("app")); !strings.Contains(string(b), "/home/s_app/site/shared/storage/logs/*.log {") {
 		t.Errorf("the laravel rules:\n%s", b)
+	}
+}
+
+// brokenHome answers logrotate -d as the real one does while site alpha's
+// logs/ has mode 000 or is a regular file: it exits 1 over any rules that
+// name alpha's home, and an include brings every site's rules in. It rejects
+// unknown users too, as a rule that is bad in itself.
+type brokenHome struct {
+	t *testing.T
+	p paths.Paths
+}
+
+func (r brokenHome) Run(_ context.Context, c sysexec.Cmd) (sysexec.Result, error) {
+	if c.Path != "/usr/sbin/logrotate" {
+		return sysexec.Result{}, nil
+	}
+	file := c.Args[len(c.Args)-1]
+	rules, err := os.ReadFile(file)
+	if err != nil {
+		r.t.Errorf("logrotate -d over %s: %v", file, err)
+	}
+	if file == r.p.LogrotateConf() {
+		included, _ := filepath.Glob(filepath.Join(r.p.LogrotateDir(), "*.conf"))
+		for _, f := range included {
+			b, _ := os.ReadFile(f)
+			rules = append(rules, b...)
+		}
+	}
+	msg := ""
+	switch {
+	case strings.Contains(string(rules), "/home/s_alpha/"):
+		msg = "error: stat of /home/s_alpha/logs/*.log failed: Permission denied"
+	case strings.Contains(string(rules), "su s_ghost "):
+		msg = "error: " + file + ":19 unknown user 's_ghost'"
+	default:
+		return sysexec.Result{}, nil
+	}
+	return sysexec.Result{ExitCode: 1, Stderr: []byte(msg)}, &sysexec.ExitError{Path: c.Path, Code: 1, Stderr: []byte(msg)}
+}
+
+// What a site's user did to its own log folders decides nothing: a new site
+// gets its rules, the site itself too, and a policy change goes through. Rules
+// that are bad in themselves are still refused.
+func TestBrokenHomeDoesNotFailTheRulesTest(t *testing.T) {
+	d, _ := newDeps(t)
+	d.Run = brokenHome{t, d.Paths}
+	for _, s := range []Site{{Name: "alpha", Type: contract.SiteLaravel}, {Name: "beta", Type: contract.SiteStatic}} {
+		if err := ApplySite(context.Background(), d, s.Name, s.Type, 14); err != nil {
+			t.Errorf("ApplySite(%s): %v", s.Name, err)
+		}
+	}
+	all := []Site{{Name: "alpha", Type: contract.SiteLaravel}, {Name: "beta", Type: contract.SiteStatic}}
+	if err := Apply(context.Background(), d, policy, all); err != nil {
+		t.Errorf("Apply: %v", err)
+	}
+	for _, s := range all {
+		if b, _ := os.ReadFile(d.Paths.SiteLogrotateConf(s.Name)); !strings.Contains(string(b), "maxage 30\n") || !strings.Contains(string(b), "/home/s_"+string(s.Name)+"/logs/*.log {") {
+			t.Errorf("%s's rules = %q, want its own home's logs and 30 days", s.Name, b)
+		}
+	}
+
+	var failed *configtx.TestFailed
+	if err := ApplySite(context.Background(), d, "ghost", contract.SiteStatic, 14); !errors.As(err, &failed) || strings.Contains(err.Error(), "restored configuration") {
+		t.Errorf("ApplySite with an unknown user = %v, want only the test's failure", err)
+	}
+	if _, err := os.Stat(d.Paths.SiteLogrotateConf("ghost")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the refused rules stayed: %v", err)
+	}
+	if err := Apply(context.Background(), d, policy, append(all, Site{Name: "ghost", Type: contract.SiteStatic})); !errors.As(err, &failed) {
+		t.Errorf("Apply with an unknown user = %v, want the test's failure", err)
 	}
 }
 

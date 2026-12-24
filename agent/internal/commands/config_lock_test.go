@@ -33,7 +33,7 @@ func TestConfigWritersTakeTheConfigLock(t *testing.T) {
 			for _, s := range tc.script {
 				e.run.Add(s)
 			}
-			e.run.Add(sysexec.Script{Path: "/usr/sbin/logrotate", Args: []string{"-d", "--state", e.p.LogrotateState(), e.p.LogrotateConf()}})
+			e.run.Add(sysexec.Script{Path: "/usr/sbin/logrotate", Args: []string{"-d", "--state", e.p.LogrotateState(), e.p.OwnLogrotateConf()}})
 			e.run.Add(sysexec.Script{Path: "/usr/bin/systemctl", Args: []string{"restart", "systemd-journald"}})
 			if err := os.MkdirAll(e.p.LocksDir(), 0o700); err != nil {
 				t.Fatal(err)

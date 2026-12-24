@@ -310,7 +310,7 @@ func newEnv(t *testing.T) *env {
 		{Path: "/usr/sbin/usermod", Args: []string{"-aG", "s_shop", "www-data"}},
 		{Path: "/usr/sbin/nginx", Args: []string{"-t"}},
 		{Path: "/usr/bin/systemctl", Args: []string{"reload-or-restart", "nginx"}},
-		{Path: "/usr/sbin/logrotate", Args: []string{"-d", "--state", e.p.LogrotateState(), e.p.LogrotateConf()}},
+		{Path: "/usr/sbin/logrotate", Args: []string{"-d", "--state", e.p.LogrotateState(), e.p.SiteLogrotateConf("shop") + ".zimam-tmp"}},
 		{Path: "/usr/bin/pkill", Args: []string{"-KILL", "-u", "s_shop"}, Result: sysexec.Result{ExitCode: 1}}, // nothing to kill
 		{Path: "/usr/bin/pgrep", Args: []string{"-u", "s_shop"}, Result: sysexec.Result{ExitCode: 1}},          // nothing left
 		{Path: "/usr/sbin/userdel", Args: []string{"s_shop"}},

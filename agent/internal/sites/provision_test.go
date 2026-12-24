@@ -40,7 +40,7 @@ const (
 )
 
 func (e *env) logrotateTest() string {
-	return "/usr/sbin/logrotate -d --state " + e.p.LogrotateState() + " " + e.p.LogrotateConf()
+	return "/usr/sbin/logrotate -d --state " + e.p.LogrotateState() + " " + e.p.SiteLogrotateConf("shop") + ".zimam-tmp"
 }
 
 func TestProvisionStaticSequence(t *testing.T) {
