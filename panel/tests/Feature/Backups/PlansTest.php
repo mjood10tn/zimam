@@ -9,6 +9,7 @@ use App\Models\AgentJob;
 use App\Models\BackupPlan;
 use App\Models\Site;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\TestWith;
 
 /** Backup plans: create, edit, run now, delete; sites and databases that go leave them (R05-D13). */
 final class PlansTest extends BackupsTestCase
@@ -88,12 +89,27 @@ final class PlansTest extends BackupsTestCase
         $blog = $this->site('blog');
 
         Livewire::test(PlansTable::class)
-            ->callTableAction('edit', $plan, ['sites' => [$blog->id], 'frequency' => 'hourly', 'keep_last' => 2])
+            ->callTableAction('edit', $plan, ['sites' => [$blog->id], 'frequency' => 'hourly', 'keep_last' => 2, 'current_password' => self::PASSWORD])
             ->assertHasNoTableActionErrors();
 
         $this->assertSame(['blog'], $this->submitted('backup.plan')[0]['sites']);
         $this->assertSame('hourly', $this->submitted('backup.plan')[0]['schedule']);
         $this->assertSame([$blog->id], $plan->sites()->pluck('sites.id')->all());
+    }
+
+    /** Lower keeps delete backups at the next run, so an edit asks for the password as Delete does. */
+    #[TestWith([[], 'required'])]
+    #[TestWith([['current_password' => 'a wrong password'], null])]
+    public function testEditNeedsThePassword(array $password, ?string $rule): void
+    {
+        $plan = $this->plan($this->destination(), sites: [$this->site()]);
+
+        Livewire::test(PlansTable::class)
+            ->callTableAction('edit', $plan, ['keep_last' => 1] + $password)
+            ->assertHasTableActionErrors(['current_password' => $rule ?? __('zimam.confirm_password.wrong')]);
+
+        $this->assertSame([], $this->submitted('backup.plan'));
+        $this->assertSame($plan->retention, $plan->fresh()->retention);
     }
 
     public function testRunNowSubmits(): void
