@@ -152,7 +152,7 @@ The site checks are dotfiles blocked, config matches Zimam's template, no world-
 | Rule name | 2 to 24 lowercase letters, digits or hyphens, starting with a letter, not ending with a hyphen. Names starting with `ssh-`, and `http` and `https`, are kept by Zimam. |
 | Rule action and protocol | `allow`, `deny` or `limit`. `tcp` or `udp`. |
 | Ports | 1 to 65535. A port range must not run backwards. |
-| Lockout rule | A deny or rate-limit rule for TCP from anywhere can't cover an SSH port, 80 or 443. |
+| Lockout rule | The TCP deny and rate-limit rules together can't cover every IPv4 address, or every IPv6 address, for an SSH port, 80 or 443. SSH also can't move to a port that a UFW deny rule already closes to every address. |
 | Firewall window | 120 seconds to press **Keep**. |
 | SSH window | 300 seconds to press **Keep**. |
 | SSH ports | 1 to 4 different ports. Not 80 or 443. |
@@ -175,9 +175,9 @@ Entries in a list can be an address or a CIDR prefix. A prefix must not have hos
 
 **"Another change is waiting for confirmation. Keep it or let it revert first."** Open the page again. The countdown window reopens until the change is kept or reverted.
 
-**A firewall change is refused.** The message names the rule. Common causes are a rule that would block an SSH port, 80 or 443 from anywhere, a rule that overlaps another one (same protocol, ports and source), and a rule that would replace a rule Zimam didn't make. Remove that rule outside Zimam first.
+**A firewall change is refused.** The message names the rule. Common causes are rules that would together block an SSH port, 80 or 443 for every address, a rule that overlaps another one (same protocol, ports and source), and a rule that would replace a rule Zimam didn't make. Remove that rule outside Zimam first.
 
-**SSH settings are refused or revert.** Zimam tests the file with `sshd -t` and puts the old one back if the test fails. A new port that another program already holds also makes the change fail and revert.
+**SSH settings are refused or revert.** A new port that a UFW deny rule closes to every address is refused: remove that rule first. Zimam tests the file with `sshd -t` and puts the old one back if the test fails. A new port that another program already holds also makes the change fail and revert.
 
 **fail2ban fails to save.** Zimam checks that its panel filter matches a failed sign-in and that exactly the enabled jails run. If either fails, the old files return.
 

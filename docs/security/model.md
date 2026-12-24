@@ -97,7 +97,7 @@ They can't:
 
 - become root, or run anything as root that isn't one of the agent's commands;
 - send configuration text, package names, APT sources or commands for root;
-- remove Zimam's own SSH, HTTP and HTTPS firewall rules, or set `PermitRootLogin yes`;
+- remove Zimam's own SSH, HTTP and HTTPS firewall rules, add deny or rate-limit rules that together cover every IPv4 or every IPv6 address on those ports, move SSH to a port a deny rule already closes to every address, or set `PermitRootLogin yes`;
 - install a release that isn't signed, or go back further than one step.
 
 The panel asks for your password again before destructive actions, before it shows a site's `.env`, before it connects or changes a site's repository, before it adds or edits a backup destination, before it edits a backup plan, and before it saves a changed deploy script, a worker or a cron job. That check is in the panel, not in the agent, so it doesn't stop a compromised panel.

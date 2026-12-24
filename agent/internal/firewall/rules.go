@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/netip"
 	"os"
 	"slices"
 	"strconv"
@@ -30,26 +31,129 @@ func init() {
 // locked ports no rule may block from anywhere.
 var webPorts = []contract.TCPPort{80, 443}
 
-// CheckLockout refuses a deny or limit rule from anywhere that covers an SSH
-// port, 80 or 443: it would cut off the owner or every site, and the
-// contract can't check it because the SSH ports come from sshd -T.
+// CheckLockout refuses deny and limit rules that together cover every IPv4 or
+// every IPv6 address for an SSH port, 80 or 443: they would cut off the owner
+// or every site, and the contract can't check it because the SSH ports come
+// from sshd -T.
 func CheckLockout(ctx context.Context, d sysexec.Deps, rules []contract.FirewallRule) error {
 	ssh, err := SSHPorts(ctx, d)
 	if err != nil {
 		return err
 	}
 	f := contract.FieldErrors{}
-	for i, r := range rules {
-		if r.Action == "allow" || r.Proto != "tcp" || len(r.From) > 0 {
-			continue
-		}
-		for _, port := range append(slices.Clone(ssh), webPorts...) {
-			if r.PortFrom <= port && port <= r.PortTo {
-				f[fmt.Sprintf("rules.%d.action", i)] = fmt.Sprintf("would %s port %d from anywhere, which SSH or the sites need", r.Action, port)
+	for _, port := range append(slices.Clone(ssh), webPorts...) {
+		for _, fam := range families {
+			var sources []netip.Prefix
+			var from []int // the rules they come from
+			for i, r := range rules {
+				if r.Action == "allow" || r.Proto != "tcp" || port < r.PortFrom || port > r.PortTo {
+					continue
+				}
+				from = append(from, i)
+				if len(r.From) == 0 {
+					sources = append(sources, fam.all)
+				}
+				for _, e := range r.From {
+					if p, err := contract.ParseIPEntry(e); err == nil { // Validate refused the rest
+						sources = append(sources, p)
+					}
+				}
+			}
+			if !covers(sources, fam.all) {
+				continue
+			}
+			for _, i := range from {
+				f[fmt.Sprintf("rules.%d.action", i)] = fmt.Sprintf("would %s port %d for every %s address, on its own or with other rules, and SSH or the sites need it", rules[i].Action, port, fam.name)
 			}
 		}
 	}
 	return f.Err()
+}
+
+// families are the two address families, each with the prefix of all of it.
+var families = []struct {
+	name string
+	v6   bool
+	all  netip.Prefix
+}{
+	{"IPv4", false, netip.PrefixFrom(netip.IPv4Unspecified(), 0)},
+	{"IPv6", true, netip.PrefixFrom(netip.IPv6Unspecified(), 0)},
+}
+
+// covers reports whether the prefixes of all's family together hold every
+// address of it.
+func covers(prefixes []netip.Prefix, all netip.Prefix) bool {
+	sorted := slices.DeleteFunc(slices.Clone(prefixes), func(p netip.Prefix) bool { return p.Addr().Is4() != all.Addr().Is4() })
+	slices.SortFunc(sorted, func(a, b netip.Prefix) int { return a.Addr().Compare(b.Addr()) })
+	next := all.Addr() // the lowest address not yet held
+	for _, p := range sorted {
+		if next.Less(p.Addr()) {
+			return false
+		}
+		last := p.Addr().AsSlice()
+		for i := p.Bits(); i < len(last)*8; i++ {
+			last[i/8] |= 0x80 >> (i % 8)
+		}
+		if a, _ := netip.AddrFromSlice(last); !a.Less(next) {
+			if next = a.Next(); !next.IsValid() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// CheckNewSSHPorts refuses to move SSH to a port UFW's deny or reject rules,
+// Zimam's or not, already close to every address of a family: the new port's
+// allow rule would come after them.
+func CheckNewSSHPorts(d sysexec.Deps, current, ports []contract.TCPPort) error {
+	tuples, err := readTuples(d.Paths)
+	if err != nil {
+		return err
+	}
+	v6, err := ipv6Enabled(d.Paths.UFWDefaults())
+	if err != nil {
+		return err
+	}
+	for _, port := range ports {
+		for _, fam := range families {
+			if slices.Contains(current, port) || fam.v6 && !v6 {
+				continue
+			}
+			if closed(tuples, port, fam.v6, fam.all) {
+				return &contract.AgentError{Code: contract.ErrConflict, Message: fmt.Sprintf(
+					"UFW already denies port %d to every %s address, so SSH there would be unreachable. Remove that rule first.", port, fam.name)}
+			}
+		}
+	}
+	return nil
+}
+
+// closed reports whether the deny rules for port, in UFW's order, reach every
+// address of the family before any rule lets one in (UFW stops at the first
+// match).
+func closed(tuples []tuple, port contract.TCPPort, v6 bool, all netip.Prefix) bool {
+	var denied []netip.Prefix
+	for _, t := range tuples {
+		if t.IPv6 != v6 || !t.blanket() || !t.holds(port) {
+			continue
+		}
+		src, err := contract.ParseIPEntry(t.From)
+		if err != nil {
+			continue
+		}
+		switch t.Action {
+		case "deny", "reject":
+			if denied = append(denied, src); covers(denied, all) {
+				return true
+			}
+		case "allow", "limit":
+			if !slices.ContainsFunc(denied, func(p netip.Prefix) bool { return p.Bits() <= src.Bits() && p.Contains(src.Addr()) }) {
+				return false // an address gets in
+			}
+		}
+	}
+	return false
 }
 
 // lockedRules are the rules the agent keeps: one per SSH port, and http

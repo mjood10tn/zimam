@@ -34,7 +34,10 @@ const commentPrefix = "zimam:"
 type tuple struct {
 	Action string // allow, deny, limit, or UFW's others for external rules
 	Proto  string // tcp, udp, any
-	Port   string // "22", "9000:9010", "any"
+	Port   string // "22", "9000:9010", "80,443", "any"
+	To     string // the destination: "0.0.0.0/0" or "::/0" unless narrowed
+	SPort  string // the source port, "any" unless narrowed
+	Dir    string // "in", or "in_<interface>"
 	From   string // as UFW wrote it: "0.0.0.0/0", "::/0", "192.0.2.9", "203.0.113.0/24"
 	IPv6   bool
 	ID     contract.FirewallRuleID // "" when the comment isn't zimam:<id>
@@ -42,6 +45,30 @@ type tuple struct {
 
 // anywhere reports a source of every address in its family.
 func (t tuple) anywhere() bool { return t.From == "0.0.0.0/0" || t.From == "::/0" }
+
+// blanket reports a TCP rule narrowed by nothing but its port and source.
+func (t tuple) blanket() bool {
+	return t.Proto != "udp" && (t.To == "0.0.0.0/0" || t.To == "::/0") && t.SPort == "any" && t.Dir == "in"
+}
+
+// holds reports whether the rule's ports include port.
+func (t tuple) holds(port contract.TCPPort) bool {
+	if t.Port == "any" {
+		return true
+	}
+	for part := range strings.SplitSeq(t.Port, ",") {
+		lo, hi, isRange := strings.Cut(part, ":")
+		if !isRange {
+			hi = lo
+		}
+		a, errA := strconv.Atoi(lo)
+		b, errB := strconv.Atoi(hi)
+		if errA == nil && errB == nil && a <= int(port) && int(port) <= b {
+			return true
+		}
+	}
+	return false
+}
 
 // readTuples reads the rules of user.rules and, when it exists, user6.rules.
 func readTuples(p paths.Paths) ([]tuple, error) {
@@ -85,7 +112,7 @@ func parseTuples(b []byte, v6 bool) []tuple {
 		if len(f) < 7 || !strings.HasPrefix(f[len(f)-1], "in") {
 			continue
 		}
-		t := tuple{Action: f[0], Proto: f[1], Port: f[2], From: f[5], IPv6: v6}
+		t := tuple{Action: f[0], Proto: f[1], Port: f[2], To: f[3], SPort: f[4], From: f[5], Dir: f[len(f)-1], IPv6: v6}
 		if id, ok := strings.CutPrefix(comment, commentPrefix); ok && contract.FirewallRuleID(id).Validate() == nil {
 			t.ID = contract.FirewallRuleID(id)
 		}

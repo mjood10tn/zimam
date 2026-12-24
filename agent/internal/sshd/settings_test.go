@@ -260,3 +260,42 @@ func TestRevertRestoresDropinsAndRules(t *testing.T) {
 		t.Errorf("revert ran %q, want %q", got, want)
 	}
 }
+
+// A move to a port UFW already denies everyone would leave SSH closed once
+// the old port's rule goes, so nothing is changed.
+func TestNewPortDeniedByUFWRefused(t *testing.T) {
+	tuple := func(action, port, from string) string {
+		zero := "0.0.0.0/0"
+		if strings.Contains(from, ":") {
+			zero = "::/0"
+		}
+		return "### tuple ### " + action + " tcp " + port + " " + zero + " any " + from + " in\n"
+	}
+	for name, tc := range map[string]struct {
+		rules string
+		ok    bool
+	}{
+		"deny everyone":           {tuple("deny", "2222", "0.0.0.0/0"), false},
+		"deny range in halves":    {tuple("deny", "2000:3000", "0.0.0.0/1") + tuple("deny", "80,2222", "128.0.0.0/1"), false},
+		"reject everyone":         {tuple("reject", "any", "0.0.0.0/0"), false},
+		"deny one half":           {tuple("deny", "2222", "0.0.0.0/1"), true},
+		"deny another port":       {tuple("deny", "3306", "0.0.0.0/0"), true},
+		"allowed before the deny": {tuple("allow", "2222", "192.0.2.9") + tuple("deny", "2000:3000", "0.0.0.0/0"), true},
+		"limit from everywhere":   {tuple("limit", "2000:3000", "0.0.0.0/0"), true},
+	} {
+		d, run := newEnv(t, "", sshdT("22"), call("/usr/sbin/sshd", "-t"), sysexec.Script{Path: ufw, AnyArgs: true})
+		if err := os.WriteFile(d.Paths.UFWUserRules(), []byte(ufwRule("22", "zimam:ssh-22")+tc.rules), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err := Apply(context.Background(), d, settings(2222))
+		var ae *contract.AgentError
+		switch {
+		case tc.ok && err != nil:
+			t.Errorf("%s: refused: %v", name, err)
+		case !tc.ok && (!errors.As(err, &ae) || ae.Code != contract.ErrConflict):
+			t.Errorf("%s: Apply = %v, want a conflict", name, err)
+		case !tc.ok && len(run.Calls()) != 1:
+			t.Errorf("%s: ran %v, want only sshd -T", name, lines(run))
+		}
+	}
+}
