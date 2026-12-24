@@ -641,7 +641,7 @@ func TestSearchStopsInsideALongLine(t *testing.T) {
 	t.Cleanup(func() { searchTimeout = old })
 	r := &repeatReader{n: 64 << 20, b: 'B', delay: 2 * time.Millisecond}
 	begin := time.Now()
-	_, _, stopped := search(context.Background(), r, 0, "needle")
+	_, _, stopped := search(context.Background(), r, 0, 0, "needle")
 	if took := time.Since(begin); took > 500*time.Millisecond || stopped != "time" {
 		t.Errorf("stopped %q after %v, want \"time\" within 500ms", stopped, took)
 	}

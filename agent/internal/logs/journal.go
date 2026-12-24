@@ -44,8 +44,10 @@ func Read(ctx context.Context, e Env, p contract.LogsReadParams) (contract.LogsR
 // --after-cursor. Searching is done here, in Go, as plain text: journald's
 // own --grep takes a regex.
 func readJournal(ctx context.Context, e Env, src source, p contract.LogsReadParams) (contract.LogsReadResult, error) {
-	// Only the fields read here: an entry's other fields are its writer's,
-	// and there can be any number of them.
+	// Only the fields read here: an entry's other fields are its writer's, and
+	// there can be any number of them. No --all: without it journalctl prints a
+	// field over 4096 bytes as null, with it the writer of one huge field
+	// decides how much memory and time journalctl takes.
 	args := []string{"--output=json", "--output-fields=MESSAGE,PRIORITY,_SYSTEMD_UNIT,SYSLOG_IDENTIFIER", "--no-pager"}
 	if src.k {
 		args = append(args, "-k")
@@ -82,7 +84,11 @@ func readJournal(ctx context.Context, e Env, src source, p contract.LogsReadPara
 		stopped = "end"
 		first   = true
 	)
-	w := &entryWriter{emit: func(en contract.JournalEntry) {
+	// Once nothing more can be kept, journalctl is stopped: what it would
+	// still print is thrown away, and its time limit could end a good answer.
+	run, cancel := context.WithCancel(ctx)
+	defer cancel()
+	keep := func(en contract.JournalEntry) {
 		own := first && reverse && p.Cursor != "" && en.Cursor == p.Cursor
 		first = false
 		if own || stopped != "end" {
@@ -108,11 +114,21 @@ func readJournal(ctx context.Context, e Env, src source, p contract.LogsReadPara
 		if p.Search != "" && len(entries) >= MaxSearchMatches {
 			stopped = "matches"
 		}
-	}}
-	if _, err := e.D.Run.Run(ctx, sysexec.Cmd{Path: journalctl, Args: args, Stdout: w}); err != nil {
-		return contract.LogsReadResult{}, err
 	}
-	if err := w.close(); err != nil {
+	w := &entryWriter{emit: func(en contract.JournalEntry) {
+		keep(en)
+		if stopped != "end" {
+			cancel()
+		}
+	}}
+	_, err := e.D.Run.Run(run, sysexec.Cmd{Path: journalctl, Args: args, Stdout: w})
+	switch {
+	case err == nil:
+		err = w.close()
+	case stopped != "end" && ctx.Err() == nil && errors.Is(err, context.Canceled):
+		err = w.err // stopped here: a line it was writing is no fault
+	}
+	if err != nil {
 		return contract.LogsReadResult{}, err
 	}
 	if reverse {
@@ -226,8 +242,8 @@ func entryTime(s string) time.Time {
 }
 
 // parseEntry reads one of journalctl's JSON lines. MESSAGE is a string, or an
-// array of bytes when it isn't valid UTF-8; an entry without a priority is
-// taken as info (6).
+// array of bytes when it isn't valid UTF-8, and null when it is too long for
+// journalctl; an entry without a priority is taken as info (6).
 func parseEntry(line []byte) (contract.JournalEntry, error) {
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(line, &raw); err != nil {
@@ -250,6 +266,9 @@ func parseEntry(line []byte) (contract.JournalEntry, error) {
 	}
 	en := contract.JournalEntry{Cursor: contract.JournalCursor(str("__CURSOR")), Priority: 6, Message: str("MESSAGE")}
 	en.Time = entryTime(str("__REALTIME_TIMESTAMP"))
+	if string(raw["MESSAGE"]) == "null" {
+		en.Message = entryTooLong
+	}
 	if pr, err := strconv.Atoi(str("PRIORITY")); err == nil {
 		en.Priority = pr
 	}

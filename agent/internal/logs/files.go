@@ -359,7 +359,7 @@ func readStream(ctx context.Context, open func() (io.Reader, func() error, error
 		base = or.base
 	}
 	if p.Search != "" {
-		matches, next, stopped := search(ctx, r, base, p.Search)
+		matches, next, stopped := search(ctx, r, base, from, p.Search)
 		if err := ctx.Err(); err != nil {
 			return contract.LogsReadResult{}, err
 		}
@@ -567,8 +567,9 @@ const MaxSearchMatches = 2000
 
 // search scans r, which starts at base, for lines holding q as plain text
 // in any case (contract.LogSearch.Match, never a regex), until 2,000
-// matches, a full reply, 10 seconds or the end, and says which.
-func search(ctx context.Context, r io.Reader, base int64, q contract.LogSearch) ([]contract.FileLogLine, int64, string) {
+// matches, a full reply, 10 seconds or the end, and says which. Lines before
+// from are only read past: an archive can't be opened in the middle.
+func search(ctx context.Context, r io.Reader, base, from int64, q contract.LogSearch) ([]contract.FileLogLine, int64, string) {
 	start := searchClock()
 	var matches []contract.FileLogLine
 	next, stopped := base, "end"
@@ -581,8 +582,8 @@ func search(ctx context.Context, r io.Reader, base int64, q contract.LogSearch) 
 		return false
 	}
 	forEachLine(r, base, timedOut, func(l contract.FileLogLine, after int64) bool {
-		next = after
-		if q.Match(l.Text) {
+		next = max(after, from)
+		if l.Offset >= from && q.Match(l.Text) {
 			if size += encodedSize(l); size > maxReplyBytes {
 				next, stopped = l.Offset, "size" // this one is read again
 				return false

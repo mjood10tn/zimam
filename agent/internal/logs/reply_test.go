@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mjood10tn/zimam/agent/contract"
 	"github.com/mjood10tn/zimam/agent/internal/helper"
@@ -364,5 +366,111 @@ func TestUnfinishedLineLeftForLater(t *testing.T) {
 		if len(res.Lines) != 0 || p.Direction == contract.LogBack && res.BackOffset != nil {
 			t.Errorf("%s: %d lines, back %v", p.Direction, len(res.Lines), res.BackOffset)
 		}
+	}
+}
+
+// journalctl prints a field too long for it as null: the entry says so. An
+// entry without a message stays empty.
+func TestNullJournalMessage(t *testing.T) {
+	out := `{"__CURSOR":"s=a;i=2","MESSAGE":null}` + "\n" + `{"__CURSOR":"s=a;i=1"}` + "\n"
+	res := read(t, journalEnv(t, out, "--reverse", "-n", "200"), contract.LogsReadParams{Source: "journal.nginx", Direction: contract.LogBack})
+	if len(res.Entries) != 2 || res.Entries[0].Message != "" || res.Entries[1].Message != entryTooLong {
+		t.Errorf("entries %+v", res.Entries)
+	}
+}
+
+// killable is a journalctl that is killed once its context ends.
+type killable struct {
+	*sysexec.FakeRunner
+	killed *bool
+}
+
+func (r killable) Run(ctx context.Context, c sysexec.Cmd) (sysexec.Result, error) {
+	res, err := r.FakeRunner.Run(ctx, c)
+	if ctx.Err() != nil {
+		*r.killed = true
+		return res, ctx.Err()
+	}
+	return res, err
+}
+
+// Once nothing more can be kept, journalctl is stopped and what was read is
+// the answer, a line it was in the middle of included.
+func TestJournalStoppedOnceAnswered(t *testing.T) {
+	var wide, many strings.Builder
+	for i := range 100 {
+		wide.WriteString(entryLine(i, strings.Repeat("<", maxLineBytes)))
+	}
+	for i := range MaxSearchMatches + 1 {
+		many.WriteString(entryLine(i, "hit"))
+	}
+	cut := `{"__CURSOR":"s=a;i=`
+	for name, c := range map[string]struct {
+		out     string
+		args    []string
+		p       contract.LogsReadParams
+		timeout bool
+		stopped string
+	}{
+		"full page": {out: wide.String() + cut, args: []string{"--reverse", "-n", "200"}},
+		"matches":   {out: many.String() + cut, args: []string{"-n", "20000"}, p: contract.LogsReadParams{Search: "hit"}, stopped: "matches"},
+		"time":      {out: entryLine(1, "hit") + entryLine(2, "hit") + cut, args: []string{"-n", "20000"}, p: contract.LogsReadParams{Search: "hit"}, timeout: true, stopped: "time"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if c.timeout {
+				clock, at := searchClock, time.Unix(0, 0)
+				t.Cleanup(func() { searchClock = clock })
+				searchClock = func() time.Time { at = at.Add(searchTimeout * 2 / 3); return at }
+			}
+			killed := false
+			e := journalEnv(t, c.out, c.args...)
+			e.D.Run = killable{e.D.Run.(streamOnly).FakeRunner, &killed}
+			c.p.Source, c.p.Direction = "journal.nginx", contract.LogBack
+			res := read(t, e, c.p)
+			if !killed || len(res.Entries) == 0 || res.SearchStopped != c.stopped {
+				t.Errorf("killed %v, %d entries, stopped %q", killed, len(res.Entries), res.SearchStopped)
+			}
+		})
+	}
+}
+
+// journalctl's own failure and the caller giving up are still errors.
+func TestJournalErrorsStayErrors(t *testing.T) {
+	p := contract.LogsReadParams{Source: "journal.nginx", Direction: contract.LogBack}
+	e := newEnv(t)
+	e.run.Add(sysexec.Script{Path: journalctl, AnyArgs: true, Result: sysexec.Result{Stdout: []byte(entryLine(1, "one")), ExitCode: 1}})
+	if _, err := Read(context.Background(), e.e, p); err == nil {
+		t.Error("a failed journalctl was answered")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	killed := false
+	e.e.D.Run = killable{sysexec.NewFakeRunner(sysexec.Script{Path: journalctl, AnyArgs: true}), &killed}
+	if _, err := Read(ctx, e.e, p); !errors.Is(err, context.Canceled) {
+		t.Errorf("a canceled read: %v", err)
+	}
+}
+
+// A search in an archive goes on from its offset, so a search that filled a
+// reply doesn't start over.
+func TestArchiveSearchGoesOnFromItsOffset(t *testing.T) {
+	e := newEnv(t)
+	content := wide(100, maxLineBytes-5)
+	p := e.e.D.Paths.AuditLog()
+	e.write(p+"-20261101-1761955200.gz", gz(t, content))
+	params := contract.LogsReadParams{Source: "file.zimam-audit", Archive: "audit.log-20261101-1761955200.gz", Direction: contract.LogBack, Search: "<<"}
+	var got []int64
+	for range 100 {
+		res := read(t, e.e, params)
+		for _, l := range res.Lines {
+			got = append(got, l.Offset)
+		}
+		if res.SearchStopped != "size" {
+			break
+		}
+		params.Offset = off(*res.ForwardOffset)
+	}
+	if len(got) != 100 || !slices.IsSorted(got) || len(slices.Compact(got)) != 100 {
+		t.Errorf("%d matches, want each of 100 once", len(got))
 	}
 }

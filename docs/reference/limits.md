@@ -116,7 +116,7 @@ A hook over a limit gets HTTP 429. The two limits for failed requests hold back 
 | --- | --- | --- |
 | Lines or entries per read | 1 to 1000, 200 by default | `MaxLogLimit`, `DefaultLogLimit`, `agent/contract/logs.go` |
 | Size of one read or search reply | 960 KiB of lines or entries, encoded | `maxReplyBytes`, `agent/internal/logs/files.go` |
-| A journal entry over 256 KiB | Shown as `[entry too long to show]` | `maxEntryBytes`, `agent/internal/logs/journal.go` |
+| A journal message over 4 KiB, or an entry over 256 KiB | Shown as `[entry too long to show]` | `maxEntryBytes`, `agent/internal/logs/journal.go` |
 | Matches one search returns | 2000 | `MaxSearchMatches`, `agent/internal/logs/files.go` |
 | Time for one search | 10 seconds | `searchTimeout`, `agent/internal/logs/files.go` |
 | A line longer than 16 KiB | Cut and marked | `maxLineBytes`, `agent/internal/logs/files.go` |

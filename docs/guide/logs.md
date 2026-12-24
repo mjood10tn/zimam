@@ -90,7 +90,7 @@ The journal sources read these units: `ssh.service` and `ssh.socket`; `nginx.ser
 - Rotation size: 200 MB per file.
 - A read returns 200 lines by default, and 1,000 at most.
 - A line longer than 16 KiB is cut and marked.
-- One read returns less than 1 MiB. Long lines can make a page hold fewer than you asked for; **Load older** goes on from there. A journal entry too long to read is shown as `[entry too long to show]`.
+- One read returns less than 1 MiB. Long lines can make a page hold fewer than you asked for; **Load older** goes on from there. A journal message over 4 KiB, or an entry too long to read, is shown as `[entry too long to show]`.
 - A search text is at most 200 characters, with no control characters.
 - A search stops at 2,000 matches, after 10 seconds or when its matches fill one read, and says why. A search in a site's PHP, Laravel or cron log also stops after 1 MiB of matching text. A search in the panel's own log reads the whole file. A line longer than 16 KiB is cut, so text past the cut isn't found. The search keeps the newest matches, at most 2,000 and 1 MiB of text, and says the list is cut when it drops older ones. A journal search looks through the newest 20,000 entries.
 - The agent holds at most 64 connections at once.
