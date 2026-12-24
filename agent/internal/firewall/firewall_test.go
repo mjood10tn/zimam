@@ -473,3 +473,51 @@ func TestSourcesCoveringAFamilyRefused(t *testing.T) {
 		}
 	}
 }
+
+// UFW records a logged rule's action with a suffix; the rule's action is the
+// plain one.
+func TestLoggedRulesKeepTheirAction(t *testing.T) {
+	v4 := tupleLine("deny_log", "tcp", "25", "0.0.0.0/0", "") + tupleLine("allow_log-all", "tcp", "8080", "0.0.0.0/0", "")
+	e := newEnv(t, v4, "", ufwActiveScript())
+	s, err := Status(context.Background(), e.d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.External) != 2 || s.External[0].Action != "deny" || s.External[1].Action != "allow" {
+		t.Errorf("external = %+v", s.External)
+	}
+}
+
+// UFW finds a logged rule only when the delete names its log type.
+func TestDeletingALoggedRuleNamesItsLogType(t *testing.T) {
+	tuples := parseTuples([]byte(tupleLine("allow_log", "tcp", "9000", "0.0.0.0/0", "zimam:old")+
+		tupleLine("deny_log-all", "tcp", "9001", "192.0.2.9", "zimam:older")+
+		tupleLine("allow_log", "tcp", "80", "0.0.0.0/0", "")+
+		tupleLine("allow_log-all", "tcp", "443", "0.0.0.0/0", "")), false)
+	got, err := plan(nil, tuples, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	web, err := webCalls(contract.IPList{"192.0.2.0/24"}, tuples, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range web {
+		if c[0] == "delete" {
+			got = append(got, c)
+		}
+	}
+	var lines []string
+	for _, c := range got {
+		lines = append(lines, strings.Join(c, " "))
+	}
+	want := []string{
+		"delete allow log proto tcp from any to any port 9000",
+		"delete deny log-all proto tcp from 192.0.2.9 to any port 9001",
+		"delete allow log proto tcp from any to any port 80",
+		"delete allow log-all proto tcp from any to any port 443",
+	}
+	if !slices.Equal(lines, want) {
+		t.Errorf("deletes = %q, want %q", lines, want)
+	}
+}

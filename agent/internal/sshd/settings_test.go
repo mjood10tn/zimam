@@ -277,6 +277,8 @@ func TestNewPortDeniedByUFWRefused(t *testing.T) {
 	}{
 		"deny everyone":           {tuple("deny", "2222", "0.0.0.0/0"), false},
 		"deny range in halves":    {tuple("deny", "2000:3000", "0.0.0.0/1") + tuple("deny", "80,2222", "128.0.0.0/1"), false},
+		"logged deny":             {tuple("deny_log", "2222", "0.0.0.0/0"), false},
+		"logged range, all":       {tuple("deny_log-all", "2000:3000", "0.0.0.0/0"), false},
 		"reject everyone":         {tuple("reject", "any", "0.0.0.0/0"), false},
 		"deny one half":           {tuple("deny", "2222", "0.0.0.0/1"), true},
 		"deny another port":       {tuple("deny", "3306", "0.0.0.0/0"), true},

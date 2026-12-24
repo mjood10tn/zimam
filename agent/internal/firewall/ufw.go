@@ -33,6 +33,7 @@ const commentPrefix = "zimam:"
 // record of a rule, with its comment hex-encoded (spike, Step 1).
 type tuple struct {
 	Action string // allow, deny, limit, or UFW's others for external rules
+	Log    string // "log" or "log-all" for a logged rule, else ""
 	Proto  string // tcp, udp, any
 	Port   string // "22", "9000:9010", "80,443", "any"
 	To     string // the destination: "0.0.0.0/0" or "::/0" unless narrowed
@@ -106,7 +107,9 @@ func parseTuples(b []byte, v6 bool) []tuple {
 		if len(f) < 7 || !strings.HasPrefix(f[len(f)-1], "in") {
 			continue
 		}
-		t := tuple{Action: f[0], Proto: f[1], Port: f[2], To: f[3], SPort: f[4], From: f[5], Dir: f[len(f)-1], IPv6: v6}
+		// A logged rule's action carries how it logs: "deny_log", "deny_log-all".
+		action, log, _ := strings.Cut(f[0], "_")
+		t := tuple{Action: action, Log: log, Proto: f[1], Port: f[2], To: f[3], SPort: f[4], From: f[5], Dir: f[len(f)-1], IPv6: v6}
 		if id, ok := strings.CutPrefix(comment, commentPrefix); ok && contract.FirewallRuleID(id).Validate() == nil {
 			t.ID = contract.FirewallRuleID(id)
 		}
@@ -217,14 +220,18 @@ func (s spec) args() []string {
 	return a
 }
 
-// deleteArgs deletes the rule a tuple records. UFW matches by spec and
-// ignores the comment; "from any" deletes both families.
+// deleteArgs deletes the rule a tuple records. UFW matches by spec and log
+// type and ignores the comment; "from any" deletes both families.
 func deleteArgs(t tuple) []string {
 	from := t.From
 	if t.anywhere() {
 		from = "any"
 	}
-	return []string{"delete", t.Action, "proto", t.Proto, "from", from, "to", "any", "port", t.Port}
+	args := []string{"delete", t.Action}
+	if t.Log != "" {
+		args = append(args, t.Log)
+	}
+	return append(args, "proto", t.Proto, "from", from, "to", "any", "port", t.Port)
 }
 
 func runUFW(ctx context.Context, d sysexec.Deps, args ...string) error {
