@@ -288,7 +288,7 @@ const journalOut = `{"__CURSOR":"s=a;i=1","__REALTIME_TIMESTAMP":"17621604000000
 `
 
 func journalArgs(extra ...string) []string {
-	return append([]string{"--output=json", "--no-pager", "-u", "nginx.service"}, extra...)
+	return append([]string{"--output=json", "--output-fields=MESSAGE,PRIORITY,_SYSTEMD_UNIT,SYSLOG_IDENTIFIER", "--no-pager", "-u", "nginx.service"}, extra...)
 }
 
 func TestJournalCursorPaging(t *testing.T) {
@@ -331,7 +331,7 @@ func TestPriorityFilter(t *testing.T) {
 	pr := contract.LogPriority(3)
 	e.run.Add(sysexec.Script{Path: journalctl, Args: journalArgs("-p", "3", "--reverse", "-n", "200")})
 	read(t, e.e, contract.LogsReadParams{Source: "journal.nginx", Direction: contract.LogBack, Priority: &pr})
-	e.run.Add(sysexec.Script{Path: journalctl, Args: []string{"--output=json", "--no-pager", "-k", "--reverse", "-n", "200"}})
+	e.run.Add(sysexec.Script{Path: journalctl, Args: []string{"--output=json", "--output-fields=MESSAGE,PRIORITY,_SYSTEMD_UNIT,SYSLOG_IDENTIFIER", "--no-pager", "-k", "--reverse", "-n", "200"}})
 	read(t, e.e, contract.LogsReadParams{Source: "journal.kernel", Direction: contract.LogBack})
 	if p := (contract.LogsReadParams{Source: "file.zimam-audit", Direction: contract.LogBack, Priority: &pr}); p.Validate() == nil {
 		t.Error("a priority on a file source passed")
@@ -668,7 +668,7 @@ func TestReadReturnsContextError(t *testing.T) {
 // the validated name: "_" ends it, so shop never reaches shop2's units.
 func TestWorkersSourceMatchesOnlyThatSitesUnits(t *testing.T) {
 	e := laravelEnv(t)
-	e.run.Add(sysexec.Script{Path: journalctl, Args: []string{"--output=json", "--no-pager", "-u", "zimam-worker-shop_*", "--reverse", "-n", "200"}})
+	e.run.Add(sysexec.Script{Path: journalctl, Args: []string{"--output=json", "--output-fields=MESSAGE,PRIORITY,_SYSTEMD_UNIT,SYSLOG_IDENTIFIER", "--no-pager", "-u", "zimam-worker-shop_*", "--reverse", "-n", "200"}})
 	read(t, e.e, contract.LogsReadParams{Source: "site.workers", Name: "shop", Direction: contract.LogBack})
 	if !contract.LogSource("site.workers").IsJournal() {
 		t.Error("site.workers is a journal source")

@@ -1,0 +1,239 @@
+package logs
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/helper"
+	"github.com/mjood10tn/zimam/agent/internal/sysexec"
+)
+
+// replyLimit is the panel's longest line, less room for the envelope.
+const replyLimit = 1<<20 - 1<<10
+
+func wantFits(t *testing.T, res contract.LogsReadResult) {
+	t.Helper()
+	b, err := json.Marshal(res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b) > replyLimit {
+		t.Fatalf("the reply is %d bytes, over %d", len(b), replyLimit)
+	}
+}
+
+// wide is n lines that encode to six times their size.
+func wide(n, width int) []byte {
+	var b bytes.Buffer
+	for i := range n {
+		fmt.Fprintf(&b, "%04d %s\n", i, strings.Repeat("<", width))
+	}
+	return b.Bytes()
+}
+
+// pageAll follows a file log's offsets from p until there is nothing more,
+// and answers every line's offset in file order.
+func pageAll(t *testing.T, e Env, p contract.LogsReadParams) []int64 {
+	t.Helper()
+	var all []int64
+	for range 1000 {
+		res := read(t, e, p)
+		wantFits(t, res)
+		if len(res.Lines) == 0 {
+			return all
+		}
+		var page []int64
+		for _, l := range res.Lines {
+			page = append(page, l.Offset)
+		}
+		if p.Direction == contract.LogForward {
+			all = append(all, page...)
+			p.Offset = off(*res.ForwardOffset)
+			continue
+		}
+		all = append(page, all...)
+		if res.BackOffset == nil {
+			return all
+		}
+		p.Offset = off(*res.BackOffset)
+	}
+	t.Fatal("paging never ended")
+	return nil
+}
+
+// Every page of a file or an archive fits in one reply, and paging either way
+// still reaches every line once.
+func TestFileReplyFitsAndPagesOn(t *testing.T) {
+	content := wide(450, 1000)
+	var want []int64
+	for i := range 450 {
+		want = append(want, int64(i*len(content)/450))
+	}
+	for _, archive := range []contract.ArchiveName{"", "audit.log-20261101-1761955200.gz"} {
+		for _, dir := range []contract.LogDirection{contract.LogBack, contract.LogForward} {
+			e := newEnv(t)
+			p := e.e.D.Paths.AuditLog()
+			e.write(p, content)
+			e.write(p+"-20261101-1761955200.gz", gz(t, content))
+			params := contract.LogsReadParams{Source: "file.zimam-audit", Archive: archive, Direction: dir}
+			if dir == contract.LogForward {
+				params.Offset = off(0)
+			}
+			if got := pageAll(t, e.e, params); !slices.Equal(got, want) {
+				t.Errorf("%s %q: %d lines, want each of 450 once", dir, archive, len(got))
+			}
+		}
+	}
+}
+
+// A search stops with "size" when its matches fill the reply, and forward
+// continues with the first match left out.
+func TestSearchStopsAtTheReplySize(t *testing.T) {
+	e := newEnv(t)
+	content := wide(100, maxLineBytes-5)
+	e.write(e.e.D.Paths.AuditLog(), content)
+	res := read(t, e.e, contract.LogsReadParams{Source: "file.zimam-audit", Direction: contract.LogBack, Search: "<<"})
+	wantFits(t, res)
+	if res.SearchStopped != "size" || len(res.Lines) == 0 {
+		t.Fatalf("stopped %q with %d lines, want size", res.SearchStopped, len(res.Lines))
+	}
+	if want := int64(len(res.Lines) * len(content) / 100); *res.ForwardOffset != want {
+		t.Errorf("forward offset %d, want %d, the first match left out", *res.ForwardOffset, want)
+	}
+}
+
+// bigHelper answers the helper's tail and search with lines too many for one
+// reply.
+type bigHelper struct{ *fakeHelper }
+
+func bigLines() []helper.Line {
+	var out []helper.Line
+	for i := range 60 {
+		out = append(out, helper.Line{Offset: int64(i) * 20000, Text: strings.Repeat("<", maxLineBytes)})
+	}
+	return out
+}
+
+func (h bigHelper) Tail(context.Context, helper.Account, string, int64, int) (helper.Lines, error) {
+	return helper.Lines{Lines: bigLines(), Size: 60 * 20000}, nil
+}
+
+func (h bigHelper) Search(context.Context, helper.Account, string, int64, contract.LogSearch, int) (helper.SearchResult, error) {
+	return helper.SearchResult{Matches: bigLines(), Next: 60 * 20000, Stopped: "end"}, nil
+}
+
+func TestHelperReplyFits(t *testing.T) {
+	e := newEnv(t)
+	e.h.files["logs/php-error.log"] = []byte("x\n")
+	e.e.Helper = bigHelper{e.h}
+	p := contract.LogsReadParams{Source: "site.php-error", Name: "shop", Direction: contract.LogBack}
+	res := read(t, e.e, p)
+	wantFits(t, res)
+	// The newest lines stay, and "back" starts at the first one kept.
+	if n := len(res.Lines); n == 0 || res.Lines[n-1].Offset != 59*20000 || *res.BackOffset != res.Lines[0].Offset || *res.ForwardOffset != 60*20000 {
+		t.Errorf("tail: %d lines, back %v, forward %v", n, res.BackOffset, res.ForwardOffset)
+	}
+	p.Search = "<"
+	res = read(t, e.e, p)
+	wantFits(t, res)
+	if n := len(res.Lines); n == 0 || res.SearchStopped != "size" || *res.ForwardOffset != int64(n)*20000 {
+		t.Errorf("search: %d lines, stopped %q, forward %v", n, res.SearchStopped, res.ForwardOffset)
+	}
+}
+
+// streamOnly refuses a journalctl whose output would be held whole, as a
+// real run does past 64 MiB.
+type streamOnly struct{ *sysexec.FakeRunner }
+
+func (r streamOnly) Run(ctx context.Context, c sysexec.Cmd) (sysexec.Result, error) {
+	if c.Stdout == nil {
+		return sysexec.Result{}, sysexec.ErrOutputTooLarge
+	}
+	return r.FakeRunner.Run(ctx, c)
+}
+
+func entryLine(i int, message string) string {
+	return fmt.Sprintf(`{"__CURSOR":"s=a;i=%d","__REALTIME_TIMESTAMP":"1762160400000000","MESSAGE":%q}`, i, message) + "\n"
+}
+
+func journalEnv(t *testing.T, out string, args ...string) Env {
+	e := newEnv(t)
+	e.run.Add(sysexec.Script{Path: journalctl, Args: journalArgs(args...), Result: sysexec.Result{Stdout: []byte(out)}})
+	e.e.D.Run = streamOnly{e.run}
+	return e.e
+}
+
+// A journal page fits in one reply, and its cursors name the first and last
+// entry it kept.
+func TestJournalReplyFits(t *testing.T) {
+	message := strings.Repeat("<", maxLineBytes)
+	var newest, oldest strings.Builder
+	for i := 1; i <= 100; i++ {
+		oldest.WriteString(entryLine(i, message))
+		newest.WriteString(entryLine(101-i, message))
+	}
+	ids := func(res contract.LogsReadResult) (first, last contract.JournalCursor) {
+		wantFits(t, res)
+		if len(res.Entries) == 0 || *res.BackCursor != res.Entries[0].Cursor || *res.ForwardCursor != res.Entries[len(res.Entries)-1].Cursor {
+			t.Fatalf("cursors don't name the first and last of %d entries", len(res.Entries))
+		}
+		return res.Entries[0].Cursor, res.Entries[len(res.Entries)-1].Cursor
+	}
+	// Back from the end keeps the newest.
+	first, last := ids(read(t, journalEnv(t, newest.String(), "--reverse", "-n", "200"), contract.LogsReadParams{Source: "journal.nginx", Direction: contract.LogBack}))
+	if last != "s=a;i=100" || first == "s=a;i=1" {
+		t.Errorf("back: %s to %s", first, last)
+	}
+	// Forward keeps the oldest.
+	res := read(t, journalEnv(t, oldest.String(), "--after-cursor=s=a;i=0", "-n", "+200"), contract.LogsReadParams{Source: "journal.nginx", Direction: contract.LogForward, Cursor: "s=a;i=0"})
+	if first, last = ids(res); first != "s=a;i=1" || last == "s=a;i=100" {
+		t.Errorf("forward: %s to %s", first, last)
+	}
+	// A search stops with "size".
+	res = read(t, journalEnv(t, oldest.String(), "-n", "20000"), contract.LogsReadParams{Source: "journal.nginx", Direction: contract.LogBack, Search: "<<"})
+	if first, _ = ids(res); first != "s=a;i=1" || res.SearchStopped != "size" {
+		t.Errorf("search: from %s, stopped %q", first, res.SearchStopped)
+	}
+}
+
+// An entry too long to hold is marked at its own cursor, so the page reads and
+// paging goes past it. A long identifier is cut.
+func TestLongJournalEntryMarked(t *testing.T) {
+	long := `{"__CURSOR":"s=a;i=2","__REALTIME_TIMESTAMP":"1762160400000000","FIELD":"` + strings.Repeat("x", 17<<20) + `"}` + "\n"
+	wideUnit := `{"__CURSOR":"s=a;i=3","SYSLOG_IDENTIFIER":"` + strings.Repeat("<", 200000) + `","MESSAGE":"after"}` + "\n"
+	res := read(t, journalEnv(t, wideUnit+long+entryLine(1, "before"), "--reverse", "-n", "200"), contract.LogsReadParams{Source: "journal.nginx", Direction: contract.LogBack})
+	wantFits(t, res)
+	if len(res.Entries) != 3 || res.Entries[1].Cursor != "s=a;i=2" || res.Entries[1].Message != entryTooLong || res.Entries[1].Time.IsZero() || res.Entries[2].Message != "after" || len(res.Entries[2].Unit) > 256 {
+		t.Fatalf("%d entries, want the long one marked between its neighbours", len(res.Entries))
+	}
+	// Following: alone on a page, it still moves the cursor on.
+	res = read(t, journalEnv(t, long, "--after-cursor=s=a;i=1", "-n", "+200"), contract.LogsReadParams{Source: "journal.nginx", Direction: contract.LogForward, Cursor: "s=a;i=1"})
+	if res.ForwardCursor == nil || *res.ForwardCursor != "s=a;i=2" {
+		t.Errorf("forward cursor %v, want s=a;i=2", res.ForwardCursor)
+	}
+}
+
+// journalctl's output reaches the reader in pieces that split lines anywhere,
+// the cursor of a long one too.
+func TestEntrySplitterAcrossWrites(t *testing.T) {
+	var got []contract.JournalEntry
+	w := &entryWriter{emit: func(e contract.JournalEntry) { got = append(got, e) }}
+	out := entryLine(1, "one") + `{"X":"` + strings.Repeat("x", maxEntryBytes) + `","__CURSOR":"s=a;i=2","__REALTIME_TIMESTAMP":"1"}` + "\n" + entryLine(3, "three")
+	for chunk := range slices.Chunk([]byte(out), 7) {
+		if _, err := w.Write(chunk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.close(); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 || got[0].Message != "one" || got[1].Cursor != "s=a;i=2" || got[1].Message != entryTooLong || got[2].Message != "three" {
+		t.Errorf("entries %+v", got)
+	}
+}

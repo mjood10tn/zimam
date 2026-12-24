@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -23,7 +24,41 @@ const (
 	window       = 1 << 20  // how far back a read from a plain file looks
 	maxLineBytes = 16 << 10 // a longer line is cut and marked
 	maxGzipBytes = 2 << 30  // decompressed bytes one archive read may go through
+
+	// maxReplyBytes is what a reply's lines or entries may take, encoded:
+	// the panel refuses a reply line over 1 MiB, and the rest of the reply
+	// needs some room. One cut line always fits.
+	maxReplyBytes = 960 << 10
 )
+
+// encodedSize is what v adds to a reply: its JSON, escapes included (a "<"
+// takes six bytes), and a comma.
+func encodedSize(v any) int {
+	b, _ := json.Marshal(v) // lines and entries always encode
+	return len(b) + 1
+}
+
+// fitting is how many of lines, from the first, fit in one reply.
+func fitting(lines []contract.FileLogLine) int {
+	size := 0
+	for i, l := range lines {
+		if size += encodedSize(l); size > maxReplyBytes {
+			return i
+		}
+	}
+	return len(lines)
+}
+
+// newestFitting is the newest of lines that fit in one reply.
+func newestFitting(lines []contract.FileLogLine) []contract.FileLogLine {
+	size := 0
+	for i := len(lines) - 1; i >= 0; i-- {
+		if size += encodedSize(lines[i]); size > maxReplyBytes {
+			return lines[i+1:]
+		}
+	}
+	return lines
+}
 
 // List answers logs.list (§11.2): the current file's size and time, and its
 // archives, newest first. A journal source has neither.
@@ -228,6 +263,9 @@ func readPlain(ctx context.Context, open func(int64) (io.ReadCloser, int64, erro
 		if err := ctx.Err(); err != nil {
 			return contract.LogsReadResult{}, err
 		}
+		if m := fitting(lines); m < len(lines) {
+			lines, end = lines[:m], lines[m].Offset
+		}
 		return fileResult(lines, end), nil
 	}
 	rc, size, err := open(0)
@@ -252,7 +290,7 @@ func readPlain(ctx context.Context, open func(int64) (io.ReadCloser, int64, erro
 	if len(lines) > n {
 		lines = lines[len(lines)-n:]
 	}
-	return fileResult(lines, before), nil
+	return fileResult(newestFitting(lines), before), nil
 }
 
 // readStream reads a stream that can't seek (an archive, or a search) from
@@ -300,6 +338,9 @@ func readStream(ctx context.Context, open func() (io.Reader, func() error, error
 		if len(lines) == 0 {
 			end = max(end, from)
 		}
+		if m := fitting(lines); m < len(lines) {
+			lines, end = lines[:m], lines[m].Offset
+		}
 		return fileResult(lines, end), nil
 	}
 	var ring []contract.FileLogLine
@@ -318,7 +359,7 @@ func readStream(ctx context.Context, open func() (io.Reader, func() error, error
 	if err := ctx.Err(); err != nil {
 		return contract.LogsReadResult{}, err
 	}
-	return fileResult(ring, end), nil
+	return fileResult(newestFitting(ring), end), nil
 }
 
 // fileResult sets where to read next: back from the first line, null at
@@ -440,8 +481,12 @@ func readThroughHelper(ctx context.Context, e Env, src source, p contract.LogsRe
 		if err != nil {
 			return contract.LogsReadResult{}, err
 		}
-		res := fileResult(toLines(r.Matches), r.Next)
-		res.SearchStopped = r.Stopped
+		matches, next, stopped := toLines(r.Matches), r.Next, r.Stopped
+		if m := fitting(matches); m < len(matches) {
+			matches, next, stopped = matches[:m], matches[m].Offset, "size"
+		}
+		res := fileResult(matches, next)
+		res.SearchStopped = stopped
 		return res, nil
 	case p.Direction == contract.LogForward:
 		return readPlain(ctx, func(off int64) (io.ReadCloser, int64, error) {
@@ -460,7 +505,7 @@ func readThroughHelper(ctx context.Context, e Env, src source, p contract.LogsRe
 	if before >= 0 {
 		end = min(before, t.Size)
 	}
-	return fileResult(toLines(t.Lines), end), nil
+	return fileResult(newestFitting(toLines(t.Lines)), end), nil
 }
 
 // searchClock and searchTimeout are package variables so tests can drive
@@ -475,11 +520,12 @@ const MaxSearchMatches = 2000
 
 // search scans r, which starts at base, for lines holding q as plain text
 // in any case (contract.LogSearch.Match, never a regex), until 2,000
-// matches, 10 seconds or the end, and says which.
+// matches, a full reply, 10 seconds or the end, and says which.
 func search(ctx context.Context, r io.Reader, base int64, q contract.LogSearch) ([]contract.FileLogLine, int64, string) {
 	start := searchClock()
 	var matches []contract.FileLogLine
 	next, stopped := base, "end"
+	size := 0
 	timedOut := func() bool {
 		if ctx.Err() != nil || searchClock().Sub(start) >= searchTimeout {
 			stopped = "time"
@@ -490,6 +536,10 @@ func search(ctx context.Context, r io.Reader, base int64, q contract.LogSearch) 
 	forEachLine(r, base, timedOut, func(l contract.FileLogLine, after int64) bool {
 		next = after
 		if q.Match(l.Text) {
+			if size += encodedSize(l); size > maxReplyBytes {
+				next, stopped = l.Offset, "size" // this one is read again
+				return false
+			}
 			matches = append(matches, l)
 			if len(matches) >= MaxSearchMatches {
 				stopped = "matches"
