@@ -127,6 +127,7 @@ The scenario:
    - `zimam-agent maintenance` exits 0;
    - both sites' state files keep the `template_version` they had or, if it was below this release's security template version, record the current one after a re-render; they have no `repository`, `releases` or `keep_releases` (R02-D9);
    - both vhosts, `up-php`'s FPM pool and both sites' logrotate rules have the same SHA-256 as before the upgrade, except the files a re-render changes;
+   - `up-php`'s running PHP-FPM socket, given to `s_up-php` before the upgrade, belongs to root again;
    - the upgrade installs neither MySQL nor Valkey;
    - cron runs, and `/etc/cron.allow` and `/etc/at.allow` name only root;
    - a new site, `up-new`, can be provisioned and answers 200;

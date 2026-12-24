@@ -27,12 +27,12 @@ func phpV(s string) contract.PHPVersion { return contract.PHPVersion(s) }
 
 var designOrder = []string{
 	"agent-config", "directories", "automatic-updates", "sury-repository", "php", "nginx", "panel-release", "release-state",
-	"panel-site", "panel-certificate", "units", "log-policy", "site-templates", "setup-link",
+	"panel-site", "panel-certificate", "units", "log-policy", "site-templates", "pool-sockets", "setup-link",
 }
 
 // installOrder is the steps a new install applies: it has no sites to
-// re-render.
-var installOrder = slices.DeleteFunc(slices.Clone(designOrder), func(s string) bool { return s == "site-templates" })
+// re-render, and no sockets of theirs.
+var installOrder = slices.DeleteFunc(slices.Clone(designOrder), func(s string) bool { return s == "site-templates" || s == "pool-sockets" })
 
 func TestStepOrderMatchesDesign(t *testing.T) {
 	if got := StepNames(); !slices.Equal(got, designOrder) {

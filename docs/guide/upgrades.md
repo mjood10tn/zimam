@@ -67,7 +67,7 @@ An upgrade does what an installer repair run does, without SSH. The steps are:
 7. **health.** The new agent must answer `agent.version` with the new version, the panel must answer `GET /up` with 200 over HTTPS (or HTTP before it has a certificate), and a maintenance run must succeed. A problem in a site's own log folders is only logged there, so it doesn't fail the run. The health check asks `GET /up` from the server itself, and the panel's IP allowlist lets that one request through, so an allowlist without `127.0.0.1` does not fail it.
 8. **record.** The new release becomes the installed one. The old one is kept for one rollback, and only that one old agent binary is kept. If an older binary can't be deleted, the upgrade still succeeds and its log names the file.
 
-A failure in verify, download or stage-panel changes nothing that is live. A failure from stage-agent on swaps the agent and the panel back to the installed release and restarts it. That includes a `release.json` that can't be written in the record step, for example because the disk is full.
+A failure in verify, download or stage-panel changes nothing that is live. A failure from stage-agent on swaps the agent and the panel back to the installed release and restarts it. That includes a `release.json` that can't be written in the record step, for example because the disk is full. It also includes an upgrade that is stopped or runs out of time: the steps end a minute before the job's limit, which leaves time to swap back.
 
 If the server crashes during the swap, or the swap back fails too, `release.json` still says a swap was pending. The agent puts the installed release back when it starts, and when the maintenance run starts.
 
@@ -139,7 +139,9 @@ The upgrade re-renders every site's config files, because the site templates cha
 - HSTS and the password-protection login are served over HTTPS only. A password-protected site with a certificate also redirects HTTP to HTTPS.
 - A site's `security.conf` is `0640` with owner `root` and group `www-data`.
 
-A site whose new files fail their test keeps its old files and tries again at the next repair. The audit entry of the `site-templates` step then starts with `error:internal` and names the site, although the upgrade itself succeeds.
+A site whose new files fail their test keeps its old files and tries again at the next repair. So does a site with a job that is still running, such as a long deploy: the upgrade does the other sites first, tries that one once more, and then goes on. The audit entry of the `site-templates` step then starts with `error:internal` and names the site, although the upgrade itself succeeds. To finish it, run `sudo zimam-agent bootstrap --repair` when the job is done.
+
+From v0.9.2, the repair also restarts a PHP version's PHP-FPM once if one of its site sockets still belongs to a site's user, because a reload doesn't change that. PHP requests that are running at that moment on that version fail.
 
 ## Limits and defaults
 

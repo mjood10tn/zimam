@@ -201,6 +201,7 @@ When bootstrap stops, it prints the step that failed and what to check:
 | `panel-certificate` | That DNS for the panel domain points at this server and port 80 is reachable. |
 | `units` | Run `systemd-analyze verify /etc/systemd/system/zimam-*`. |
 | `log-policy` | Run `logrotate -d /etc/zimam/logrotate.conf`. |
+| `pool-sockets` | PHP-FPM did not start again. Run `journalctl -u 'php*-fpm'`. |
 | `setup-link` | Run `sudo zimam-agent panel setup-link` to try again. |
 
 More: [Troubleshooting](troubleshooting.md), [Command line](../reference/cli.md).
