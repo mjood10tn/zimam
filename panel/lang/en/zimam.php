@@ -427,7 +427,7 @@ return [
     'security' => [
         'save' => 'Save security settings',
         'submitted' => 'Applying security settings to :name',
-        'cancelled' => 'Applying the security settings was cancelled before it finished. The previous settings still apply.',
+        'cancelled' => 'Applying the security settings was cancelled before it finished, so the new ones may be in use already. Save the settings again to be sure.',
         'sections' => [
             'https' => 'HTTPS and headers',
             'php' => 'PHP',

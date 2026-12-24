@@ -134,6 +134,18 @@ class Site extends Model
         return new SiteProvision($this->name, $this->primaryDomain->hostname, $this->type, $this->runsPhp() ? $this->php_version : null, $this->aliasNames(), $this->redirect_aliases);
     }
 
+    /**
+     * Whether the agent began to delete the site and didn't finish. Only
+     * Delete can go on from there: site.provision would set it up again. A
+     * delete the agent never had, cancelled or given up while it waited,
+     * left the site whole.
+     */
+    public function deleteFailed(): bool
+    {
+        return $this->status === self::FAILED
+            && $this->jobs()->whereIn('command', ['site.provision', 'site.destroy'])->whereNotNull('agent_job_id')->latest('id')->value('command') === 'site.destroy';
+    }
+
     /** The password-protection users (§9.6), as bcrypt hashes. */
     public function basicAuthUsers(): HasMany
     {

@@ -3,9 +3,11 @@
 namespace Tests\Feature\Sites;
 
 use App\Agent\AgentClient;
+use App\Agent\Exceptions\AgentBusy;
 use App\Agent\Exceptions\AgentConflict;
 use App\Agent\Exceptions\AgentNotFound;
 use App\Agent\FakeAgentClient;
+use App\Agent\JobOutcomes;
 use App\Filament\Resources\SiteResource;
 use App\Filament\Resources\SiteResource\Pages\ViewSite;
 use App\Jobs\TrackAgentJob;
@@ -98,7 +100,7 @@ final class DeleteSiteTest extends TestCase
         $this->assertSame(AgentJob::SUCCEEDED, AgentJob::sole()->status);
     }
 
-    /** A destroy that failed leaves the site failed with the reason, so Delete can run again. */
+    /** A destroy that failed leaves the site failed with the reason, so Delete can run again. Retry would set up a half-deleted site. */
     public function testFailedDestroyMarksFailed(): void
     {
         $this->agent->scriptJob('site.destroy', ['running', 'failed'], errorCode: 'internal', message: '/home/s_shop isn’t empty after the helper emptied it');
@@ -110,7 +112,20 @@ final class DeleteSiteTest extends TestCase
         $site->refresh();
         $this->assertSame(Site::FAILED, $site->status);
         $this->assertSame('/home/s_shop isn’t empty after the helper emptied it', $site->last_error);
-        Livewire::test(ViewSite::class, ['record' => $site->getRouteKey()])->assertActionVisible('delete')->assertActionEnabled('delete');
+        Livewire::test(ViewSite::class, ['record' => $site->getRouteKey()])->assertActionVisible('delete')->assertActionEnabled('delete')->assertActionHidden('retry');
+    }
+
+    /** A delete the agent never had touched nothing, so Retry can still bring the site back. */
+    public function testDeleteCancelledWhileItWaitedKeepsRetry(): void
+    {
+        $this->agent->respond('site.destroy', new AgentBusy('the server already runs two jobs'));
+        $site = $this->site();
+        Livewire::test(ViewSite::class, ['record' => $site->getRouteKey()])->callAction('delete', ['current_password' => 'the right password']);
+
+        app(JobOutcomes::class)->cancelWaiting(AgentJob::sole(), 'cancelled', 'x');
+
+        $this->assertSame(Site::FAILED, $site->refresh()->status);
+        Livewire::test(ViewSite::class, ['record' => $site->getRouteKey()])->assertActionVisible('delete')->assertActionVisible('retry');
     }
 
     /** Nothing of the site is on the server, so the panel's rows go at once. */

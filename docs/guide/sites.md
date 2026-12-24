@@ -51,7 +51,7 @@ The buttons at the top of the page:
 
 - **Issue certificate** (or **Retry certificate**): see [Certificates](certificates.md).
 - **Switch PHP version**: for an active PHP or Laravel site. See [PHP versions](php.md).
-- **Retry**: for a failed site. Zimam continues where the last attempt stopped, and tests and loads the site's PHP-FPM pool and Nginx config again.
+- **Retry**: for a site that failed to set up. Zimam continues where the last attempt stopped, and tests and loads the site's PHP-FPM pool and Nginx config again. A site whose delete failed has no **Retry**: press **Delete** again.
 - **Delete**: for an active or failed site. See below.
 
 **Issue certificate**, **Switch PHP version** and **Delete** are disabled while one of the site's jobs is still running. **Retry** is not.
@@ -142,7 +142,7 @@ See [Limits](../reference/limits.md).
 
 ## What to do when it fails
 
-- **A site is Failed.** Open **Jobs** and read the log, then press **Retry** or **Delete**. A retry creates only what is missing and keeps the rest, such as the site's files and databases. It always tests and loads the PHP-FPM pool and the Nginx config again.
+- **A site is Failed.** Open **Jobs** and read the log. If the site failed to set up, press **Retry** or **Delete**. A retry creates only what is missing and keeps the rest, such as the site's files and databases. It always tests and loads the PHP-FPM pool and the Nginx config again. If a delete failed, press **Delete** again.
 - **Nginx or PHP-FPM didn't reload.** The test passed and the new files are in place, but the service still runs on the old ones. For security settings, press **Save security settings** again: a save always tests and reloads both, even when nothing changed. For a new extra domain, the old names go back, so add it again.
 - **Nginx or PHP-FPM refused the config.** The job fails and the previous files are back. The log has the test's output.
 - **PHP isn't installed, or its support has ended.** Install or choose another version under **PHP versions**.
