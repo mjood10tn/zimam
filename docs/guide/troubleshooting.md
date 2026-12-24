@@ -123,7 +123,7 @@ While a [panel restore](backups.md#restore-the-panel) runs, every other job is r
 1. Open **Sites**, open the site and check its status.
 2. Read the site's **Nginx error log** and **PHP error log** under its **Logs** tab.
 3. Check **Monitoring**. Nginx or the site's `php<version>-fpm` service may not be active.
-4. On the **Security** page, check **Config matches Zimam's template**.
+4. Open **Security checks**. If **Config matches Zimam's template** doesn't pass for the site, it is in the list at the top.
 5. If you set an IP allow list or password protection, a request from outside the list is refused on purpose.
 
 ### A certificate fails

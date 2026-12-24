@@ -3,6 +3,7 @@
 namespace Tests\Feature\Security;
 
 use App\Agent\AgentClient;
+use App\Agent\Exceptions\AgentUnavailable;
 use App\Agent\FakeAgentClient;
 use App\Filament\Pages\Security;
 use App\Filament\Pages\ServerSecurity;
@@ -137,35 +138,92 @@ final class SecurityChecksTest extends TestCase
         $this->assertSame('30 3 * * *', $events->first()->expression);
     }
 
-    /** The screen shows each site's HTTPS state, expiry, protections and failing checks, and the server's checks. */
+    /** Failing checks come first with what they found, then each site's row, then the server's passing checks. */
     public function testSecurityPageShowsFailing(): void
     {
         $site = $this->site();
         $site->certificate()->create(['status' => Certificate::ISSUED, 'expires_at' => now()->addDays(10)]);
         $site->securitySettings()->update(['force_https' => true, 'block_risky_functions' => true, 'password_protection' => true]);
-        $site->securityFindings()->create(['scope' => 'site', 'check' => 'dotfiles_blocked', 'status' => 'fail', 'detail' => 'A dotfile answered 200.', 'checked_at' => now()]);
-        $site->securityFindings()->create(['scope' => 'site', 'check' => 'https_redirect', 'status' => 'pass', 'detail' => 'HTTP answers 301.', 'checked_at' => now()]);
-        SecurityFinding::query()->create(['scope' => 'server', 'check' => 'firewall_active', 'status' => 'fail', 'detail' => 'UFW isn’t active.', 'checked_at' => now()]);
-        SecurityFinding::query()->create(['scope' => 'server', 'check' => 'reboot_required', 'status' => 'pass', 'detail' => 'No reboot is needed.', 'checked_at' => now()]);
+        $this->store('https_redirect', 'pass', 'HTTP answers 301.', $site);
+        $this->store('dotfiles_blocked', 'fail', 'A dotfile answered 200.', $site);
+        $this->store('reboot_required', 'pass', 'No reboot is needed.');
+        $this->store('ssh_password_login', 'warn', 'SSH accepts passwords.');
+        $this->store('firewall_active', 'fail', 'UFW isn’t active.');
 
-        $this->get('/admin/security')->assertOk()->assertSeeInOrder([
-            'shop',
-            __('zimam.checks.https.forced'),
-            '13 Nov 2026',
-            __('zimam.checks.protections.block_risky_functions'),
-            __('zimam.checks.protections.password_protection'),
-            __('zimam.checks.names.dotfiles_blocked'), 'A dotfile answered 200.',
-            __('zimam.checks.server'),
-            __('zimam.checks.names.firewall_active'), 'UFW isn’t active.',
-            __('zimam.checks.names.reboot_required'),
-        ])->assertDontSee('HTTP answers 301.');
+        $html = $this->get('/admin/security')->assertOk()->assertSeeInOrder([
+            '<h1 class="zimam-opening-title">Security checks</h1>',
+            'Two checks fail, one warns.',
+            'Last checked 3 Nov 09:00.',
+            'Run checks now',
+            'Firewall active', 'Fail', 'UFW isn’t active.',
+            'shop: Dotfiles blocked', 'Fail', 'A dotfile answered 200.',
+            'SSH password login off', 'Warning', 'SSH accepts passwords.',
+            'Sites',
+            'shop', 'shop.example.com', 'HTTPS forced', 'expires 13 Nov 2026',
+            'Risky PHP functions blocked, Password protection',
+            '1 of 2 pass',
+            'Server', '1 of 3 checks pass',
+            'No reboot required', 'No reboot is needed.',
+        ], false)->assertDontSee('HTTP answers 301.')->getContent();
+        $this->assertSame(1, substr_count($html, '<h1'));
+        $this->assertMatchesRegularExpression('/<details class="zimam-fold"(?![^>]*open)/', $html, 'the passing checks are folded');
+    }
+
+    public function testHeadlineCountsWhatDoesNotPass(): void
+    {
+        $this->get('/admin/security')->assertSee('Not checked yet.')->assertDontSee('Last checked');
+        $this->store('firewall_active', 'pass');
+        $this->get('/admin/security')->assertSee('Every check passes.')->assertSee('1 of 1 checks pass')->assertDontSeeHtml('zimam-warnings');
+        $this->store('fail2ban_active', 'inconclusive');
+        $this->get('/admin/security')->assertSee('One check was inconclusive.')->assertSeeInOrder(['fail2ban running', 'Inconclusive']);
+        $this->store('ssh_root_login', 'warn');
+        $this->get('/admin/security')->assertSee('One check warns on this server.');
+        $this->store('ssh_password_login', 'fail');
+        $this->get('/admin/security')->assertSee('One check fails, one warns.');
+        SecurityFinding::query()->where('status', 'warn')->update(['status' => 'fail']);
+        $this->get('/admin/security')->assertSee('Two checks fail on this server.');
+    }
+
+    /** A site nobody checked yet says so, and a domain as long as DNS allows stays whole in its title. */
+    public function testSiteRows(): void
+    {
+        $this->site('blog');
+        $long = implode('.', array_fill(0, 4, str_repeat('a', 61))).'.test';
+        $shop = $this->site('shop');
+        $shop->domains()->update(['hostname' => $long]);
+        $this->store('certificate_valid', 'pass', 'x', $shop);
+        $this->site('wiki')->securitySettings()->delete();
+
+        $this->get('/admin/security')->assertOk()
+            ->assertSeeInOrder(['blog', 'HTTP only', 'Security headers', 'Not checked', 'shop', '1 of 1 pass', 'wiki', 'No protections', 'Not checked'])
+            ->assertSeeHtml('title="'.$long.'"')
+            ->assertDontSee(">{$long}<", false);
+    }
+
+    /** While the agent is down the page says so once, under its headline, and keeps the stored findings. */
+    public function testAgentDown(): void
+    {
+        $this->store('firewall_active', 'fail', 'UFW isn’t active.');
+        $this->agent->respond('agent.version', new AgentUnavailable('connect: no such file'));
+
+        $html = $this->get('/admin/security')->assertOk()
+            ->assertSeeInOrder(['One check fails on this server.', __('zimam.agent.banner.heading'), 'UFW isn’t active.'])
+            ->getContent();
+        $this->assertSame(1, substr_count($html, __('zimam.agent.banner.heading')));
+        Livewire::test(Security::class)->assertActionDisabled('runChecks');
+    }
+
+    private function store(string $check, string $status, string $detail = 'x', ?Site $site = null): void
+    {
+        SecurityFinding::query()->create(['scope' => $site === null ? 'server' : 'site', 'site_id' => $site?->id, 'check' => $check, 'status' => $status, 'detail' => $detail, 'checked_at' => now()]);
     }
 
     /** A failing SSH or firewall check links to the form that fixes it (R06-D10). */
     public function testCheckLinksToForm(): void
     {
         $now = now();
-        foreach (['ssh_password_login' => 'warn', 'ssh_root_login' => 'pass', 'firewall_active' => 'fail'] as $check => $status) {
+        $this->assertSame([], array_diff(SecurityFinding::FIXED_IN, ['firewall', 'ssh', 'fail2ban', 'cloudflare', 'updates']), 'the sections of Server security');
+        foreach (['ssh_password_login' => 'warn', 'ssh_root_login' => 'pass', 'firewall_active' => 'fail', 'fail2ban_active' => 'warn', 'cloudflare_ranges_fresh' => 'warn', 'reboot_required' => 'warn'] as $check => $status) {
             SecurityFinding::create(['scope' => 'server', 'check' => $check, 'status' => $status, 'detail' => 'x', 'checked_at' => $now]);
         }
 
@@ -173,6 +231,9 @@ final class SecurityChecksTest extends TestCase
 
         $this->assertStringContainsString(ServerSecurity::getUrl().'#ssh', $html);
         $this->assertStringContainsString(ServerSecurity::getUrl().'#firewall', $html);
+        $this->assertStringContainsString(ServerSecurity::getUrl().'#fail2ban', $html);
+        $this->assertStringContainsString(ServerSecurity::getUrl().'#cloudflare', $html);
+        $this->assertStringContainsString(ServerSecurity::getUrl().'#updates', $html);
         $this->assertSame(1, substr_count($html, __('zimam.checks.fix.ssh')), 'only the failing SSH check links');
     }
 

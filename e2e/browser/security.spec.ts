@@ -102,10 +102,13 @@ test('done-when 9: every security setting applied from the panel, the checks, an
       // The server and the three sites.
       scenario('m3-security.sh', 'job', 'succeeded', 'security.check', '4');
       await page.reload();
-      await expect(page.getByText('Every check passes.')).toHaveCount(3);
+      await expect(page.getByRole('region', { name: 'Sites' }).getByText(/^(\d+) of \1 pass$/)).toHaveCount(3);
       const server = page.getByRole('region', { name: 'Server' });
-      await expect(server.locator('dt:has-text("Firewall active") + dd')).toContainText(target === 'vps' ? 'Pass' : 'Fail');
-      await expect(server.locator('dt:has-text("Agent socket permissions") + dd')).toContainText('Pass');
+      await server.locator('summary').click();
+      await expect(server.getByRole('listitem').filter({ hasText: 'Agent socket permissions' })).toContainText('Pass');
+      // Only a VPS has the firewall on: without it, the check stands with those that don't pass.
+      const firewall = target === 'vps' ? server : page.getByRole('region', { name: 'Checks that don’t pass' });
+      await expect(firewall.getByRole('listitem').filter({ hasText: 'Firewall active' })).toContainText(target === 'vps' ? 'Pass' : 'Fail');
       scenario('m3-security.sh', 'checks');
     });
 

@@ -125,7 +125,7 @@ class Warnings extends Widget
     }
 
     /** @return array{label: string, url: string} */
-    private static function openSite(Site $site): array
+    public static function openSite(Site $site): array
     {
         return ['label' => __('zimam.dashboard.open_site'), 'url' => SiteResource::getUrl('view', ['record' => $site])];
     }

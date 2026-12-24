@@ -729,7 +729,7 @@
  * warning that isn't there leaves none.
  */
 .zimam-overview {
-    & .fi-grid:has(> * > .zimam-bulletin) {
+    & :is(.fi-grid:has(> * > .zimam-bulletin), .fi-page-content:has(> .zimam-opening)) {
         grid-template-columns: minmax(0, 1fr);
         gap: 0;
         align-items: start;
@@ -769,7 +769,7 @@
     }
 
     @media (min-width: 768px) {
-        & .fi-grid:has(> * > .zimam-bulletin) {
+        & :is(.fi-grid:has(> * > .zimam-bulletin), .fi-page-content:has(> .zimam-opening)) {
             grid-template-columns: repeat(2, minmax(0, 1fr));
             column-gap: var(--z-gap);
         }
@@ -777,7 +777,7 @@
 
     @media (min-width: 1280px) {
         /* The same columns as the opening, so its readings stand over the column at the right. */
-        & .fi-grid:has(> * > .zimam-bulletin) {
+        & :is(.fi-grid:has(> * > .zimam-bulletin), .fi-page-content:has(> .zimam-opening)) {
             grid-template-columns: repeat(2, minmax(0, 1fr)) clamp(300px, 24vw, 520px);
         }
 
@@ -881,6 +881,43 @@
 
         & .fi-grid-col:has(> * > .zimam-area-charts) {
             grid-area: 4 / 1 / auto / 3;
+        }
+    }
+}
+
+/* Security checks: what fails, the sites, then the server; from 1280px the server stands at the right. */
+.zimam-security {
+    & :is(.zimam-area-sites, .zimam-area-server) {
+        grid-column: 1 / -1;
+        min-width: 0;
+        margin-top: var(--z-gap);
+    }
+
+    & .zimam-opening-action {
+        justify-self: start;
+    }
+
+    & .zimam-fold > ul {
+        border-top: 1px solid var(--z-rule);
+    }
+
+    @media (min-width: 640px) {
+        & .zimam-opening-action {
+            justify-self: end;
+        }
+    }
+
+    @media (min-width: 1280px) {
+        & .fi-page-content {
+            grid-template-rows: repeat(3, auto) 1fr;
+        }
+
+        & .zimam-area-sites {
+            grid-area: 4 / 1 / auto / 3;
+        }
+
+        & .zimam-area-server {
+            grid-area: 3 / 3 / 5 / 4;
         }
     }
 }
@@ -1390,6 +1427,24 @@ a.zimam-row-name:hover {
     }
 }
 
+/* A row whose detail is always in view: below the words, with the action beside or under it. */
+.zimam-warning:has(> .zimam-detail-shown) {
+    @media (max-width: 1799.98px) {
+        grid-template-areas: 'mark words words' '. details details' '. action action';
+
+        & > .zimam-detail-shown {
+            display: block;
+            margin-top: 4px;
+            overflow-wrap: anywhere;
+        }
+    }
+
+    @media (min-width: 768px) and (max-width: 1799.98px) {
+        grid-template-areas: 'mark words action' '. details action';
+        grid-template-columns: auto minmax(0, 1fr) auto;
+    }
+}
+
 /* What a line folds away: the summary with its chevron, 44px tall. */
 .zimam-details,
 .zimam-fold {
@@ -1661,6 +1716,10 @@ a.zimam-row-name:hover {
             white-space: normal;
         }
 
+        & .zimam-c-cert > span {
+            white-space: nowrap;
+        }
+
         & tr > .zimam-c-age {
             width: 1%;
             padding-inline-end: 0;
@@ -1783,23 +1842,6 @@ a.zimam-row-name:hover {
     }
 }
 
-/* Section heads sit on a hairline: the heading on the left, the age column on the right. */
-.zimam-section-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-    padding-bottom: 8px;
-    border-bottom: 1px solid var(--z-rule);
-
-    & h2 {
-        color: var(--z-ink);
-        font-size: 1.125rem;
-        font-weight: 700;
-        line-height: 1.3;
-    }
-}
-
 .zimam-note {
     padding-top: 12px;
     color: var(--z-ink-3);
@@ -1821,11 +1863,6 @@ a.zimam-row-name:hover {
         color: var(--z-ink-2);
         overflow-wrap: anywhere;
     }
-}
-
-/* Stale values dim to the faded ink; their time is struck in the age column. */
-.zimam-stale .zimam-facts dd {
-    color: var(--z-ink-3);
 }
 
 /* Reduced motion drops the drawer's slide, the scrim's fade and the hover fades. */

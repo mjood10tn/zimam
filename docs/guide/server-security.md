@@ -90,7 +90,7 @@ The **Updates** section is for operating system packages. Zimam's own upgrades a
 
 ### Security checks
 
-Open **Security checks** and press **Run checks now**. The checks also run every day at 03:30 UTC. The page shows each site's HTTPS state, certificate expiry, protections and failing checks, then the server's checks. Next to a failing server check you get a link such as **Open the firewall rules**.
+Open **Security checks** and press **Run checks now**. The checks also run every day at 03:30 UTC. The page opens with how many checks fail or warn. Those checks come first, each with what it found and a button to the page that fixes it, such as **Open the firewall rules** or **Open site**. Below them, **Sites** shows each site's HTTPS state, certificate expiry, protections and how many of its checks pass. **Server** folds away the server checks that pass.
 
 The server checks are:
 

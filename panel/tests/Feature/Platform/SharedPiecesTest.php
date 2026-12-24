@@ -95,8 +95,9 @@ final class SharedPiecesTest extends TestCase
 
         $html = view('filament.widgets.warning-list', ['warnings' => [$note]])->render();
 
-        $this->assertMatchesRegularExpression('/<details class="zimam-details"[^>]* open/', $html);
+        $this->assertStringContainsString('<p class="zimam-detail zimam-detail-shown">Saving may change them.</p>', $html);
+        $this->assertStringNotContainsString('<details', $html);
         $html = view('filament.widgets.warning-list', ['warnings' => [['key' => 'memory'] + $note]])->render();
-        $this->assertDoesNotMatchRegularExpression('/<details class="zimam-details"[^>]* open/', $html);
+        $this->assertMatchesRegularExpression('/<details class="zimam-details"(?![^>]* open)/', $html);
     }
 }
