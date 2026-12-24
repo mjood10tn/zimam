@@ -211,6 +211,57 @@ func TestReloadTakesTheLock(t *testing.T) {
 	}
 }
 
+// Only Zimam's own links to a vhost that isn't there go, and only once no one
+// holds the reload lock: ApplySite makes the link before the vhost.
+func TestRemoveDeadLinks(t *testing.T) {
+	d, run := newDeps(t)
+	enabled := filepath.Dir(d.Paths.NginxPanelEnabled())
+	vhost := d.Paths.NginxSiteAvailable("shop")
+	if err := os.WriteFile(vhost, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(enabled, "zimam-file.conf"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dead := d.Paths.NginxSiteEnabled("dead")
+	for link, target := range map[string]string{
+		d.Paths.NginxSiteEnabled("shop"): vhost,
+		dead:                             d.Paths.NginxSiteAvailable("dead"),
+		filepath.Join(enabled, "mine"):   filepath.Join(enabled, "not-there"),
+	} {
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	unlock, err := sysexec.Lock(context.Background(), d.Paths.ReloadLock())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if removed, err := RemoveDeadLinks(ctx, d); !errors.Is(err, context.DeadlineExceeded) || len(removed) != 0 {
+		t.Errorf("RemoveDeadLinks with the lock held = %q, %v; want it to wait", removed, err)
+	}
+	unlock()
+	if removed, err := RemoveDeadLinks(context.Background(), d); err != nil || !slices.Equal(removed, []string{dead}) {
+		t.Errorf("RemoveDeadLinks = %q, %v; want only %q", removed, err, dead)
+	}
+	var left []string
+	entries, err := os.ReadDir(enabled)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		left = append(left, e.Name())
+	}
+	if want := []string{"mine", "zimam-file.conf", "zimam-shop.conf"}; !slices.Equal(left, want) {
+		t.Errorf("sites-enabled holds %q, want %q", left, want)
+	}
+	if got := commands(run); len(got) != 0 {
+		t.Errorf("ran %q", got)
+	}
+}
+
 // DisableSite takes the site out of sites-enabled, tests and reloads; a
 // vhost Nginx no longer includes needs no test of its own.
 func TestDisableSiteRemovesLinkThenReloads(t *testing.T) {

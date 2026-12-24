@@ -291,6 +291,46 @@ func TestMaintenanceRestoresAnAbandonedConfigChange(t *testing.T) {
 	}
 }
 
+// A site's first provision that died before its test leaves its vhost and the
+// link that enables it. The link goes with the vhost: nginx -t fails for every
+// site on a link to nothing.
+func TestMaintenanceDisablesAnAbandonedNewSite(t *testing.T) {
+	e := newEnv(t)
+	p := e.d.Paths
+	vhost, link := p.NginxSiteAvailable("shop"), p.NginxSiteEnabled("shop")
+	for _, dir := range []string{filepath.Dir(vhost), filepath.Dir(link), p.ConfigTxDir()} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(vhost, []byte("untested"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(vhost, link); err != nil {
+		t.Fatal(err)
+	}
+	rec := `{"changes":[{"path":"` + vhost + `","had_prev":false}]}`
+	if err := os.WriteFile(filepath.Join(p.ConfigTxDir(), "0123456789abcdef.json"), []byte(rec), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.maintain(); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	for _, path := range []string{vhost, link} {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s is still there (%v)", path, err)
+		}
+	}
+	entries := auditEntries(t, p)
+	if len(entries) != 1 {
+		t.Fatalf("audit entries %v, want one", entries)
+	}
+	params, _ := entries[0]["params"].(map[string]any)
+	if got, _ := params["restored_configs"].([]any); len(got) != 2 || got[0] != vhost || got[1] != link {
+		t.Errorf("params %v, want restored_configs [%s %s]", params, vhost, link)
+	}
+}
+
 // Zimam's own rules rotate with Zimam's own state file, never Ubuntu's
 // (§11.3). With no site, only its own rules file runs.
 func TestMaintenanceRunsLogrotateWithZimamState(t *testing.T) {

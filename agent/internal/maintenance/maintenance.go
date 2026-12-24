@@ -22,6 +22,7 @@ import (
 	guarded "github.com/mjood10tn/zimam/agent/internal/changes"
 	"github.com/mjood10tn/zimam/agent/internal/cloudflare"
 	"github.com/mjood10tn/zimam/agent/internal/configtx"
+	"github.com/mjood10tn/zimam/agent/internal/nginx"
 	"github.com/mjood10tn/zimam/agent/internal/node"
 	"github.com/mjood10tn/zimam/agent/internal/php"
 	"github.com/mjood10tn/zimam/agent/internal/sites"
@@ -129,6 +130,15 @@ func Run(ctx context.Context, d sysexec.Deps, j Jobs, homes Homes, w interface{ 
 	for _, path := range c.RestoredConfigs {
 		d.Logf("Restored %s, left untested by a change whose process died", path)
 	}
+	// A new site's vhost that went leaves the link that enabled it.
+	links, err := nginx.RemoveDeadLinks(runCtx, d)
+	if err != nil {
+		errs = append(errs, fmt.Errorf("removing links to vhosts that are gone: %w", err))
+	}
+	for _, link := range links {
+		d.Logf("Removed %s, whose vhost isn't there", link)
+	}
+	c.RestoredConfigs = append(c.RestoredConfigs, links...)
 	// Next, so a change nobody confirmed doesn't outlive its deadline by more
 	// than one run.
 	c.RevertedChanges, err = guarded.RevertOverdue(runCtx, d)
