@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -41,9 +42,28 @@ func planRecords(p paths.Paths, plan contract.PlanID) ([]contract.BackupRunRecor
 	return out, nil
 }
 
+// replyRoom is how much of an answer the runs or backups in it may take, as
+// JSON. The panel refuses an answer over 1 MiB, and the rest of the envelope
+// needs a little room too.
+const replyRoom = 768 << 10
+
+// fits is how many of the items, from the first one on, fit in replyRoom.
+func fits[T any](items []T) int {
+	size := 0
+	for i, it := range items {
+		b, _ := json.Marshal(it) // plain structs: this can't fail
+		if size += len(b) + 1; size > replyRoom {
+			return i
+		}
+	}
+	return len(items)
+}
+
 // Runs answers backup.runs: one plan's records, or every plan's, after
 // since when given, oldest first (R05-D9). The panel polls it and turns new
-// records into notifications.
+// records into notifications. When there are more than fit in an answer, it
+// holds the oldest ones, and the caller asks again from the last id until
+// the answer is empty.
 func Runs(p paths.Paths, plan contract.PlanID, since contract.BackupID) (contract.BackupRunsResult, error) {
 	res := contract.BackupRunsResult{Runs: []contract.BackupRunRecord{}}
 	plans := []contract.PlanID{plan}
@@ -76,5 +96,18 @@ func Runs(p paths.Paths, plan contract.PlanID, since contract.BackupID) (contrac
 		}
 		return strings.Compare(string(a.Plan), string(b.Plan))
 	})
+	if n := fits(res.Runs); n < len(res.Runs) {
+		// Runs of several plans can share an id. They stay together, since the
+		// next question from that id would skip those left out. The first id's
+		// runs always go, or the caller would never get past them.
+		id := res.Runs[n].Backup
+		out := func(r contract.BackupRunRecord) bool { return r.Backup >= id }
+		if res.Runs[0].Backup == id {
+			out = func(r contract.BackupRunRecord) bool { return r.Backup > id }
+		}
+		if i := slices.IndexFunc(res.Runs, out); i >= 0 {
+			res.Runs = res.Runs[:i]
+		}
+	}
 	return res, nil
 }

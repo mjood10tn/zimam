@@ -16,6 +16,7 @@ import (
 	"os"
 	"path"
 	"slices"
+	"strings"
 
 	"github.com/mjood10tn/zimam/agent/contract"
 	"github.com/mjood10tn/zimam/agent/internal/helper"
@@ -82,7 +83,8 @@ func missing(err error) bool {
 
 // List answers backup.list: the plan's complete backups, oldest first, read
 // from their manifests in one rclone cat. A backup without a manifest is
-// incomplete and never listed (R05-D5).
+// incomplete and never listed (R05-D5). When there are more than fit in an
+// answer, the oldest are left out and logged.
 func List(ctx context.Context, d sysexec.Deps, plan contract.PlanID) (contract.BackupListResult, error) {
 	res := contract.BackupListResult{Backups: []contract.BackupInfo{}}
 	dest, err := planDestination(plan, d)
@@ -110,7 +112,12 @@ func List(ctx context.Context, d sysexec.Deps, plan contract.PlanID) (contract.B
 			res.Backups = append(res.Backups, m.BackupInfo)
 		}
 	}
-	slices.SortFunc(res.Backups, func(a, b contract.BackupInfo) int { return cmp.Compare(a.Backup, b.Backup) })
+	slices.SortFunc(res.Backups, func(a, b contract.BackupInfo) int { return cmp.Compare(b.Backup, a.Backup) })
+	if n := fits(res.Backups); n < len(res.Backups) {
+		d.Logf("The list of %s's backups leaves out the %d older backups: they don't fit in one answer", plan, len(res.Backups)-n)
+		res.Backups = res.Backups[:n]
+	}
+	slices.Reverse(res.Backups)
 	return res, nil
 }
 
@@ -468,8 +475,19 @@ func restoreFiles(ctx context.Context, d sysexec.Deps, h RestoreHelper, a helper
 	if len(skipped) > contract.MaxSkippedLinks {
 		skipped = skipped[:contract.MaxSkippedLinks]
 	}
+	for i, name := range skipped {
+		if len(name) > maxLinkName {
+			skipped[i] = strings.ToValidUTF8(name[:maxLinkName], "") + "…"
+		}
+	}
 	return skipped, nil
 }
+
+// maxLinkName is how much of a skipped link's name the result keeps, in
+// bytes. The panel refuses an answer over 1 MiB, and JSON can write one byte
+// as six, so this times contract.MaxSkippedLinks stays well below it. The
+// job log has the whole names.
+const maxLinkName = 1024
 
 // tarLinks are an archive's symlink members and their targets, by clean
 // name as extract-tar keys them.
