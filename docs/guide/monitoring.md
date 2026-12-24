@@ -4,7 +4,7 @@
 
 Zimam shows you how the server is doing and tells you when something needs attention.
 
-- The **Dashboard** lists the warnings now in force.
+- The **Dashboard** lists the warnings now in force, your sites, what ran and what runs next.
 - The **Monitoring** page shows live figures, the state of the services Zimam watches, and charts of the last hour, 24 hours or 7 days.
 - Notification channels can send each warning to you. See [Notifications](notifications.md).
 
@@ -14,15 +14,27 @@ The agent reads the figures from the server.
 
 ### Dashboard
 
-Open **Dashboard**. The headline counts warnings and critical problems. Each warning has a title, a short explanation and, for some, an action button:
+Open **Dashboard**. The headline counts warnings and critical problems. Beside it are meters for CPU, memory and the root disk, and any other disk that is too full. The mark on a meter is the point where its warning starts.
+
+Each warning has a title, what to do under **Details** and, for some, an action button:
 
 - **Reboot required**: **Schedule reboot**.
 - Security updates pending: **Install updates now**.
 - **Zimam <version> is available**: **Open Updates**.
-- A certificate that ends soon, or has ended.
-- Disk, memory, service and worker warnings (see [Warnings](#warnings)).
+- A certificate that ends soon, or has ended: **Open site**.
+- A site that failed to set up: **Open site**.
+- A disk that is too full: **Open Logs**.
+- A worker that keeps restarting: **Open site**.
+- Memory and service warnings (see [Warnings](#warnings)).
 
-Critical problems come first. The server summary on the **Dashboard** shows the agent's version, Nginx, PHP, MySQL and Valkey versions, the panel's domain, reboot state and pending updates.
+Critical problems come first, with their details open. Below the warnings:
+
+- **Sites** lists up to 20 sites with their domain, PHP version, certificate and last deploy.
+- **Time line** shows the last jobs that ended, the jobs running now, and what runs next: backups, the daily security checks and the next certificate to end.
+- **Services** is one line while every watched service runs. It opens by itself when one doesn't.
+- **Server** shows the agent's version, Nginx, PHP, MySQL and Valkey versions, the panel's domain, reboot state and pending updates.
+
+When the agent doesn't answer, the **Dashboard** keeps the last reading and says how old it is.
 
 ### Monitoring
 

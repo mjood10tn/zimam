@@ -11,7 +11,7 @@
     <span class="zimam-meter-label">{{ $label }}</span>
     <strong class="zimam-meter-value">
         @if ($percent === null)
-            {{ __('zimam.monitoring.live.measuring') }}
+            {{ $stale ? '—' : __('zimam.monitoring.live.measuring') }}
         @elseif ($stale)
             <s>{{ $percent }}%</s>
         @else

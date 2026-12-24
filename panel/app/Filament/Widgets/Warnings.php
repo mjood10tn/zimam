@@ -5,21 +5,27 @@ namespace App\Filament\Widgets;
 use App\Agent\AgentHealth;
 use App\Agent\MetricsReading;
 use App\Agent\ServerStatus;
+use App\Filament\Pages\Logs;
 use App\Filament\Pages\ServerSecurity;
 use App\Filament\Pages\Updates;
+use App\Filament\Resources\SiteResource;
 use App\Models\Certificate;
+use App\Models\Site;
 use App\Support\DisplayTime;
+use App\Support\LoadMeters;
 use App\Support\MetricWarnings;
 use Carbon\CarbonImmutable;
 use Filament\Widgets\Widget;
+use Illuminate\Support\Str;
 
 /**
  * The bulletin opening and the warnings in force (dashboard brief §3, §6):
  * a headline counting them, one sentence naming them, the issued time,
- * then one card per warning, critical first: agent unreachable (the
- * headline and the banner), reboot required and security updates pending
- * (§7.5), certificates near or past their end, and the disk, memory and
- * service warnings the Monitoring page shows (MetricWarnings).
+ * then one row per warning, critical first: agent unreachable (the
+ * headline and the banner), sites that failed to set up or to delete, reboot
+ * required and security updates pending (§7.5), certificates near or past
+ * their end, and the disk, memory and service warnings the Monitoring page
+ * shows (MetricWarnings). The server's load stands beside the headline.
  */
 class Warnings extends Widget
 {
@@ -35,22 +41,26 @@ class Warnings extends Widget
     {
         $reachable = app(AgentHealth::class)->isReachable();
         $status = ServerStatus::current();
-        $warnings = $status === null ? [] : $this->warnings($status);
+        $warnings = $status === null ? [] : self::inForce($status);
+        $reading = MetricsReading::current();
 
         return [
             'headline' => $this->headline($reachable, $warnings),
             'lede' => $this->lede($status, $warnings),
             'status' => $status,
             'warnings' => $warnings,
+            'reading' => $reading,
+            'meters' => $reading === null ? [] : LoadMeters::brief($reading),
         ];
     }
 
-    /** @return list<array{severity: 'critical'|'warning', title: string, detail: string, at: string, action?: array{label: string, url: string}}> */
-    protected function warnings(ServerStatus $status): array
+    /** @return list<array{key: string, severity: 'critical'|'warning', title: string, detail: string, at: string, action?: array{label: string, url: string}}> */
+    public static function inForce(ServerStatus $status): array
     {
-        $warnings = [];
+        $warnings = self::siteWarnings();
         if ($status->data['reboot_required'] ?? false) {
             $warnings[] = [
+                'key' => 'reboot',
                 'severity' => 'warning',
                 'title' => __('zimam.dashboard.warnings.reboot.title'),
                 'detail' => __('zimam.dashboard.warnings.reboot.detail'),
@@ -62,6 +72,7 @@ class Warnings extends Widget
         if (is_int($security) && $security > 0) {
             $checked = $status->data['updates']['checked_at'] ?? null;
             $warnings[] = [
+                'key' => 'security-updates',
                 'severity' => 'warning',
                 'title' => trans_choice('zimam.dashboard.warnings.security_updates.title', $security),
                 'detail' => __('zimam.dashboard.warnings.security_updates.detail'),
@@ -72,6 +83,7 @@ class Warnings extends Widget
         $zimam = $status->data['update_available']['newest'] ?? null;
         if (is_string($zimam)) {
             $warnings[] = [
+                'key' => 'zimam-update',
                 'severity' => 'warning',
                 'title' => __('zimam.dashboard.warnings.zimam_update.title', ['version' => $zimam]),
                 'detail' => __('zimam.dashboard.warnings.zimam_update.detail'),
@@ -79,10 +91,10 @@ class Warnings extends Widget
                 'at' => __('zimam.dashboard.checked', ['time' => self::time($status->issuedAt, 'H:i')]),
             ];
         }
-        array_push($warnings, ...$this->certificateWarnings());
+        array_push($warnings, ...self::certificateWarnings());
         $metrics = MetricsReading::current();
         if ($metrics !== null) {
-            array_push($warnings, ...MetricWarnings::from($metrics->data, $metrics->at));
+            array_push($warnings, ...self::withActions(MetricWarnings::from($metrics->data, $metrics->at)));
         }
         // Critical first; otherwise in the order above.
         usort($warnings, fn (array $a, array $b): int => ($a['severity'] === 'critical' ? 0 : 1) <=> ($b['severity'] === 'critical' ? 0 : 1));
@@ -91,33 +103,80 @@ class Warnings extends Widget
     }
 
     /**
+     * The warnings of system.metrics with the page that settles each: Logs
+     * for a full disk, the site for its worker. The notifications share the
+     * warnings, not the links.
+     *
+     * @param  list<array{key: string, severity: 'critical'|'warning', title: string, detail: string, at: string}>  $warnings
+     * @return list<array{key: string, severity: 'critical'|'warning', title: string, detail: string, at: string, action?: array{label: string, url: string}}>
+     */
+    public static function withActions(array $warnings): array
+    {
+        return array_map(function (array $warning): array {
+            [$kind, $name] = explode(':', $warning['key']) + [1 => ''];
+            $site = $kind === 'worker-crashloop' ? Site::query()->where('name', $name)->first() : null;
+
+            return $warning + match (true) {
+                $kind === 'disk' => ['action' => ['label' => __('zimam.dashboard.open_logs'), 'url' => Logs::getUrl()]],
+                $site !== null => ['action' => self::openSite($site)],
+                default => [],
+            };
+        }, $warnings);
+    }
+
+    /** @return array{label: string, url: string} */
+    private static function openSite(Site $site): array
+    {
+        return ['label' => __('zimam.dashboard.open_site'), 'url' => SiteResource::getUrl('view', ['record' => $site])];
+    }
+
+    /**
+     * Sites that failed to set up or to delete: critical, as nothing more
+     * happens to them until someone retries (dashboard brief §2).
+     *
+     * @return list<array{key: string, severity: 'critical', title: string, detail: string, at: string, action: array{label: string, url: string}}>
+     */
+    private static function siteWarnings(): array
+    {
+        return Site::query()->where('status', Site::FAILED)->orderBy('name')->get()->map(fn (Site $site): array => [
+            'key' => "site:{$site->name}",
+            'severity' => 'critical',
+            'title' => __('zimam.dashboard.warnings.site_failed.'.($site->deleteFailed() ? 'title_delete' : 'title'), ['site' => $site->name]),
+            'detail' => Str::before((string) $site->last_error, "\n"),
+            'at' => __('zimam.dashboard.failed', ['time' => self::time($site->updated_at->toImmutable(), 'j M H:i')]),
+            'action' => self::openSite($site),
+        ])->all();
+    }
+
+    /**
      * Issued certificates within Certificate::WARN_DAYS of their end are a
      * warning, expired ones critical (§9.7's certificate_valid), soonest
      * first. The expiry is the panel's copy; security.check refreshes it.
      *
-     * @return list<array{severity: 'critical'|'warning', title: string, detail: string, at: string}>
+     * @return list<array{key: string, severity: 'critical'|'warning', title: string, detail: string, at: string, action: array{label: string, url: string}}>
      */
-    private function certificateWarnings(): array
+    private static function certificateWarnings(): array
     {
-        $now = CarbonImmutable::now();
         $certificates = Certificate::query()
             ->with('site')
             ->where('status', Certificate::ISSUED)
-            ->where('expires_at', '<=', $now->addDays(Certificate::WARN_DAYS))
+            ->where('expires_at', '<=', now()->addDays(Certificate::WARN_DAYS))
             ->orderBy('expires_at')
             ->get();
 
-        return $certificates->map(function (Certificate $certificate) use ($now): array {
-            $expired = $certificate->expires_at->lte($now);
-            $days = (int) max(1, ceil($now->diffInHours($certificate->expires_at) / 24));
+        return $certificates->map(function (Certificate $certificate): array {
+            $days = $certificate->daysLeft();
+            $expired = $days === 0;
 
             return [
+                'key' => "certificate:{$certificate->site->name}",
                 'severity' => $expired ? 'critical' : 'warning',
                 'title' => $expired
                     ? __('zimam.dashboard.warnings.certificate_expired.title', ['site' => $certificate->site->name])
                     : trans_choice('zimam.dashboard.warnings.certificate_expiring.title', $days, ['site' => $certificate->site->name, 'days' => $days]),
                 'detail' => __($expired ? 'zimam.dashboard.warnings.certificate_expired.detail' : 'zimam.dashboard.warnings.certificate_expiring.detail'),
                 'at' => __('zimam.dashboard.expires', ['time' => self::time($certificate->expires_at, 'j M H:i')]),
+                'action' => self::openSite($certificate->site),
             ];
         })->values()->all();
     }

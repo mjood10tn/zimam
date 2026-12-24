@@ -1,9 +1,14 @@
 @props(['headline', 'lede' => null, 'title' => null])
 
+@php
+    use App\Agent\AgentHealth;
+@endphp
+
 {{--
     The navy panel an overview page opens with: the headline, one sentence and
     the issued line, with the page's readings beside them in the slot. The
     headline is the page's h1, unless the page passes its own name as title.
+    While the agent doesn't answer, its banner stands right below.
 --}}
 <header {{ $attributes->class(['zimam-opening']) }}>
     <div class="zimam-opening-words">
@@ -29,3 +34,6 @@
         <div class="zimam-opening-side">{{ $slot }}</div>
     @endif
 </header>
+@unless (app(AgentHealth::class)->isReachable())
+    @include('filament.agent-banner', ['since' => app(AgentHealth::class)->lastAnswer()])
+@endunless

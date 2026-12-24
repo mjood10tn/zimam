@@ -1,34 +1,54 @@
+@props(['stale' => false])
+
 @php
     use Filament\Support\Icons\Heroicon;
 @endphp
 
-{{-- One card per warning in force, critical first (dashboard brief §6); the dashboard and the Monitoring page share it. --}}
+{{--
+    One row per warning in force, critical first (dashboard brief §6); the
+    dashboard and the Monitoring page share it. The first action is the
+    screen's one primary button (DESIGN.md, R06-D15). What to do sits behind
+    Details, open for a critical warning, and in view on a very wide screen.
+    A page's own note has no key, and is open too.
+--}}
 @if ($warnings !== [])
+    @php
+        $first = array_key_first(array_filter($warnings, fn (array $warning): bool => isset($warning['action'])));
+    @endphp
+
     <ul class="zimam-warnings" aria-label="{{ __('zimam.dashboard.warnings_label') }}">
-        @foreach ($warnings as $warning)
+        @foreach ($warnings as $i => $warning)
             @php
                 $critical = $warning['severity'] === 'critical';
             @endphp
 
-            <li wire:key="warning-{{ $loop->index }}" @class(['zimam-warning', 'zimam-critical' => $critical])>
-                <div class="zimam-warning-head">
-                    <x-filament::icon
-                        :icon="$critical ? Heroicon::OutlinedExclamationCircle : Heroicon::OutlinedExclamationTriangle"
-                        class="zimam-icon"
-                    />
-                    <h2>{{ $warning['title'] }}</h2>
+            <li wire:key="warning-{{ $warning['key'] ?? $i }}" @class(['zimam-warning', 'zimam-critical' => $critical])>
+                <span class="zimam-mark">
+                    <x-filament::icon :icon="$critical ? Heroicon::OutlinedExclamationCircle : Heroicon::OutlinedExclamationTriangle" class="zimam-icon" />
+                </span>
+                <div class="zimam-warning-words">
+                    <h3>{{ $warning['title'] }}</h3>
+                    <p class="zimam-warning-meta">
+                        <span class="zimam-severity">{{ __('zimam.dashboard.severity.'.$warning['severity']) }}</span>
+                        <span class="zimam-age">@if ($stale)<s>{{ $warning['at'] }}</s>@else{{ $warning['at'] }}@endif</span>
+                    </p>
                 </div>
-                <p class="zimam-warning-meta">
-                    <span class="zimam-severity">{{ __('zimam.dashboard.severity.'.$warning['severity']) }}</span>
-                    <span class="zimam-age">{{ $warning['at'] }}</span>
-                </p>
-                <p class="zimam-detail">{{ $warning['detail'] }}</p>
                 @isset($warning['action'])
-                    {{-- A warning card's one primary action (DESIGN.md, R06-D15). --}}
-                    <div class="zimam-warning-actions">
-                        <x-filament::button tag="a" :href="$warning['action']['url']">{{ $warning['action']['label'] }}</x-filament::button>
+                    <div class="zimam-warning-action">
+                        <x-filament::button tag="a" :href="$warning['action']['url']" :color="$i === $first ? 'primary' : 'gray'">{{ $warning['action']['label'] }}</x-filament::button>
                     </div>
                 @endisset
+                @if (filled($warning['detail']))
+                    <p class="zimam-detail">{{ $warning['detail'] }}</p>
+                    {{-- The refresh leaves alone what the reader opened or closed. --}}
+                    <details class="zimam-details" wire:ignore.self @if ($critical || ! isset($warning['key'])) open @endif>
+                        <summary>
+                            {{ __('zimam.dashboard.details') }}<span class="sr-only">: {{ $warning['title'] }}</span>
+                            <x-filament::icon :icon="Heroicon::ChevronDown" class="zimam-chevron" />
+                        </summary>
+                        <p>{{ $warning['detail'] }}</p>
+                    </details>
+                @endif
             </li>
         @endforeach
     </ul>

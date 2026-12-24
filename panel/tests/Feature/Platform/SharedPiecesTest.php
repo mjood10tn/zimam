@@ -45,6 +45,9 @@ final class SharedPiecesTest extends TestCase
             ->assertSee('Measuring…')
             ->assertDontSee('width:', false);
 
+        // Nothing is being measured while the agent is down.
+        $this->blade('<x-meter label="CPU" :value="null" stale />')->assertSee('—')->assertDontSee('Measuring…');
+
         $this->blade('<x-meter label="Memory" :value="41" stale />')
             ->assertSee('zimam-stale', false)
             ->assertSee('<s>41%</s>', false);
@@ -83,5 +86,17 @@ final class SharedPiecesTest extends TestCase
             ->assertSee('<span class="zimam-age"><s>03:41</s></span>', false);
 
         $this->blade('<x-status-row name="blog" state="Setting up" pending />')->assertSee('zimam-pending', false);
+    }
+
+    /** A page's own note (the SSH settings, a site's workers) has no key; its detail is in view from the start. */
+    public function testNoteWithoutAKeyShowsItsDetail(): void
+    {
+        $note = ['severity' => 'warning', 'title' => 'Settings not read', 'detail' => 'Saving may change them.', 'at' => ''];
+
+        $html = view('filament.widgets.warning-list', ['warnings' => [$note]])->render();
+
+        $this->assertMatchesRegularExpression('/<details class="zimam-details"[^>]* open/', $html);
+        $html = view('filament.widgets.warning-list', ['warnings' => [['key' => 'memory'] + $note]])->render();
+        $this->assertDoesNotMatchRegularExpression('/<details class="zimam-details"[^>]* open/', $html);
     }
 }

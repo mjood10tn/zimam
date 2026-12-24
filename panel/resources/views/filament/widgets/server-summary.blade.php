@@ -1,32 +1,28 @@
 @php
+    use App\Filament\Pages\PhpVersions;
     use App\Filament\Widgets\Warnings;
 
     $stale = $status && ! $status->fresh;
 @endphp
 
-<x-filament-widgets::widget class="zimam-state">
-    <section wire:poll.10s @class(['zimam-server', 'zimam-stale' => $stale]) aria-labelledby="zimam-server-heading">
-        <div class="zimam-section-head">
-            <h2 id="zimam-server-heading">{{ __('zimam.server.heading') }}</h2>
+<x-filament-widgets::widget class="zimam-area-server" wire:poll.10s>
+    <x-filament::section :heading="__('zimam.server.heading')">
+        <x-slot:after-header>
             @if ($stale)
                 {{-- A stale value keeps its time, struck through, in the age column (DESIGN.md). --}}
                 <span class="zimam-age"><s>{{ Warnings::time($status->issuedAt) }}</s></span>
             @endif
-        </div>
+            <a href="{{ PhpVersions::getUrl() }}" class="zimam-link">{{ __('zimam.server.install_php') }}</a>
+        </x-slot:after-header>
 
         @if ($stale)
-            <p class="zimam-note">{{ __('zimam.server.as_of', ['time' => Warnings::time($status->issuedAt)]) }}</p>
+            <p class="zimam-quiet">{{ __('zimam.server.as_of', ['time' => Warnings::time($status->issuedAt)]) }}</p>
         @endif
 
         @if ($rows === [])
-            <p class="zimam-note">{{ __('zimam.dashboard.lede.no_report') }}</p>
+            <p class="zimam-quiet">{{ __('zimam.dashboard.lede.no_report') }}</p>
         @else
-            <dl class="zimam-facts">
-                @foreach ($rows as [$label, $value])
-                    <dt>{{ $label }}</dt>
-                    <dd>{{ $value }}</dd>
-                @endforeach
-            </dl>
+            <x-fact-grid :rows="$rows" :stale="$stale" />
         @endif
-    </section>
+    </x-filament::section>
 </x-filament-widgets::widget>

@@ -3,10 +3,17 @@
 namespace App\Filament\Pages;
 
 use App\Filament\Widgets\ServerSummary;
+use App\Filament\Widgets\ServiceStates;
+use App\Filament\Widgets\SitesTable;
+use App\Filament\Widgets\TimeLine;
 use App\Filament\Widgets\Warnings;
 use Filament\Pages\Dashboard as BaseDashboard;
 
-/** The bulletin first, then the server; side by side from the lg breakpoint (dashboard brief §6). */
+/**
+ * The bulletin across the top, then the warnings, the sites, the time line,
+ * the services and the server's facts. The theme places them: one column on a
+ * phone, the time line at the right from 1280px.
+ */
 class Dashboard extends BaseDashboard
 {
     /** The bulletin's headline is the page's heading, so Filament's "Dashboard" heading goes. */
@@ -23,11 +30,12 @@ class Dashboard extends BaseDashboard
 
     public function getWidgets(): array
     {
-        return [Warnings::class, ServerSummary::class];
-    }
-
-    public function getColumns(): int|array
-    {
-        return ['default' => 1, 'lg' => 2];
+        return [
+            Warnings::class,
+            SitesTable::class,
+            TimeLine::class,
+            ServiceStates::make(['folded' => true]),
+            ServerSummary::class,
+        ];
     }
 }

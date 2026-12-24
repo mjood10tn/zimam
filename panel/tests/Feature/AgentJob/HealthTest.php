@@ -39,10 +39,14 @@ final class HealthTest extends TestCase
 
         $this->get('/admin')
             ->assertOk()
-            // Above the page's own content.
-            ->assertSeeInOrder([__('zimam.agent.banner.heading'), 'Agent unreachable.'])
+            // Right below the headline that says so, above everything else.
+            ->assertSeeInOrder(['Agent unreachable.', __('zimam.agent.banner.heading'), __('zimam.dashboard.sites.heading')])
             ->assertSee('Its last answer came at 03:41:20.')
             ->assertSee('sudo systemctl status zimam-agent.socket');
+        // On a page without a headline, above the page's own content.
+        $this->get('/admin/sites')
+            ->assertOk()
+            ->assertSeeInOrder([__('zimam.agent.banner.heading'), __('zimam.sites.empty')]);
     }
 
     public function testActionsDisabledWhenUnreachable(): void

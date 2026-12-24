@@ -82,15 +82,18 @@
     --z-navy-stale: #7e93af;
     --z-navy-track: rgb(248 250 252 / 0.16);
 
-    /* The space at both sides of every page. */
+    /* The space at both sides of every page, and the space between its sheets. */
     --z-gutter: 12px;
+    --z-gap: 12px;
 
     @media (min-width: 640px) {
         --z-gutter: 20px;
+        --z-gap: 16px;
     }
 
     @media (min-width: 1024px) {
         --z-gutter: 32px;
+        --z-gap: 20px;
     }
 }
 
@@ -254,6 +257,10 @@
         align-items: center;
         min-height: 52px;
         padding: 10px 16px 0;
+
+        & > .fi-section-header-content {
+            align-items: center;
+        }
     }
 
     &.fi-section-has-header:not(.fi-collapsed) > .fi-section-content-ctn {
@@ -699,47 +706,102 @@
     --tw-ring-color: var(--z-rule);
 }
 
+/* A page that begins with an opening has it right under the top bar. */
+.fi-page:has(.zimam-opening) .fi-page-header-main-ctn {
+    padding-top: 0;
+}
+
+.fi-main:has(.zimam-opening) .zimam-banner {
+    margin-top: var(--z-gap);
+}
+
 /*
- * The dashboard (prototypes/dashboard): one column of 640px at most on a
- * phone; from 1024px the triage column sits beside the state column, 5:6.
+ * The Dashboard: the opening, then one column of sheets. The services and the
+ * server's facts stand side by side from 768px, and from 1280px the time line
+ * takes a column of its own at the right. The spaces are margins, so a banner
+ * or a warning that isn't there leaves none.
  */
-.fi-main:has(> .zimam-dashboard) {
-    max-width: 640px;
-    padding: 20px 16px 48px;
-
-    & > .zimam-banner {
-        margin: 0 0 24px;
-    }
-}
-
 .zimam-dashboard {
-    & .fi-page-header-main-ctn {
-        padding-block: 0;
+    & .fi-grid:has(> .fi-sc-liberated) {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0;
+        align-items: start;
     }
 
-    & .fi-sc-has-gap {
-        gap: 24px;
-    }
-}
-
-@media (min-width: 1024px) {
-    .fi-main:has(> .zimam-dashboard) {
-        max-width: 1180px;
-        margin-inline: 0;
-        padding: 32px 40px 64px;
+    & .zimam-bulletin {
+        display: contents;
     }
 
-    .zimam-dashboard {
-        & .fi-grid:has(> .fi-sc-liberated > .zimam-triage) {
-            grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
-            column-gap: 40px;
+    /* A sheet's rows begin right under its heading, on a hairline. */
+    & .fi-section-header {
+        min-height: 62px;
+    }
+
+    & .fi-section-header-after-ctn {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-block: 0;
+    }
+
+    & .fi-section .fi-section-content {
+        padding-top: 0;
+
+        & > :is(ul, .zimam-fold):first-child {
+            border-top: 1px solid var(--z-rule);
+        }
+    }
+
+    & :is(.zimam-opening, .zimam-banner, .fi-wi-widget, .zimam-area-warnings) {
+        grid-column: 1 / -1;
+        min-width: 0;
+    }
+
+    & :is(.fi-wi-widget:not(.zimam-bulletin), .zimam-area-warnings) {
+        margin-top: var(--z-gap);
+    }
+
+    @media (min-width: 768px) {
+        & .fi-grid:has(> .fi-sc-liberated) {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            column-gap: var(--z-gap);
         }
 
-        /* The triage column stays in view beneath the top bar. */
-        & .fi-sc-liberated:has(> .zimam-triage) {
-            position: sticky;
-            top: calc(var(--topbar-height) + 32px);
-            align-self: start;
+        & .zimam-area-services,
+        & .zimam-area-server {
+            grid-column: auto;
+        }
+    }
+
+    @media (min-width: 1280px) {
+        /* The same columns as the opening, so the load stands over the time line. */
+        & .fi-grid:has(> .fi-sc-liberated) {
+            grid-template-columns: repeat(2, minmax(0, 1fr)) clamp(300px, 24vw, 520px);
+            grid-template-rows: repeat(4, auto) 1fr;
+        }
+
+        & .zimam-banner {
+            grid-row: 2;
+        }
+
+        & .zimam-area-warnings {
+            grid-area: 3 / 1 / auto / 3;
+        }
+
+        & .zimam-area-sites {
+            grid-area: 4 / 1 / auto / 3;
+        }
+
+        & .zimam-area-services {
+            grid-area: 5 / 1;
+        }
+
+        & .zimam-area-server {
+            grid-area: 5 / 2;
+        }
+
+        & .zimam-area-log {
+            grid-area: 3 / 3 / 6 / 4;
         }
     }
 }
@@ -769,8 +831,7 @@
     white-space: nowrap;
 }
 
-.zimam-dashboard s,
-.zimam-banner s {
+.fi-main s {
     text-decoration-thickness: 1px;
 }
 
@@ -976,6 +1037,41 @@
     font-weight: 700;
 }
 
+/* Under the meters: the page with more of them, and the scale they share. */
+.zimam-meter-foot {
+    display: grid;
+    grid-template-columns: 5.25rem minmax(0, 1fr) 2.75rem;
+    column-gap: 10px;
+    align-items: center;
+
+    & > a {
+        justify-self: start;
+    }
+}
+
+.zimam-meter-scale {
+    display: flex;
+    justify-content: space-between;
+    color: var(--z-on-navy-2);
+    font-size: 0.75rem;
+}
+
+/* A link in ink, underlined, with room for a finger. */
+.zimam-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    color: var(--z-ink);
+    font-size: 0.9375rem;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+
+    .zimam-opening & {
+        color: inherit;
+    }
+}
+
 /* Facts: a label column and a value column, a hairline between the pairs. */
 .zimam-fact-grid {
     font-size: 0.9375rem;
@@ -1038,7 +1134,9 @@
     display: flex;
     align-items: center;
     min-height: 44px;
+    padding-block: 10px;
     color: var(--z-ink);
+    line-height: 1.4;
     overflow-wrap: anywhere;
 
     .zimam-stale > & {
@@ -1054,7 +1152,7 @@ a.zimam-row-name:hover {
 
 .zimam-row-sub {
     grid-column: 1 / -1;
-    margin-top: -6px;
+    margin-top: -8px;
     padding-bottom: 10px;
     font-size: 0.875rem;
 }
@@ -1069,53 +1167,80 @@ a.zimam-row-name:hover {
     font-weight: 700;
 }
 
-/* Warning cards: a white sheet with an amber or red hairline, and the severity word beside its age. */
-.zimam-warnings {
-    display: grid;
-    gap: 10px;
-}
-
+/*
+ * Warnings: rows on one sheet, each with its mark, its words and its one
+ * action. A phone puts the action and Details under the words; a very wide
+ * screen has room to show the explanation between them.
+ */
 .zimam-warning {
-    padding: 14px 16px;
-    border: 1px solid var(--z-warn-line);
-    border-radius: 10px;
-    background-color: var(--z-surface);
+    display: grid;
+    grid-template-areas: 'mark words words' '. action details';
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: 12px;
+    align-items: start;
+    padding: 12px 14px;
+    border-top: 1px solid var(--z-rule);
 
-    &.zimam-critical {
-        border-color: var(--z-crit-line);
+    &:first-child {
+        border-top: 0;
     }
 
-    & h2 {
+    & h3 {
         color: var(--z-ink);
         font-size: 1.0625rem;
         font-weight: 700;
         line-height: 1.3;
+        overflow-wrap: anywhere;
         text-wrap: balance;
+    }
+
+    @media (min-width: 768px) {
+        grid-template-areas: 'mark words details action';
+        grid-template-columns: auto minmax(0, 1fr) auto auto;
+        padding-inline: 20px;
+    }
+
+    @media (min-width: 1800px) {
+        grid-template-columns: auto minmax(0, 420px) minmax(0, 1fr) auto;
+        column-gap: 24px;
     }
 }
 
-.zimam-warning-head {
+.zimam-mark {
+    grid-area: mark;
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 8px;
-    align-items: start;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background-color: var(--z-warn-bg);
+    color: var(--z-warn);
 
     & .zimam-icon {
-        color: var(--z-warn);
+        margin: 0;
     }
 
-    .zimam-critical & .zimam-icon {
+    .zimam-critical & {
+        background-color: var(--z-crit-bg);
         color: var(--z-crit);
     }
 }
 
+.zimam-warning-words {
+    grid-area: words;
+}
+
 .zimam-warning-meta {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: baseline;
-    gap: 12px;
-    margin-top: 4px;
-    font-size: 0.9375rem;
+    column-gap: 12px;
+    font-size: 0.875rem;
+
+    @media (min-width: 768px) {
+        justify-content: flex-start;
+    }
 }
 
 .zimam-severity {
@@ -1127,18 +1252,388 @@ a.zimam-row-name:hover {
     }
 }
 
+.zimam-warning-action {
+    grid-area: action;
+    margin-top: 8px;
+
+    @media (min-width: 768px) {
+        align-self: center;
+        margin-top: 0;
+
+        & .fi-btn {
+            min-width: 176px;
+        }
+    }
+}
+
 .zimam-detail {
-    margin-top: 4px;
+    grid-area: details;
+    align-self: center;
+    max-width: 75ch;
+    color: var(--z-ink-2);
+    font-size: 0.9375rem;
+    text-wrap: pretty;
+
+    @media (max-width: 1799.98px) {
+        display: none;
+    }
+}
+
+/* What a line folds away: the summary with its chevron, 44px tall. */
+.zimam-details,
+.zimam-fold {
+    color: var(--z-ink-2);
+    font-size: 0.9375rem;
+
+    & > summary {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        min-height: 44px;
+        cursor: pointer;
+        list-style: none;
+
+        &::-webkit-details-marker {
+            display: none;
+        }
+    }
+
+    &[open] > summary .zimam-chevron {
+        rotate: 180deg;
+    }
+}
+
+.zimam-chevron {
+    width: 16px;
+    height: 16px;
+    color: var(--z-ink-3);
+}
+
+.zimam-details {
+    grid-area: details;
+    margin-top: 8px;
+
+    &[open] {
+        grid-area: auto / 2 / auto / -1;
+        margin-top: 4px;
+    }
+
+    & > p {
+        max-width: 75ch;
+        overflow-wrap: anywhere;
+        text-wrap: pretty;
+    }
+
+    @media (min-width: 768px) {
+        align-self: center;
+        margin-top: 0;
+
+        &[open] {
+            grid-row: 2;
+        }
+    }
+
+    @media (min-width: 1800px) {
+        display: none;
+    }
+}
+
+/* A sheet's small text: how many, why something waits, that nothing is there. */
+.zimam-count {
+    color: var(--z-ink-3);
+    font-size: 0.875rem;
+    white-space: nowrap;
+}
+
+.zimam-paused {
+    margin-bottom: 8px;
+    color: var(--z-ink-3);
+    font-size: 0.875rem;
+    text-align: end;
+}
+
+.zimam-quiet {
+    padding-block: 8px;
     color: var(--z-ink-2);
     font-size: 0.9375rem;
 }
 
-/* The action row under a warning's detail: its one primary button (DESIGN.md). */
-.zimam-warning-actions {
+.zimam-empty {
+    max-width: 52ch;
+
+    & h3 {
+        color: var(--z-ink);
+        font-size: 1.0625rem;
+        font-weight: 700;
+    }
+
+    & p {
+        margin-block: 4px 14px;
+        color: var(--z-ink-2);
+        font-size: 0.9375rem;
+        text-wrap: pretty;
+    }
+}
+
+/* The sites: two lines each on a narrow sheet, and a table from 600px of the sheet's own width. */
+.zimam-area-sites .fi-section-content {
+    container-type: inline-size;
+}
+
+.zimam-sites {
+    &,
+    & tbody {
+        display: block;
+        width: 100%;
+    }
+
+    & thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
+    & tr {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        column-gap: 8px;
+        padding: 2px 0 10px;
+        border-top: 1px solid var(--z-rule);
+        color: var(--z-ink-2);
+        font-size: 0.8125rem;
+
+        /* Ends the first line after the age. */
+        &::after {
+            content: '';
+            order: 4;
+            flex-basis: 100%;
+        }
+    }
+
+    & tr > * {
+        order: 5;
+        font-weight: 400;
+        text-align: start;
+    }
+
+    & .zimam-c-site {
+        order: 1;
+        display: flex;
+        flex: 1 1 0;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+
+        & a {
+            display: flex;
+            flex: none;
+            align-items: center;
+            min-width: 44px;
+            max-width: 60%;
+            min-height: 44px;
+            color: var(--z-ink);
+            font-size: 1rem;
+            font-weight: 700;
+            overflow-wrap: anywhere;
+
+            &:hover {
+                text-decoration: underline;
+                text-decoration-thickness: 1px;
+                text-underline-offset: 3px;
+            }
+        }
+    }
+
+    & .zimam-domain {
+        min-width: 0;
+        overflow: hidden;
+        color: var(--z-ink-3);
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    & .zimam-c-age {
+        order: 3;
+        text-align: end;
+    }
+
+    & .zimam-c-span {
+        flex-basis: 100%;
+        overflow-wrap: anywhere;
+    }
+
+    & :is(.zimam-c-domain, .zimam-c-https, .zimam-c-ends, .zimam-out) {
+        display: none;
+    }
+
+    & [class^='zimam-word-'] {
+        white-space: nowrap;
+    }
+
+    & .zimam-stale,
+    & .zimam-stale .zimam-c-site a {
+        color: var(--z-ink-3);
+    }
+
+    & .zimam-pending {
+        margin-block: 8px;
+        padding-inline: 10px;
+        border: 1px dashed var(--z-rule-2);
+        border-radius: 8px;
+    }
+
+    @container (min-width: 600px) {
+        display: table;
+        border-collapse: collapse;
+
+        & thead {
+            position: static;
+            display: table-header-group;
+            width: auto;
+            height: auto;
+            overflow: visible;
+            clip-path: none;
+        }
+
+        & tbody {
+            display: table-row-group;
+        }
+
+        & tr {
+            display: table-row;
+            font-size: 0.9375rem;
+
+            &::after {
+                content: none;
+            }
+        }
+
+        & tr > * {
+            height: 56px;
+            padding: 4px 12px 4px 0;
+            border-bottom: 1px solid var(--z-rule);
+            vertical-align: middle;
+            white-space: nowrap;
+        }
+
+        & thead th {
+            height: 36px;
+            color: var(--z-ink-3);
+            font-size: 0.8125rem;
+        }
+
+        & tbody tr:last-child > * {
+            border-bottom: 0;
+        }
+
+        & tr > .zimam-c-site {
+            display: table-cell;
+        }
+
+        & tbody .zimam-c-site a {
+            width: fit-content;
+            max-width: none;
+            margin-block: -6px -12px;
+        }
+
+        & .zimam-domain {
+            display: block;
+            font-size: 0.8125rem;
+        }
+
+        /* These wrap before the table outgrows its sheet. */
+        & tr > :is(.zimam-c-span, .zimam-c-cert) {
+            white-space: normal;
+        }
+
+        & tr > .zimam-c-age {
+            width: 1%;
+            padding-inline-end: 0;
+            text-align: end;
+        }
+
+        & .zimam-in-row {
+            display: none;
+        }
+
+        & .zimam-pending {
+            outline: 1px dashed var(--z-rule-2);
+            outline-offset: -3px;
+
+            & > :first-child {
+                padding-inline-start: 10px;
+            }
+
+            & > :last-child {
+                padding-inline-end: 10px;
+            }
+        }
+    }
+
+    /* The facts get columns of their own instead of drifting apart. */
+    @media (min-width: 1800px) {
+        & tr > :is(.zimam-c-domain, .zimam-c-https, .zimam-c-ends) {
+            display: table-cell;
+        }
+
+        & :is(.zimam-domain, .zimam-in) {
+            display: none;
+        }
+
+        & .zimam-out {
+            display: inline;
+        }
+
+        & tbody .zimam-c-site a {
+            margin-block: 0;
+        }
+    }
+}
+
+/* The time line's mark between what ended and what comes. */
+.zimam-now {
     display: flex;
-    flex-wrap: wrap;
-    gap: 8px 16px;
-    margin-top: 10px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 2px -12px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background-color: var(--z-navy);
+    color: var(--z-on-navy);
+
+    & .zimam-age {
+        color: inherit;
+    }
+}
+
+/* A job's time against its limit; dashed while it waits. */
+.zimam-bar {
+    height: 8px;
+    margin-block: 6px 2px;
+    border-radius: 4px;
+    background-color: var(--z-track);
+    overflow: hidden;
+
+    & > b {
+        display: block;
+        height: 100%;
+        border-radius: 4px;
+        background-color: var(--z-ink-2);
+    }
+
+    .zimam-stale & > b {
+        background-color: var(--z-ink-3);
+    }
+}
+
+.zimam-bar-waiting {
+    border: 1px dashed var(--z-rule-2);
+    background-color: transparent;
 }
 
 /* The agent banner: a red wash, a red hairline and a bold ink statement. */

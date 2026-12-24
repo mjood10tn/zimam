@@ -2,35 +2,22 @@
 
 namespace Tests\Feature\Dashboard;
 
-use App\Agent\AgentClient;
-use App\Agent\Commands\SystemStatus;
-use App\Agent\Exceptions\AgentUnavailable;
 use App\Agent\FakeAgentClient;
-use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Carbon;
-use Tests\TestCase;
+use App\Filament\Pages\Logs;
+use App\Filament\Pages\Monitoring;
+use App\Filament\Pages\PhpVersions;
+use App\Filament\Resources\SiteResource;
+use App\Models\Site;
+use Tests\Support\MetricSamples;
 
 /**
  * The dashboard reads like a bulletin (docs/design/dashboard-brief.md):
  * a headline counting the warnings in force, one sentence naming them,
  * the issued time, then the warnings and the server summary (§7.3, §7.5).
  */
-final class DashboardTest extends TestCase
+final class DashboardTest extends DashboardTestCase
 {
-    use RefreshDatabase;
-
-    private FakeAgentClient $agent;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-        $this->travelTo(Carbon::parse('2026-11-01 03:41:20', 'UTC'));
-        $this->useAgent(new FakeAgentClient);
-        $user = User::factory()->create();
-        $user->forceFill(['app_authentication_secret' => 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP'])->save();
-        $this->actingAs($user);
-    }
+    use MetricSamples;
 
     public function testShowsStatus(): void
     {
@@ -142,30 +129,114 @@ final class DashboardTest extends TestCase
             ->assertSee('<span class="zimam-age"><s>03:41:20</s></span>', false);
     }
 
-    /** A page left open refreshes both widgets, so the server facts never look fresher than the bulletin. */
-    public function testBothWidgetsRefreshEvery10Seconds(): void
+    /** A page left open refreshes every widget, so none looks fresher than the bulletin. */
+    public function testEveryWidgetRefreshesEvery10Seconds(): void
     {
-        $this->assertSame(2, substr_count($this->get('/admin')->assertOk()->getContent(), 'wire:poll.10s'));
+        $this->assertSame(5, substr_count($this->get('/admin')->assertOk()->getContent(), 'wire:poll.10s'));
     }
 
-    private function useAgent(FakeAgentClient $agent): void
+    /** The load stands beside the headline; CPU is measured from the scheduler's last sample. */
+    public function testMeters(): void
     {
-        $this->agent = $agent;
-        $this->app->instance(AgentClient::class, $agent);
+        $this->sample(now()->subSeconds(40), ['user' => 0, 'nice' => 0, 'system' => 0, 'idle' => 0, 'iowait' => 0]);
+        $this->agent->changeMetrics(function (array $m): array {
+            $disk = fn (string $mount, int $used): array => ['mount' => $mount, 'fs_type' => 'ext4', 'total_bytes' => 100 * 1024 ** 3, 'used_bytes' => $used * 1024 ** 3, 'available_bytes' => (100 - $used) * 1024 ** 3, 'inodes_total' => 0, 'inodes_free' => 0];
+
+            return array_replace($m, [
+                'cpu' => ['user' => 100, 'nice' => 0, 'system' => 25, 'idle' => 875, 'iowait' => 0, 'irq' => 0, 'softirq' => 0, 'steal' => 0],
+                'disks' => [$disk('/', 42), $disk('/boot', 30), $disk('/srv', 91)],
+            ]);
+        });
+
+        $this->get('/admin')->assertOk()
+            ->assertSeeInOrder([
+                'One warning in force.',
+                'CPU', '12%', 'Load 0.42, 0.31, 0.27',
+                'Memory', '31%', '2.8 of 4 GiB available', 'Limit 90%',
+                'Disk /', '42%', '42 of 100 GiB used', 'Limit 85%',
+                'Disk /srv', '91%', 'Over the limit of 85%',
+            ])
+            ->assertDontSee('Disk /boot')
+            ->assertSee('href="'.Monitoring::getUrl().'"', false);
     }
 
-    /** @param array<string, mixed> $changes */
-    private function statusWith(array $changes): array
+    /** Without a sample to measure from, and before the first reading. */
+    public function testMetersWithoutAReading(): void
     {
-        return array_replace((new FakeAgentClient)->call(new SystemStatus)->data, $changes);
+        $this->get('/admin')->assertOk()->assertSeeInOrder(['CPU', 'Measuring…', 'Memory']);
+
+        $this->agentDown();
+        $this->flushCache();
+        $this->get('/admin')->assertOk()->assertDontSee('zimam-meter', false);
     }
 
-    private function agentDown(): void
+    /** One line while every service runs; the list opens itself with the problem first. */
+    public function testServicesFold(): void
     {
-        $this->agent->respond('agent.version', new AgentUnavailable('connect: no such file'));
-        $this->agent->respond('system.status', new AgentUnavailable('connect: no such file'));
+        $open = '/<details class="zimam-fold"\s+open/';
+        $html = $this->get('/admin')->assertOk()->assertSee('services running')->getContent();
+        $this->assertDoesNotMatchRegularExpression($open, $html);
+
+        $this->agent->changeMetrics(function (array $m): array {
+            $m['services'][1]['active_state'] = 'failed';
+
+            return $m;
+        });
         $this->travel(11)->seconds();
-        $this->app->forgetScopedInstances();
+        $html = $this->get('/admin')->assertOk()->getContent();
+        $this->assertMatchesRegularExpression($open, $html);
+        $fold = substr($html, (int) strpos($html, '<details class="zimam-fold"'));
+        $this->assertLessThan(strpos($fold, 'zimam-agent.socket'), strpos($fold, 'Failed'));
+    }
+
+    public function testShortcuts(): void
+    {
+        $this->site('shop');
+
+        $this->get('/admin')->assertOk()
+            ->assertSee('href="'.SiteResource::getUrl('create').'"', false)
+            ->assertSee('href="'.PhpVersions::getUrl().'"', false);
+    }
+
+    /** Each warning leads to the page that settles it, and only the first one's button is the primary one. */
+    public function testWarningActions(): void
+    {
+        $shop = $this->site('shop', 6);
+        $this->agent->changeMetrics(function (array $m): array {
+            $m['disks'][0] = ['mount' => '/', 'fs_type' => 'ext4', 'total_bytes' => 1000, 'used_bytes' => 900, 'available_bytes' => 100, 'inodes_total' => 0, 'inodes_free' => 0];
+
+            return $m;
+        });
+
+        $html = $this->get('/admin')->assertOk()->assertSeeInOrder(['The certificate for shop expires in 6 days', 'Open site', 'Disk / is 90% full', 'Open Logs'])->getContent();
+        $list = substr($html, (int) strpos($html, 'class="zimam-warnings"'));
+        $list = substr($list, 0, (int) strpos($list, '</ul>'));
+        $this->assertStringContainsString('href="'.SiteResource::getUrl('view', ['record' => $shop]).'"', $list);
+        $this->assertStringContainsString('href="'.Logs::getUrl().'"', $list);
+        $this->assertSame(1, substr_count($list, 'fi-color-primary'));
+        $this->assertLessThan(strpos($list, 'Open site'), strpos($list, 'fi-color-primary'));
+    }
+
+    /** A site that failed to set up or to delete is critical (dashboard brief §2). */
+    public function testFailedSiteIsCritical(): void
+    {
+        $this->site('old', null, ['status' => Site::FAILED, 'last_error' => "nginx -t failed\nline 2"]);
+
+        $this->get('/admin')->assertOk()
+            ->assertSee('One critical problem.')
+            ->assertSeeInOrder(['Site old failed to set up', 'Critical', 'Open site', 'nginx -t failed'])
+            ->assertDontSee('line 2');
+    }
+
+    /** The headline stays first: the agent's banner stands under the opening here, and above every other page. */
+    public function testBannerStandsUnderTheHeadline(): void
+    {
+        $this->get('/admin')->assertOk();
+        $this->agentDown();
+
+        $html = $this->get('/admin')->assertOk()->assertSeeInOrder(['Agent unreachable.', __('zimam.agent.banner.heading')])->getContent();
+        $this->assertSame(1, substr_count($html, 'class="zimam-banner"'));
+        $this->get('/admin/logs')->assertOk()->assertSee('class="zimam-banner"', false);
     }
 
     private function flushCache(): void

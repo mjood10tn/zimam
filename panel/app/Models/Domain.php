@@ -42,6 +42,14 @@ class Domain extends Model
         return 'www.'.$hostname;
     }
 
+    /** A long name cut in the middle: the start names the site, and the end the zone it is in. */
+    public static function short(string $hostname, int $max = 32): string
+    {
+        return strlen($hostname) <= $max
+            ? $hostname
+            : substr($hostname, 0, intdiv($max, 2) - 1).'…'.substr($hostname, -intdiv($max, 2));
+    }
+
     public static function isValid(string $hostname): bool
     {
         return strlen($hostname) <= 253 && preg_match(self::PATTERN, $hostname) === 1;

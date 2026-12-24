@@ -23,7 +23,7 @@ This page is about Zimam's own upgrades. For Ubuntu's packages, see [Server secu
 2. Press **Check now** to look for new releases at once. The server also checks once a day.
 3. If the last check failed, the page shows **The last check failed:** and the reason. The list you see is then the last one that was verified.
 
-When a newer release is out, the **Dashboard** shows a card **Zimam <version> is available** with the button **Open Updates**.
+When a newer release is out, the **Dashboard** shows the warning **Zimam <version> is available** with the button **Open Updates**.
 
 ### Upgrade
 

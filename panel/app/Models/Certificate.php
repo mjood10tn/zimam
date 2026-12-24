@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
@@ -23,6 +24,14 @@ class Certificate extends Model
     protected function casts(): array
     {
         return ['expires_at' => 'immutable_datetime'];
+    }
+
+    /** Whole days until it ends, counting a started one: 0 once it has ended. */
+    public function daysLeft(): int
+    {
+        $now = CarbonImmutable::now();
+
+        return $this->expires_at->lte($now) ? 0 : (int) max(1, ceil($now->diffInHours($this->expires_at) / 24));
     }
 
     public function site(): BelongsTo
