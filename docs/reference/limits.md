@@ -90,7 +90,7 @@ Each job runs in its own systemd unit with a memory limit and a run-time limit. 
 | Failed hook requests from one address for one site name | 30 a minute | `HookGate::FAILURES_PER_MINUTE` |
 | Failed hook requests from one address | 120 a minute | `HookGate::ADDRESS_FAILURES_PER_MINUTE` |
 
-A hook over a limit gets HTTP 429.
+A hook over a limit gets HTTP 429. The two limits for failed requests hold back only requests with a wrong signature or token.
 
 ## Workers and cron jobs
 

@@ -19,13 +19,16 @@ use Illuminate\Support\Facades\RateLimiter;
  * 404 whatever went wrong: no site, no repository, a bad token or signature.
  * Only after that may an answer say anything about the site. Failures count
  * against the caller's address and the site name it used, the same for real
- * and made-up names. The name is the caller's choice, so that count alone
- * limits nothing: failures also count against the address by itself, which
- * is checked first, so one address can't keep the panel hashing by making
- * names up. That limit is generous, since GitHub or a shared CI runner
- * sends for many sites from one address and its own failures are rare.
- * Failures never count against the site, so a stranger can't hold back its
- * deliveries.
+ * and made-up names. The name is the caller's choice, so failures also
+ * count against the address by itself. That limit is generous, since GitHub
+ * or a shared CI runner sends for many sites from one address.
+ *
+ * The signature or token is checked before either limit, and only a request
+ * that fails it is counted or gets the 429. So a stranger can't hold back a
+ * site's deliveries, not even from an address both send from. Each failing
+ * request costs a lookup and at most one HMAC over a body LimitHookBody
+ * capped, and guessing stays hopeless at any speed: both credentials are 32
+ * random bytes the panel made (SiteRepository).
  *
  * Authenticated requests count against the site twice. Every one counts
  * toward a high limit, pings and ignored events included. Only a request
@@ -49,21 +52,17 @@ final class HookGate
 
     public function __construct(private readonly StartDeployment $start) {}
 
-    /** Stops an address that failed too often lately, at all or for this name, before any lookup. */
-    public function admit(Request $request, string $site): void
-    {
-        self::limit($this->addressKey($request), self::ADDRESS_FAILURES_PER_MINUTE);
-        self::limit($this->failureKey($request, $site), self::FAILURES_PER_MINUTE);
-    }
-
     /** The site's repository by the site's name, or null; nothing about which. */
     public function repository(string $site): ?SiteRepository
     {
         return Site::where('name', $site)->first()?->repository;
     }
 
+    /** Answers a request that failed to authenticate: 429 when its address failed too often lately, at all or for this name, else a counted 404. */
     public function refuse(Request $request, string $site): never
     {
+        self::limit($this->addressKey($request), self::ADDRESS_FAILURES_PER_MINUTE);
+        self::limit($this->failureKey($request, $site), self::FAILURES_PER_MINUTE);
         RateLimiter::hit($this->addressKey($request), 60);
         RateLimiter::hit($this->failureKey($request, $site), 60);
         abort(404);

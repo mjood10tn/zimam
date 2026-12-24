@@ -72,8 +72,9 @@ class Deployment extends Model
      * the agent keeps the result of a deploy that failed after its release
      * went live, so the row names the release that is serving. A job that
      * ended in the panel while it waited (cancelled, superseded) shows why.
-     * A webhook deploy that failed before the agent ever had it gives its
-     * delivery back, so GitHub's redelivery can deploy it.
+     * A deploy that failed before the agent ever had it gives back the
+     * deliveries of the pushes it stood for, whoever started it, so GitHub's
+     * redelivery can deploy them.
      */
     public static function follow(AgentJob $job): void
     {
@@ -87,7 +88,7 @@ class Deployment extends Model
                 'release' => is_string($result['release'] ?? null) ? $result['release'] : $deployment->release,
                 'commit' => is_string($result['commit'] ?? null) ? $result['commit'] : $deployment->commit,
             ]);
-            if ($deployment->trigger === self::WEBHOOK && $job->status === AgentJob::FAILED && $job->agent_job_id === null) {
+            if ($job->status === AgentJob::FAILED && $job->agent_job_id === null) {
                 WebhookDelivery::forgetFor($deployment);
             }
         }

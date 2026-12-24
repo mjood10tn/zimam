@@ -22,6 +22,9 @@ class AgentJob extends Model
 
     public const CANCELLED = 'cancelled';
 
+    /** The error code of a waiting deploy that a newer one took the place of. */
+    public const SUPERSEDED = 'superseded';
+
     public const FINISHED = [self::SUCCEEDED, self::FAILED, self::CANCELLED];
 
     protected $fillable = [

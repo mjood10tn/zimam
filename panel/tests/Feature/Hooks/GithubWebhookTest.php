@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Hooks;
 
+use App\Actions\StartDeployment;
 use App\Agent\AgentClient;
 use App\Agent\Exceptions\AgentBusy;
 use App\Agent\Exceptions\AgentUnavailable;
@@ -11,6 +12,8 @@ use App\Models\Deployment;
 use App\Models\SiteRepository;
 use App\Models\WebhookDelivery;
 use Filament\Notifications\NotificationMailbox;
+use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
 
 /** POST /hooks/github/{site}: GitHub's push deliveries deploy the branch (R02-D11, A10). */
@@ -35,7 +38,7 @@ final class GithubWebhookTest extends HooksTestCase
         $this->assertSame(self::COMMIT, $deployment->commit);
         $this->assertNull($deployment->created_by);
         $this->assertNull($deployment->agentJob->created_by);
-        $this->assertTrue(WebhookDelivery::where('delivery_id', 'd-1')->where('site_id', $site->id)->exists());
+        $this->assertSame(2, WebhookDelivery::where('site_id', $site->id)->count());
     }
 
     public function testPushToOtherBranchIgnored(): void
@@ -173,11 +176,65 @@ final class GithubWebhookTest extends HooksTestCase
         $this->assertCount(1, $this->deploys());
         $this->assertSame(1, Deployment::count());
         // The replay's id isn't kept either.
-        $this->assertFalse(WebhookDelivery::where('delivery_id', 'd-2')->exists());
+        $this->assertSame(2, WebhookDelivery::count());
         // Another push is another body.
         $this->deliver('shop', $repository->webhook_secret, 'push', $this->push(commit: 'c0ffee0000000000000000000000000000000002'), ['X-GitHub-Delivery' => 'd-3'])
             ->assertStatus(202)
             ->assertJson(['message' => __('zimam.hooks.waiting')]);
+    }
+
+    /**
+     * Two sites may deploy one repository. A delivery is remembered for its
+     * own site only: the other site deploys too, whether the two deliveries
+     * share the body or the id, and a replay to either is still a duplicate.
+     */
+    #[TestWith(['d-1', 'd-2', self::COMMIT])]
+    #[TestWith(['d-1', 'd-1', 'c0ffee0000000000000000000000000000000002'])]
+    public function testTwoSitesOnOneRepositoryBothDeploy(string $first, string $second, string $commit): void
+    {
+        $shop = $this->connected($this->site(), ['auto_deploy' => true]);
+        $blog = $this->connected($this->site(name: 'blog'), ['auto_deploy' => true]);
+        $deliver = fn (SiteRepository $repository, string $id, string $commit): TestResponse => $this->deliver($repository->site->name, $repository->webhook_secret, 'push', $this->push(commit: $commit), ['X-GitHub-Delivery' => $id]);
+
+        $deliver($shop, $first, self::COMMIT)->assertJson(['message' => __('zimam.hooks.deploying')]);
+        $deliver($blog, $second, $commit)->assertJson(['message' => __('zimam.hooks.deploying')]);
+
+        $this->assertSame(['shop', 'blog'], array_column($this->deploys(), 'name'));
+        $deliver($shop, $first, self::COMMIT)->assertJson(['message' => __('zimam.hooks.duplicate')]);
+        $deliver($blog, 'd-3', $commit)->assertJson(['message' => __('zimam.hooks.duplicate')]);
+        $this->assertSame(2, Deployment::count());
+    }
+
+    /** The longest delivery id a request may carry still fits its column with the site beside it. */
+    public function testLongestDeliveryIdIsRemembered(): void
+    {
+        $repository = $this->connected($this->site(), ['auto_deploy' => true]);
+        $id = ['X-GitHub-Delivery' => str_repeat('d', 255)];
+
+        $this->deliver('shop', $repository->webhook_secret, 'push', $this->push(), $id)->assertJson(['message' => __('zimam.hooks.deploying')]);
+        $this->deliver('shop', $repository->webhook_secret, 'push', $this->push(commit: 'c0ffee0000000000000000000000000000000002'), $id)->assertJson(['message' => __('zimam.hooks.duplicate')]);
+
+        $this->assertLessThanOrEqual(255, WebhookDelivery::all()->max(fn (WebhookDelivery $row): int => strlen($row->delivery_id)));
+    }
+
+    /**
+     * Before v0.9.2 the id and the body were kept without the site. Such a
+     * row still stops a redelivery and a replay to its own site, and never
+     * holds back another site.
+     */
+    public function testDeliveryKeptBeforeTheUpgradeIsStillADuplicate(): void
+    {
+        $shop = $this->connected($site = $this->site(), ['auto_deploy' => true]);
+        $blog = $this->connected($this->site(name: 'blog'), ['auto_deploy' => true]);
+        $body = json_encode($this->push(), JSON_UNESCAPED_SLASHES);
+        foreach (['d-1', 'sha256:'.hash('sha256', $body)] as $key) {
+            WebhookDelivery::create(['delivery_id' => $key, 'site_id' => $site->id, 'received_at' => now()]);
+        }
+
+        $this->deliver('shop', $shop->webhook_secret, 'push', $body, ['X-GitHub-Delivery' => 'd-1'])->assertJson(['message' => __('zimam.hooks.duplicate')]);
+        $this->deliver('shop', $shop->webhook_secret, 'push', $body, ['X-GitHub-Delivery' => 'd-2'])->assertJson(['message' => __('zimam.hooks.duplicate')]);
+        $this->assertSame(0, Deployment::count());
+        $this->deliver('blog', $blog->webhook_secret, 'push', $body, ['X-GitHub-Delivery' => 'd-1'])->assertJson(['message' => __('zimam.hooks.deploying')]);
     }
 
     /**
@@ -209,6 +266,41 @@ final class GithubWebhookTest extends HooksTestCase
         $this->assertCount(2, Deployment::all());
     }
 
+    /**
+     * One waiting deploy stands for every push that found it waiting, and for
+     * the one it took the place of. When it never runs, each of them can be
+     * redelivered; a push whose deploy did run can't.
+     */
+    #[TestWith([Deployment::WEBHOOK])]
+    #[TestWith([Deployment::MANUAL])]
+    public function testEveryPushOfADeployThatNeverRanCanBeRedelivered(string $trigger): void
+    {
+        $repository = $this->connected($site = $this->site(), ['auto_deploy' => true]);
+        $deliver = fn (int $n): TestResponse => $this->deliver('shop', $repository->webhook_secret, 'push', $this->push(commit: 'c0ffee000000000000000000000000000000000'.$n), ['X-GitHub-Delivery' => "d-{$n}"]);
+        $deliver(1)->assertJson(['message' => __('zimam.hooks.deploying')]);
+        $this->travel(5)->minutes();
+        $this->agent->respond('site.deploy', new AgentBusy('site:shop already has a job running'));
+        $deliver(2);
+        $this->travel(5)->minutes();
+        if ($trigger === Deployment::MANUAL) {
+            app(StartDeployment::class)->run($site, $trigger);
+            $this->travel(5)->minutes();
+        }
+        $deliver(3);
+        $this->travel(5)->minutes();
+        $deliver(4)->assertJson(['message' => __('zimam.hooks.waiting')]);
+
+        $waiting = Deployment::where('status', Deployment::WAITING)->sole();
+        $this->assertSame($trigger, $waiting->trigger);
+        app(JobOutcomes::class)->fail($waiting->agentJob, 'busy', __('zimam.jobs.busy', ['minutes' => 35]));
+
+        $this->agent->respond('site.deploy', fn () => null);
+        $deliver(1)->assertJson(['message' => __('zimam.hooks.duplicate')]);
+        foreach ([2, 3, 4] as $n) {
+            $this->assertNotSame(__('zimam.hooks.duplicate'), $deliver($n)->json('message'), "push {$n}");
+        }
+    }
+
     /** A deploy that ran and failed keeps its delivery: redelivering it would only fail again. */
     public function testDeliveryOfADeployThatRanAndFailedIsKept(): void
     {
@@ -217,7 +309,7 @@ final class GithubWebhookTest extends HooksTestCase
 
         app(JobOutcomes::class)->fail(Deployment::sole()->agentJob, 'internal', 'The deploy script failed with exit code 1.');
 
-        $this->assertTrue(WebhookDelivery::where('delivery_id', 'd-1')->exists());
+        $this->assertSame(2, WebhookDelivery::count());
     }
 
     /** R02-D12: two different pushes both deploy; the later one waits for the first and goes last. */

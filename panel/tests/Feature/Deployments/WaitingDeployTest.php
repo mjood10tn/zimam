@@ -15,6 +15,7 @@ use App\Models\Deployment;
 use App\Models\Site;
 use App\Models\SiteRepository;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\TestWith;
 
 /**
  * Deploys that wait after `busy` (R02-D12, review run 3): at most one waits
@@ -34,29 +35,60 @@ final class WaitingDeployTest extends DeploymentsTestCase
         app()->call([$retry, 'handle']);
     }
 
-    /** The newer push takes the older one's place, so the two can't start in the wrong order. */
-    public function testNewerDeploySupersedesTheWaitingOne(): void
+    /**
+     * Pushes can arrive out of order, so one that finds a deploy waiting
+     * deploys the head of the branch, which covers both, whichever is newer.
+     */
+    #[TestWith([self::OLDER, self::NEWER])]
+    #[TestWith([self::NEWER, self::OLDER])]
+    public function testPushThatFindsADeployWaitingDeploysTheHead(string $first, string $second): void
     {
         $site = $this->site();
         $this->connected($site);
         $this->agent->respond('site.deploy', new AgentBusy('site:shop already has a job running'));
 
-        $older = app(StartDeployment::class)->run($site, Deployment::WEBHOOK, self::OLDER);
-        $newer = app(StartDeployment::class)->run($site, Deployment::WEBHOOK, self::NEWER);
+        $named = app(StartDeployment::class)->run($site, Deployment::WEBHOOK, $first);
+        $head = app(StartDeployment::class)->run($site, Deployment::WEBHOOK, $second);
 
-        $older->refresh();
-        $this->assertSame(Deployment::CANCELLED, $older->status);
-        $this->assertSame(__('zimam.deployments.deploy.superseded'), $older->error_message);
-        $this->assertSame('superseded', $older->agentJob->error_code);
-        $this->assertNotNull($older->agentJob->finished_at);
-        $this->assertSame(Deployment::WAITING, $newer->status);
+        $named->refresh();
+        $this->assertSame(Deployment::CANCELLED, $named->status);
+        $this->assertSame(__('zimam.deployments.deploy.superseded'), $named->error_message);
+        $this->assertSame(AgentJob::SUPERSEDED, $named->agentJob->error_code);
+        $this->assertNotNull($named->agentJob->finished_at);
+        $this->assertSame(Deployment::WAITING, $head->status);
+        $this->assertNull($head->commit);
+        $this->assertSame([$first, null], array_map(fn (array $p): ?string => $p['commit'] ?? null, $this->submitted('site.deploy')));
         $this->assertSame(1, AgentJob::where('status', AgentJob::WAITING)->count());
 
-        // The older one's queued retry finds it finished and submits nothing.
+        // The first one's queued retry finds it finished and submits nothing.
         $submits = count($this->submitted('site.deploy'));
-        $this->retry($older->agentJob, $site, self::OLDER);
+        $this->retry($named->agentJob, $site, $first);
         $this->assertCount($submits, $this->submitted('site.deploy'));
-        $this->assertSame(Deployment::CANCELLED, $older->fresh()->status);
+        $this->assertSame(Deployment::CANCELLED, $named->fresh()->status);
+    }
+
+    /**
+     * Two pushes handled at the same moment each find nothing waiting. Both
+     * then wait under their own commit: the agent refuses the older one if
+     * the newer one went live first, so neither may end the other.
+     */
+    public function testPushesAtTheSameMomentLeaveEachOtherWaiting(): void
+    {
+        $site = $this->site();
+        $this->connected($site);
+        $newer = null;
+        $this->agent->respond('site.deploy', function () use ($site, &$newer): AgentBusy {
+            $busy = new AgentBusy('site:shop already has a job running');
+            $this->agent->respond('site.deploy', $busy);
+            $newer = app(StartDeployment::class)->run($site, Deployment::WEBHOOK, self::NEWER);
+
+            return $busy;
+        });
+
+        $older = app(StartDeployment::class)->run($site, Deployment::WEBHOOK, self::OLDER);
+
+        $this->assertSame([Deployment::WAITING, self::NEWER], [$newer->fresh()->status, $newer->commit]);
+        $this->assertSame([Deployment::WAITING, self::OLDER], [$older->status, $older->commit]);
     }
 
     /** Deploy now and the deploy URL deploy the head: one that already waits is the same deploy. */
@@ -77,10 +109,10 @@ final class WaitingDeployTest extends DeploymentsTestCase
         $this->assertSame(1, AgentJob::count());
         $this->assertCount($submits, $this->submitted('site.deploy'));
 
-        // A push names its commit, so it replaces the waiting head deploy.
+        // The head it will deploy holds a push's commit too.
         $push = app(StartDeployment::class)->run($site, Deployment::WEBHOOK, self::NEWER);
-        $this->assertSame(Deployment::CANCELLED, $first->fresh()->status);
-        $this->assertSame(Deployment::WAITING, $push->status);
+        $this->assertSame($first->id, $push->id);
+        $this->assertCount($submits, $this->submitted('site.deploy'));
     }
 
     /** A deploy the agent refuses replaces nothing. */

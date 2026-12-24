@@ -50,7 +50,9 @@ Under **Deploy on push**:
 
 The secret is shown once, when it is made. **Regenerate secret** makes a new one and asks for your password. GitHub's deliveries fail until you enter it in the webhook.
 
-A [panel restore](backups.md#restore-the-panel) brings back the webhook secret and deploy URL of the backup's day. If you regenerated either after that backup, regenerate it again and update GitHub or whatever calls the URL.
+Two sites can deploy from the same repository. Give each its own webhook, with its own **Payload URL** and **Secret**. One push then deploys both.
+
+A [panel restore](backups.md#restore-the-panel) keeps the webhook secret and deploy URL that were in use just before it, also if you changed the repository after the backup. A site gets new ones only when Zimam can't tell which are in use. The banner after the restore names those sites: update GitHub, or whatever calls the URL, for them.
 
 ### Deploy URL
 
@@ -82,7 +84,7 @@ The first deploy that runs Composer downloads Composer 2.11.2 from `getcomposer.
 Every program from the repository, and every change in the site's home, runs as the site user.
 
 1. Fetch the branch into `repo.git`.
-2. Pick the commit: the branch's head, or the commit a push named. A named commit must be on the branch, and it must not be older than the live release's commit. A push that waited while a newer one deployed is refused. To go back, roll back.
+2. Pick the commit: the branch's head, or the commit a push named. A push that arrives while another deploy of the site waits deploys the head. A named commit must be on the branch, and it must not be older than the live release's commit. A push that waited while a newer one deployed is refused. To go back, roll back.
 3. Export the commit's tree into a new `releases/<id>`.
 4. Link the shared `.env` and `storage` into the release, where the site has them. Whatever the repository ships under those names gives way.
 5. Run Composer: `install --no-dev --no-interaction --prefer-dist --optimize-autoloader --no-progress`, with the site's PHP version, when the release has a `composer.json`.
@@ -111,9 +113,9 @@ The script runs with `bash -eo pipefail`, in the new release's folder, as the si
 | Run time | A deploy stops after 30 minutes and may use up to 2 GiB of memory. Connecting a repository stops after 10 minutes. |
 | Deploys from hooks | At most 6 a minute for each site, for the webhook and the deploy URL together. |
 | Authenticated hook requests | At most 60 a minute for each site. |
-| Failed hook requests | At most 30 a minute for each address and site name, and 120 a minute for each address in all. A caller over either limit gets 429. |
+| Failed hook requests | At most 30 a minute for each address and site name, and 120 a minute for each address in all. Over either limit, a request with a wrong signature or token gets 429. A request with the right one is never held back by failures. |
 | Webhook payload | At most 1 MiB. For a larger push, use **Deploy now** or the deploy URL. |
-| Waiting deploys | A site runs one job at a time. At most one deploy waits. A newer deploy takes the place of an older waiting one, which ends as superseded. |
+| Waiting deploys | A site runs one job at a time, and at most one deploy waits. A deploy that finds one waiting deploys the head of the branch: it takes the place of the waiting one, which ends as superseded, or joins it if that deploys the head already. |
 
 Deploy-on-push uses `POST /hooks/github/<site>`, signed with HMAC-SHA256, and the deploy URL is `POST /hooks/deploy/<site>/<token>`. A request with a wrong signature or token, or for an unknown site, answers 404. Callers that fail too often are slowed down (see the table above). Hooks are open to every address even if you limit the panel to an IP allowlist. The access log shows the token as `[redacted]` for the URL as the panel shows it. Nginx's error log can still hold the token after an upstream error, and access log lines from before 0.8.1 keep it until they rotate. To be sure, make a new deploy URL. See the [known limits](../security/model.md#accepted-risks).
 

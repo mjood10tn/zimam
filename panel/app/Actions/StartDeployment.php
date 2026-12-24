@@ -19,9 +19,13 @@ use LogicException;
  *
  * At most one deploy of a site waits. Waiting jobs retry on their own
  * clocks, so two of them would start in no fixed order and an older push
- * could go live after a newer one. A deploy of the branch's head that finds
- * one already waiting is that one. Any other new deploy takes the place of
- * the older waiting ones, which end as superseded.
+ * could go live after a newer one. Pushes can arrive out of order too, so
+ * one that finds a deploy waiting deploys the head of the branch instead of
+ * its own commit: the head holds both. A deploy of the head that finds one
+ * already waiting is that one; otherwise it takes the place of the waiting
+ * ones, which end as superseded. Only pushes handled at the same moment can
+ * each wait under their own commit. That is safe: the agent refuses a
+ * commit older than the live one.
  */
 final class StartDeployment
 {
@@ -32,6 +36,9 @@ final class StartDeployment
         $repository = $site->repository;
         if ($repository === null || ! $repository->isConnected()) {
             throw new LogicException("Site {$site->name} has no connected repository");
+        }
+        if ($commit !== null && $this->waitingJobs($site)->exists()) {
+            $commit = null;
         }
         // The head, whatever it is when the waiting deploy starts, is what
         // this one would deploy too.
@@ -47,9 +54,12 @@ final class StartDeployment
             commit: $commit,
         );
         $job = $this->submit->run($command, $site);
-        // Only now: a submit the agent refused leaves the older ones be.
-        foreach ($this->waitingJobs($site)->where('id', '<', $job->id)->get() as $older) {
-            $this->outcomes->cancelWaiting($older, 'superseded', __('zimam.deployments.deploy.superseded'));
+        // Only now: a submit the agent refused leaves the older ones be. And
+        // only for the head: another push's own commit may be the newer one.
+        if ($commit === null) {
+            foreach ($this->waitingJobs($site)->where('id', '<', $job->id)->get() as $older) {
+                $this->outcomes->cancelWaiting($older, AgentJob::SUPERSEDED, __('zimam.deployments.deploy.superseded'));
+            }
         }
         $deployment = Deployment::create([
             'site_id' => $site->id,
