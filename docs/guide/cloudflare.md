@@ -6,6 +6,8 @@ If your sites sit behind Cloudflare's proxy, every visit reaches your server fro
 
 Cloudflare mode fixes that. Nginx takes the visitor's address from the `CF-Connecting-IP` header, but only on a connection that comes from one of Cloudflare's address ranges. A visitor who connects straight to your server can't forge the header.
 
+While the mode is on, proxy every name on this server, the panel's own name too. Cloudflare's other customers send requests from the same ranges. For a name that Cloudflare proxies, Cloudflare sets the header itself. For a name it doesn't proxy, the header can hold any address, so the panel's IP allowlist, its sign-in limits and fail2ban can't rely on it. If you don't want to proxy the panel, leave Cloudflare mode off.
+
 You can also close ports 80 and 443 to everyone except Cloudflare. That hides your server from direct visits. It is a second, separate option, and it is a guarded change.
 
 Zimam doesn't set up your Cloudflare account, your DNS records or your proxy settings. You do that in Cloudflare.
@@ -14,10 +16,11 @@ A site's extra domains are separate names. Each name that you proxy needs its ow
 
 ## Panel steps
 
-1. Open **Server security**, then the **Cloudflare** section.
-2. Turn on **Cloudflare mode**.
-3. Press **Save Cloudflare settings** and confirm with your password. Cloudflare mode changes no site. Nginx starts reading the visitor address that Cloudflare sends.
-4. Open **Security** and press **Run checks now**. The line **Ranges** under the Cloudflare form then shows the date of the ranges in use, as of the last check.
+1. In Cloudflare, turn on the proxy for each of your sites' names and for the panel's name.
+2. In the panel, open **Server security**, then the **Cloudflare** section.
+3. Turn on **Cloudflare mode**.
+4. Press **Save Cloudflare settings** and confirm with your password. Cloudflare mode changes no site. Nginx starts reading the visitor address that Cloudflare sends.
+5. Open **Security** and press **Run checks now**. The line **Ranges** under the Cloudflare form then shows the date of the ranges in use, as of the last check.
 
 To close the ports to everyone else:
 
