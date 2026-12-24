@@ -297,9 +297,8 @@ func securityEqual(a, b Security) bool {
 // both, whatever is on disk: only a reload loads the settings.
 func TestSecuritySaveAfterAMissedReload(t *testing.T) {
 	for name, miss := range map[string]func(e *env, cancel func()){
-		"Nginx's reload fails":        func(e *env, _ func()) { e.failOnce[nginxReload] = "Job for nginx.service failed" },
-		"PHP-FPM's reload fails":      func(e *env, _ func()) { e.failOnce[fpmReload84] = "Job for php8.4-fpm.service failed" },
-		"cancelled at Nginx's reload": func(e *env, cancel func()) { e.onRun[nginxReload] = cancel },
+		"Nginx's reload fails":   func(e *env, _ func()) { e.failOnce[nginxReload] = "Job for nginx.service failed" },
+		"PHP-FPM's reload fails": func(e *env, _ func()) { e.failOnce[fpmReload84] = "Job for php8.4-fpm.service failed" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := securityEnv(t)

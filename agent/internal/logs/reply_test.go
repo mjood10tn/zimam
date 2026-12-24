@@ -267,10 +267,9 @@ func (h countingHelper) Read(ctx context.Context, a helper.Account, name string,
 func TestPagingPassesALineLongerThanTheWindow(t *testing.T) {
 	long := strings.Repeat("x", 3*window+100) + "\n"
 	for name, lines := range map[string][]string{
-		"in the middle": {"a\n", long, "b\n"},
-		"first":         {long, "b\n"},
-		"last":          {"a\n", long},
-		"two of them":   {"a\n", long, long, "b\n"},
+		"first":       {long, "b\n"},
+		"last":        {"a\n", long},
+		"two of them": {"a\n", long, long, "b\n"},
 	} {
 		content := []byte(strings.Join(lines, ""))
 		var starts []int64

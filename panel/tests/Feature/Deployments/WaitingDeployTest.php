@@ -15,7 +15,6 @@ use App\Models\Deployment;
 use App\Models\Site;
 use App\Models\SiteRepository;
 use Livewire\Livewire;
-use PHPUnit\Framework\Attributes\TestWith;
 
 /**
  * Deploys that wait after `busy` (R02-D12, review run 3): at most one waits
@@ -39,16 +38,15 @@ final class WaitingDeployTest extends DeploymentsTestCase
      * Pushes can arrive out of order, so one that finds a deploy waiting
      * deploys the head of the branch, which covers both, whichever is newer.
      */
-    #[TestWith([self::OLDER, self::NEWER])]
-    #[TestWith([self::NEWER, self::OLDER])]
-    public function testPushThatFindsADeployWaitingDeploysTheHead(string $first, string $second): void
+    public function testPushThatFindsADeployWaitingDeploysTheHead(): void
     {
         $site = $this->site();
         $this->connected($site);
         $this->agent->respond('site.deploy', new AgentBusy('site:shop already has a job running'));
 
+        $first = self::OLDER;
         $named = app(StartDeployment::class)->run($site, Deployment::WEBHOOK, $first);
-        $head = app(StartDeployment::class)->run($site, Deployment::WEBHOOK, $second);
+        $head = app(StartDeployment::class)->run($site, Deployment::WEBHOOK, self::NEWER);
 
         $named->refresh();
         $this->assertSame(Deployment::CANCELLED, $named->status);

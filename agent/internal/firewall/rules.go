@@ -28,7 +28,8 @@ func init() {
 }
 
 // webPorts are the ports Nginx serves; with the SSH ports they are the
-// locked ports no rule may block from anywhere.
+// locked ports. Deny and limit rules together must not close them to every
+// address.
 var webPorts = []contract.TCPPort{80, 443}
 
 // CheckLockout refuses deny and limit rules that together cover every IPv4 or
@@ -73,11 +74,10 @@ func CheckLockout(ctx context.Context, d sysexec.Deps, rules []contract.Firewall
 // families are the two address families, each with the prefix of all of it.
 var families = []struct {
 	name string
-	v6   bool
 	all  netip.Prefix
 }{
-	{"IPv4", false, netip.PrefixFrom(netip.IPv4Unspecified(), 0)},
-	{"IPv6", true, netip.PrefixFrom(netip.IPv6Unspecified(), 0)},
+	{"IPv4", netip.PrefixFrom(netip.IPv4Unspecified(), 0)},
+	{"IPv6", netip.PrefixFrom(netip.IPv6Unspecified(), 0)},
 }
 
 // covers reports whether the prefixes of all's family together hold every
@@ -117,10 +117,10 @@ func CheckNewSSHPorts(d sysexec.Deps, current, ports []contract.TCPPort) error {
 	}
 	for _, port := range ports {
 		for _, fam := range families {
-			if slices.Contains(current, port) || fam.v6 && !v6 {
+			if slices.Contains(current, port) || fam.all.Addr().Is6() && !v6 {
 				continue
 			}
-			if closed(tuples, port, fam.v6, fam.all) {
+			if closed(tuples, port, fam.all) {
 				return &contract.AgentError{Code: contract.ErrConflict, Message: fmt.Sprintf(
 					"UFW already denies port %d to every %s address, so SSH there would be unreachable. Remove that rule first.", port, fam.name)}
 			}
@@ -132,7 +132,8 @@ func CheckNewSSHPorts(d sysexec.Deps, current, ports []contract.TCPPort) error {
 // closed reports whether the deny rules for port, in UFW's order, reach every
 // address of the family before any rule lets one in (UFW stops at the first
 // match).
-func closed(tuples []tuple, port contract.TCPPort, v6 bool, all netip.Prefix) bool {
+func closed(tuples []tuple, port contract.TCPPort, all netip.Prefix) bool {
+	v6 := all.Addr().Is6()
 	var denied []netip.Prefix
 	for _, t := range tuples {
 		if t.IPv6 != v6 || !t.blanket() || !t.holds(port) {

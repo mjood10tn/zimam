@@ -80,13 +80,12 @@ func readJournal(ctx context.Context, e Env, src source, p contract.LogsReadPara
 		size    int
 		start   time.Time
 		stopped = "end"
-		full    bool
 		first   = true
 	)
 	w := &entryWriter{emit: func(en contract.JournalEntry) {
 		own := first && reverse && p.Cursor != "" && en.Cursor == p.Cursor
 		first = false
-		if own || full {
+		if own || stopped != "end" {
 			return
 		}
 		if p.Search != "" {
@@ -94,7 +93,7 @@ func readJournal(ctx context.Context, e Env, src source, p contract.LogsReadPara
 				start = searchClock()
 			}
 			if ctx.Err() != nil || searchClock().Sub(start) >= searchTimeout {
-				stopped, full = "time", true
+				stopped = "time"
 				return
 			}
 			if !p.Search.Match(en.Message) {
@@ -102,12 +101,12 @@ func readJournal(ctx context.Context, e Env, src source, p contract.LogsReadPara
 			}
 		}
 		if size += encodedSize(en); size > maxReplyBytes {
-			stopped, full = "size", true
+			stopped = "size"
 			return
 		}
 		entries = append(entries, en)
 		if p.Search != "" && len(entries) >= MaxSearchMatches {
-			stopped, full = "matches", true
+			stopped = "matches"
 		}
 	}}
 	if _, err := e.D.Run.Run(ctx, sysexec.Cmd{Path: journalctl, Args: args, Stdout: w}); err != nil {

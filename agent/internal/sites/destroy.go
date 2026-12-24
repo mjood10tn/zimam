@@ -215,10 +215,10 @@ func Destroy(ctx context.Context, d sysexec.Deps, h Helper, lookup Lookup, name 
 // refuses for either. They are separate runs: in one, both would have to match.
 func killAll(ctx context.Context, d sysexec.Deps, username string) error {
 	d.Logf("Stopping every process of %s", username)
-	uids := []string{"-u", "-U"}
+	uidFlags := []string{"-u", "-U"}
 	kill := func() error {
-		for _, uid := range uids {
-			if _, err := d.Run.Run(ctx, sysexec.Cmd{Path: pkill, Args: []string{"-KILL", uid, username}}); err != nil && !exitCode(err, 1) {
+		for _, flag := range uidFlags {
+			if _, err := d.Run.Run(ctx, sysexec.Cmd{Path: pkill, Args: []string{"-KILL", flag, username}}); err != nil && !exitCode(err, 1) {
 				return err
 			}
 		}
@@ -226,8 +226,8 @@ func killAll(ctx context.Context, d sysexec.Deps, username string) error {
 	}
 	// find answers nil for a process that is left, and exit code 1 for none.
 	find := func() (err error) {
-		for _, uid := range uids {
-			if _, err = d.Run.Run(ctx, sysexec.Cmd{Path: pgrep, Args: []string{uid, username}}); !exitCode(err, 1) {
+		for _, flag := range uidFlags {
+			if _, err = d.Run.Run(ctx, sysexec.Cmd{Path: pgrep, Args: []string{flag, username}}); !exitCode(err, 1) {
 				return err
 			}
 		}

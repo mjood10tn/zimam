@@ -57,13 +57,7 @@ func (t tuple) holds(port contract.TCPPort) bool {
 		return true
 	}
 	for part := range strings.SplitSeq(t.Port, ",") {
-		lo, hi, isRange := strings.Cut(part, ":")
-		if !isRange {
-			hi = lo
-		}
-		a, errA := strconv.Atoi(lo)
-		b, errB := strconv.Atoi(hi)
-		if errA == nil && errB == nil && a <= int(port) && int(port) <= b {
+		if lo, hi := parsePorts(part); lo <= port && port <= hi {
 			return true
 		}
 	}

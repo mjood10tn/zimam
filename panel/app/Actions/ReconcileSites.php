@@ -183,15 +183,15 @@ final class ReconcileSites
         ]);
         $changed = $this->saved($settings);
         $before = $this->before?->get($site->name);
-        $kept = $before !== null && self::users($before) !== self::users($site);
-        if ($kept) {
+        $usersKept = $before !== null && self::users($before) !== self::users($site);
+        if ($usersKept) {
             SiteBasicAuthUser::replaceFor($site, self::users($before));
         }
         // The users' hashes never leave the server, so a restored panel
         // that lacks them can't send the settings back as they are.
         if ($sec['password_protection'] && ! $site->basicAuthUsers()->exists()) {
             $this->changes[] = __('zimam.panel_restore.change.password_users', ['site' => $site->name]);
-        } elseif ($kept) {
+        } elseif ($usersKept) {
             $this->changes[] = __('zimam.panel_restore.change.password_users_kept', ['site' => $site->name]);
         }
 

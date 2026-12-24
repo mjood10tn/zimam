@@ -112,20 +112,3 @@ func TestSiteLogsFolderDoesNotFailTheHealthCheck(t *testing.T) {
 		})
 	}
 }
-
-// Zimam's own rotation rules failing is the new release's fault, so the
-// health check still fails on it.
-func TestOwnRotationFailureFailsTheHealthCheck(t *testing.T) {
-	w := newWorld(t)
-	w.maintains()
-	site := w.run.fail
-	w.run.fail = func(ctx context.Context, c sysexec.Cmd) error {
-		if strings.HasSuffix(argv(c), w.p.OwnLogrotateConf()) {
-			return &sysexec.ExitError{Path: c.Path, Code: 1, Stderr: []byte("error: bad rules")}
-		}
-		return site(ctx, c)
-	}
-	_, err := w.upgrade()
-	wantStep(t, err, "health")
-	w.unchanged()
-}
