@@ -20,10 +20,10 @@
 #      the installer's cli:root entries from both runs. The two sites gain
 #      no deploy fields in their state files (R02-D9). Below the release's
 #      security template version they are re-rendered and record the current
-#      one (R07-D12: up-php's vhost and pool change, up-static's vhost and
-#      both log rules don't); otherwise they keep their version and every
-#      file byte for byte. up-php's PHP-FPM socket, given to s_up-php before
-#      the upgrade, belongs to root again.
+#      one (R07-D12: both vhosts and up-php's pool change, the log rules
+#      don't); otherwise they keep their version and every file byte for
+#      byte. up-php's PHP-FPM socket, given to s_up-php before the upgrade,
+#      belongs to root again.
 #      With an IP allowlist that leaves out 127.0.0.1, the server's own
 #      GET /up answers 200, /admin/login answers 403, and panel setup-link
 #      --clear-ip-allowlist exits 0 and empties the list;
@@ -338,14 +338,17 @@ print("; ".join(bad))' "/var/lib/zimam/sites/$site.json" "${tv_want[$site]}" 2>&
 		fail "upgrade: $site's state on $new: $problems"
 	fi
 done
-# Template version 4 (R07-D14) changes a PHP site's vhost and pool, and
-# version 5 its pool only; a static site's vhost and every site's log rules
-# render as before.
+# Template version 4 (R07-D14) changes a PHP site's vhost and pool, version 5
+# its pool only, and version 6 every site's vhost; the log rules render as
+# before.
 rerendered() {
-	local want=${tv_want[up-php]} was=${tv_before[up-php]}
+	local site=up-php
+	[[ $1 == *up-static* ]] && site=up-static
+	local want=${tv_want[$site]} was=${tv_before[$site]}
 	case $1 in
-	*/fpm/pool.d/zimam-up-php.conf) ((was < 5 && want >= 5)) ;;
-	*zimam-up-php.conf) ((was < 4 && want >= 4)) ;;
+	*/pool.d/*) ((was < 5 && want >= 5)) ;;
+	*/sites-available/zimam-up-php.conf) ((was < 4 && want >= 4 || was < 6 && want >= 6)) ;;
+	*/sites-available/*) ((was < 6 && want >= 6)) ;;
 	*) false ;;
 	esac
 }

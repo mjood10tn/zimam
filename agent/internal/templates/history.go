@@ -17,4 +17,5 @@ var History = []Change{
 	{3, false, "per-site worker units, target and cron file (R04-D7)"},
 	{4, true, "PHP only for existing .php files, pool sockets owned by root, HSTS and the password over HTTPS only, security.conf 0640 (R07-D14)"},
 	{5, true, "pools always keep a worker, so no request hangs when the last one stops"},
+	{6, true, "wrong passwords on a protected site go to a log of their own, which holds nothing a visitor chose"},
 }

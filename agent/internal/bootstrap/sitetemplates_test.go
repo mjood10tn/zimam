@@ -5,6 +5,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -74,19 +75,39 @@ func TestRepairRerendersSitesBelowSecurityVersion(t *testing.T) {
 	}
 }
 
+// A vhost that doesn't name the log fail2ban reads is re-rendered whatever
+// the state file says: a release that a rollback brought back writes vhosts of
+// its own and leaves template_version as it was.
+func TestRepairRerendersAVhostWithoutTheFailuresLog(t *testing.T) {
+	w := installedWithSites(t, templates.Version, "shop")
+	entries := len(w.auditEntries())
+	if _, err := w.b.Run(context.Background(), Options{Repair: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.auditedSteps(entries); !slices.Equal(got, []string{"site-templates"}) {
+		t.Errorf("the repair applied %q, want site-templates", got)
+	}
+	if vhost := mustRead(t, w.p.NginxSiteAvailable("shop")); !strings.Contains(vhost, "/var/log/zimam/sites/shop/auth-failures.log") {
+		t.Errorf("the vhost still doesn't name the log:\n%s", vhost)
+	}
+}
+
 // A template change that isn't security's waits for v1.1's diff and apply
-// (OQ1): a site at or above the security version keeps its files.
+// (OQ1): a site at or above the security version keeps its files, edited by
+// hand or not, when its vhost names the log fail2ban reads.
 func TestRepairLeavesNonSecurityChanges(t *testing.T) {
 	defer func(v int) { securityVersion = v }(securityVersion)
 	securityVersion = 2
 	w := installedWithSites(t, 3, "shop")
+	const edited = "access_log /var/log/zimam/sites/shop/auth-failures.log zimam_auth_failure if=$zimam_auth_failure; # edited"
+	mustWrite(t, w.p.NginxSiteAvailable("shop"), edited)
 	if _, err := w.b.Run(context.Background(), Options{Repair: true}); err != nil {
 		t.Fatal(err)
 	}
 	if v := templateVersion(t, w, "shop"); v != 3 {
 		t.Errorf("template_version = %d, want 3 kept", v)
 	}
-	if vhost := mustRead(t, w.p.NginxSiteAvailable("shop")); vhost != "old" {
+	if vhost := mustRead(t, w.p.NginxSiteAvailable("shop")); vhost != edited {
 		t.Errorf("the vhost was re-rendered for a change that isn't security's:\n%s", vhost)
 	}
 }

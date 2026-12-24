@@ -154,11 +154,11 @@ func ApplySecurity(ctx context.Context, d sysexec.Deps, p contract.SiteSecurityP
 		}
 		htpasswd = configtx.Change{Path: htpasswd.Path, Content: content, Mode: 0o640, UID: -1, GID: gid}
 	}
-	changes := []configtx.Change{
-		securityConf(d, p.Name, secConf, gid),
-		htpasswd,
-		configtx.RootFile(d.Paths.NginxSiteAvailable(p.Name), vhost, 0o644),
+	changes, err := vhostChanges(d, p.Name, vhost)
+	if err != nil {
+		return contract.SiteSecurityResult{}, err
 	}
+	changes = append(changes, securityConf(d, p.Name, secConf, gid), htpasswd)
 	if pool != nil {
 		changes = append(changes, configtx.RootFile(d.Paths.PHPPool(st.PHPVersion, p.Name), pool, 0o644))
 	}
@@ -216,7 +216,11 @@ func Rerender(ctx context.Context, d sysexec.Deps, name contract.SiteName, wait 
 	if err != nil {
 		return err
 	}
-	changes := []configtx.Change{securityConf(d, name, secConf, gid), configtx.RootFile(d.Paths.NginxSiteAvailable(name), vhost, 0o644)}
+	changes, err := vhostChanges(d, name, vhost)
+	if err != nil {
+		return err
+	}
+	changes = append(changes, securityConf(d, name, secConf, gid))
 	if pool != nil {
 		changes = append(changes, configtx.RootFile(d.Paths.PHPPool(st.PHPVersion, name), pool, 0o644))
 	}

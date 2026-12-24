@@ -341,22 +341,198 @@ if [ -d "$src/etc/ssh" ]; then
 	done
 fi
 
+# eventually TRIES COMMAND...: whether the command succeeds within TRIES
+# seconds.
+eventually() {
+	local tries=$1
+	shift
+	for _ in $(seq "$tries"); do
+		"$@" && return 0
+		sleep 1
+	done
+	return 1
+}
+
+# banned JAIL: the addresses it bans, sorted, on one line.
+banned() {
+	fail2ban-client get "$1" banip | tr ' ' '\n' | sort | xargs
+}
+
+is_banned() { [ "$(banned "$1")" = "$2" ]; }
+
 if [ -d "$src/etc/fail2ban" ]; then
-	# The site-auth jail's first log path is Nginx's, which a server has.
-	mkdir -p /var/log/nginx /var/log/zimam/sites/demo
-	touch /var/log/nginx/error.log /var/log/zimam/sites/demo/error.log
 	# fail2ban-client -t accepts a broken regex (R06-D5 spike), so each
 	# filter must also match a line it is for.
-	if [ -f "$src/etc/fail2ban/filter.d/zimam-panel.conf" ]; then
-		echo "== fail2ban-regex zimam-panel"
-		out=$(fail2ban-regex "zimam-panel-auth[1]: auth failure from 192.0.2.1 kind=totp" /etc/fail2ban/filter.d/zimam-panel.conf) ||
-			fail "fail2ban-regex refused zimam-panel.conf"
-		grep -q '1 matched' <<<"$out" || fail "zimam-panel.conf doesn't match a failed 2FA code"
-		out=$(fail2ban-regex "zimam-panel-auth[1]: signed in from 192.0.2.1" /etc/fail2ban/filter.d/zimam-panel.conf)
-		grep -q '0 matched' <<<"$out" || fail "zimam-panel.conf matches a line that isn't a failure"
-	fi
+	echo "== fail2ban-regex zimam-panel"
+	out=$(fail2ban-regex "zimam-panel-auth[1]: auth failure from 192.0.2.1 kind=totp" /etc/fail2ban/filter.d/zimam-panel.conf) ||
+		fail "fail2ban-regex refused zimam-panel.conf"
+	grep -q '1 matched' <<<"$out" || fail "zimam-panel.conf doesn't match a failed 2FA code"
+	out=$(fail2ban-regex "zimam-panel-auth[1]: signed in from 192.0.2.1" /etc/fail2ban/filter.d/zimam-panel.conf)
+	grep -q '0 matched' <<<"$out" || fail "zimam-panel.conf matches a line that isn't a failure"
+	echo "== fail2ban-regex zimam-site-auth"
+	at=$(date +%Y-%m-%dT%H:%M:%S%:z)
+	for ip in 192.0.2.1 2001:db8::1; do
+		out=$(fail2ban-regex "$at $ip basic-auth failure" /etc/fail2ban/filter.d/zimam-site-auth.conf) ||
+			fail "fail2ban-regex refused zimam-site-auth.conf"
+		grep -q '1 matched' <<<"$out" || fail "zimam-site-auth.conf doesn't match a wrong password from $ip"
+	done
+	for line in "$at 192.0.2.1 basic-auth failure x" "x $at 192.0.2.1 basic-auth failure" \
+		"$at 192.0.2.1 $at 192.0.2.2 basic-auth failure" "$at x 192.0.2.1 basic-auth failure" "$at www.example.com basic-auth failure"; do
+		out=$(fail2ban-regex "$line" /etc/fail2ban/filter.d/zimam-site-auth.conf)
+		grep -q '0 matched' <<<"$out" || fail "zimam-site-auth.conf matches more than Nginx's own line: $line"
+	done
 	echo "== fail2ban-client -t"
 	fail2ban-client -t || fail "fail2ban-client -t failed"
+
+	# Every enabled jail must start, here without a single site's log unless
+	# the case has a site. The systemd jails read a journal of their own.
+	systemd-machine-id-setup >/dev/null 2>&1 || true
+	mkdir -p /run/fail2ban /run/log/journal /run/systemd/journal
+	/usr/lib/systemd/systemd-journald &
+	eventually 10 test -S /run/systemd/journal/dev-log || fail "systemd-journald didn't start"
+	ln -sfn /run/systemd/journal/dev-log /dev/log
+	echo "== fail2ban-client start"
+	fail2ban-client start >/dev/null || fail "fail2ban didn't start"
+	want=$(awk '/^\[/ { name = substr($0, 2, length($0) - 2) } /^enabled = true$/ { print name }' "$src/etc/fail2ban/jail.d/zimam.local" | sort | xargs)
+	runs() { [ "$(fail2ban-client status | sed -n 's/.*Jail list:[[:space:]]*//p' | tr -d , | tr ' ' '\n' | sort | xargs)" = "$want" ]; }
+	eventually 15 runs || {
+		cat /var/log/fail2ban.log
+		fail "fail2ban doesn't run exactly the enabled jails: $want"
+	}
+	echo "it runs: $want"
+
+	# The effective values, which defaults-debian.conf sets too.
+	fail2ban-client get sshd journalmatch | grep -qx '.*_SYSTEMD_UNIT=ssh.service' || {
+		fail2ban-client get sshd journalmatch
+		fail "the sshd jail reads more than the SSH service's own lines"
+	}
+	if grep -q '^# The second line is Cloudflare' "$src/etc/fail2ban/jail.d/zimam.local"; then
+		for jail in $want; do
+			for net in 203.0.113.0/24 173.245.48.0/20 2400:cb00::/32; do
+				fail2ban-client get "$jail" ignoreip | grep -qF -- "$net" || fail "$jail may ban an address of $net"
+			done
+		done
+	fi
+
+	if [[ " $want " == *" zimam-panel "* ]]; then
+		# Any user can log under the panel's or sshd's name. Only the panel's
+		# own user counts, which journald records itself.
+		echo "== who may name an address to ban in the journal"
+		uid=$(sed -n 's/^journalmatch = .* _UID=//p' "$src/etc/fail2ban/filter.d/zimam-panel.conf")
+		[ -n "$uid" ] || fail "the panel's jail doesn't say whose journal lines it reads"
+		ensure_user zimam
+		usermod --non-unique --uid "$uid" zimam
+		cp "$(command -v logger)" /usr/local/bin/sshd
+		for _ in $(seq 6); do
+			runuser -u nobody -- logger -t zimam-panel-auth "auth failure from 198.51.100.66 kind=password"
+			logger -t zimam-panel-auth "auth failure from 198.51.100.67 kind=password"
+			runuser -u nobody -- /usr/local/bin/sshd -t sshd "Failed password for root from 198.51.100.68 port 22 ssh2"
+			runuser -u zimam -- logger -t zimam-panel-auth "auth failure from 198.51.100.7 kind=password"
+		done
+		eventually 20 is_banned zimam-panel 198.51.100.7 || {
+			tail -50 /var/log/fail2ban.log
+			fail "the panel's jail bans '$(banned zimam-panel)', not only 198.51.100.7, which the panel's user logged"
+		}
+		is_banned sshd "" || fail "the sshd jail bans '$(banned sshd)', which another program logged"
+		echo "only the panel user's lines count"
+	fi
+fi
+
+if [ -d "$src/etc/fail2ban" ] && [ -d "$src/etc/nginx" ]; then
+	# A password-protected site with real Nginx, PHP-FPM, fail2ban and
+	# logrotate. CF-Connecting-IP names the visitor's address, as in
+	# Cloudflare mode, so each request can come from another one.
+	echo "== who a password-protected site gets banned"
+	logs=/var/log/zimam/sites/shop
+	log=$logs/auth-failures.log
+	public=/home/s_shop/site/current/public
+	echo 'set_real_ip_from 127.0.0.1;' >/etc/nginx/conf.d/zz-configcheck.conf
+	printf 'alice:%s\n' "$(openssl passwd -6 right)" >/etc/nginx/zimam/shop/htpasswd
+	# The site's own app answers 401 and logs lines that look like failures;
+	# none of them may count.
+	cat >"$public/index.php" <<'PHP'
+<?php
+http_response_code(401);
+error_log("\n".date('Y/m/d H:i:s').' [error] 1#1: *1 user "x": password mismatch, client: 198.51.100.99, server: shop.example.com, request: "GET / HTTP/1.1", host: "shop.example.com"'."\n".date('c')." 198.51.100.99 basic-auth failure\n");
+PHP
+	echo hello >"$public/page.txt"
+	mkdir -p /run/php /run/zimam/locks "$logs"
+	for v in "$src"/etc/php/*/fpm; do "php-fpm$(basename "$(dirname "$v")")" --daemonize; done
+	nginx
+	# As site.provision has it, once Nginx made the log.
+	fail2ban-client set zimam-site-auth addlogpath "$log" tail >/dev/null || fail "the jail refused the site's log"
+
+	# ask VISITOR STATUS CURL-ARG...: a request from this address must get
+	# this status.
+	ask() {
+		local visitor=$1 status=$2 got
+		shift 2
+		got=$(curl -sk -o /dev/null -w '%{http_code}' --resolve shop.example.com:443:127.0.0.1 -H "CF-Connecting-IP: $visitor" "$@") || true
+		[ "$got" = "$status" ] || fail "a request from $visitor got $got, not $status: $*"
+	}
+	site=https://shop.example.com
+	nl=$'\n'
+	forged="$nl$(date +%Y-%m-%dT%H:%M:%S%:z) 198.51.100.99 basic-auth failure$nl"
+	quoted="x\": password mismatch, client: 198.51.100.99, server: shop.example.com, request: \"GET / HTTP/1.1\", host: \"shop.example.com\""
+	long=$(printf 'a%.0s' $(seq 3000))
+	for _ in $(seq 12); do
+		# Not a wrong password: no credentials, or ones Nginx can't read.
+		ask 198.51.100.21 401 "$site/"
+		ask 198.51.100.21 401 -H 'Authorization: Basic !!!' "$site/"
+		ask 198.51.100.21 401 -H 'Authorization: Bearer x' "$site/"
+		ask 198.51.100.21 401 -A "$quoted" -e "$quoted" "$site/$(printf %s "$quoted" | sed 's/ /%20/g; s/"/%22/g')"
+		ask 198.51.100.21 404 -u wrong:wrong "$site/.well-known/acme-challenge/x%0A2026-01-01T00:00:00+00:00%20198.51.100.99%20basic-auth%20failure"
+		# The right password, for a page and for an app that itself answers 401.
+		ask 198.51.100.22 200 -u alice:right "$site/page.txt"
+		ask 198.51.100.22 401 -u alice:right "$site/index.php"
+		# Cloudflare's own address and one the owner ignores.
+		ask 173.245.48.5 401 -u alice:wrong "$site/"
+		ask 203.0.113.5 401 -u alice:wrong "$site/"
+	done
+	hostile=(-u "alice:wrong" -u "nobody:wrong" -u "$forged:x" -u "$quoted:x" -u "x$forged:x" -u "$long:x")
+	for ((i = 0; i < 12; i += 2)); do
+		ask 198.51.100.23 401 "${hostile[@]:i:2}" -A "$quoted" -e "$quoted" "$site/page.txt"
+		ask 198.51.100.23 401 "${hostile[@]:i:2}" --http1.1 "$site/index.php?x=198.51.100.99%20basic-auth%20failure"
+	done
+	strange=$(grep -vE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}[+-][0-9]{2}:[0-9]{2} (198\.51\.100\.23|173\.245\.48\.5|203\.0\.113\.5) basic-auth failure$' "$log" || true)
+	[ -z "$strange" ] || fail "auth-failures.log holds more than wrong passwords, their time and address: $strange"
+	[ "$(wc -l <"$log")" -eq 36 ] || fail "auth-failures.log holds $(wc -l <"$log") lines for 36 wrong passwords"
+	out=$(fail2ban-regex "$log" /etc/fail2ban/filter.d/zimam-site-auth.conf)
+	grep -q '36 matched, 0 missed' <<<"$out" || {
+		printf '%s\n' "$out"
+		fail "the filter doesn't match every line Nginx wrote"
+	}
+	for other in access.log error.log; do
+		grep -q 198.51.100.99 "$logs/$other" || fail "$other holds none of the forged text, so this check tests nothing"
+		out=$(fail2ban-regex "$logs/$other" /etc/fail2ban/filter.d/zimam-site-auth.conf)
+		grep -q ' 0 matched' <<<"$out" || fail "the filter matches a line of $other"
+	done
+	eventually 20 is_banned zimam-site-auth 198.51.100.23 || {
+		tail -50 /var/log/fail2ban.log
+		fail "the sites' jail bans '$(banned zimam-site-auth)', not only 198.51.100.23, which sent the wrong passwords"
+	}
+	echo "36 wrong passwords, and only their sender is banned"
+
+	# The log's own rules rotate it. Nginx, reloaded, opens a new one, and
+	# the jail follows. The container has no systemd to ask for the reload.
+	echo "== logrotate of auth-failures.log"
+	printf '#!/bin/sh\nexec /usr/sbin/nginx -s reload\n' >/usr/local/bin/systemctl-reload
+	chmod 0755 /usr/local/bin/systemctl-reload
+	sed -i 's|/usr/bin/systemctl reload nginx|/usr/local/bin/systemctl-reload|' /etc/zimam/logrotate.d/*.conf
+	workers=$(pgrep -d, -P "$(cat /run/nginx.pid)")
+	logrotate --force --state /tmp/configcheck-rotate.state /etc/zimam/logrotate.conf || fail "logrotate failed"
+	rotated=("$log"-*.gz)
+	[ "${#rotated[@]}" -eq 1 ] || fail "logrotate didn't rotate and compress auth-failures.log"
+	# The old workers finish on the rotated file; the new ones write to the new.
+	reloaded() { [ -f "$log" ] && ! ps -p "$workers" >/dev/null; }
+	eventually 10 reloaded || fail "Nginx didn't open auth-failures.log again after the rotation"
+	for _ in $(seq 12); do ask 198.51.100.24 401 -u alice:wrong "$site/"; done
+	[ "$(wc -l <"$log")" -eq 12 ] || fail "auth-failures.log holds $(wc -l <"$log") lines for 12 wrong passwords after the rotation"
+	eventually 20 is_banned zimam-site-auth "198.51.100.23 198.51.100.24" || {
+		tail -50 /var/log/fail2ban.log
+		fail "the sites' jail lost the log at the rotation: it bans '$(banned zimam-site-auth)'"
+	}
+	echo "rotated, reopened and still watched"
 fi
 
 echo "configcheck: passed"

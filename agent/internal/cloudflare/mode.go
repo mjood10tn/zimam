@@ -3,10 +3,12 @@ package cloudflare
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 
 	"github.com/mjood10tn/zimam/agent/contract"
 	"github.com/mjood10tn/zimam/agent/internal/configtx"
+	"github.com/mjood10tn/zimam/agent/internal/fail2ban"
 	"github.com/mjood10tn/zimam/agent/internal/firewall"
 	"github.com/mjood10tn/zimam/agent/internal/nginx"
 	"github.com/mjood10tn/zimam/agent/internal/sysexec"
@@ -14,8 +16,10 @@ import (
 )
 
 // Mode turns Cloudflare mode on or off. The realip file is a plain tested
-// change; turning the origin restriction on or off is a guarded firewall
-// change the owner confirms (R06-D1, D9), so the result names it.
+// change, and fail2ban's jails follow it: they never ban Cloudflare's own
+// addresses while the mode is on. Turning the origin restriction on or off is
+// a guarded firewall change the owner confirms (R06-D1, D9), so the result
+// names it.
 func Mode(ctx context.Context, d sysexec.Deps, p contract.CloudflareModeParams) (contract.CloudflareModeResult, error) {
 	res := contract.CloudflareModeResult{Enabled: p.Enabled, RestrictOrigin: p.RestrictOrigin}
 	r, _, err := Current(d.Paths)
@@ -28,6 +32,9 @@ func Mode(ctx context.Context, d sysexec.Deps, p contract.CloudflareModeParams) 
 	}
 	if err := writeRealIP(ctx, d, p.Enabled, r); err != nil {
 		return res, err
+	}
+	if err := RenewJails(ctx, d); err != nil {
+		d.Logf("%v", err)
 	}
 	if p.RestrictOrigin == was {
 		return res, nil
@@ -42,6 +49,21 @@ func Mode(ctx context.Context, d sysexec.Deps, p contract.CloudflareModeParams) 
 	}
 	res.Change, res.Deadline = &id, &deadline
 	return res, nil
+}
+
+// RenewJails is fail2ban.Renew with the ranges in use. Its callers log a
+// failure and go on, since the earlier jails stay. Maintenance tries again on
+// every run, which doesn't help when zimam.local is refused: the owner must
+// save the form then, as the error says.
+func RenewJails(ctx context.Context, d sysexec.Deps) error {
+	ranges, err := InUse(d.Paths)
+	if err == nil {
+		err = fail2ban.Renew(ctx, d, ranges)
+	}
+	if err != nil {
+		return fmt.Errorf("fail2ban's jails could not be renewed, so the earlier ones stay: %w", err)
+	}
+	return nil
 }
 
 // writeRealIP writes zimam-realip.conf, or removes it when off, tested with

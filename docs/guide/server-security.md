@@ -14,7 +14,7 @@ A change that could cut off your own access is a guarded change. Zimam applies i
 
 The **Security** page is separate. It runs checks on the server and on each site and shows what fails. See [Security checks](#security-checks).
 
-Every change here asks for your password, except **Save automatic updates**, **Cancel reboot** and **Unban**.
+Every change here asks for your password, except **Save automatic updates**, **Cancel reboot**, **Unban** and **Unban another address**.
 
 ## Panel steps
 
@@ -63,9 +63,15 @@ If you change the ports, connect on a new port before you press **Keep**. The fi
 4. Put your own address in **Never ban**, one address or CIDR prefix per line. The page shows your current address.
 5. Press **Save fail2ban settings**.
 
-The **Banned now** list shows banned addresses. Press **Unban** on a row to lift a ban.
+The **Banned now** list shows the newest banned addresses of each jail, and how many there are in all when it doesn't show every one. Press **Unban** on a row to lift a ban. For an address that isn't in the list, press **Unban another address**, choose the jail and enter the address.
 
-The **Sites’ password protection** jail reads each site's Nginx error log. Zimam adds a new site's log when it creates the site and drops a destroyed site's log, without restarting fail2ban or lifting any ban. Its regular maintenance run adds any log that was missed.
+What each jail does:
+
+- **SSH** bans an address on every TCP port except 80 and 443. So a ban holds for every port SSH listens on, also while a port change waits for **Keep**, and the panel stays open to lift it.
+- **Panel sign-in** counts wrong passwords, wrong 2FA codes and bad setup links.
+- **Sites’ password protection** counts wrong names and passwords on sites with password protection on. A visit without a password doesn't count, and neither does a 401 answer from the site's own app. The jail also runs while no site has password protection. Zimam adds a new site's log when it creates the site and drops a destroyed site's log, without restarting fail2ban or lifting any ban. Its regular maintenance run adds any log that was missed.
+
+In [Cloudflare mode](cloudflare.md), no jail bans Cloudflare's own addresses.
 
 ### Panel IP allowlist
 
@@ -130,10 +136,13 @@ The site checks are dotfiles blocked, config matches Zimam's template, no world-
 
 ### fail2ban
 
-- Zimam installs the `fail2ban` package on first use. It writes `/etc/fail2ban/jail.d/zimam.local` and `/etc/fail2ban/filter.d/zimam-panel.conf`, and nothing else.
-- Addresses `127.0.0.1/8` and `::1` are always in the never-ban list, with your own entries.
-- The panel writes a line to the system journal for each failed sign-in, 2FA code or setup link. The panel jail reads those lines. The site jail reads Nginx's error log and each site's `error.log` under `/var/log/zimam/sites/`.
-- Zimam tests the new files before they stay. The test reloads fail2ban and checks that exactly the enabled jails run.
+- Zimam installs the `fail2ban` package on first use. It writes `/etc/fail2ban/jail.d/zimam.local`, `/etc/fail2ban/filter.d/zimam-panel.conf` and `/etc/fail2ban/filter.d/zimam-site-auth.conf`, and nothing else.
+- Addresses `127.0.0.1/8` and `::1` are always in the never-ban list, with your own entries and, while Cloudflare mode is on, Cloudflare's ranges.
+- The SSH jail reads what `ssh.service` writes to the system journal.
+- The panel writes a line to the system journal for each failed sign-in, 2FA code or setup link. The panel jail reads those lines, and only the ones that the user `zimam` wrote.
+- For each wrong name or password on a protected site, Nginx writes one line to `/var/log/zimam/sites/<name>/auth-failures.log`. The line holds the time and the visitor's address, and nothing that the visitor sent. The site jail reads only those files. `/etc/nginx/conf.d/zimam-auth-log.conf` holds the format.
+- Zimam tests the new files before they stay. The test restarts the jails and checks that the enabled ones of these three run and the others don't. Jails of your own in other files don't matter. Bans stay, except on an address that is now in the never-ban list.
+- An upgrade brings these files up to date and keeps your settings. If `zimam.local` was edited by hand and Zimam can't read every setting back from it, the upgrade leaves the files as they are and the jails that run now stay. Press **Save fail2ban settings** once to write the files again. See [Upgrades](upgrades.md).
 
 ### Updates
 
@@ -163,6 +172,7 @@ The site checks are dotfiles blocked, config matches Zimam's template, no world-
 | fail2ban find time | 60 to 86400 seconds (1 to 1440 minutes). |
 | fail2ban ban time | 60 to 2592000 seconds (1 to 43200 minutes). |
 | fail2ban never-ban list | Up to 100 entries. |
+| fail2ban bans shown | The newest 500 of each jail. |
 | fail2ban defaults | SSH and panel sign-in: on, 5 failures within 10 minutes, ban for 60 minutes. Sites' password protection: off, 10 failures within 10 minutes, ban for 10 minutes. |
 | Reboot time | HH:MM, 00:00 to 23:59. A scheduled reboot happens the next time that clock time comes round, so within 24 hours. |
 | Update install time limit | 3600 seconds. |
@@ -179,9 +189,9 @@ Entries in a list can be an address or a CIDR prefix. A prefix must not have hos
 
 **SSH settings are refused or revert.** A new port that a UFW deny rule closes to every address is refused: remove that rule first. Zimam tests the file with `sshd -t` and puts the old one back if the test fails. A new port that another program already holds also makes the change fail and revert.
 
-**fail2ban fails to save.** Zimam checks that its panel filter matches a failed sign-in and that exactly the enabled jails run. If either fails, the old files return.
+**fail2ban fails to save.** Zimam checks that its filters match a failed sign-in and that the enabled jails run, and the disabled ones don't. If either fails, the old files return and the old jails run.
 
-**You banned yourself.** Use another address, or run `sudo fail2ban-client set <jail> unbanip <address>` over SSH. Then add your address to **Never ban**.
+**You banned yourself.** An SSH ban leaves the panel open, so press **Unban** there. For the other jails, use another address, or run `sudo fail2ban-client set <jail> unbanip <address>` over SSH. Then add your address to **Never ban**.
 
 **An update install fails.** Open the job from **Jobs** and read its log. Zimam waits up to 5 minutes for another program that is installing packages, and up to 2 minutes for one that is refreshing the package lists. If the log says "Could not get lock /var/lib/apt/lists/lock", wait for that program to finish and try again. If the log says "another security update is still running after 5m0s", wait for that update to finish and press **Install updates now** again.
 

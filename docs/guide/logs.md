@@ -51,6 +51,7 @@ See [Settings](../reference/settings.md).
 | Log | Where |
 | --- | --- |
 | Site Nginx logs | `/var/log/zimam/sites/<site>/access.log` and `error.log`, owned by root. |
+| Wrong passwords on a protected site | `/var/log/zimam/sites/<site>/auth-failures.log`, owned by root: the time and the address of each, for fail2ban. The panel doesn't show it. |
 | Site PHP errors | `logs/php-error.log` in the site's home. |
 | Site cron output | `logs/cron.log` in the site's home. |
 | Laravel log | `site/shared/storage/logs/laravel.log` in the site's home. |

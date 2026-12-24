@@ -41,8 +41,8 @@ var runBudget = 18 * time.Minute
 // step ends rotationReserve before the run's budget, so the steps after it
 // still have time.
 type stepLimits struct {
-	reconcile, updates, caps, retention, keyring, fpmReload, cloudflare, releases time.Duration
-	rotationReserve                                                               time.Duration
+	reconcile, updates, caps, retention, keyring, fpmReload, cloudflare, fail2ban, releases time.Duration
+	rotationReserve                                                                         time.Duration
 }
 
 var limits = stepLimits{
@@ -53,6 +53,7 @@ var limits = stepLimits{
 	keyring:         3 * time.Minute,
 	fpmReload:       3 * time.Minute,
 	cloudflare:      2 * time.Minute,
+	fail2ban:        3 * time.Minute,
 	releases:        3 * time.Minute,
 	rotationReserve: 5 * time.Minute,
 }
@@ -135,9 +136,6 @@ func Run(ctx context.Context, d sysexec.Deps, j Jobs, homes Homes, w interface{ 
 	if err != nil {
 		errs = append(errs, fmt.Errorf("removing links to vhosts that are gone: %w", err))
 	}
-	for _, link := range links {
-		d.Logf("Removed %s, whose vhost isn't there", link)
-	}
 	c.RestoredConfigs = append(c.RestoredConfigs, links...)
 	// Next, so a change nobody confirmed doesn't outlive its deadline by more
 	// than one run.
@@ -208,6 +206,14 @@ func Run(ctx context.Context, d sysexec.Deps, j Jobs, homes Homes, w interface{ 
 	if err != nil {
 		errs = append(errs, fmt.Errorf("refreshing Cloudflare's ranges: %w", err))
 	}
+	// After the refresh, so new ranges reach the jails in the same run. An
+	// upgrade's repair or a change of the mode that couldn't renew them is made
+	// up for here too. A failure is only logged.
+	sctx, cancel = step(runCtx, limits.fail2ban)
+	if err := cloudflare.RenewJails(sctx, d); err != nil {
+		d.Logf("%v", err)
+	}
+	cancel()
 	// Best effort: a site made before this agent kept the jail's logs in step,
 	// or whose add failed, is picked up here. A failure is only logged.
 	sites.SyncFail2banLogs(runCtx, d, "")

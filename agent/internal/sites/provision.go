@@ -563,11 +563,27 @@ func ensureVhost(ctx context.Context, d sysexec.Deps, st State) error {
 	if err != nil {
 		return err
 	}
+	changes, err := vhostChanges(d, st.Name, vhost)
+	if err != nil {
+		return err
+	}
 	d.Logf("Writing %s's vhost and security settings, then running nginx -t", st.Name)
-	return nginx.ApplySite(ctx, d, []configtx.Change{
-		securityConf(d, st.Name, secConf, gid),
-		configtx.RootFile(avail, vhost, 0o644),
-	}, nginx.Link{Path: enabled, Target: avail})
+	return nginx.ApplySite(ctx, d, append(changes, securityConf(d, st.Name, secConf, gid)), nginx.Link{Path: enabled, Target: avail})
+}
+
+// vhostChanges writes a site's vhost, and the log format every vhost names.
+// The format goes along even when it is already right: each site's job shares
+// that path then, so configtx first undoes one whose process died with the
+// format staged. Undone later, it would take the format from this vhost too.
+func vhostChanges(d sysexec.Deps, name contract.SiteName, vhost []byte) ([]configtx.Change, error) {
+	format, err := templates.Render("nginx/zimam-auth-log.conf", nil)
+	if err != nil {
+		return nil, err
+	}
+	return []configtx.Change{
+		configtx.RootFile(d.Paths.NginxAuthLogConf(), format, 0o644),
+		configtx.RootFile(d.Paths.NginxSiteAvailable(name), vhost, 0o644),
+	}, nil
 }
 
 // vhostInSync reports whether the site's vhost and security.conf on disk are

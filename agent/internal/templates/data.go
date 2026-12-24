@@ -211,11 +211,17 @@ type SSHSettings struct {
 }
 
 // Fail2banJails is fail2ban/zimam.local (R06-D5): every jail's settings, and
-// the addresses no jail bans, parsed.
+// the addresses no jail bans, parsed: the owner's, and Cloudflare's ranges
+// while Cloudflare mode is on.
 type Fail2banJails struct {
-	Ignore []netip.Prefix
-	Jails  []contract.Fail2banJail
+	Ignore     []netip.Prefix
+	Cloudflare []netip.Prefix
+	Jails      []contract.Fail2banJail
 }
+
+// Fail2banPanelFilter is fail2ban/zimam-panel.conf: the uid of the panel's
+// user, whose journal lines the jail reads.
+type Fail2banPanelFilter struct{ UID int }
 
 // CloudflareRealIP is nginx/zimam-realip.conf (R06-D7): Cloudflare's ranges,
 // parsed.

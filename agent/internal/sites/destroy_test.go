@@ -451,17 +451,17 @@ func TestDestroyDropsTheSiteLogFromTheJail(t *testing.T) {
 	const f2b = "/usr/bin/fail2ban-client"
 	mkdir(t, filepath.Dir(e.p.Fail2banClient()))
 	writeFile(t, e.p.Fail2banClient(), "")
-	other := e.p.SiteErrorLog("other")
+	other := e.p.SiteAuthFailuresLog("other")
 	writeFile(t, e.p.SiteState("other"), `{"name":"other","domain":"other.example.com","type":"static","template_version":1}`)
 	n := len(e.run.Calls())
 	e.run.Add(sysexec.Script{Path: "/usr/bin/systemctl", Args: []string{"is-active", "--quiet", "fail2ban.service"}})
 	e.run.Add(sysexec.Script{Path: f2b, Args: []string{"status"}, Result: sysexec.Result{Stdout: []byte("`- Jail list:\tzimam-site-auth\n")}})
 	e.run.Add(sysexec.Script{Path: f2b, Args: []string{"get", "zimam-site-auth", "logpath"}, Result: sysexec.Result{Stdout: []byte(
-		"|- /var/log/nginx/error.log\n|- " + e.p.SiteErrorLog("shop") + "\n`- " + other + "\n")}})
+		"|- /etc/fail2ban/filter.d/zimam-site-auth.conf\n|- " + e.p.SiteAuthFailuresLog("shop") + "\n`- " + other + "\n")}})
 	dirThere := true
 	e.onRun[systemctl+" is-active --quiet fail2ban.service"] = func() { dirThere = exists(e.p.SiteLogDir("shop")) }
-	del := f2b + " set zimam-site-auth dellogpath " + e.p.SiteErrorLog("shop")
-	e.run.Add(sysexec.Script{Path: f2b, Args: []string{"set", "zimam-site-auth", "dellogpath", e.p.SiteErrorLog("shop")}, Result: sysexec.Result{ExitCode: 1}})
+	del := f2b + " set zimam-site-auth dellogpath " + e.p.SiteAuthFailuresLog("shop")
+	e.run.Add(sysexec.Script{Path: f2b, Args: []string{"set", "zimam-site-auth", "dellogpath", e.p.SiteAuthFailuresLog("shop")}, Result: sysexec.Result{ExitCode: 1}})
 	if _, err := e.destroy(); err != nil {
 		t.Fatalf("Destroy failed because the jail change did: %v", err)
 	}

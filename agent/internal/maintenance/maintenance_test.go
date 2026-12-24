@@ -805,7 +805,7 @@ func TestRunRunsTheReleaseStep(t *testing.T) {
 func TestMaintenanceAddsASiteLogTheJailLacks(t *testing.T) {
 	e := newEnv(t)
 	p := e.d.Paths
-	for path, mode := range map[string]os.FileMode{p.Fail2banClient(): 0o755, p.SiteErrorLog("shop"): 0o644} {
+	for path, mode := range map[string]os.FileMode{p.Fail2banClient(): 0o755, p.SiteAuthFailuresLog("shop"): 0o644} {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -819,8 +819,8 @@ func TestMaintenanceAddsASiteLogTheJailLacks(t *testing.T) {
 	const f2b = "/usr/bin/fail2ban-client"
 	e.run.Add(sysexec.Script{Path: "/usr/bin/systemctl", Args: []string{"is-active", "--quiet", "fail2ban.service"}})
 	e.run.Add(sysexec.Script{Path: f2b, Args: []string{"status"}, Result: sysexec.Result{Stdout: []byte("`- Jail list:\tsshd, zimam-site-auth\n")}})
-	e.run.Add(sysexec.Script{Path: f2b, Args: []string{"get", "zimam-site-auth", "logpath"}, Result: sysexec.Result{Stdout: []byte("`- /var/log/nginx/error.log\n")}})
-	add := sysexec.Script{Path: f2b, Args: []string{"set", "zimam-site-auth", "addlogpath", p.SiteErrorLog("shop"), "tail"}}
+	e.run.Add(sysexec.Script{Path: f2b, Args: []string{"get", "zimam-site-auth", "logpath"}, Result: sysexec.Result{Stdout: []byte("`- /etc/fail2ban/filter.d/zimam-site-auth.conf\n")}})
+	add := sysexec.Script{Path: f2b, Args: []string{"set", "zimam-site-auth", "addlogpath", p.SiteAuthFailuresLog("shop"), "tail"}}
 	e.run.Add(add)
 	e.run.Add(sysexec.Script{Path: f2b, Args: []string{"set", "zimam-site-auth", "idle", "off"}})
 	if err := e.maintain(); err != nil {
@@ -831,6 +831,40 @@ func TestMaintenanceAddsASiteLogTheJailLacks(t *testing.T) {
 	}
 	if n := len(auditEntries(t, p)); n != 0 {
 		t.Errorf("%d audit entries, want none for a jail sync", n)
+	}
+}
+
+// Each run renews fail2ban's jails: with the ranges Cloudflare has now, and
+// with what an upgrade's repair couldn't put in place.
+func TestMaintenanceRenewsTheJails(t *testing.T) {
+	e := newEnv(t)
+	p := e.d.Paths
+	for path, content := range map[string]string{
+		p.Fail2banClient(): "", p.EtcPasswd(): "zimam:x:997:995::/home/zimam:/usr/sbin/nologin\n",
+		p.Fail2banPanelFilter(): "", p.NginxRealIPConf(): "",
+		p.CloudflareRanges(): `{"v4":["198.51.100.0/24"],"v6":["2001:db8:cf::/48"],"refreshed_at":"` + testNow.Format(time.RFC3339) + `","attempted_at":"` + testNow.Format(time.RFC3339) + `"}`,
+		p.Fail2banJails(): "[DEFAULT]\nignoreip = 127.0.0.1/8 ::1\n\n[sshd]\nenabled = true\nmaxretry = 5\nfindtime = 600\nbantime = 3600\n" +
+			"\n[zimam-panel]\nenabled = false\nmaxretry = 5\nfindtime = 600\nbantime = 3600\n\n[zimam-site-auth]\nenabled = false\nmaxretry = 10\nfindtime = 600\nbantime = 600\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const f2b = "/usr/bin/fail2ban-client"
+	active := sysexec.Script{Path: "/usr/bin/systemctl", Args: []string{"is-active", "--quiet", "fail2ban.service"}}
+	status := sysexec.Script{Path: f2b, Args: []string{"status"}, Result: sysexec.Result{Stdout: []byte("`- Jail list:\tsshd\n")}}
+	matched := sysexec.Script{Path: "/usr/bin/fail2ban-regex", AnyArgs: true, Result: sysexec.Result{Stdout: []byte("1 matched")}}
+	for _, s := range []sysexec.Script{active, matched, matched, {Path: f2b, Args: []string{"-t"}}, {Path: f2b, Args: []string{"reload", "--restart"}}, status, active, status} {
+		e.run.Add(s)
+	}
+	if err := e.maintain(); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if b, _ := os.ReadFile(p.Fail2banJails()); !strings.Contains(string(b), " 198.51.100.0/24 2001:db8:cf::/48\n") {
+		t.Errorf("the jails don't have Cloudflare's current ranges:\n%s", b)
 	}
 }
 

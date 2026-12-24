@@ -1,22 +1,39 @@
 # Managed by Zimam (fail2ban.config). Changes here are overwritten.
 # It is read after jail.d/defaults-debian.conf, so its values win (R06-D5).
 [DEFAULT]
+{{- if .Cloudflare}}
+# The second line is Cloudflare's own ranges, while Cloudflare mode is on: a
+# ban there would block every visitor who comes through that address.
+{{- end}}
 ignoreip = 127.0.0.1/8 ::1{{range .Ignore}} {{prefix .}}{{end}}
+{{- if .Cloudflare}}
+          {{range .Cloudflare}} {{prefix .}}{{end}}
+{{- end}}
 {{range .Jails}}
 [{{safe .Name}}]
 enabled = {{if .Enabled}}true{{else}}false{{end}}
 maxretry = {{.MaxRetry}}
 findtime = {{.FindTime}}
 bantime = {{.BanTime}}
-{{- if eq (safe .Name) "zimam-panel"}}
+{{- if eq (safe .Name) "sshd"}}
+# Every port except Nginx's 80 and 443, which SSH can't have: so a ban covers
+# every port sshd listens on, also while a port change waits for its
+# confirmation, and the panel stays reachable to lift the ban.
+port = 1:79,81:442,444:65535
+# Only what the SSH service itself logged; any user can run a program named
+# sshd.
+journalmatch = _SYSTEMD_UNIT=ssh.service
+{{- else if eq (safe .Name) "zimam-panel"}}
 backend = systemd
 filter = zimam-panel
 {{- else if eq (safe .Name) "zimam-site-auth"}}
-# Nginx's own error log always exists, so the jail starts before any site.
 backend = auto
-filter = nginx-http-auth
+filter = zimam-site-auth
 port = http,https
-logpath = /var/log/nginx/error.log
-          /var/log/zimam/sites/*/error.log
+# The first file is this jail's own filter. It always exists and no line in
+# it matches, so the jail also starts on a server without a site: fail2ban
+# refuses a jail that has no log file at all.
+logpath = /etc/fail2ban/filter.d/zimam-site-auth.conf
+          /var/log/zimam/sites/*/auth-failures.log
 {{- end}}
 {{end -}}

@@ -110,7 +110,7 @@ If the site has MySQL databases, tick **Also delete its databases**. Without it,
 | Home | `/home/s_<name>`, mode `0750`. |
 | Files | `site/releases/initial/public/` (a placeholder), `site/current` (a link to the live release), `logs/` (`0750`) and `tmp/` (`0700`). A Laravel site also gets `site/shared/`. |
 | Nginx | `/etc/nginx/sites-available/zimam-<name>.conf`, linked from `sites-enabled`, and `/etc/nginx/zimam/<name>/security.conf`. |
-| Nginx logs | `/var/log/zimam/sites/<name>/access.log` and `error.log`, owned by root, mode `0750` for the folder. |
+| Nginx logs | `/var/log/zimam/sites/<name>/access.log`, `error.log` and `auth-failures.log`, owned by root, mode `0750` for the folder. |
 | PHP-FPM pool | `/etc/php/<v>/fpm/pool.d/zimam-<name>.conf`, for PHP and Laravel sites. |
 | Log rules | `/etc/zimam/logrotate.d/site-<name>.conf`. |
 | State | `/var/lib/zimam/sites/<name>.json`. |

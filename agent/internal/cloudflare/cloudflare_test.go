@@ -257,6 +257,74 @@ func TestOnWritesConfWithoutGuard(t *testing.T) {
 	}
 }
 
+const jailsBefore = "[DEFAULT]\nignoreip = 127.0.0.1/8 ::1 203.0.113.7/32\n" +
+	"\n[sshd]\nenabled = true\nmaxretry = 5\nfindtime = 600\nbantime = 3600\n" +
+	"\n[zimam-panel]\nenabled = true\nmaxretry = 5\nfindtime = 600\nbantime = 3600\n" +
+	"\n[zimam-site-auth]\nenabled = true\nmaxretry = 10\nfindtime = 600\nbantime = 600\n"
+
+// withJails puts fail2ban and Zimam's jails on the server; testExit is what
+// the first config test of new files ends with.
+func (e *env) withJails(t *testing.T, testExit int) {
+	t.Helper()
+	p := e.d.Paths
+	for path, content := range map[string]string{p.Fail2banClient(): "", p.Fail2banJails(): jailsBefore, p.EtcPasswd(): "zimam:x:997:995::/home/zimam:/usr/sbin/nologin\n", p.Fail2banPanelFilter(): ""} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const f2b = "/usr/bin/fail2ban-client"
+	matched, jails := sysexec.Result{Stdout: []byte("1 matched")}, sysexec.Result{Stdout: []byte("`- Jail list:\tsshd, zimam-panel, zimam-site-auth\n")}
+	for range 2 {
+		e.run.Add(sysexec.Script{Path: systemctl, Args: []string{"is-active", "--quiet", "fail2ban.service"}})
+		e.run.Add(sysexec.Script{Path: "/usr/bin/fail2ban-regex", AnyArgs: true, Result: matched})
+		e.run.Add(sysexec.Script{Path: "/usr/bin/fail2ban-regex", AnyArgs: true, Result: matched})
+		e.run.Add(sysexec.Script{Path: f2b, Args: []string{"-t"}, Result: sysexec.Result{ExitCode: testExit}})
+		testExit = 0
+		e.run.Add(sysexec.Script{Path: f2b, Args: []string{"reload", "--restart"}})
+		e.run.Add(sysexec.Script{Path: f2b, Args: []string{"status"}, Result: jails})
+	}
+}
+
+// Behind Cloudflare a ban on one of its addresses blocks every visitor who
+// comes through it, so no jail bans them while the mode is on. The owner's
+// own entries stay in both directions.
+func TestModeKeepsCloudflareOutOfTheJails(t *testing.T) {
+	e := newEnv(t, nil, append(nginxOK(), nginxOK()...)...)
+	e.withJails(t, 0)
+	for _, on := range []bool{true, false} {
+		if _, err := Mode(context.Background(), e.d, contract.CloudflareModeParams{Enabled: on}); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := os.ReadFile(e.d.Paths.Fail2banJails())
+		for _, want := range []string{" 173.245.48.0/20 ", " 2c0f:f248::/32\n"} {
+			if strings.Contains(string(b), want) != on {
+				t.Errorf("mode %v: %q in zimam.local: %v\n%s", on, want, !on, b)
+			}
+		}
+		if !strings.Contains(string(b), "ignoreip = 127.0.0.1/8 ::1 203.0.113.7/32\n") {
+			t.Errorf("mode %v: the owner's entry changed:\n%s", on, b)
+		}
+	}
+}
+
+// The mode is on even when the jails can't follow: maintenance renews them.
+func TestModeStaysOnWhenTheJailsCannotFollow(t *testing.T) {
+	e := newEnv(t, nil, nginxOK()...)
+	e.withJails(t, 255)
+	if res, err := Mode(context.Background(), e.d, contract.CloudflareModeParams{Enabled: true}); err != nil || !res.Enabled {
+		t.Fatalf("Mode = %+v, %v", res, err)
+	}
+	if b, _ := os.ReadFile(e.d.Paths.Fail2banJails()); string(b) != jailsBefore {
+		t.Errorf("zimam.local =\n%s", b)
+	}
+	if on, err := Enabled(e.d.Paths); err != nil || !on {
+		t.Errorf("Enabled = %v, %v", on, err)
+	}
+}
+
 func TestBadConfRestoresPrevious(t *testing.T) {
 	bad := sysexec.Script{Path: nginxBin, Args: []string{"-t"}, Result: sysexec.Result{ExitCode: 1}}
 	e := newEnv(t, nil, bad)

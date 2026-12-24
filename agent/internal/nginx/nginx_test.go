@@ -150,6 +150,24 @@ func TestApplySiteRemovesALinkToNothing(t *testing.T) {
 	}
 }
 
+// Another site's link to a vhost that isn't there goes before the test, also
+// when nothing is changed.
+func TestApplySiteRemovesAnotherSitesLinkToNothing(t *testing.T) {
+	d, run := newDeps(t, nginxTest, reloadNginx)
+	link := d.Paths.NginxSiteEnabled("gone")
+	if err := os.Symlink(d.Paths.NginxSiteAvailable("gone"), link); err != nil {
+		t.Fatal(err)
+	}
+	watcher := &linkWatcher{Runner: run, link: link}
+	d.Run = watcher
+	if err := ApplySite(context.Background(), d, nil, Link{}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []bool{false, false}; !slices.Equal(watcher.seen, want) { // the test and the reload
+		t.Errorf("the link existed: %v, want %v", watcher.seen, want)
+	}
+}
+
 func TestApplySiteLeavesADisabledSiteDisabled(t *testing.T) {
 	// The vhost exists but isn't enabled. After a failed test it is back
 	// as it was, and so is sites-enabled: no link.

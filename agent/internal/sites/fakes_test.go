@@ -293,7 +293,7 @@ func newEnv(t *testing.T) *env {
 	for _, dir := range []string{
 		e.p.LocksDir(), filepath.Dir(e.p.SiteHome("shop")), e.p.SitesLogDir(), e.p.NginxZimamDir(),
 		filepath.Dir(e.p.NginxSiteAvailable("shop")), filepath.Dir(e.p.NginxSiteEnabled("shop")), e.p.LogrotateDir(),
-		e.p.PHPPoolDir("8.4"), e.p.PHPPoolDir("8.5"), filepath.Dir(e.p.PHPFPMBinary("8.4")),
+		filepath.Dir(e.p.NginxAuthLogConf()), e.p.PHPPoolDir("8.4"), e.p.PHPPoolDir("8.5"), filepath.Dir(e.p.PHPFPMBinary("8.4")),
 	} {
 		mkdir(t, dir)
 	}

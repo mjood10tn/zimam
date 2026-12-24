@@ -53,7 +53,7 @@ func TestLimitsMatchDesign(t *testing.T) {
 		"ssh.settings":    {MemoryMax: "256M", RuntimeMaxSec: 120},
 		"fail2ban.config": {MemoryMax: "512M", RuntimeMaxSec: 600},
 		"fail2ban.unban":  {MemoryMax: "128M", RuntimeMaxSec: 60},
-		"cloudflare.mode": {MemoryMax: "256M", RuntimeMaxSec: 120},
+		"cloudflare.mode": {MemoryMax: "256M", RuntimeMaxSec: 300},
 		// OS updates (R06-D12..D14).
 		"updates.auto":         {MemoryMax: "512M", RuntimeMaxSec: 600},
 		"updates.install":      {MemoryMax: "2G", RuntimeMaxSec: 3600},

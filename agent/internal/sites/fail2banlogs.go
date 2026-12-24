@@ -17,8 +17,8 @@ import (
 // the reload lock never keeps a job waiting for long.
 const syncWait = time.Minute
 
-// SyncFail2banLogs makes the zimam-site-auth jail watch the error logs of
-// the sites with a state file, except the site named (a site being
+// SyncFail2banLogs makes the zimam-site-auth jail watch the auth-failures.log
+// of the sites with a state file, except the site named (a site being
 // destroyed; empty for none). The list is read inside fail2ban.SyncSiteLogs'
 // reload lock. A failure is only logged: a site is never refused or rolled
 // back for it, and maintenance tries again.
