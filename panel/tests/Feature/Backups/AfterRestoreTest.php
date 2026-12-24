@@ -314,6 +314,53 @@ final class AfterRestoreTest extends BackupsTestCase
     }
 
     /**
+     * A site made, or first connected to its repository, after the backup has
+     * no repository row in it: the kept one is copied, so GitHub's webhook,
+     * the deploy URL and the deploy settings stay as they were.
+     */
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function testRepositoryConnectedSinceTheBackupKeepsTheKeptRow(bool $siteInBackup): void
+    {
+        $shop = $this->site();
+        $this->onServer('shop');
+        $current = $this->secrets($shop, ['alice' => 'new']);
+        $settings = [
+            'deploy_key_public' => 'ssh-ed25519 AAAA zimam', 'deploy_key_fingerprint' => 'SHA256:abc',
+            'auto_deploy' => true, 'deploy_script' => 'php artisan queue:restart', 'run_composer' => false, 'keep_releases' => 9,
+        ];
+        $shop->repository()->sole()->update($settings);
+        $this->keep();
+        $siteInBackup ? $shop->repository()->delete() : $shop->delete();
+
+        $this->afterRestore()->assertSuccessful();
+
+        $site = Site::sole();
+        $this->assertHooks($current, $site);
+        $this->assertSame($settings, $site->repository()->sole()->only(array_keys($settings)));
+        $this->assertContains(__('zimam.panel_restore.change.hooks_kept', ['site' => 'shop']), $this->changes());
+        $this->assertNotContains(__('zimam.panel_restore.change.webhook_new', ['site' => 'shop']), $this->changes());
+    }
+
+    /** The kept row is for another repository than the server's: it isn't copied. */
+    public function testKeptRowOfAnotherRepositoryIsNotCopied(): void
+    {
+        $shop = $this->site();
+        $this->onServer('shop');
+        $other = $this->secrets($shop, ['alice' => 'new'], 'octo/other');
+        $this->keep();
+        $shop->repository()->delete();
+
+        $this->afterRestore()->assertSuccessful();
+
+        $repository = $shop->repository()->sole();
+        $this->assertSame('octo/shop', $repository->repository);
+        $this->assertNotSame($other['secret'], $repository->webhook_secret);
+        $this->assertFalse($repository->matchesDeployToken($other['token']));
+        $this->assertContains(__('zimam.panel_restore.change.webhook_new', ['site' => 'shop']), $this->changes());
+    }
+
+    /**
      * The site's repository was changed after the backup. That leaves its
      * hook credentials alone, so GitHub uses the ones from just before the
      * restore, and they stay, also where the backup had the same ones.

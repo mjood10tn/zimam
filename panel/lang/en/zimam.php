@@ -1939,7 +1939,7 @@ return [
             'site_updated' => 'Site :site updated from the server',
             'webhook_new' => 'Site :site’s repository was added from the server with a new webhook secret and deploy URL. On its Deployments tab, connect the repository again, regenerate both, and update them at GitHub.',
             'webhook_changed' => 'Site :site deploys from another repository than in the backup, so it has a new webhook secret and deploy URL. On its Deployments tab, regenerate both, and update them at GitHub.',
-            'hooks_kept' => 'Site :site keeps the webhook secret and deploy URL from just before the restore, not the ones in the backup.',
+            'hooks_kept' => 'Site :site keeps the webhook secret and deploy URL from just before the restore.',
             'worker_unread' => 'Site :site’s worker :worker wasn’t added: its command couldn’t be read from the server. Add the worker again.',
             'cron_unread' => 'Site :site’s cron job :job wasn’t added: its command couldn’t be read from the server. Add the job again.',
             'password_users' => 'Site :site is password protected, but its users stay on the server. Add them again on its Security tab before you change its settings.',

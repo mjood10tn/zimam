@@ -238,9 +238,12 @@ final class ReconcileSites
     }
 
     /**
-     * The repository and branch from the server. A new row gets a new
-     * webhook secret and deploy token, which only the panel ever had, so
-     * the owner must set them at GitHub again. A restored row takes the ones
+     * The repository and branch from the server. A site without a restored
+     * row takes a copy of the one from just before the restore, when that has
+     * the server's repository: its webhook secret, deploy token, deploy key
+     * and deploy settings. Else the new row gets a new webhook secret and
+     * deploy token, which only the panel ever had, so the owner must set them
+     * at GitHub again. A restored row takes the secret and token
      * from just before the restore, also when the site's repository was
      * changed since the backup: that leaves them alone, so GitHub uses them
      * now. Without a kept row for the server's repository, a restored row
@@ -254,15 +257,23 @@ final class ReconcileSites
         if (($server['repository'] ?? '') === '') {
             return $repository?->delete() ?? false;
         }
+        $before = $this->before?->get($site->name)?->repository;
         if ($repository === null) {
-            SiteRepository::createFor($site, $server['repository'], $server['branch']);
-            $this->changes[] = __('zimam.panel_restore.change.webhook_new', ['site' => $site->name]);
+            if ($before?->repository === $server['repository']) {
+                // All the row holds but its ids and dates.
+                $repository = $before->replicate(['site_id'])->fill(['branch' => $server['branch']]);
+                $repository->site()->associate($site);
+                $repository->save();
+                $this->changes[] = __('zimam.panel_restore.change.hooks_kept', ['site' => $site->name]);
+            } else {
+                SiteRepository::createFor($site, $server['repository'], $server['branch']);
+                $this->changes[] = __('zimam.panel_restore.change.webhook_new', ['site' => $site->name]);
+            }
 
             return true;
         }
         $repository->fill(['repository' => $server['repository'], 'branch' => $server['branch']]);
         $changed = $repository->isDirty();
-        $before = $this->before?->get($site->name)?->repository;
         $moved = $repository->isDirty('repository');
         if ($moved && $before?->repository !== $repository->repository) {
             $repository->regenerateWebhookSecret(save: false);
