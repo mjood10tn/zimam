@@ -6,6 +6,7 @@ use App\Filament\Widgets\MetricChart;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use ReflectionMethod;
 use Tests\Support\MetricSamples;
 use Tests\TestCase;
 
@@ -76,5 +77,16 @@ final class MetricChartTest extends TestCase
         $week = MetricChart::points('disk', 'week');
         $this->assertEqualsWithDelta([50.0], $week['datasets'][0]['data'], 1e-9);
         $this->assertEqualsWithDelta([10.0], $week['datasets'][1]['data'], 1e-9);
+    }
+
+    /**
+     * Filament's chart script writes options.animation.duration, which throws
+     * on `false` and leaves every canvas empty (v0.8.0 to v0.9.2).
+     */
+    public function testAnimationIsOffTheWayFilamentReadsIt(): void
+    {
+        $options = (new ReflectionMethod(MetricChart::class, 'getOptions'))->invoke(new MetricChart);
+
+        $this->assertSame(['duration' => 0], $options['animation']);
     }
 }

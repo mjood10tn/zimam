@@ -24,6 +24,17 @@ test('done-when 8: metric samples, their pruning, and live values on the Monitor
   await expect(page.getByText(/% used, .* free of /).first()).toBeVisible();
   const services = page.getByRole('region', { name: 'Services' });
   await expect(services.locator('dt:has-text("nginx.service") + dd')).toHaveText('Active');
+  // The charts load as they scroll into view, and each draws at least its axes.
+  const chart = page.locator('.fi-wi-chart canvas').first();
+  await chart.scrollIntoViewIfNeeded();
+  await expect
+    .poll(() =>
+      chart.evaluate((el) => {
+        const canvas = el as HTMLCanvasElement;
+        return canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data.some((value) => value > 0);
+      }),
+    )
+    .toBe(true);
   // Live: the reading's time moves on without a reload.
   await expect(readAt).not.toHaveText(first, { timeout: 20_000 });
 });

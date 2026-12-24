@@ -59,7 +59,7 @@ class MetricChart extends ChartWidget
     protected function getOptions(): array
     {
         return [
-            'animation' => false,
+            'animation' => ['duration' => 0],
             'elements' => ['point' => ['radius' => 0]],
             'scales' => ['y' => ['beginAtZero' => true]],
             'plugins' => ['legend' => ['display' => $this->metric !== 'cpu']],
