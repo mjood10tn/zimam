@@ -39,6 +39,11 @@ type logFile struct {
 	archive bool
 }
 
+// siteCapBudget is how long the helper may take in one site's home, listing
+// and deleting. One site's slow home must not hold up the other sites. A var,
+// so tests can lower it.
+var siteCapBudget = 15 * time.Second
+
 // enforceCaps keeps each site's logs within the log policy (§11.3, §11.4).
 // It lists the site's Nginx logs and archives, read by root from
 // /var/log/zimam/sites/<name>/, and its own logs/, listed by the helper,
@@ -52,7 +57,10 @@ type logFile struct {
 // while root's files alone are. Sizes are allocated bytes, not apparent
 // ones, and an archive's age is min(mtime, now): the site user sets both.
 // Only regular files count, links never; only archives are deleted. It
-// returns the paths it deleted.
+// returns the paths it deleted. What fails in a site's home, or takes longer
+// than siteCapBudget there, is only logged: the site's user decides that, and
+// an upgrade is undone when this run fails. Root's files of the site are
+// handled either way.
 func enforceCaps(ctx context.Context, d sysexec.Deps, homes Homes) ([]string, error) {
 	all, err := sites.All(d.Paths)
 	if err != nil {
@@ -63,12 +71,12 @@ func enforceCaps(ctx context.Context, d sysexec.Deps, homes Homes) ([]string, er
 	var deleted []string
 	var errs []error
 	for _, st := range all {
-		files, acct, err := siteLogFiles(ctx, d, homes, st)
+		homeCtx, cancel := context.WithTimeout(ctx, siteCapBudget)
+		files, acct, err := siteLogFiles(homeCtx, d, homes, st)
 		if err != nil {
+			cancel()
 			errs = append(errs, fmt.Errorf("site %s's logs: %w", st.Name, err))
-			if files == nil {
-				continue
-			}
+			continue
 		}
 		var rootTotal, homeTotal int64
 		var archives []logFile
@@ -83,15 +91,20 @@ func enforceCaps(ctx context.Context, d sysexec.Deps, homes Homes) ([]string, er
 			}
 		}
 		sortOldest(archives, d.Now())
-		// remove deletes one archive and reports whether it went.
+		// remove deletes one archive and reports whether it went. Only the
+		// first failure in the home is logged: a read-only logs/ fails for
+		// each of its archives.
+		homeFailed := false
 		remove := func(a logFile, why string) bool {
-			var err error
 			if a.name != "" {
-				err = homes.Helper.RemoveTree(ctx, acct, a.name)
-			} else {
-				err = removeRegular(a.where)
-			}
-			if err != nil {
+				if err := homes.Helper.RemoveTree(homeCtx, acct, a.name); err != nil {
+					if !homeFailed {
+						d.Logf("Deleting %s: %v", a.where, err)
+					}
+					homeFailed = true
+					return false
+				}
+			} else if err := removeRegular(a.where); err != nil {
 				errs = append(errs, fmt.Errorf("deleting %s: %w", a.where, err))
 				return false
 			}
@@ -130,6 +143,7 @@ func enforceCaps(ctx context.Context, d sysexec.Deps, homes Homes) ([]string, er
 				remove(a, fmt.Sprintf("site %s's Nginx logs were over the %d-byte cap", st.Name, capBytes))
 			}
 		}
+		cancel()
 	}
 	return deleted, errors.Join(errs...)
 }
@@ -164,10 +178,9 @@ const laravelLogDir = "site/shared/storage/logs"
 // siteLogFiles lists a site's log files: root's, then the home's through
 // the helper (skipped while the site user doesn't exist): logs/, and for a
 // laravel site its shared storage's logs. A home folder that isn't there
-// has nothing to count. If root's folder or logs/ can't be listed, it
-// returns no files, and the site is skipped. If only the shared logs can't
-// be, it returns the rest with the error: root's budget and logs/'s still
-// run, and with less counted, the home loses no more than it would have.
+// has nothing to count. One that can't be listed is logged and left out:
+// the other budgets still run, and with less counted, the home loses no more
+// than it would have. Only root's folder failing is an error.
 func siteLogFiles(ctx context.Context, d sysexec.Deps, homes Homes, st sites.State) ([]logFile, helper.Account, error) {
 	name := st.Name
 	var files []logFile
@@ -207,11 +220,9 @@ func siteLogFiles(ctx context.Context, d sysexec.Deps, homes Homes, st sites.Sta
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
-		if err != nil && dir == laravelLogDir {
-			return files, acct, err
-		}
 		if err != nil {
-			return nil, acct, err
+			d.Logf("Site %s's %s: %v", name, dir, err)
+			continue
 		}
 		for _, fi := range l.Entries {
 			ok, archive := isLogFile(fi.Name)

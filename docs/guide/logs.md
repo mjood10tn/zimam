@@ -68,7 +68,7 @@ The journal sources read these units: `ssh.service` and `ssh.socket`; `nginx.ser
 
 ### Rotation and pruning
 
-- Zimam writes the rules in `/etc/zimam/logrotate.conf` and `/etc/zimam/logrotate.d/`, one file per site, plus `zimam-own.conf` for the audit log and the panel's log. It tests them with `logrotate -d` before they stay.
+- Zimam writes the rules in `/etc/zimam/logrotate.conf` and `/etc/zimam/logrotate.d/`, one file per site, plus `zimam-own.conf` for the audit log and the panel's log. It tests the rules with `logrotate -d` before they stay. The test of a site's rules leaves out the log folders in the site's home, so nothing a site does there can block a new site or a change of these settings.
 - Each rule rotates daily, or sooner when a file passes the rotation size (see Limits and defaults). Rotated files are compressed and named with a date. A rotated file is deleted after the retention period.
 - Nginx is reloaded after a site's logs rotate, so it writes to the new files.
 - The journal gets a drop-in, `/etc/systemd/journald.conf.d/50-zimam.conf`, with `SystemMaxFileSize=200M` and `MaxRetentionSec` set to your retention in days. Zimam restarts journald when you save.
@@ -76,6 +76,7 @@ The journal sources read these units: `ssh.service` and `ssh.socket`; `nginx.ser
   - It deletes site log archives older than the retention. logrotate alone would never age out the archives of an idle site.
   - It enforces the per-site cap. It deletes the oldest archives first, while the site's logs (Nginx plus its own) pass the cap. Nginx's archives for the site go only when they alone pass the cap. Only archives are deleted, never a live log.
   - It deletes job logs, job records, backup run logs and the server's finished backup run records older than the retention.
+- If the maintenance run can't work in a site's home, because the site's user closed its `logs/` folder or its helper takes longer than 15 seconds, it writes the reason to its journal and goes on. Nginx's logs for that site and the other sites are still handled, and the run doesn't fail.
 
 ## Limits and defaults
 
@@ -101,7 +102,9 @@ The journal sources read these units: `ssh.service` and `ssh.socket`; `nginx.ser
 
 **A log file is missing.** A site's cron log appears only after a cron job runs. The Laravel log appears after Laravel writes to it.
 
-**Saving the log settings fails.** The page says that the log settings are still being applied while another save runs. Wait, then try again. If logrotate rejects the rules, the old rules stay. Read the job's log under **Jobs**, or run `logrotate -d /etc/zimam/logrotate.conf` over SSH to see why.
+**Saving the log settings fails.** The page says that the log settings are still being applied while another save runs. Wait, then try again. If logrotate rejects the rules, the old rules and settings stay. Read the job's log under **Jobs**, or run `logrotate -d /etc/zimam/logrotate.conf` over SSH to see why.
+
+**One site's own logs don't rotate, or its old archives stay.** Run `journalctl -u zimam-maintenance.service` over SSH. It names the site and the reason. Repair the site's `logs/` folder as the site's user: for `Permission denied`, set its mode back to 750; for `not a directory`, delete the file that took its place and create the folder again.
 
 **The disk fills with logs anyway.** Lower **Keep logs for** or **Logs per site, at most**. The cap counts archives, not live logs. A very busy site can fill a live log between rotations. The maintenance run starts logrotate every 15 minutes, so a file that passes the rotation size rotates within that time.
 

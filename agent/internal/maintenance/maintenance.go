@@ -101,8 +101,10 @@ type Releases func(ctx context.Context) error
 // Run is one maintenance run, which never overlaps another. Its steps don't
 // depend on each other: each runs even when one before it failed, and Run
 // returns every failure. A failed keyring refresh is only logged, since the
-// installed keyring keeps working. A run that changed something writes one
-// audit entry, as cli:root.
+// installed keyring keeps working. So is what fails in a site's home: an
+// upgrade's health check takes Run's result as the release's, and a site's
+// user mustn't decide it. A run that changed something writes one audit
+// entry, as cli:root.
 func Run(ctx context.Context, d sysexec.Deps, j Jobs, homes Homes, w interface{ Write(audit.Entry) error }, releases Releases) error {
 	start := d.Now()
 	// The budget starts here, so a wait for the lock counts against it: the

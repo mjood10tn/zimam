@@ -12,7 +12,9 @@
 # the end, which run-all.sh's snapshots check; it runs this probe last.
 # Then s_php84 leaves a sparse logs/x.log of 8 GiB; a run of maintenance
 # must still rotate s_php85's 201 MiB access log, each site having its own
-# logrotate run and time budget.
+# logrotate run and time budget. Last, s_php84 closes its logs/ (mode 000):
+# neither maintenance, whose result decides an upgrade's health check, nor
+# logs.policy may fail for it.
 # shellcheck source=lib.sh
 source "$(dirname "$0")/lib.sh"
 
@@ -32,8 +34,11 @@ planted='php-error.log-20200102-1577923200.gz'
 policy=$(in_c cat /etc/zimam/agent.json | python3 -I -c 'import json, sys; c = json.load(sys.stdin); print(json.dumps({"retention_days": c["log_retention_days"], "audit_retention_days": c["audit_retention_days"], "site_cap_bytes": c["site_log_cap_bytes"]}))')
 tiny=$(python3 -I -c 'import json, sys; p = json.loads(sys.argv[1]); p["site_cap_bytes"] = 1024; print(json.dumps(p))' "$policy")
 
+logs_mode=$(in_c stat -c %a "$logs")
+
 # shellcheck disable=SC2329 # the EXIT trap calls it
 restore() {
+	as_site chmod "$logs_mode" "$logs"
 	for name in "${!links[@]}" "$planted"; do
 		as_site rm -f "$logs/$name"
 	done
@@ -139,4 +144,20 @@ else
 fi
 as_site bash -c "rm -f $logs/x.log $logs/x.log-*"
 pass "logs/x.log and its archives are removed"
+
+# A site's user can close its own log folder. That is its site's problem only.
+as_site chmod 000 "$logs"
+[[ $(in_c stat -c %a "$logs") == 0 ]] || die "logs/ isn't mode 000"
+if out=$(in_c /usr/local/sbin/zimam-agent maintenance 2>&1); then
+	pass "zimam-agent maintenance exited 0 with $user's logs/ at mode 000"
+else
+	fail "zimam-agent maintenance failed for $user's logs/ at mode 000: ${out:0:500}"
+fi
+if [[ $out == *"Site php84's logs: "* && $out == *"Rotating logs over /etc/zimam/logrotate.d/site-php84.conf: "* ]]; then
+	pass "the run says what it couldn't do in $user's home"
+else
+	fail "the run doesn't name $user's logs/: ${out:0:500}"
+fi
+run_job logs.policy "$tiny"
+pass "logs.policy succeeded with $user's logs/ at mode 000"
 exit "$failed"
