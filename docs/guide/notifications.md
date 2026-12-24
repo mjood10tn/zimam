@@ -112,6 +112,9 @@ Read the reason after it. Press **Send test** to try again.
 **"The provider answered HTTP *status*."**
 Slack, Discord or Telegram refused the message. A 4xx answer often means the webhook or token was revoked or is wrong. Press **Edit**, put in a new one, and press **Send test**.
 
+**"The panel couldn't reach the provider."**
+Slack, Discord or Telegram didn't answer within 10 seconds, or the server can't connect to it. Check the server's DNS and outgoing connections, then press **Send test**.
+
 **"The channel's address isn't one Zimam sends to."**
 The saved webhook URL or token does not match the provider's address pattern. Press **Edit** and put in the right one.
 
@@ -142,4 +145,4 @@ Check that the channel is **On**, that it has the event ticked, and that the pan
 **You get too many messages.**
 Untick events you do not need, or switch the channel **Off**.
 
-Last checked against v0.9.1.
+Last checked against v0.9.2.

@@ -26,7 +26,7 @@ These live in `/run`, so a reboot clears them.
 | Path | What it is |
 | --- | --- |
 | `/run/zimam/agent.sock` | The socket the panel uses to reach the agent. |
-| `/run/zimam/locks/` | Lock files. Each job subject has `<subject>.lock`, such as `site:<name>.lock` or `server.lock`. Other locks: `submit`, `audit`, `reload`, `maintenance`, `apt-repo`, `composer`, `sites`, `logrotate`, `changes`, `agent-config`, `release-swap`, `panel-restore`, `rclone`, `backup-plans`, `backup-<plan>`, `valkey-acl` and `uid`. |
+| `/run/zimam/locks/` | Lock files. Each job subject has `<subject>.lock`, such as `site_<name>.lock` or `server.lock`. Other locks: `submit`, `audit`, `reload`, `maintenance`, `apt-repo`, `composer`, `sites`, `logrotate`, `changes`, `agent-config`, `release-swap`, `panel-restore`, `rclone`, `backup-plans`, `backup-<plan>`, `valkey-acl` and `uid`. |
 | `/run/zimam/fpm-reload/<v>` | A mark that says PHP-FPM `<v>` serves new code and needs a graceful reload. |
 | `/run/zimam-valkey-test/` | A scratch directory for testing a Valkey config before it goes live. |
 
@@ -140,4 +140,4 @@ A site's home is `/home/s_<name>/`. Only the site's own user and the agent's hel
 | `/etc/cron.d/zimam-<name>` | The site's cron jobs. |
 | `/etc/zimam/logrotate.d/site-<name>.conf` | The site's log rotation rules. |
 
-Last checked against v0.9.1.
+Last checked against v0.9.2.

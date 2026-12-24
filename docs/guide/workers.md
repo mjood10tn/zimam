@@ -133,10 +133,10 @@ The save failed. Open the job under **Jobs** to see why, fix it and save again. 
 **A worker still runs old code or old settings.**
 Press **Restart**. If the site caches its config, a change to `.env` reaches the workers only with the next deploy. See [Edit the `.env`](laravel.md#edit-the-env).
 
-**Workers stop after a Valkey password change.**
-Rotating the password closes their connections. Restart the workers. See [Cache](cache.md).
+**Workers stop after a MySQL or Valkey password change.**
+A new password closes the connections made with the old one. Put the new password in the site's `.env`, then restart the workers. **Write to .env** does both. If the site caches its config, as Zimam's Laravel deploy script does, deploy it next: until then the workers use the old password. See [Databases](databases.md) and [Cache](cache.md).
 
 **"The restart wasn't started" or "The workers weren't saved".**
 The site is busy with another job, or the agent is not reachable. Wait for the job to finish and try again.
 
-Last checked against v0.9.1.
+Last checked against v0.9.2.

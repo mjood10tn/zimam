@@ -52,7 +52,7 @@ The secret is shown once, when it is made. **Regenerate secret** makes a new one
 
 Two sites can deploy from the same repository. Give each its own webhook, with its own **Payload URL** and **Secret**. One push then deploys both.
 
-A [panel restore](backups.md#restore-the-panel) keeps the webhook secret and deploy URL that were in use just before it, also if you made the site, connected it or changed its repository after the backup. A site gets new ones only when Zimam can't tell which are in use. The banner after the restore names those sites: update GitHub, or whatever calls the URL, for them.
+A [panel restore](backups.md#restore-the-panel) keeps the webhook secret and deploy URL that were in use just before it, also if you made the site, connected it or changed its repository after the backup. A site gets new ones only when Zimam can't tell which are in use. The banner after the restore names those sites and says what to do: connect the repository again if the banner asks for it, press **Regenerate secret** and **Regenerate URL** on the site's **Deployments** tab, then update GitHub, or whatever calls the URL. If Zimam can't read the database from just before the restore, it uses the backup's secrets and URLs, and the banner says so.
 
 ### Deploy URL
 
@@ -137,4 +137,4 @@ Open **Show log** for the deploy, or the site's **Jobs** tab.
 
 More: [Troubleshooting](troubleshooting.md), [Logs](logs.md).
 
-Last checked against v0.9.1.
+Last checked against v0.9.2.

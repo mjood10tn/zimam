@@ -86,7 +86,7 @@ See also [Limits](../reference/limits.md) and [Paths](../reference/paths.md).
 - All sites share one Valkey, so these rules apply:
   - `FLUSHDB` is denied. `php artisan cache:clear` and `php artisan optimize:clear` fail for a site that caches in Valkey. Use `config:clear`, `route:clear`, `view:clear`, `event:clear` or `optimize` instead.
   - A site can see the names, but not the values, of other sites' keys. `SCAN` and `RANDOMKEY` list names, and `DBSIZE` counts keys.
-- Rotating a password closes the user's open connections. Restart the site's running workers after the new password is in `.env`. Writing it with **Write to .env** does that for you.
+- Rotating a password closes the user's open connections. Restart the site's running workers after the new password is in `.env`. Writing it with **Write to .env** does that for you. If the site caches its config, deploy it too: until then it uses the old password.
 - Deleting a site removes its Valkey user and all the keys it made. If Valkey is stopped, the site is not deleted until Valkey runs again.
 - For Laravel Horizon on the shared Valkey, set `HORIZON_PREFIX=s_<site>:horizon:` in the site's `.env`.
 
@@ -101,6 +101,9 @@ That is on purpose: see Install safety above. Run the install again. Until then,
 **A site cannot log in to Valkey, or a command is refused.**
 Check that `REDIS_USERNAME` is `s_<site>` and that `REDIS_PASSWORD` is the latest password. Check that every key the site uses starts with `s_<site>:`. Set `REDIS_PREFIX` as **Write to .env** does. Check that the command is not one of the denied ones above.
 
+**Setting a password fails.**
+The old password, if there was one, keeps working, unless the job says that the new one is in force. Then only the open connections could not be closed: press **Rotate password** again. The password of the failed try was never shown.
+
 **Workers fail after a password change.**
 Their connections were closed. Restart them from the site's **Workers** tab.
 
@@ -110,4 +113,4 @@ Install Valkey from the **Cache** page.
 **"Zimam could not read whether Valkey is installed."**
 The agent did not answer. Try again in a moment. If it keeps happening, see [Troubleshooting](troubleshooting.md).
 
-Last checked against v0.9.1.
+Last checked against v0.9.2.

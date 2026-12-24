@@ -93,14 +93,16 @@ The journal sources read these units: `ssh.service` and `ssh.socket`; `nginx.ser
 - A line longer than 16 KiB is cut and marked.
 - One read returns less than 1 MiB. Long lines can make a page hold fewer than you asked for; **Load older** goes on from there. A journal message over 4 KiB, or an entry too long to read, is shown as `[entry too long to show]`.
 - A search text is at most 200 characters, with no control characters.
-- A search stops at 2,000 matches, after 10 seconds or when its matches fill one read, and says why. A search in a site's PHP, Laravel or cron log also stops after 1 MiB of matching text. A search in the panel's own log reads the whole file. A line longer than 16 KiB is cut, so text past the cut isn't found. The search keeps the newest matches, at most 2,000 and 1 MiB of text, and says the list is cut when it drops older ones. A journal search looks through the newest 20,000 entries.
+- A search stops at 2,000 matches, after 10 seconds or when its matches fill one read, and says why. A search in the panel's own log reads the whole file. A line longer than 16 KiB is cut, so text past the cut isn't found. The search keeps the newest matches, at most 2,000 and 1 MiB of text, and says the list is cut when it drops older ones. A journal search looks through the newest 20,000 entries.
 - The agent holds at most 64 connections at once.
 
 ## What to do when it fails
 
 **"Nothing logged here."** The log may be empty, or rotated. Pick **File** and an archive.
 
-**A search says it stopped at 2,000 matches or after 10 seconds.** Narrow the search, or pick an archive. In the panel's own log, a search that finds more than 2,000 matches, or more than 1 MiB of matching text, shows the newest ones.
+**A search says it stopped at 2,000 matches, after 10 seconds or because the matches filled the answer.** Narrow the search, or pick an archive. In the panel's own log, a search that finds more than 2,000 matches, or more than 1 MiB of matching text, shows the newest ones.
+
+**An archive is damaged or cut off.** The page shows the lines up to that point.
 
 **A log file is missing.** A site's cron log appears only after a cron job runs. The Laravel log appears after Laravel writes to it.
 
@@ -112,4 +114,4 @@ The journal sources read these units: `ssh.service` and `ssh.socket`; `nginx.ser
 
 **The agent can't be reached.** The log pages need the agent, except the panel's own log. See [The panel says it can't reach the agent](troubleshooting.md#the-panel-says-it-cant-reach-the-agent).
 
-Last checked against v0.9.1.
+Last checked against v0.9.2.

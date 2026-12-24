@@ -15,7 +15,7 @@ For problems that stop you from signing in, see [Recovery](recovery.md).
 1. Open **Jobs**. Each row shows **Command**, **Subject**, **Status**, **Submitted** and **Finished**.
 2. Open the job. **Error** says what went wrong. **Log** shows what the agent did, and updates every 2 seconds while the job runs.
 3. A job's status is **Waiting**, **Queued**, **Running**, **Succeeded**, **Failed** or **Cancelled**.
-4. For a job that hasn't started, **Cancel job** changes nothing on the server. For a running job, it stops the agent where it is. What it already changed stays, and running the same action again continues from there.
+4. For a job that hasn't started, **Cancel job** changes nothing on the server. For a running job, it stops the agent where it is. For most jobs, what it already changed stays, and running the same action again continues from there. An upgrade, a rollback, a panel restore, an added extra domain, and a PHP switch before the site runs on the new version are undone instead. A backup run deletes what it uploaded.
 
 ### Read the logs
 
@@ -51,7 +51,7 @@ The config files Zimam renders carry a comment `Managed by Zimam` that says chan
 
 ## Limits and defaults
 
-Each job runs in a systemd unit with a memory limit and a time limit. A job that passes either is stopped. Swap is off for jobs, so one over its memory limit is killed rather than slowed.
+Each job runs in a systemd unit with a memory limit and a time limit. A job that passes either is stopped. Swap is off for jobs, so one over its memory limit is killed rather than slowed. A backup run is the exception: if a program that reads a part runs out of memory, only that part fails and the run goes on.
 
 | Job | Time limit |
 | --- | --- |
@@ -64,7 +64,8 @@ Each job runs in a systemd unit with a memory limit and a time limit. A job that
 | Upgrade Zimam | 1800 seconds |
 | Rollback | 900 seconds |
 | Restore the panel | 1800 seconds |
-| Firewall, SSH or Cloudflare change | 120 seconds |
+| Firewall or SSH change | 120 seconds |
+| Cloudflare change | 300 seconds |
 
 For all of them, see [Limits](../reference/limits.md).
 
@@ -155,4 +156,4 @@ If you are stuck, ask on [GitHub Discussions](https://github.com/mjood10tn/zimam
 
 Remove passwords, tokens, keys and setup links from anything you paste. Don't report a security problem in a public issue. Follow the [security policy](../../SECURITY.md), or use the [private report form](https://github.com/mjood10tn/zimam/security/advisories/new).
 
-Last checked against v0.9.1.
+Last checked against v0.9.2.

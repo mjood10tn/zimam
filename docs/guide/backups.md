@@ -133,7 +133,7 @@ Follow a restore on the site's **Backups** tab. It lists the plans that include 
 
 ### Restore the panel
 
-A run whose plan included the panel's database has a `panel` part. On **Backups**, under **Runs**, a run that saved that part has **Restore the panel**, also when another part of the run failed. The site's **Backups** tab doesn't offer it.
+A run whose plan included the panel's database has a `panel` part. On **Backups**, under **Runs**, a run that saved that part has **Restore the panel**, also when another part of the run failed. The site's **Backups** tab doesn't offer it. The server must still have its own record of the run, which it keeps for **Keep logs for** under **Settings** (14 days by default). An older run still shows the button, but the restore is refused with "backup ... doesn't exist on this server". So is a run that was **Found on the destination** and has no record.
 
 1. Press **Restore the panel** on the run. The dialog says what comes back, and that the panel is offline for about a minute.
 2. Enter your panel password under **Current password** and press **Restore the panel**.
@@ -217,9 +217,9 @@ After a run with a failed part, Zimam deletes nothing. The backups add up on the
 
 Days, weeks (ISO weeks) and months are in UTC. Zimam also deletes incomplete backups older than a day. If pruning fails, the backup is still whole, the error is only logged, and the next run tries again.
 
-A backup stays in the **Runs** table, and can be restored, for as long as it exists on the destination. Once a day, at 04:30 UTC, Zimam reads each plan's backups from its destination. A run whose backup is gone, and which is older than **Keep logs for** under **Settings** (14 days by default), is removed from the table. If the destination answers with no backups at all, Zimam removes nothing, so if you empty a destination yourself, the old rows stay until the next successful run. A backup on the destination that has no row is added, with the trigger **Found on the destination**. It shows as **Succeeded** even if a part of its run had failed, because a backup lists only what it holds. A plan can have so many backups that the server can't list them all in one answer (see [Limits](../reference/limits.md#backups)). Then the oldest are left out, and rows older than the oldest one in the list stay as they are. If Zimam can't read a plan's list that day, it changes nothing for that plan and tries again the next day. Failed runs that saved nothing are removed after **Keep logs for**.
+A backup stays in the **Runs** table for as long as it exists on the destination, and its sites' files and databases can be restored for as long. The panel's database can be restored only while the server has its own record of the run: see [Restore the panel](#restore-the-panel). Once a day, at 04:30 UTC, Zimam reads each plan's backups from its destination. A run whose backup is gone, and which is older than **Keep logs for** under **Settings** (14 days by default), is removed from the table. If the destination answers with no backups at all, Zimam removes nothing, so if you empty a destination yourself, the old rows stay until the next successful run. A backup on the destination that has no row is added, with the trigger **Found on the destination**. It shows as **Succeeded** even if a part of its run had failed, because a backup lists only what it holds. A plan can have so many backups that the server can't list them all in one answer (see [Limits](../reference/limits.md#backups)). Then the oldest are left out, and rows older than the oldest one in the list stay as they are. If Zimam can't read a plan's list that day, it changes nothing for that plan and tries again the next day. Failed runs that saved nothing are removed after **Keep logs for**.
 
-The run log files follow **Keep logs for** too. A run older than that shows that its log is gone, and you can still restore it. The first daily read after an upgrade from 0.8.0 or earlier runs at the next 04:30 UTC, and brings back the rows that were removed before. Only a backup older than a day is added this way. A younger one gets its row from the normal sync.
+The run log files follow **Keep logs for** too. A run older than that shows that its log is gone, and you can still restore its sites' files and databases. The first daily read after an upgrade from 0.8.0 or earlier runs at the next 04:30 UTC, and brings back the rows that were removed before. Only a backup older than a day is added this way. A younger one gets its row from the normal sync.
 
 When you delete a site, it is removed from the plans, and its backups stay. When you delete a database, it is removed from the plans.
 
@@ -273,7 +273,7 @@ The row's details show the error. Check the endpoint, region, bucket and keys fo
 The save did not finish, and nothing was left on the server. Press **Dismiss** and add it again.
 
 **A run fails.**
-The text under its status in the **Runs** table names the parts that failed and says why. Its **Log** has the details. The other parts were saved: press **Restore** on the run to use them. If the text doesn't say that the rest was backed up, the run saved nothing, and its files are deleted from the destination. If Zimam could not delete them, retention deletes them once they are a day old. See [Troubleshooting](troubleshooting.md).
+The text under its status in the **Runs** table names the parts that failed and says why. Its **Log** has the details. The other parts were saved: press **Restore** on the run to use them. If the text doesn't say that the rest was backed up, the run saved nothing, and its files are deleted from the destination. If Zimam could not delete them, the next run that saves every part deletes them, once they are a day old. See [Troubleshooting](troubleshooting.md).
 
 **"This plan is already running."**
 A run of that plan is going, from the timer or from **Run now**. Wait for it to finish.
@@ -293,6 +293,9 @@ The program that read the part was ended, most often because it used up the run'
 **A run says "the run stopped before it finished".**
 The server stopped, or the run was killed. Zimam marked the run failed the next time the plan ran.
 
+**A run says "The server has no record of how this run ended."**
+The panel still showed the run as running, but the server has no record of it any more. If its backup is whole, the daily read of the destination brings it back once the backup is a day old.
+
 **A restore is refused.**
 The message says why. Common cases: the target database name already exists; the files folder `~/restores/<backup>` is already in the site's home, so move or delete it first; the site has a job that is not finished; the part's site no longer exists.
 
@@ -306,7 +309,7 @@ The database in that backup has values sealed with another panel's key, so this 
 Nothing in the backup proves it came from this panel, or it has no account to log in with. Restore a newer backup of the panel.
 
 **"The panel was not restored: ..." right after you press the button.**
-The message says why. Common cases: another job is running (wait for it), an upgrade or rollback is running, or an earlier panel restore was cut short and the agent hasn't put the database back yet.
+The message says why. Common cases: another job is running (wait for it), an upgrade or rollback is running, an earlier panel restore was cut short and the agent hasn't put the database back yet, or the run is older than **Keep logs for**, so the server has no record of it any more (restore a newer backup).
 
 **A panel restore stopped and says the panel stays as it was.**
 The log on the progress page names the step. Zimam put the database from before back. Fix what the log says, such as free disk space, and try again.
@@ -320,4 +323,4 @@ Without the keys, nobody can read those backups, Zimam included. While the serve
 **You want to know when a backup fails.**
 Add a channel for the **Backups** event: see [Notifications](notifications.md).
 
-Last checked against v0.9.1.
+Last checked against v0.9.2.

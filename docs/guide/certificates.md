@@ -78,4 +78,4 @@ Open the site's **Jobs** tab and read the log. The **Certificate error** field o
 
 More: [Troubleshooting](troubleshooting.md).
 
-Last checked against v0.9.1.
+Last checked against v0.9.2.

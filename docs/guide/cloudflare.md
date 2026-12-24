@@ -38,13 +38,14 @@ To turn the mode off, switch **Cloudflare mode** off and save. If the origin res
 - **Nginx real address.** Zimam writes `/etc/nginx/conf.d/zimam-realip.conf`. It holds one `set_real_ip_from` line per Cloudflare range, `real_ip_header CF-Connecting-IP;` and `real_ip_recursive off;`. Turning the mode off deletes the file. Zimam tests the Nginx config before it goes live, then reloads Nginx.
 - **Firewall.** With the origin restriction on, Zimam changes the locked UFW rules `http` and `https` so they allow only Cloudflare's ranges. It adds the new rules before it deletes the old ones, so the sites never lose their ports. Turning the restriction off puts the rules back to "from anywhere". The change is a guarded firewall change. See [Server security](server-security.md).
 - **The ranges.** A list of Cloudflare's ranges is built into the agent. While the mode is on, the maintenance run (every 15 minutes) fetches `https://www.cloudflare.com/ips-v4` and `https://www.cloudflare.com/ips-v6` once a week and stores them in `/var/lib/zimam/cloudflare-ranges.json`. When the ranges changed, Zimam rewrites the real-address file and fail2ban's never-ban list. With the origin restriction on, it updates the firewall rules too. This refresh is not a guarded change, because it only swaps one set of Cloudflare ranges for another.
-- **fail2ban.** While the mode is on, Cloudflare's ranges are in fail2ban's never-ban list, next to your own entries, since a ban there would block every visitor who comes through that address. Turning the mode off takes them out. The jails stay on in Cloudflare mode. A ban blocks only connections made straight to your server. A banned visitor still gets through Cloudflare. See [Server security](server-security.md).
+- **fail2ban.** While the mode is on, Cloudflare's ranges are in fail2ban's never-ban list, next to your own entries, since a ban there would block every visitor who comes through that address. Turning the mode off takes them out. If `/etc/fail2ban/jail.d/zimam.local` was edited by hand and Zimam can't read it back, the list stays as it is: press **Save fail2ban settings** once then. The jails stay on in Cloudflare mode. A ban blocks only connections made straight to your server. A banned visitor still gets through Cloudflare. See [Server security](server-security.md).
 
 ## Limits and defaults
 
 - Cloudflare mode is off by default.
 - **Open 80 and 443 only to Cloudflare** needs Cloudflare mode on. The agent refuses it otherwise.
 - The origin restriction is a guarded firewall change, so it uses the firewall's **Keep** window. See [Server security](server-security.md#limits-and-defaults).
+- The restriction changes Zimam's own rules, and a plain rule that allows `80/tcp` or `443/tcp` from anywhere. Another UFW rule of yours that opens these ports, such as `Nginx Full` or `80,443/tcp`, stays, and the ports stay open to everyone. Look under **Rules Zimam didn't make** on the Server security page. To remove such a rule, run `sudo ufw status numbered` over SSH, then `sudo ufw delete <number>`. Delete its `(v6)` entry too, and list the numbers again after each delete.
 - A fetched list must be one CIDR per line. Each family (IPv4, IPv6) must hold 5 to 100 ranges, and the download may be at most 64 KiB. The download must use HTTPS.
 - A fetched list is refused if it has fewer than half the ranges in use. The ranges in use stay.
 - A failed download is logged and recorded, and Zimam tries again at the next weekly refresh.
@@ -55,7 +56,7 @@ To turn the mode off, switch **Cloudflare mode** off and save. If the origin res
 
 **A site or the panel stops answering after you restrict the origin.** It isn't behind Cloudflare. If you can't reach the panel, wait for the change to revert. To revert it over SSH, see [Undo a change that is waiting](recovery.md#undo-a-change-that-is-waiting). Then point the domain at Cloudflare's proxy and try again.
 
-**A site that isn't proxied stops getting visitors.** With the restriction on, only Cloudflare's ranges can reach ports 80 and 443. A direct connection is refused.
+**A site that isn't proxied stops getting visitors.** With the restriction on, only Cloudflare's ranges can reach ports 80 and 443, unless another firewall rule of yours opens them. A direct connection is refused.
 
 **The page shows old ranges, or the check warns that they are stale.** The message says: "Maintenance refreshes them weekly; check that the server can reach www.cloudflare.com." Make sure the server can make an outbound HTTPS connection to that host. A failed attempt is kept in `/var/lib/zimam/cloudflare-ranges.json` as `error`.
 
@@ -63,4 +64,4 @@ To turn the mode off, switch **Cloudflare mode** off and save. If the origin res
 
 **Saving fails.** Another guarded change may be waiting. Keep or revert it first. A config that fails `nginx -t` is not applied, and the old files stay.
 
-Last checked against v0.9.1.
+Last checked against v0.9.2.

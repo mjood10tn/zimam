@@ -73,7 +73,7 @@ Several, from the sury packages. You install them from the panel, and each site 
 
 ### Can I put my sites behind Cloudflare?
 
-Yes. Turn on Cloudflare mode so that logs, fail2ban and the panel's sign-in limits see your visitors' real addresses. See [Cloudflare](guide/cloudflare.md).
+Yes. In Cloudflare, turn on the proxy for each of your sites' names and for the panel's own name. Then turn on Cloudflare mode, so that logs, fail2ban and the panel's sign-in limits see your visitors' real addresses. See [Cloudflare](guide/cloudflare.md).
 
 ### Where are my backups kept?
 
@@ -119,4 +119,4 @@ Privately, not in a public issue. Follow the [security policy](../SECURITY.md).
 
 Yes. See [Contributing](../CONTRIBUTING.md). Zimam is licensed under the Apache License 2.0.
 
-Last checked against v0.9.1.
+Last checked against v0.9.2.

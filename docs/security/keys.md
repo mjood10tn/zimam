@@ -56,4 +56,4 @@ If a release key is compromised:
 2. A GitHub security advisory names the key id, the time it was exposed and the bridge release.
 3. A server that trusts only the compromised key can't check the bridge release, because the new key signed it, so the panel's upgrade fails. Recover it by running the latest installer again: it carries the new key and is downloaded from GitHub over HTTPS. Check it first with [Verify the install](verify-install.md), using the new key that the advisory names. The advisory says the same.
 
-Last checked against v0.9.1.
+Last checked against v0.9.2.

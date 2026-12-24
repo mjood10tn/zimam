@@ -88,7 +88,7 @@ The **Domains** tab lists the main domain, marked **main domain**, and each extr
 
 When the site has a certificate, each name must have a DNS record that this server can look up before it is added. A name with none is refused with a message that says so. Add the record, wait for it to spread, then add the name again. Without a certificate there is no such check. A name can't be the main domain of the site, the panel's own domain, or a name of another site.
 
-If the site has a certificate, adding or removing a name asks for it again, for every name, and the dialog says so first. Every name must point at this server, or Let's Encrypt refuses the request. When it does, nothing changes and the job's log shows Certbot's message. See [Certificates](certificates.md).
+If the site has a certificate, adding or removing a name asks for it again, for every name, and the dialog says so first. Every name must point at this server, or Let's Encrypt refuses the request. When it does, the job's log shows Certbot's message. A name you were adding is taken off again. A name you were removing stays off the site, but the tab still lists it: press **Remove** again. See [Certificates](certificates.md).
 
 If adding a name fails or is cancelled at any step, the site goes back to the names it had.
 
@@ -135,7 +135,7 @@ See [Paths](../reference/paths.md).
 - **Security defaults for a new site:** security headers on. Everything else is off or empty, until you issue a certificate and the redirect turns on.
 - **Address lists:** at most 100 entries each. A CIDR range can't have host bits set.
 - **Password protection:** at most 20 users. A username is 1 to 32 letters, digits, dots, underscores or hyphens. A password is at most 72 characters and is hashed in the panel with bcrypt. Only hashes reach the agent.
-- **Job limits:** creating, deleting, switching PHP, changing domains and saving security settings each stop after 5 minutes.
+- **Job limits:** creating, deleting, switching PHP, changing domains and saving security settings each stop after 5 minutes. When you switch PHP or add a domain, the last minute is kept for undoing a change that didn't finish.
 - **PHP pool:** at most 5 PHP processes per site. It starts with 1, adds more when requests need them, and keeps 1 or 2 idle.
 
 See [Limits](../reference/limits.md).
@@ -144,6 +144,7 @@ See [Limits](../reference/limits.md).
 
 - **A site is Failed.** Open **Jobs** and read the log. If the site failed to set up, press **Retry** or **Delete**. A retry creates only what is missing and keeps the rest, such as the site's files and databases. It always tests and loads the PHP-FPM pool and the Nginx config again. If a delete failed, press **Delete** again.
 - **Nginx or PHP-FPM didn't reload.** The test passed and the new files are in place, but the service still runs on the old ones. For security settings, press **Save security settings** again: a save always tests and reloads both, even when nothing changed. For a new extra domain, the old names go back, so add it again.
+- **Saving the security settings was cancelled.** The new settings may be in use already. Press **Save security settings** again to be sure.
 - **Nginx or PHP-FPM refused the config.** The job fails and the previous files are back. The log has the test's output.
 - **PHP isn't installed, or its support has ended.** Install or choose another version under **PHP versions**.
 - **Delete didn't finish.** Press **Delete** again. Each step skips what is already gone.
@@ -153,4 +154,4 @@ See [Limits](../reference/limits.md).
 
 More: [Troubleshooting](troubleshooting.md).
 
-Last checked against v0.9.1.
+Last checked against v0.9.2.

@@ -40,7 +40,7 @@ We publish each fixed vulnerability as a GitHub security advisory that names the
 
 ## Fixes
 
-A fix ships as a patch release of the supported minor release, for example 0.9.2.
+A fix ships as a patch release of the supported minor release, for example 0.9.3.
 
 - Servers with [automatic patch updates](docs/guide/upgrades.md#automatic-patch-updates) turned on get it inside their update window.
 - Other servers upgrade from the panel's **Updates** page, or with `sudo zimam-agent upgrade <version>`.

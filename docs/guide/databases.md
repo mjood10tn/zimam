@@ -39,7 +39,7 @@ The table lists every database with its **Database** name, **Site**, **Size** an
 5. To put the connection in the site's `.env`, choose the **Database to use as DB_DATABASE** and press **Write to .env**.
 6. Press **I have saved it**. The password is gone from the page.
 
-**A new password closes the site's open connections.** MySQL checks a password only when a connection opens, so Zimam closes the connections that were made with the old one. Web requests open a new connection each time. Queue workers and other programs that keep a connection open must connect again, with the new password: put it in the `.env`, then restart the site's workers.
+**A new password closes the site's open connections.** MySQL checks a password only when a connection opens, so Zimam closes the connections that were made with the old one. Web requests open a new connection each time. Queue workers and other programs that keep a connection open must connect again, with the new password. **Write to .env** puts it in the `.env` and restarts the site's workers. If the site caches its config, as Zimam's Laravel deploy script does, deploy it next: until then the site and its workers use the old password.
 
 **Write to .env** sets these keys and leaves every other line alone: `DB_CONNECTION`, `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME` and `DB_PASSWORD`. For what saving the `.env` does to the site's workers and its cached config, see [Edit the `.env`](laravel.md#edit-the-env).
 
@@ -125,10 +125,13 @@ Zimam refuses to hand out a MySQL account that holds more than the site's own pr
 
 If the job says that the new password is in force but the open connections could not be closed, press **Rotate password** again. The password of the failed try was never shown.
 
+**Deleting a database fails.**
+The database stays in the list, with the error under its name. The site's user may have lost its access to it already. Press **Delete** again to finish.
+
 **The Delete button is disabled.**
 The site has a job that has not finished. Wait for it. The button's hint reads "Wait for this database's current job to finish." If the hint reads "Paused until the agent answers.", the agent is not reachable: see [Troubleshooting](troubleshooting.md).
 
 **"Zimam could not read whether MySQL is installed."**
 The agent did not answer. Try again in a moment. If it keeps happening, see [Troubleshooting](troubleshooting.md).
 
-Last checked against v0.9.1.
+Last checked against v0.9.2.

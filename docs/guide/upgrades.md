@@ -94,10 +94,10 @@ A window may run past midnight. A busy server or a failed channel refresh leaves
 Run it as root:
 
 ```bash
-sudo zimam-agent upgrade 0.9.1
+sudo zimam-agent upgrade 0.9.2
 ```
 
-It takes one argument, a version such as `0.9.1` with no `v`. It prints its progress to standard error and, when it finishes, `Zimam <version> is installed (was <version>).` It is audited as `cli:root`. See [Command line](../reference/cli.md).
+It takes one argument, a version such as `0.9.2` with no `v`. It prints its progress to standard error and, when it finishes, `Zimam <version> is installed (was <version>).` It is audited as `cli:root`. See [Command line](../reference/cli.md).
 
 ### Roll back one step
 
@@ -113,8 +113,8 @@ A rollback takes the agent and the panel back to the release the last upgrade re
 - **Within a minor release only.** The panel's database stays as it is. A kept release from an older minor can't run on the migrated database, so the rollback isn't offered. The page then says the release is kept but from an older minor release.
 - A rollback is refused while an upgrade was interrupted or a panel restore is unfinished, when no earlier release is kept, and when the kept agent or panel release is missing.
 - The floor stays where it was. A rollback is the one way to go below it. After it, the next upgrade may go to the floor release or newer.
-- A failure after the swap puts the newer release back.
-- While v0.9.1 runs again after a rollback or a failed upgrade, a site that you create or whose settings you change has no log for fail2ban to read. Wrong passwords on that site's password protection then don't count towards a ban. The next upgrade puts that right.
+- A failure after the swap puts the newer release back, also when the rollback is stopped or runs out of time.
+- While v0.9.1 or older runs again after a rollback or a failed upgrade, a site that you create or whose settings you change has no log for fail2ban to read. Wrong passwords on that site's password protection then don't count towards a ban. The next upgrade puts that right.
 
 ### Re-run the installer
 
@@ -178,7 +178,7 @@ The Updates page, automatic patches and `zimam-agent upgrade` apply all of these
 
 ## What to do when it fails
 
-**The page shows "The move to <version> failed; the previous version is back".** The server is back on the old release. Open the job under **Jobs** and read its log. The error names the step that failed, such as `upgrade step health: ...`. After an upgrade from v0.7.x to v0.8.1, the page can show this although the upgrade worked. Wait a few minutes, then run `sudo cat /var/lib/zimam/release.json`. If `installed` says 0.8.1 and there is no `pending`, the upgrade worked. If `pending` is there, it is still running or was interrupted, so don't start another one yet.
+**The page shows "The move to <version> failed; the previous version is back".** The server is back on the old release. Open the job under **Jobs** and read its log. The error names the step that failed, such as `upgrade step health: ...`. After an upgrade from v0.7.x, the page can show this although the upgrade worked. Wait a few minutes, then run `sudo cat /var/lib/zimam/release.json`. If `installed` names the release you upgraded to and there is no `pending`, the upgrade worked. If `pending` is there, it is still running or was interrupted, so don't start another one yet.
 
 **"release <version> is already installed" or "is older than the installed".** Pick a newer release.
 
@@ -200,4 +200,4 @@ The Updates page, automatic patches and `zimam-agent upgrade` apply all of these
 
 **You can't reach the panel after an upgrade.** Over SSH, run `sudo zimam-agent rollback`, or `sudo zimam-agent bootstrap --repair`. See [Recovery](recovery.md) and [Troubleshooting](troubleshooting.md).
 
-Last checked against v0.9.1.
+Last checked against v0.9.2.

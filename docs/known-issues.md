@@ -8,8 +8,8 @@ Accepted security trade-offs, such as sites sharing one Valkey, are on the [secu
 
 ### Install and upgrades
 
-**The upgrade from v0.7.x to v0.8.1 can show as failed although it worked.**
-The panel of the old release may record the upgrade as failed if it asks for the job's status while the agent restarts. Wait a few minutes, then run `sudo cat /var/lib/zimam/release.json`. If `installed` says 0.8.1 and there is no `pending`, the upgrade worked. If `pending` is there, it is still running or was interrupted, so don't start another one yet. Upgrades from v0.8.0 on don't have this problem.
+**An upgrade from v0.7.x can show as failed although it worked.**
+The panel of the old release may record the upgrade as failed if it asks for the job's status while the agent restarts. Wait a few minutes, then run `sudo cat /var/lib/zimam/release.json`. If `installed` names the release you upgraded to and there is no `pending`, the upgrade worked. If `pending` is there, it is still running or was interrupted, so don't start another one yet. Upgrades from v0.8.0 on don't have this problem.
 
 **An upgrade you start over SSH isn't in the panel's history.**
 **History** on the Updates page lists upgrades started from the panel and automatic patches only. After `zimam-agent upgrade`, check the result with `zimam-agent version`, or open **Logs** and read the **Zimam audit log**, where the upgrade is written as `cli:root`. See [Upgrades](guide/upgrades.md).
@@ -52,6 +52,9 @@ It shows the settings `sshd` uses for every connection. A setting that applies o
 **The SSH form can't move a port set with `ListenAddress`.**
 If your own `sshd` configuration has a line such as `ListenAddress 203.0.113.10:2222`, the form shows 2222. Zimam writes only `Port`, so `sshd` stays on 2222 when you enter another port. If you keep that change, Zimam can also close its firewall rule for 2222, and new SSH connections fail. Change the port in that line yourself, and press **Keep** only after a new SSH connection works.
 
+**A UFW rule of your own can keep 80 and 443 open to everyone.**
+**Open 80 and 443 only to Cloudflare** leaves a rule such as `Nginx Full` or `80,443/tcp` in place, and the panel still shows the restriction as on. Remove that rule yourself. See [Cloudflare](guide/cloudflare.md#limits-and-defaults).
+
 **With automatic reboot on, installing security updates can schedule a reboot.**
 **Install updates now** with **Security updates only** runs Ubuntu's unattended upgrades, which follow the automatic reboot setting. The Updates section shows the reboot as scheduled. **Cancel reboot** cancels it.
 
@@ -68,6 +71,12 @@ A restore runs as the target database's definer account, which has rights on tha
 
 **`schema:dump` fails on a restored routine.**
 Laravel's `php artisan schema:dump` runs `mysqldump --routines` as the site's MySQL user, which can't read the code of a routine a restore made. Drop the routine and create it again as the site's user. See [Backups](guide/backups.md#restore).
+
+**The panel can't be restored from a backup older than Keep logs for.**
+Zimam checks the panel's part of a backup against the record this server kept of that run, and deletes those records after **Keep logs for** (14 days by default). The run still shows **Restore the panel**, but the restore is refused with "backup ... doesn't exist on this server". Restore a newer backup, or raise **Keep logs for** under **Settings** in time. The sites' files and databases in an old backup can still be restored. See [Backups](guide/backups.md#restore-the-panel).
+
+**A plan with a part that keeps failing deletes no old backups.**
+Zimam deletes old backups only after a run that saved every part. Until then they add up on the destination. The text under the run's status names the part that failed: fix it, or take it out of the plan. See [Backups](guide/backups.md#retention).
 
 **A panel backup is restored only on the server that made it.**
 The panel's database holds values sealed with the panel's own key, which no backup contains. A backup from another install, or from a server you rebuilt, is refused. To start over on a new server, install Zimam there and set up your sites again. See [Backups](guide/backups.md#restore-the-panel) and [Recovery](guide/recovery.md#restore-the-panels-database-by-hand).
@@ -91,4 +100,4 @@ The end-to-end suite runs on Hetzner Cloud servers, amd64 and arm64. The upgrade
 - A question or an idea: use [Discussions](https://github.com/mjood10tn/zimam/discussions).
 - A security problem: don't open a public issue. Follow the [security policy](../SECURITY.md).
 
-Last checked against v0.9.1.
+Last checked against v0.9.2.

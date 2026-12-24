@@ -32,7 +32,7 @@ Every change here asks for your password, except **Save automatic updates**, **C
 
 You can also use **Edit** and **Delete** on a rule. A delete is a guarded change too.
 
-The table marks rules Zimam keeps for itself as **Kept by Zimam**. You can't edit them. Rules that Zimam didn't make appear under **Rules Zimam didn't make**. Zimam lists them and never changes them.
+The table marks rules Zimam keeps for itself as **Kept by Zimam**. You can't edit them. Rules that Zimam didn't make appear under **Rules Zimam didn't make**. Zimam lists them and doesn't change them, with one exception: a plain rule that allows `80/tcp` or `443/tcp` from anywhere is replaced when you open these ports only to Cloudflare.
 
 If UFW is off, the page says so, and no rule is in force. The installer turns UFW on unless you used `--skip-firewall`.
 
@@ -142,7 +142,7 @@ The site checks are dotfiles blocked, config matches Zimam's template, no world-
 - The panel writes a line to the system journal for each failed sign-in, 2FA code or setup link. The panel jail reads those lines, and only the ones that the user `zimam` wrote.
 - For each wrong name or password on a protected site, Nginx writes one line to `/var/log/zimam/sites/<name>/auth-failures.log`. The line holds the time and the visitor's address, and nothing that the visitor sent. The site jail reads only those files. `/etc/nginx/conf.d/zimam-auth-log.conf` holds the format.
 - Zimam tests the new files before they stay. The test restarts the jails and checks that the enabled ones of these three run and the others don't. Jails of your own in other files don't matter. Bans stay, except on an address that is now in the never-ban list.
-- An upgrade brings these files up to date and keeps your settings. If `zimam.local` was edited by hand and Zimam can't read every setting back from it, the upgrade leaves the files as they are and the jails that run now stay. Press **Save fail2ban settings** once to write the files again. See [Upgrades](upgrades.md).
+- An upgrade, a repair and the maintenance run (every 15 minutes) bring these files up to date and keep your settings. Anything else you add to them by hand doesn't stay, so put it in a file of your own in `/etc/fail2ban/jail.d/`. If `zimam.local` was edited by hand and Zimam can't read every setting back from it, they leave the files as they are and the jails that run now stay. Press **Save fail2ban settings** once to write the files again. See [Upgrades](upgrades.md).
 
 ### Updates
 
@@ -197,4 +197,4 @@ Entries in a list can be an address or a CIDR prefix. A prefix must not have hos
 
 **A check fails.** The finding says what is wrong. For `zimam-agent has members besides zimam: alice.`, remove the extra member from the group. A fix from the panel (the link next to the check) opens the right section.
 
-Last checked against v0.9.1.
+Last checked against v0.9.2.

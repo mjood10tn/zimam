@@ -102,4 +102,4 @@ The form says why, for example "Field 2 has 24, which is not between 0 and 23." 
 **"The cron jobs weren't saved".**
 The site is busy with another job, or the agent is not reachable. Wait and try again. Open the job under **Jobs** for details.
 
-Last checked against v0.9.1.
+Last checked against v0.9.2.

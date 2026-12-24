@@ -94,4 +94,4 @@ The agent did not answer. Try again in a moment. If it keeps happening, see [Tro
 **The page says support for your major has ended.**
 Press **Change major version** and pick a supported major. Update only works while the major is supported, so the **Update** button is hidden once it ends.
 
-Last checked against v0.9.1.
+Last checked against v0.9.2.

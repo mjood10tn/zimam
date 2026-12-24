@@ -1,6 +1,6 @@
 # Limits
 
-Every limit below is checked by the agent or the panel, and each row names the constant or the file that sets it. Values come from the code at v0.9.1. For the exact rules on each command's parameters, see [Agent commands](commands.md).
+Every limit below is checked by the agent or the panel, and each row names the constant or the file that sets it. Values come from the code at v0.9.2. For the exact rules on each command's parameters, see [Agent commands](commands.md).
 
 ## Requests
 
@@ -16,12 +16,13 @@ The panel talks to the agent over a Unix socket.
 | Job log streams at once | 16 | `maxStreams`, `agent/internal/server/conn.go` |
 | Time `site.list` spends reading a site's scripts | 5 seconds a site, 15 seconds for the whole list | `siteReadBudget`, `listReadBudget`, `agent/internal/commands/site_list.go` |
 | Worker and cron commands in one `site.list` answer | 512 KiB as JSON for all sites; a command that doesn't fit is listed empty | `commandRoom`, `agent/internal/commands/site_list.go` |
+| Programs of one site that wait for a file system that doesn't answer | 4, then no more are started for that site | `maxStuck`, `agent/internal/helper/client.go` |
 
 A caller over the connection or stream limit gets a `busy` error at once. A request with an unknown field, a repeated key or an invalid value is refused.
 
 ## Jobs
 
-Each job runs in its own systemd unit with a memory limit and a run-time limit. A job that goes over the memory limit is killed, because swap is off for the unit (`MemorySwapMax=0`). A job that goes over the run-time limit is stopped and recorded as a timeout. The table is `limits` in `agent/internal/jobs/limits.go`.
+Each job runs in its own systemd unit with a memory limit and a run-time limit. A job that goes over the memory limit is killed, because swap is off for the unit (`MemorySwapMax=0`). A backup run is the exception: if a program that reads a part runs out of memory, only that part fails and the run goes on. A job that goes over the run-time limit is stopped and recorded as a timeout. `zimam.upgrade` and `zimam.rollback` end their steps 2 minutes before their limit. `site.php`, and a `site.domains` that adds a name, end theirs 1 minute before. That leaves time to undo the change. The table is `limits` in `agent/internal/jobs/limits.go`.
 
 | Command | Memory (`MemoryMax`) | Run time (`RuntimeMaxSec`, seconds) |
 | --- | --- | --- |
@@ -124,6 +125,8 @@ A hook over a limit gets HTTP 429. The two limits for failed requests hold back 
 | Log retention | 1 to 365 days, 14 by default | `RetentionDays`, `DefaultLogRetentionDays`, `agent/contract/validate.go`, `agent/internal/config/config.go` |
 | Audit log retention | 1 to 3650 days, 365 by default | `AuditRetentionDays`, `DefaultAuditRetentionDays` |
 | Size of one site's logs | 1 to 100 GiB, 5 GiB by default | `minSiteCapBytes`, `maxSiteCapBytes`, `DefaultSiteLogCapBytes` |
+| Time maintenance may take to list and delete old logs in one site's home | 15 seconds | `siteCapBudget`, `agent/internal/maintenance/cap.go` |
+| Time for logrotate over one rules file | 3 minutes | `perFileBudget`, `agent/internal/maintenance/rotate.go` |
 
 ## Backups
 
@@ -159,4 +162,4 @@ A hook over a limit gets HTTP 429. The two limits for failed requests hold back 
 | Login and 2FA attempts | 5 a minute for each email and IP address | `rateLimit(5)`, `panel/app/Filament/Pages/Auth/Login.php` |
 | Wrong password confirmations | 5 a minute | `ConfirmsPassword::MAX_ATTEMPTS`, `panel/app/Filament/Actions/ConfirmsPassword.php` |
 
-Last checked against v0.9.1.
+Last checked against v0.9.2.
