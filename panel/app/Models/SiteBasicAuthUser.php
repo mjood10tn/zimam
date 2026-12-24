@@ -47,6 +47,16 @@ class SiteBasicAuthUser extends Model
         if (! $succeeded || ! is_array($users)) {
             return;
         }
+        self::replaceFor($site, $users);
+    }
+
+    /**
+     * Replaces the site's users with $users.
+     *
+     * @param  list<array{username: string, password_hash: string}>  $users
+     */
+    public static function replaceFor(Site $site, array $users): void
+    {
         DB::transaction(function () use ($site, $users): void {
             $site->basicAuthUsers()->delete();
             $site->basicAuthUsers()->createMany($users);

@@ -59,7 +59,7 @@ final class AfterRestore extends Command
             return self::FAILURE;
         }
         try {
-            $changes = $sites->run();
+            $changes = $sites->run($backup === '' ? null : self::keptPath($kept));
         } catch (Throwable $e) {
             $this->line('The sites could not be taken from the server: '.FirstLine::of($e));
 
@@ -104,6 +104,12 @@ final class AfterRestore extends Command
         $this->line('Reconciled: '.count($changes).' changes.');
 
         return self::SUCCESS;
+    }
+
+    /** The kept database: the agent keeps it in restore/ beside the live one, which a release has only a link to. */
+    private static function keptPath(string $kept): string
+    {
+        return dirname((string) realpath(config('database.connections.sqlite.database'))).'/restore/'.$kept;
     }
 
     /**

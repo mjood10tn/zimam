@@ -62,7 +62,9 @@ Zimam splits a server into parts that trust each other as little as they can. Th
 
 [Restore the panel](../guide/backups.md#restore-the-panel) treats the downloaded database as untrusted. The panel names only the plan and the backup. The agent downloads the file itself and checks it against the backup's manifest. Before the panel stops, a check that runs as `zimam` accepts only a database made of plain tables and indexes, with one admin, whose authenticator secret and other encrypted values open with this panel's `APP_KEY`. No backup holds that key, so someone who has a destination and its keys can't make an admin with an authenticator of their own.
 
-The check doesn't cover what isn't encrypted, such as settings and the password hash: those are as the file holds them. Before the swap, the queue, cache, sessions and unused setup links in the copy are emptied, so no old command is sent.
+The check doesn't cover what isn't encrypted, such as settings and the password hash: those are as the file holds them. Before the swap, the queue, cache, sessions and unused setup links in the copy are emptied, so no old command is sent. The remember-me token is replaced, so a login that ended after the backup doesn't come back with it.
+
+Each site's webhook secret, deploy token and password users are taken from the panel's database of just before the restore, not from the copy, so a restore doesn't bring back one that was replaced or removed. If that database can't be read, the copy's are used, and the banner after the restore says so. An undo does put back the ones in its database. See [Restore the panel](../guide/backups.md#restore-the-panel).
 
 ### Sites from each other
 
@@ -98,7 +100,7 @@ They can't:
 - remove Zimam's own SSH, HTTP and HTTPS firewall rules, or set `PermitRootLogin yes`;
 - install a release that isn't signed, or go back further than one step.
 
-The panel asks for your password again before destructive actions, before it shows a site's `.env`, before it connects or changes a site's repository, before it adds or edits a backup destination, and before it saves a changed deploy script, a worker or a cron job. That check is in the panel, not in the agent, so it doesn't stop a compromised panel.
+The panel asks for your password again before destructive actions, before it shows a site's `.env`, before it connects or changes a site's repository, before it adds or edits a backup destination, before it edits a backup plan, and before it saves a changed deploy script, a worker or a cron job. That check is in the panel, not in the agent, so it doesn't stop a compromised panel.
 
 ### A compromised site
 
@@ -130,9 +132,11 @@ They can't read the data. A part changed on the destination fails its SHA-256 ch
 
 Someone who has a site's deploy URL can start deploys of the head of the site's configured branch, at most 6 a minute. Someone who has its webhook secret can do the same with a signed push, while auto-deploy is on.
 
-A signed push names a commit. The agent deploys it only if the branch contains it and it isn't older than the live commit. The live commit itself is deployed again. Nobody who sends a hook can choose the branch, the deploy script or the commands. Without the secret or the token, requests are refused and throttled.
+A signed push names a commit. The agent deploys it only if the branch contains it and it isn't older than the live commit. The live commit itself is deployed again. Nobody who sends a hook can choose the branch, the deploy script or the commands. If another deploy of the site already waits, the push deploys the head of the branch instead.
 
-GitHub's signature has no nonce or timestamp, so a signed push someone captured stays valid. Once a push has started a deploy, the panel refuses the same signed body, or the same delivery id, as a duplicate for at least 24 hours. After that, a replay is accepted again: it can deploy that push's commit once more, if it isn't older than the live commit.
+Without the secret or the token, requests are refused, and throttled for each address. The throttle never holds back a request with the right signature or token, so someone who shares an address with the sender can't block a site's deploys. That also means it doesn't slow down guessing. Both are 32 random bytes, which can't be guessed at any speed.
+
+GitHub's signature has no nonce or timestamp, so a signed push someone captured stays valid. Once a push has started a deploy of a site, the panel refuses the same signed body, or the same delivery id, for that site as a duplicate for at least 24 hours. After that, a replay is accepted again: it can deploy that push's commit once more, if it isn't older than the live commit.
 
 ## Accepted risks
 

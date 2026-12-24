@@ -146,7 +146,7 @@ Use the panel's own **Restore the panel** when the panel opens: see [Backups](ba
 5. Swap it in. Follow steps 4 to 7 of [Clear a panel restore that didn't finish](#clear-a-panel-restore-that-didnt-finish), with `restore/by-hand.sqlite` as the chosen file. Step 5 there moves the live database aside, with its `-wal` and `-shm` files, as `restore/before-<time>.sqlite`: that is your copy of the database from before. Step 6 moves `by-hand.sqlite`, and any `-wal` or `-shm` beside it, in its place. Skip steps 1 to 3 there: they are for a restore that is pending, and none is. The maintenance timer that step 7 starts is already running, so that start changes nothing.
 6. Log in with the password and the 2FA code you had at the time of the backup. If you can't, run `sudo zimam-agent panel setup-link`.
 
-The panel now shows the sites, databases and services of the backup's day. The server did not change, and the panel doesn't read it. When the panel works again and the **Backups** page lists that backup, press **Restore the panel** on it once more: the panel then takes everything from the server, and **Undo restore** works.
+The panel now shows the sites, databases and services of the backup's day. The server did not change, and the panel doesn't read it. Each site's webhook secret, deploy URL and password users are the backup's too: if you replaced or removed one after the backup, do it again. When the panel works again and the **Backups** page lists that backup, press **Restore the panel** on it once more: the panel then takes everything from the server, and **Undo restore** works.
 
 ### Clear a panel restore that didn't finish
 

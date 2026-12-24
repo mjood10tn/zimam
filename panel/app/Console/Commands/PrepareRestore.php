@@ -4,12 +4,14 @@ namespace App\Console\Commands;
 
 use App\Models\AgentJob;
 use App\Models\SetupToken;
+use App\Models\User;
 use App\Support\FirstLine;
 use App\Support\RestoreConnection;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Throwable;
 
@@ -85,6 +87,8 @@ final class PrepareRestore extends Command
                     'finished_at' => now(),
                 ]);
             $connection->table((new SetupToken)->getTable())->whereNull('used_at')->delete();
+            // Ends the logins "Remember me" keeps too, as emptying the sessions ends the others.
+            $connection->table((new User)->getTable())->update(['remember_token' => Str::random(60)]);
         });
     }
 }

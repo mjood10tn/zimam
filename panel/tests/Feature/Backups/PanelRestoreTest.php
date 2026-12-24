@@ -62,7 +62,7 @@ final class PanelRestoreTest extends BackupsTestCase
         $run = $this->backupRun([['part' => 'panel', 'bytes' => 1, 'sha256' => 'aa']]);
 
         Livewire::test(RunsTable::class)->assertTableActionExists('restorePanel', function (Action $action): bool {
-            return $action->getModalDescription() === 'The panel goes back to how it was then: settings, notification channels, deploy history, your password and 2FA. Sites, databases and services stay as they are on the server now, and the panel takes them from the server. The panel is offline for about a minute. The current database is kept on the server, so this can be undone.'
+            return $action->getModalDescription() === 'The panel goes back to how it was then: settings, notification channels, deploy history, your password and 2FA. Sites, databases and services stay as they are on the server now, and the panel takes them from the server. Webhook secrets, deploy URLs and password users stay the current ones. The panel is offline for about a minute. The current database is kept on the server, so this can be undone.'
                 && $action->getModalSubmitActionLabel() === 'Restore the panel'
                 && __('zimam.backups.panel_restore.heading', ['backup' => '20261123T020000Z']) === 'Restore the panel’s database from 20261123T020000Z?';
         }, $run);

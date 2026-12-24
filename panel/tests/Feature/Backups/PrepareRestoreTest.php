@@ -3,6 +3,9 @@
 namespace Tests\Feature\Backups;
 
 use App\Models\AgentJob;
+use Filament\Facades\Filament;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\DB;
 use PDO;
 use Tests\TestCase;
@@ -59,6 +62,38 @@ final class PrepareRestoreTest extends TestCase
             $this->fromCopy($path, 'SELECT error_message FROM agent_jobs ORDER BY id'),
         );
         $this->assertSame([str_repeat('b', 64)], $this->fromCopy($path, 'SELECT token_hash FROM setup_tokens'));
+    }
+
+    /** A "Remember me" cookie the owner signed out of after the backup stays signed out, although the copy holds its token. */
+    public function testPrepareEndsRememberedLogins(): void
+    {
+        $admin = $this->seedPanel();
+        $guard = Auth::guard('web');
+        $guard->login($admin, remember: true);
+        $recaller = $guard->getRecallerName();
+        $remembered = Cookie::queued($recaller)->getValue();
+        $path = $this->copy();
+        $this->forgetLogin();
+
+        $this->withCookie($recaller, $remembered)->get('/admin')->assertOk();
+        Auth::guard('web')->logout();
+        $this->forgetLogin();
+        $this->withCookie($recaller, $remembered)->get('/admin')->assertRedirect(Filament::getPanel('admin')->getLoginUrl());
+
+        $this->artisan('zimam:prepare-restore', ['path' => $path])->assertSuccessful();
+        // The agent's swap: from here on the panel runs on the copy.
+        config(['database.connections.livefile.database' => $path]);
+        DB::purge('livefile');
+        $this->forgetLogin();
+
+        $this->withCookie($recaller, $remembered)->get('/admin')->assertRedirect(Filament::getPanel('admin')->getLoginUrl());
+    }
+
+    /** A new browser: no logged-in user carried over from the last request. */
+    private function forgetLogin(): void
+    {
+        $this->app['auth']->forgetGuards();
+        $this->flushSession();
     }
 
     /** A restore still running when the backup was taken is lost like any other job; an undo settles it in after-restore. */

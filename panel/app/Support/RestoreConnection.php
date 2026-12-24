@@ -7,7 +7,8 @@ use Illuminate\Support\Facades\DB;
 /**
  * The second SQLite connection the panel restore uses (spec D8, D9): it
  * points at a downloaded copy of the panel's database, so the copy can be
- * checked and cleaned without a query reaching the live database.
+ * checked and cleaned without a query reaching the live database, or at
+ * the database kept from just before the restore, which is only read.
  *
  * The copy is untrusted: whoever can write to the backup destination can
  * forge its schema. Only plain tables and indexes are let through, nothing
@@ -21,9 +22,10 @@ final class RestoreConnection
     /**
      * Registers the connection at $path, drops any earlier one of that name,
      * and returns the name. It doesn't connect: the first query does, so a
-     * file that can't be opened fails there.
+     * file that can't be opened fails there. Read-only, SQLite refuses every
+     * write to the file.
      */
-    public static function open(string $path): string
+    public static function open(string $path, bool $readOnly = false): string
     {
         DB::purge(self::NAME);
         config(['database.connections.'.self::NAME => [
@@ -31,7 +33,7 @@ final class RestoreConnection
             'database' => $path,
             'prefix' => '',
             'foreign_key_constraints' => false,
-            'pragmas' => ['trusted_schema' => 'OFF'],
+            'pragmas' => ['trusted_schema' => 'OFF', 'query_only' => $readOnly ? 'ON' : 'OFF'],
         ]]);
 
         return self::NAME;

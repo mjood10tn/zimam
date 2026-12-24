@@ -19,7 +19,10 @@ use App\Models\SiteCronJob;
 use App\Models\SiteRepository;
 use App\Models\SiteWorker;
 use App\Settings\PanelSettings;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\PendingCommand;
+use PDO;
+use PHPUnit\Framework\Attributes\TestWith;
 
 /** zimam:after-restore brings a restored panel database in line with the server (D9 step 7, D10). */
 final class AfterRestoreTest extends BackupsTestCase
@@ -29,6 +32,106 @@ final class AfterRestoreTest extends BackupsTestCase
     private const BACKUP = '20261215T020000Z';
 
     private const KEPT = 'before-20261222T100100Z.sqlite';
+
+    /** The panel's shared folder: the live database, and restore/ beside it. */
+    private string $shared;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->shared = sys_get_temp_dir().'/zimam-after-restore-'.bin2hex(random_bytes(4));
+        mkdir("{$this->shared}/restore", recursive: true);
+        touch("{$this->shared}/database.sqlite");
+        // Only the path: the test's own connection is open already.
+        config(['database.connections.sqlite.database' => "{$this->shared}/database.sqlite"]);
+        $this->keep();
+    }
+
+    protected function tearDown(): void
+    {
+        array_map('unlink', [...glob("{$this->shared}/restore/*"), "{$this->shared}/database.sqlite"]);
+        rmdir("{$this->shared}/restore");
+        rmdir($this->shared);
+        parent::tearDown();
+    }
+
+    private function kept(): string
+    {
+        return "{$this->shared}/restore/".self::KEPT;
+    }
+
+    /**
+     * Keeps the panel's sites as they are now, as the agent does just before
+     * a restore; what the test changes afterwards is what the backup had. The
+     * kept sites get other ids, as a site's can differ between the two. The
+     * tables are copied by hand: VACUUM INTO can't run in a test's transaction.
+     */
+    private function keep(): void
+    {
+        if (is_file($this->kept())) {
+            unlink($this->kept());
+        }
+        $pdo = new PDO('sqlite:'.$this->kept());
+        foreach (['sites' => 'id', 'site_repositories' => 'site_id', 'site_basic_auth_users' => 'site_id'] as $table => $id) {
+            $pdo->exec(DB::table('sqlite_master')->where('type', 'table')->where('name', $table)->value('sql'));
+            foreach (DB::table($table)->get() as $row) {
+                $row->{$id} += 100;
+                $values = array_values((array) $row);
+                $pdo->prepare("INSERT INTO {$table} VALUES (".implode(', ', array_fill(0, count($values), '?')).')')->execute($values);
+            }
+        }
+    }
+
+    private static function hash(string $password): string
+    {
+        return str_pad('$2y$12$'.$password, 60, '.');
+    }
+
+    /**
+     * Gives the site a repository with new hook credentials and these
+     * password users, in place of what it had.
+     *
+     * @param  array<string, string>  $users  passwords by username
+     * @return array{secret: string, token: string}
+     */
+    private function secrets(Site $site, array $users, string $repository = 'octo/shop'): array
+    {
+        $site->repository()->delete();
+        $site->basicAuthUsers()->delete();
+        $site->securitySettings()->update(['password_protection' => true]);
+        foreach ($users as $username => $password) {
+            $site->basicAuthUsers()->create(['username' => $username, 'password_hash' => self::hash($password)]);
+        }
+        $row = SiteRepository::createFor($site, $repository, 'main');
+
+        return ['secret' => $row->webhook_secret, 'token' => $row->revealedDeployToken];
+    }
+
+    /** @param array{secret: string, token: string} $credentials */
+    private function assertHooks(array $credentials, Site $site): void
+    {
+        $repository = $site->repository()->sole();
+        $this->assertSame($credentials['secret'], $repository->webhook_secret);
+        $this->assertTrue($repository->matchesDeployToken($credentials['token']));
+    }
+
+    /** @param array<string, string> $users passwords by username */
+    private function assertUsers(array $users, Site $site): void
+    {
+        $this->assertSame(array_map(self::hash(...), $users), $site->basicAuthUsers()->orderBy('username')->pluck('password_hash', 'username')->all());
+    }
+
+    /** The site on the server, password protected, with a repository. */
+    private function onServer(string $name, string $repository = 'octo/shop'): void
+    {
+        $this->agent->connectRepository($name, $repository, 'main')
+            ->siteOnServer($name, ['domain' => "{$name}.example.com", 'type' => 'laravel', 'security' => ['password_protection' => true] + self::SECURITY]);
+    }
+
+    private const SECURITY = [
+        'force_https' => false, 'hsts' => ['max_age' => null, 'include_subdomains' => false], 'headers_preset' => true,
+        'block_risky_functions' => false, 'restrict_to_site_folder' => false, 'ip_allow' => [], 'ip_deny' => [], 'password_protection' => false,
+    ];
 
     private function afterRestore(?string $backup = self::BACKUP): PendingCommand
     {
@@ -152,6 +255,171 @@ final class AfterRestoreTest extends BackupsTestCase
         $this->assertSame(['@hourly', 'php tidy.php', false], [$paused->schedule, $paused->command, $paused->enabled]);
         $this->assertSame(__('zimam.panel_restore.change.site_updated', ['site' => 'shop']), $this->changes()[0]);
         $this->assertNothingSubmitted();
+    }
+
+    /**
+     * A webhook secret, deploy URL or password user replaced or removed after
+     * the backup stays so: the ones from just before the restore win, found
+     * by the site's name. The banner names the sites, never a secret, and the
+     * kept database is only read.
+     */
+    public function testSecretsReplacedSinceTheBackupStayReplaced(): void
+    {
+        $shop = $this->site();
+        $blog = $this->site('blog');
+        $wiki = $this->site('wiki');
+        array_map($this->onServer(...), ['shop', 'blog', 'wiki']);
+        $current = $this->secrets($shop, ['alice' => 'new']);
+        $same = $this->secrets($blog, ['bob' => 'same']);
+        $token = $this->secrets($wiki, ['carol' => 'same']);
+        $this->keep();
+        $old = $this->secrets($shop, ['alice' => 'old', 'mallory' => 'gone']);
+        $wiki->repository->regenerateDeployToken();
+        $kept = hash_file('sha256', $this->kept());
+
+        $this->afterRestore()->assertSuccessful();
+
+        $this->assertHooks($current, $shop);
+        $this->assertUsers(['alice' => 'new'], $shop);
+        $this->assertHooks($same, $blog);
+        $this->assertUsers(['bob' => 'same'], $blog);
+        $this->assertHooks($token, $wiki);
+        $this->assertSame([
+            __('zimam.panel_restore.change.password_users_kept', ['site' => 'shop']),
+            __('zimam.panel_restore.change.hooks_kept', ['site' => 'shop']),
+            __('zimam.panel_restore.change.hooks_kept', ['site' => 'wiki']),
+            __('zimam.panel_restore.change.php_added', ['version' => '8.5']),
+        ], $this->changes());
+        $stored = json_encode(app(PanelSettings::class)->panelRestore());
+        foreach ([...$current, ...$old, '$2y$', 'alice', 'mallory'] as $secret) {
+            $this->assertStringNotContainsString($secret, $stored);
+        }
+        $this->assertSame($kept, hash_file('sha256', $this->kept()));
+        $this->assertSame([self::KEPT], array_values(array_diff(scandir("{$this->shared}/restore"), ['.', '..'])));
+        $this->assertNothingSubmitted();
+    }
+
+    /** A site made after the backup keeps its password users too, so its Security tab can be saved as it is. */
+    public function testPasswordUsersOfASiteMadeSinceTheBackupStay(): void
+    {
+        $this->secrets($blog = $this->site('blog'), ['bob' => 'secret']);
+        $this->keep();
+        $blog->delete();
+        $this->onServer('blog');
+
+        $this->afterRestore()->assertSuccessful();
+
+        $this->assertUsers(['bob' => 'secret'], Site::sole());
+        $this->assertNotContains(__('zimam.panel_restore.change.password_users', ['site' => 'blog']), $this->changes());
+    }
+
+    /**
+     * The site's repository was changed after the backup. That leaves its
+     * hook credentials alone, so GitHub uses the ones from just before the
+     * restore, and they stay, also where the backup had the same ones.
+     */
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function testRepositoryChangedSinceTheBackupKeepsItsHookCredentials(bool $replaced): void
+    {
+        $shop = $this->site();
+        $this->onServer('shop');
+        $current = $this->secrets($shop, ['alice' => 'new']);
+        $this->keep();
+        if ($replaced) {
+            $this->secrets($shop, ['alice' => 'new'], 'octo/old-shop');
+        } else {
+            $shop->repository()->update(['repository' => 'octo/old-shop']);
+        }
+
+        $this->afterRestore()->assertSuccessful();
+
+        $this->assertSame('octo/shop', $shop->repository()->value('repository'));
+        $this->assertHooks($current, $shop);
+        $this->assertSame([
+            __('zimam.panel_restore.change.site_updated', ['site' => 'shop']),
+            __('zimam.panel_restore.change.hooks_kept', ['site' => 'shop']),
+        ], array_slice($this->changes(), 0, 2));
+    }
+
+    /**
+     * Another repository on the server than in the backup, and no kept row
+     * with the server's: the restored credentials may be an earlier site's,
+     * so new ones are made. An undo compares with nothing.
+     */
+    #[TestWith([null, 'octo/shop'])]
+    #[TestWith([self::BACKUP, 'octo/third-shop'])]
+    public function testUnknownRepositoryGetsNewHookCredentials(?string $backup, string $kept): void
+    {
+        $shop = $this->site();
+        $this->onServer('shop');
+        $current = $this->secrets($shop, ['alice' => 'new'], $kept);
+        $this->keep();
+        $old = $this->secrets($shop, ['alice' => 'new'], 'octo/old-shop');
+
+        $this->afterRestore($backup)->assertSuccessful();
+
+        $repository = $shop->repository()->sole();
+        $this->assertSame('octo/shop', $repository->repository);
+        $this->assertNotContains($repository->webhook_secret, [$old['secret'], $current['secret']]);
+        $this->assertFalse($repository->matchesDeployToken($old['token']));
+        $this->assertFalse($repository->matchesDeployToken($current['token']));
+        $this->assertSame([
+            __('zimam.panel_restore.change.site_updated', ['site' => 'shop']),
+            __('zimam.panel_restore.change.webhook_changed', ['site' => 'shop']),
+        ], array_slice($this->changes(), 0, 2));
+    }
+
+    /** Without the database from before, the restored secrets are the best there is, and the banner says so. */
+    #[TestWith([null])]
+    #[TestWith([''])]
+    #[TestWith(['not a database, but longer than the header of one, which SQLite reads first to tell what the file is.'])]
+    public function testUnreadableKeptDatabaseLeavesTheRestoredSecrets(?string $contents): void
+    {
+        $shop = $this->site();
+        $this->onServer('shop');
+        $this->secrets($shop, ['alice' => 'new']);
+        unlink($this->kept());
+        if ($contents !== null) {
+            file_put_contents($this->kept(), $contents);
+        }
+        $old = $this->secrets($shop, ['alice' => 'old']);
+
+        $this->afterRestore()->assertSuccessful();
+
+        $this->assertHooks($old, $shop);
+        $this->assertUsers(['alice' => 'old'], $shop);
+        $this->assertSame(__('zimam.panel_restore.change.not_compared'), $this->changes()[0]);
+        $this->assertSame($contents !== null, is_file($this->kept()));
+    }
+
+    /** An undo puts a whole database back, with its own secrets. */
+    public function testUndoComparesWithNothing(): void
+    {
+        $shop = $this->site();
+        $this->onServer('shop');
+        $this->secrets($shop, ['alice' => 'new']);
+        $this->keep();
+        $old = $this->secrets($shop, ['alice' => 'old']);
+
+        $this->afterRestore(backup: null)->assertSuccessful();
+
+        $this->assertHooks($old, $shop);
+        $this->assertUsers(['alice' => 'old'], $shop);
+        $this->assertSame([__('zimam.panel_restore.change.php_added', ['version' => '8.5'])], $this->changes());
+    }
+
+    /** The command's output goes to the job's log, so an error writing the users never shows a hash. */
+    public function testFailedWriteShowsNoPasswordHash(): void
+    {
+        $shop = $this->site();
+        $this->onServer('shop');
+        $this->secrets($shop, ['alice' => 'new']);
+        $this->keep();
+        $this->secrets($shop, ['alice' => 'old']);
+        DB::statement("CREATE TRIGGER full BEFORE INSERT ON site_basic_auth_users BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END");
+
+        $this->afterRestore()->expectsOutputToContain('database or disk is full')->doesntExpectOutputToContain('$2y$')->assertFailed();
     }
 
     /** With no command from the server or the restored row, the row goes, as the change line says. */

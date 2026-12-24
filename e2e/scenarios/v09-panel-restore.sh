@@ -234,6 +234,7 @@ assert_restored() {
 	b=$(banner)
 	[[ $(e2e_jq 'd["backup"] + " " + str(d["undo"])' <<<"$b") == "$backup False" ]] || die "FAIL the banner: $b"
 	[[ $b == *"$new"* && $b == *"$ghost"* ]] || die "FAIL the banner doesn't name $new and $ghost: $b"
+	[[ $b != *"to compare them"* ]] || die "FAIL the reconcile couldn't read the kept database: $b"
 	[[ $(plans) == *"$late"* && $(plans) != *"$gone"* ]] || die "FAIL the plans after the restore: $(plans), want $late and not $gone"
 	[[ $(runs) == *"$backup"* ]] || die "FAIL the restored panel doesn't list the run $backup: $(runs)"
 	pass "restored: no channel, $new imported, $ghost removed, the plan $late added, $gone removed, the banner names $backup and both sites, run $backup listed"
@@ -254,9 +255,9 @@ tamper() {
 import sys
 p = sys.argv[1]
 s = open(p).read()
-old = "$changes = $sites->run();"
+old = "$changes = $sites->run("
 assert old in s
-open(p, "w").write(s.replace(old, "throw new \\RuntimeException(\"e2e: forced failure\");"))' "$aftercmd"
+open(p, "w").write(s.replace(old, "throw new \\RuntimeException(\"e2e: forced failure\"); " + old))' "$aftercmd"
 }
 
 untamper() {

@@ -8,21 +8,29 @@ use App\Agent\Exceptions\AgentException;
 use App\Models\Certificate;
 use App\Models\Database;
 use App\Models\Site;
+use App\Models\SiteBasicAuthUser;
 use App\Models\SiteCredential;
 use App\Models\SiteCronJob;
 use App\Models\SiteRepository;
 use App\Models\SiteWorker;
+use App\Support\RestoreConnection;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 /**
  * Makes the panel's sites match the server after a restore of the panel's
  * database (D10): the server is the truth for everything the agent keeps.
  * A site only on the server is added, one only in the panel is removed with
  * its children (by the cascades, never by site.destroy), and one in both
- * takes the server's values. Panel-only data (deploy history, webhook
- * secret, password users) stays as restored. It writes rows only and sends
- * no agent command.
+ * takes the server's values. Panel-only data, such as the deploy history,
+ * stays as restored. It writes rows only and sends no agent command.
+ *
+ * A site's webhook secret, deploy token and password users don't: a backup
+ * must not bring back one the owner has replaced or removed since. The
+ * server can't tell which are current, so they come from the panel's
+ * database of just before the restore.
  *
  * Nothing changes unless site.list answered: it fails as a whole when the
  * agent can't read one site, and then so does this, so the agent puts the
@@ -36,15 +44,23 @@ final class ReconcileSites
     /** @var list<string> */
     private array $changes = [];
 
+    /** @var Collection<string, Site>|null the sites just before the restore, by name; null when nothing is compared with them */
+    private ?Collection $before = null;
+
     /**
+     * @param  string|null  $kept  the database from just before the restore; null for an undo, which puts a database back with its own secrets
      * @return list<string> what changed, as the banner lists it (D7)
      *
      * @throws AgentException when the agent's list can't be read or isn't complete
      */
-    public function run(): array
+    public function run(?string $kept = null): array
     {
         $listed = self::sites(app(AgentClient::class)->call(new SiteList)->data);
         $this->changes = [];
+        $this->before = $kept === null ? null : self::before($kept);
+        if ($kept !== null && $this->before === null) {
+            $this->changes[] = __('zimam.panel_restore.change.not_compared');
+        }
         DB::transaction(function () use ($listed): void {
             $byName = array_column($listed, null, 'name');
             // First what the server no longer has, so a domain or database
@@ -166,13 +182,26 @@ final class ReconcileSites
             'password_protection' => $sec['password_protection'],
         ]);
         $changed = $this->saved($settings);
+        $before = $this->before?->get($site->name);
+        $kept = $before !== null && self::users($before) !== self::users($site);
+        if ($kept) {
+            SiteBasicAuthUser::replaceFor($site, self::users($before));
+        }
         // The users' hashes never leave the server, so a restored panel
         // that lacks them can't send the settings back as they are.
         if ($sec['password_protection'] && ! $site->basicAuthUsers()->exists()) {
             $this->changes[] = __('zimam.panel_restore.change.password_users', ['site' => $site->name]);
+        } elseif ($kept) {
+            $this->changes[] = __('zimam.panel_restore.change.password_users_kept', ['site' => $site->name]);
         }
 
         return $changed;
+    }
+
+    /** @return list<array{username: string, password_hash: string}> the site's password users, always in the same order */
+    private static function users(Site $site): array
+    {
+        return $site->basicAuthUsers->sortBy('username', SORT_STRING)->map->only(['username', 'password_hash'])->values()->all();
     }
 
     /**
@@ -211,7 +240,11 @@ final class ReconcileSites
     /**
      * The repository and branch from the server. A new row gets a new
      * webhook secret and deploy token, which only the panel ever had, so
-     * the owner must set them at GitHub again.
+     * the owner must set them at GitHub again. A restored row takes the ones
+     * from just before the restore, also when the site's repository was
+     * changed since the backup: that leaves them alone, so GitHub uses them
+     * now. Without a kept row for the server's repository, a restored row
+     * with another one gets new ones too: its own may be an earlier site's.
      *
      * @param  array<string, mixed>  $server
      */
@@ -228,8 +261,21 @@ final class ReconcileSites
             return true;
         }
         $repository->fill(['repository' => $server['repository'], 'branch' => $server['branch']]);
+        $changed = $repository->isDirty();
+        $before = $this->before?->get($site->name)?->repository;
+        $moved = $repository->isDirty('repository');
+        if ($moved && $before?->repository !== $repository->repository) {
+            $repository->regenerateWebhookSecret(save: false);
+            $repository->regenerateDeployToken(save: false);
+            $this->changes[] = __('zimam.panel_restore.change.webhook_changed', ['site' => $site->name]);
+        } elseif ($before !== null && ($moved || $before->webhook_secret !== $repository->webhook_secret || $before->deploy_token_hash !== $repository->deploy_token_hash)) {
+            $repository->webhook_secret = $before->webhook_secret;
+            $repository->deploy_token_hash = $before->deploy_token_hash;
+            $this->changes[] = __('zimam.panel_restore.change.hooks_kept', ['site' => $site->name]);
+        }
+        $repository->save();
 
-        return $this->saved($repository);
+        return $changed;
     }
 
     /** @param list<array<string, mixed>> $workers WorkerSpecs */
@@ -290,6 +336,27 @@ final class ReconcileSites
         }
 
         return $changed;
+    }
+
+    /**
+     * The sites with their repository and password users as the panel had
+     * them just before the restore, by name: a site made again since the
+     * backup has another id. Null when that database can't be read, a
+     * webhook secret that doesn't decrypt included.
+     *
+     * @return Collection<string, Site>|null
+     */
+    private static function before(string $path): ?Collection
+    {
+        try {
+            return Site::on(RestoreConnection::open($path, readOnly: true))->with(['repository', 'basicAuthUsers'])->get()
+                ->each(fn (Site $site) => $site->repository?->webhook_secret)
+                ->keyBy('name');
+        } catch (Throwable) {
+            return null;
+        } finally {
+            DB::purge(RestoreConnection::NAME);
+        }
     }
 
     /** Saves the row; whether it was new or changed. */
