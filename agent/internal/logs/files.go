@@ -2,6 +2,7 @@ package logs
 
 import (
 	"bufio"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"syscall"
 	"time"
@@ -21,7 +23,7 @@ import (
 )
 
 const (
-	window       = 1 << 20  // how far back a read from a plain file looks
+	window       = 1 << 20  // how much of a plain file one read covers
 	maxLineBytes = 16 << 10 // a longer line is cut and marked
 	maxGzipBytes = 2 << 30  // decompressed bytes one archive read may go through
 
@@ -235,9 +237,10 @@ func openHelper(ctx context.Context, e Env, a helper.Account, name string, offse
 	return &helperReader{ctx: ctx, e: e, a: a, name: name, off: offset, size: fi.Size}, fi.Size, nil
 }
 
-// readPlain reads an uncompressed file: back from an offset (or the end)
-// through a window of at most 1 MiB, forward from an offset, or a search
-// forward from an offset (or the start).
+// readPlain reads an uncompressed file: back from an offset (or the end) or
+// forward from one, one window of at most 1 MiB, or a search forward from an
+// offset (or the start). A window inside one long line comes back as a cut
+// piece of it, so a page always moves on, whatever a line's length.
 func readPlain(ctx context.Context, open func(int64) (io.ReadCloser, int64, error), p contract.LogsReadParams) (contract.LogsReadResult, error) {
 	n := p.Limit.Lines()
 	var from int64
@@ -259,7 +262,22 @@ func readPlain(ctx context.Context, open func(int64) (io.ReadCloser, int64, erro
 			return contract.LogsReadResult{}, err
 		}
 		defer rc.Close()
-		lines, end := scanLines(ctx, io.LimitReader(rc, window), min(from, size), n, -1, true)
+		at := min(from, size)
+		buf, err := readWindow(rc, window)
+		if err != nil {
+			return contract.LogsReadResult{}, err
+		}
+		var lines []contract.FileLogLine
+		end := at
+		forEachLine(bytes.NewReader(buf), at, nil, func(l contract.FileLogLine, next int64) bool {
+			lines, end = append(lines, l), next
+			return len(lines) < n
+		})
+		// A full window without a line end; a shorter one is a line still
+		// being written.
+		if len(lines) == 0 && len(buf) == window {
+			lines, end = []contract.FileLogLine{cutPiece(at, buf)}, at+window
+		}
 		if err := ctx.Err(); err != nil {
 			return contract.LogsReadResult{}, err
 		}
@@ -283,14 +301,44 @@ func readPlain(ctx context.Context, open func(int64) (io.ReadCloser, int64, erro
 		return contract.LogsReadResult{}, err
 	}
 	defer rc.Close()
-	lines, _ := scanLines(ctx, io.LimitReader(rc, before-start), start, -1, before, start == 0)
+	buf, err := readWindow(rc, before-start)
+	if err != nil {
+		return contract.LogsReadResult{}, err
+	}
 	if err := ctx.Err(); err != nil {
 		return contract.LogsReadResult{}, err
 	}
-	if len(lines) > n {
-		lines = lines[len(lines)-n:]
+	whole, stop := buf, before
+	if before < size && !bytes.HasSuffix(buf, []byte("\n")) {
+		// An offset inside a long line: its head ends here and is shown too.
+		whole, stop = append(slices.Clip(buf), '\n'), before+1
 	}
-	return fileResult(newestFitting(lines), before), nil
+	lines := lastLines(bytes.NewReader(whole), start, stop, n, start == 0)
+	if len(lines) == 0 && start > 0 {
+		lines = []contract.FileLogLine{cutPiece(start, buf)}
+	}
+	res := fileResult(newestFitting(lines), before)
+	if len(lines) == 0 {
+		res.BackOffset = nil // the whole file was read: nothing is older
+	}
+	return res, nil
+}
+
+// readWindow reads size bytes, or what there is of them, in as few reads as
+// the reader allows: through the helper each one is a process.
+func readWindow(r io.Reader, size int64) ([]byte, error) {
+	buf := make([]byte, size)
+	k, err := io.ReadFull(r, buf)
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		err = nil
+	}
+	return buf[:k], err
+}
+
+// cutPiece is the start of a window that lies inside one line, cut and marked.
+func cutPiece(offset int64, b []byte) contract.FileLogLine {
+	b, _, _ = bytes.Cut(b, []byte("\n"))
+	return contract.FileLogLine{Offset: offset, Text: string(b[:min(len(b), maxLineBytes)]), Cut: true}
 }
 
 // readStream reads a stream that can't seek (an archive, or a search) from
@@ -430,28 +478,27 @@ func forEachLine(r io.Reader, base int64, stop func() bool, fn func(l contract.F
 	}
 }
 
-// scanLines reads the lines of r, which starts at base: at most n (all if
-// n < 0), ending at or before stop (no stop if stop < 0). Unless atStart,
-// the first, partial line of the window is dropped. It answers the lines
-// and the offset after the last one.
-func scanLines(ctx context.Context, r io.Reader, base int64, n int, stop int64, atStart bool) ([]contract.FileLogLine, int64) {
+// lastLines reads the lines of r, which starts at base, and answers the last
+// n that end at or before stop. Unless atStart, the first, partial line of
+// the window is dropped.
+func lastLines(r io.Reader, base, stop int64, n int, atStart bool) []contract.FileLogLine {
 	var lines []contract.FileLogLine
-	end := base
 	first := !atStart
-	forEachLine(r, base, func() bool { return ctx.Err() != nil }, func(l contract.FileLogLine, next int64) bool {
+	forEachLine(r, base, nil, func(l contract.FileLogLine, next int64) bool {
 		if first {
 			first = false
-			end = next
 			return true
 		}
-		if stop >= 0 && next > stop {
+		if next > stop {
 			return false
 		}
 		lines = append(lines, l)
-		end = next
-		return n < 0 || len(lines) < n
+		if len(lines) > n {
+			lines = lines[1:]
+		}
+		return true
 	})
-	return lines, end
+	return lines
 }
 
 // readThroughHelper reads the current PHP error log inside the home: tail

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -235,5 +236,134 @@ func TestEntrySplitterAcrossWrites(t *testing.T) {
 	}
 	if len(got) != 3 || got[0].Message != "one" || got[1].Cursor != "s=a;i=2" || got[1].Message != entryTooLong || got[2].Message != "three" {
 		t.Errorf("entries %+v", got)
+	}
+}
+
+// countingReader adds what is read from it to n.
+type countingReader struct {
+	r io.Reader
+	n *int
+}
+
+func (c countingReader) Read(b []byte) (int, error) {
+	k, err := c.r.Read(b)
+	*c.n += k
+	return k, err
+}
+
+type countingHelper struct {
+	*fakeHelper
+	n *int
+}
+
+func (h countingHelper) Read(ctx context.Context, a helper.Account, name string, from, limit int64) (helper.ReadResult, error) {
+	res, err := h.fakeHelper.Read(ctx, a, name, from, limit)
+	*h.n += len(res.Data)
+	return res, err
+}
+
+// A line longer than a window shows as cut pieces, one window each: paging
+// goes from end to end both ways, and no page reads more than one window.
+func TestPagingPassesALineLongerThanTheWindow(t *testing.T) {
+	long := strings.Repeat("x", 3*window+100) + "\n"
+	for name, lines := range map[string][]string{
+		"in the middle": {"a\n", long, "b\n"},
+		"first":         {long, "b\n"},
+		"last":          {"a\n", long},
+		"two of them":   {"a\n", long, long, "b\n"},
+	} {
+		content := []byte(strings.Join(lines, ""))
+		var starts []int64
+		at := 0
+		for _, l := range lines {
+			starts = append(starts, int64(at))
+			at += len(l)
+		}
+		n := 0
+		e := newEnv(t)
+		e.h.files["logs/php-error.log"] = content
+		e.e.Helper = countingHelper{e.h, &n}
+		open := func(from int64) (io.ReadCloser, int64, error) {
+			r := bytes.NewReader(content[min(from, int64(len(content))):])
+			return io.NopCloser(countingReader{r, &n}), int64(len(content)), nil
+		}
+		plain := func(p contract.LogsReadParams) contract.LogsReadResult {
+			res, err := readPlain(context.Background(), open, p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return res
+		}
+		php := func(p contract.LogsReadParams) contract.LogsReadResult {
+			p.Source, p.Name = "site.php-error", "shop"
+			return read(t, e.e, p)
+		}
+		for what, c := range map[string]struct {
+			page func(contract.LogsReadParams) contract.LogsReadResult
+			dir  contract.LogDirection
+		}{
+			"file back":      {plain, contract.LogBack},
+			"file forward":   {plain, contract.LogForward},
+			"helper forward": {php, contract.LogForward},
+		} {
+			p := contract.LogsReadParams{Direction: c.dir}
+			if c.dir == contract.LogForward {
+				p.Offset = off(0)
+			}
+			var got []int64
+			pieces := 0
+			for range 100 {
+				n = 0
+				res := c.page(p)
+				if n > window {
+					t.Fatalf("%s, %s: one page read %d bytes", name, what, n)
+				}
+				if len(res.Lines) == 0 {
+					break
+				}
+				for _, l := range res.Lines {
+					got = append(got, l.Offset)
+					if l.Cut && len(l.Text) == maxLineBytes {
+						pieces++
+					} else if len(l.Text) > 100+1 {
+						t.Errorf("%s, %s: a line of %d bytes, cut %v", name, what, len(l.Text), l.Cut)
+					}
+				}
+				if c.dir == contract.LogForward {
+					p.Offset = off(*res.ForwardOffset)
+				} else if res.BackOffset == nil {
+					break
+				} else {
+					p.Offset = off(*res.BackOffset)
+				}
+			}
+			// One cut piece for each full window of a long line.
+			if want := 3 * (len(strings.Join(lines, "")) / len(long)); pieces != want {
+				t.Errorf("%s, %s: %d cut pieces, want %d", name, what, pieces, want)
+			}
+			slices.Sort(got)
+			for _, s := range starts {
+				if !slices.Contains(got, s) {
+					t.Errorf("%s, %s: offsets %v miss the line at %d", name, what, got, s)
+				}
+			}
+			if len(slices.Compact(slices.Clone(got))) != len(got) {
+				t.Errorf("%s, %s: offsets %v repeat", name, what, got)
+			}
+		}
+	}
+}
+
+// A line still being written is left for a later read, however much of the
+// window it fills, and nothing is older than the start of the file.
+func TestUnfinishedLineLeftForLater(t *testing.T) {
+	e := newEnv(t)
+	e.write(e.e.D.Paths.AuditLog(), []byte(strings.Repeat("x", window-1)))
+	for _, p := range []contract.LogsReadParams{{Direction: contract.LogBack}, {Direction: contract.LogForward, Offset: off(0)}} {
+		p.Source = "file.zimam-audit"
+		res := read(t, e.e, p)
+		if len(res.Lines) != 0 || p.Direction == contract.LogBack && res.BackOffset != nil {
+			t.Errorf("%s: %d lines, back %v", p.Direction, len(res.Lines), res.BackOffset)
+		}
 	}
 }
