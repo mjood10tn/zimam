@@ -222,7 +222,8 @@ class Warnings extends Widget
         return DisplayTime::format($at, $format);
     }
 
-    private static function word(int $number): string
+    /** A small number in words, for a headline. */
+    public static function word(int $number): string
     {
         return __('zimam.numbers')[$number] ?? (string) $number;
     }

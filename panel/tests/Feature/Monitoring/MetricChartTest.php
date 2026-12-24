@@ -6,6 +6,7 @@ use App\Filament\Widgets\MetricChart;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Livewire\Livewire;
 use ReflectionMethod;
 use Tests\Support\MetricSamples;
 use Tests\TestCase;
@@ -85,8 +86,61 @@ final class MetricChartTest extends TestCase
      */
     public function testAnimationIsOffTheWayFilamentReadsIt(): void
     {
-        $options = (new ReflectionMethod(MetricChart::class, 'getOptions'))->invoke(new MetricChart);
+        $this->assertStringContainsString('animation: { duration: 0 }', $this->chartOptions());
+    }
 
-        $this->assertSame(['duration' => 0], $options['animation']);
+    /** Filament draws a dot on every sample unless told not to; a minute's samples would run into a thick band. */
+    public function testLinesWithoutDotsAndFewTimeLabels(): void
+    {
+        $this->assertStringContainsString('pointRadius: 0', $this->chartOptions());
+        $this->assertStringContainsString('maxRotation: 0', $this->chartOptions());
+        $this->assertStringContainsString("interaction: { mode: 'index', intersect: false }", $this->chartOptions(), 'the pointer finds the nearest time, not a hidden dot');
+    }
+
+    /** Filament colours the legend for the theme but leaves the axes in Chart.js's #666, too dark on the dark sheet. */
+    public function testAxesTakeTheThemesTextColour(): void
+    {
+        $this->assertSame(2, substr_count($this->chartOptions(), 'color: (axis) => axis.chart.options.color'));
+        // The options stand inside x-data="…".
+        $this->assertStringNotContainsString('"', $this->chartOptions());
+    }
+
+    /** Lines in one chart differ in colour, and a fourth disk stays in the default grey rather than repeat one. */
+    public function testEveryLineHasItsOwnColour(): void
+    {
+        $this->travelTo(Carbon::parse('2026-11-01 04:00:00', 'UTC'));
+        $disk = fn (string $mount): array => ['mount' => $mount, 'fs_type' => 'ext4', 'total_bytes' => 1000, 'used_bytes' => 400, 'available_bytes' => 600, 'inodes_total' => 10, 'inodes_free' => 5];
+        foreach ([3, 2] as $minutesAgo) {
+            $this->sample(now()->subMinutes($minutesAgo), disks: array_map($disk, ['/', '/a', '/b', '/c']));
+        }
+        $colours = fn (string $metric): array => array_map(fn (array $d): ?string => $d['borderColor'] ?? null, $this->data($metric)['datasets']);
+
+        $this->assertCount(3, array_unique($colours('load')));
+        $this->assertCount(2, array_unique($colours('network')));
+        $this->assertSame([...$colours('load'), null], $colours('disk'));
+        $this->assertSame($this->data('load')['datasets'][0]['borderColor'], $this->data('load')['datasets'][0]['backgroundColor'], 'the legend shows the line’s colour');
+    }
+
+    /** A canvas says nothing to a screen reader, so each line's latest, lowest and highest value stand beside it. */
+    public function testChartsAreReadAloud(): void
+    {
+        $this->travelTo(Carbon::parse('2026-11-01 04:00:00', 'UTC'));
+        foreach ([3 => 0.5, 2 => 2.25, 1 => 1.0] as $minutesAgo => $load) {
+            $this->sample(now()->subMinutes($minutesAgo), load1: $load);
+        }
+
+        Livewire::test(MetricChart::class, ['metric' => 'load'])->assertSee('1 minute: 1 at 03:59, between 0.5 and 2.25.');
+        Livewire::test(MetricChart::class, ['metric' => 'memory'])->assertSee('Memory: 50 at 03:59, between 50 and 50.')->assertDontSee('Swap: ');
+    }
+
+    private function chartOptions(): string
+    {
+        return (new ReflectionMethod(MetricChart::class, 'getOptions'))->invoke(new MetricChart)->toHtml();
+    }
+
+    /** @return array{labels: list<string>, datasets: list<array<string, mixed>>} */
+    private function data(string $metric): array
+    {
+        return (new ReflectionMethod(MetricChart::class, 'getData'))->invoke(Livewire::test(MetricChart::class, ['metric' => $metric])->instance());
     }
 }

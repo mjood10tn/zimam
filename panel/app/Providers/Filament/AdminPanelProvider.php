@@ -7,6 +7,7 @@ use App\Filament\Auth\LongSecretAppAuthentication;
 use App\Filament\AvatarProviders\InitialAvatarProvider;
 use App\Filament\Pages\Auth\Login;
 use App\Filament\Pages\Dashboard;
+use App\Filament\Pages\Monitoring;
 use App\Filament\Palette;
 use App\Http\Middleware\NoStorePanelPages;
 use App\Settings\PanelSettings;
@@ -70,7 +71,7 @@ class AdminPanelProvider extends PanelProvider
             ->renderHook(PanelsRenderHook::TOPBAR_LOGO_AFTER, fn (): string => view('filament.topbar-host')->render())
             // The blocking banner while the agent doesn't answer (D10). A page
             // that begins with an opening shows it there, under its headline.
-            ->renderHook(PanelsRenderHook::CONTENT_START, fn (array $scopes): string => app(AgentHealth::class)->isReachable() || in_array(Dashboard::class, $scopes, true)
+            ->renderHook(PanelsRenderHook::CONTENT_START, fn (array $scopes): string => app(AgentHealth::class)->isReachable() || array_intersect([Dashboard::class, Monitoring::class], $scopes) !== []
                 ? ''
                 : view('filament.agent-banner', ['since' => app(AgentHealth::class)->lastAnswer()])->render())
             // After a panel restore: what changed and Undo restore (v0.9.0, D7).

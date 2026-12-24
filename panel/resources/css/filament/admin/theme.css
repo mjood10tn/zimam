@@ -156,7 +156,8 @@
     --z-focus: var(--z-ink);
 }
 
-.fi-body :is(a, button, summary, [tabindex]):focus-visible {
+.fi-body :is(a, button, summary, [tabindex]):focus-visible,
+.fi-fo-toggle-buttons-input:focus-visible + .fi-btn {
     outline: 2px solid var(--z-focus);
     outline-offset: 2px;
 }
@@ -194,6 +195,13 @@
     --dark-hover-bg: var(--z-brand-hover);
     --dark-text: var(--z-on-brand);
     --dark-hover-text: var(--z-on-brand);
+}
+
+/* The chosen one of a set of toggle buttons: ink, so it stands out in both themes and the emerald stays with the action. */
+.fi-fo-toggle-buttons-input:checked + .fi-btn,
+.fi-fo-toggle-buttons .fi-btn[aria-pressed='true'] {
+    background-color: var(--z-ink);
+    color: var(--z-surface);
 }
 
 /* Secondary buttons: a white sheet with a strong hairline. */
@@ -716,13 +724,12 @@
 }
 
 /*
- * The Dashboard: the opening, then one column of sheets. The services and the
- * server's facts stand side by side from 768px, and from 1280px the time line
- * takes a column of its own at the right. The spaces are margins, so a banner
- * or a warning that isn't there leaves none.
+ * An overview page: the opening, then one column of sheets, and from 1280px a
+ * column of its own at the right. The spaces are margins, so a banner or a
+ * warning that isn't there leaves none.
  */
-.zimam-dashboard {
-    & .fi-grid:has(> .fi-sc-liberated) {
+.zimam-overview {
+    & .fi-grid:has(> * > .zimam-bulletin) {
         grid-template-columns: minmax(0, 1fr);
         gap: 0;
         align-items: start;
@@ -762,22 +769,16 @@
     }
 
     @media (min-width: 768px) {
-        & .fi-grid:has(> .fi-sc-liberated) {
+        & .fi-grid:has(> * > .zimam-bulletin) {
             grid-template-columns: repeat(2, minmax(0, 1fr));
             column-gap: var(--z-gap);
-        }
-
-        & .zimam-area-services,
-        & .zimam-area-server {
-            grid-column: auto;
         }
     }
 
     @media (min-width: 1280px) {
-        /* The same columns as the opening, so the load stands over the time line. */
-        & .fi-grid:has(> .fi-sc-liberated) {
+        /* The same columns as the opening, so its readings stand over the column at the right. */
+        & .fi-grid:has(> * > .zimam-bulletin) {
             grid-template-columns: repeat(2, minmax(0, 1fr)) clamp(300px, 24vw, 520px);
-            grid-template-rows: repeat(4, auto) 1fr;
         }
 
         & .zimam-banner {
@@ -786,6 +787,22 @@
 
         & .zimam-area-warnings {
             grid-area: 3 / 1 / auto / 3;
+        }
+    }
+}
+
+/* The Dashboard: the services and the server's facts side by side from 768px, the time line at the right from 1280px. */
+.zimam-dashboard {
+    @media (min-width: 768px) {
+        & .zimam-area-services,
+        & .zimam-area-server {
+            grid-column: auto;
+        }
+    }
+
+    @media (min-width: 1280px) {
+        & .fi-grid:has(> * > .zimam-bulletin) {
+            grid-template-rows: repeat(4, auto) 1fr;
         }
 
         & .zimam-area-sites {
@@ -802,6 +819,68 @@
 
         & .zimam-area-log {
             grid-area: 3 / 3 / 6 / 4;
+        }
+    }
+}
+
+/* Monitoring: the services, then the charts under their one range; from 1280px the services stand at the right. */
+.zimam-monitoring {
+    & .fi-grid-col:has(> * > .zimam-area-charts) {
+        grid-column: 1 / -1;
+        margin-top: var(--z-gap);
+    }
+
+    & .zimam-area-charts .fi-sc-has-gap {
+        gap: var(--z-gap);
+    }
+
+    /* The range stands beside its label, over every chart. */
+    & .zimam-area-charts .fi-fo-field {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px 16px;
+    }
+
+    & .zimam-area-charts .fi-fo-field-label-content {
+        color: var(--z-ink);
+        font-size: 1.0625rem;
+        font-weight: 700;
+    }
+
+    & .zimam-area-charts .fi-wi-widget {
+        grid-column: auto;
+        margin-top: 0;
+
+        /* Five charts, two to a row: the first takes a row of its own. */
+        &:where(.fi-sc-liberated:first-child > *) {
+            grid-column: 1 / -1;
+        }
+    }
+
+    @media (min-width: 768px) and (max-width: 1279.98px) {
+        & .zimam-units {
+            columns: 2;
+            column-gap: 32px;
+        }
+
+        & .zimam-row {
+            break-inside: avoid;
+        }
+    }
+
+    @media (min-width: 1280px) {
+        & .fi-grid:has(> * > .zimam-bulletin) {
+            grid-template-rows: repeat(3, auto) 1fr;
+        }
+
+        & .zimam-area-services {
+            grid-area: 3 / 3 / 5 / 4;
+        }
+
+        & .fi-grid-col:has(> * > .zimam-area-charts) {
+            grid-area: 4 / 1 / auto / 3;
         }
     }
 }
@@ -927,6 +1006,19 @@
     }
 }
 
+/* An opening whose readings are what the page is for: they run across it, below the words. */
+.zimam-opening-wide {
+    @media (min-width: 640px) {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 20px;
+
+        & .zimam-opening-side {
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+            gap: 14px 40px;
+        }
+    }
+}
+
 .zimam-opening-title {
     margin-bottom: 2px;
     color: var(--z-on-navy-2);
@@ -952,6 +1044,7 @@
     grid-template-columns: 5.25rem minmax(0, 1fr) auto;
     column-gap: 10px;
     align-items: center;
+    align-content: start;
 
     &.zimam-over {
         --z-meter-fill: var(--z-meter-warn);
@@ -1035,6 +1128,24 @@
 .zimam-over .zimam-meter-limit {
     color: var(--z-meter-warn);
     font-weight: 700;
+}
+
+/* A reading without a scale, in line with the meters. */
+.zimam-reading {
+    display: grid;
+    grid-template-columns: 5.25rem minmax(0, 1fr);
+    column-gap: 10px;
+    align-items: baseline;
+    align-self: start;
+    font-size: 0.9375rem;
+
+    & > span {
+        font-size: 0.875rem;
+    }
+
+    &.zimam-stale > strong {
+        color: var(--z-on-navy-2);
+    }
 }
 
 /* Under the meters: the page with more of them, and the scale they share. */

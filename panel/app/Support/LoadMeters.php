@@ -36,6 +36,23 @@ final class LoadMeters
     }
 
     /**
+     * The Monitoring page's: CPU as the page measured it, memory, swap when there is any, and every disk.
+     *
+     * @return list<array{label: string, value: ?float, limit: ?int, note: string}>
+     */
+    public static function all(MetricsReading $reading, ?float $cpuPercent): array
+    {
+        $data = $reading->data;
+        $memory = self::memory($data['memory']);
+        $swap = self::swap($data['memory']);
+        if ($swap === null) {
+            $memory['note'] .= ', '.__('zimam.monitoring.live.no_swap');
+        }
+
+        return [self::cpu($data['load'], $cpuPercent), $memory, ...($swap === null ? [] : [$swap]), ...array_map(self::diskWithInodes(...), $data['disks'])];
+    }
+
+    /**
      * @param  array<string, float>  $load
      * @return array{label: string, value: ?float, limit: null, note: string}
      */
@@ -76,6 +93,36 @@ final class LoadMeters
             'value' => MetricWarnings::diskPercent($disk) ?? 0.0,
             'limit' => MetricWarnings::DISK_PERCENT,
             'note' => __('zimam.dashboard.load.disk_note', ['part' => Bytes::partOf($disk['used_bytes'], $disk['total_bytes'])]),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $disk
+     * @return array{label: string, value: float, limit: int, note: string}
+     */
+    private static function diskWithInodes(array $disk): array
+    {
+        $meter = self::disk($disk);
+        if ($disk['inodes_total'] > 0) {
+            $meter['note'] .= ', '.__('zimam.monitoring.live.inodes_value', ['percent' => (int) floor(100 * ($disk['inodes_total'] - $disk['inodes_free']) / $disk['inodes_total'])]);
+        }
+
+        return $meter;
+    }
+
+    /**
+     * @param  array<string, int>  $memory
+     * @return array{label: string, value: float, limit: null, note: string}|null null on a server without any
+     */
+    private static function swap(array $memory): ?array
+    {
+        $percent = self::swapPercent($memory);
+
+        return $percent === null ? null : [
+            'label' => __('zimam.monitoring.live.swap'),
+            'value' => $percent,
+            'limit' => null,
+            'note' => __('zimam.monitoring.live.swap_value', ['part' => Bytes::partOf($memory['swap_total_bytes'] - $memory['swap_free_bytes'], $memory['swap_total_bytes'])]),
         ];
     }
 

@@ -18,12 +18,13 @@ test('done-when 8: metric samples, their pruning, and live values on the Monitor
   const first = await readAt.innerText();
   // The CPU and network rates come from the stored sample, or from the
   // second reading.
-  await expect(page.getByText(/\d+% busy/)).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText(/ available of /)).toBeVisible();
+  const meter = (label: string) => page.locator('.zimam-meter').filter({ has: page.getByText(label, { exact: true }) });
+  await expect(meter('CPU').locator('.zimam-meter-value')).toHaveText(/^\s*\d+%\s*$/, { timeout: 30_000 });
+  await expect(meter('Memory').getByText(/ of .* available/)).toBeVisible();
+  await expect(meter('Disk /').getByText(/ of .* used, \d+% of inodes/)).toBeVisible();
   await expect(page.getByText(/ in · .* out/)).toBeVisible();
-  await expect(page.getByText(/% used, .* free of /).first()).toBeVisible();
-  const services = page.getByRole('region', { name: 'Services' });
-  await expect(services.locator('dt:has-text("nginx.service") + dd')).toHaveText('Active');
+  const nginx = page.locator('.zimam-area-services .zimam-row').filter({ hasText: 'nginx.service' });
+  await expect(nginx.getByText('Active', { exact: true })).toBeVisible();
   // The charts load as they scroll into view, and each draws at least its axes.
   const chart = page.locator('.fi-wi-chart canvas').first();
   await chart.scrollIntoViewIfNeeded();
@@ -35,6 +36,10 @@ test('done-when 8: metric samples, their pruning, and live values on the Monitor
       }),
     )
     .toBe(true);
+  // One control sets the range of every chart.
+  await page.getByText('Last 7 days', { exact: true }).click();
+  await expect(page.getByRole('radio', { name: 'Last 7 days' })).toBeChecked();
+  await expect(page).toHaveURL(/range%5D=week|range\]=week/);
   // Live: the reading's time moves on without a reload.
   await expect(readAt).not.toHaveText(first, { timeout: 20_000 });
 });

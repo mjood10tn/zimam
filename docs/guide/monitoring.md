@@ -40,9 +40,10 @@ When the agent doesn't answer, the **Dashboard** keeps the last reading and says
 
 Open **Monitoring**.
 
-- **Now** shows CPU (percent busy), load (1, 5 and 15 minutes), memory (available of total), swap, network (in and out per second), uptime and each disk (percent used, free space, percent of inodes used). It refreshes every 5 seconds. If the agent stops answering, it shows the last reading and says so.
-- **Services** shows each watched unit as Active, Inactive, Failed, Starting, Stopping or Reloading.
-- Five charts follow: CPU busy, load, memory and swap used, network, and disk used. Each chart has a switch between **Last hour**, **Last 24 hours** and **Last 7 days**. They update every 60 seconds.
+- The headline says how many readings need attention. Below it are meters for CPU (with the load over 1, 5 and 15 minutes), memory, swap and each disk (with the percent of inodes used), then the network traffic per second. The mark on a meter is the point where its warning starts. The meters refresh every 5 seconds. If the agent stops answering, they show the last reading and say so.
+- The warnings that these readings raise follow, each with what to do under **Details**.
+- **Services** shows each watched unit as Active, Inactive, Failed, Starting, Stopping or Reloading. Units that aren't active come first.
+- Five charts follow: CPU busy, load, memory and swap used, network, and disk used. **Last hour**, **Last 24 hours** and **Last 7 days** set the range of all five. They update every 60 seconds. The panel remembers the range until you sign out.
 
 The times on this page use the time zone you chose under **Settings**. See [Settings](../reference/settings.md).
 

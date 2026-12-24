@@ -25,7 +25,7 @@ class Dashboard extends BaseDashboard
     /** @return array<string> */
     public function getPageClasses(): array
     {
-        return ['zimam-dashboard'];
+        return ['zimam-overview', 'zimam-dashboard'];
     }
 
     public function getWidgets(): array
