@@ -15,6 +15,7 @@ The panel talks to the agent over a Unix socket.
 | Connections served at once | 64 | `maxConns`, `agent/internal/server/conn.go` |
 | Job log streams at once | 16 | `maxStreams`, `agent/internal/server/conn.go` |
 | Time `site.list` spends reading a site's scripts | 5 seconds a site, 15 seconds for the whole list | `siteReadBudget`, `listReadBudget`, `agent/internal/commands/site_list.go` |
+| Worker and cron commands in one `site.list` answer | 512 KiB as JSON for all sites; a command that doesn't fit is listed empty | `commandRoom`, `agent/internal/commands/site_list.go` |
 
 A caller over the connection or stream limit gets a `busy` error at once. A request with an unknown field, a repeated key or an invalid value is refused.
 
@@ -133,8 +134,10 @@ A hook over a limit gets HTTP 429. The two limits for failed requests hold back 
 | Sites in one plan | 50 | `maxPlanSites`, `agent/contract/backup.go` |
 | Databases in one plan | 100 | `maxPlanDatabases`, `agent/contract/backup.go` |
 | Path inside a destination | 128 characters | `maxBackupPathLength`, `agent/contract/backup.go` |
-| Skipped links a restore lists | 100 | `MaxSkippedLinks`, `agent/contract/backup.go` |
+| Skipped links a restore lists | 100, each name cut to 1 KiB; the job's log has them all in full | `MaxSkippedLinks`, `agent/contract/backup.go`, `maxLinkName`, `agent/internal/backup/restore.go` |
+| Runs or backups the agent sends the panel in one answer | 768 KiB as JSON. The panel asks for the runs that are left; a plan's oldest backups are left out of its list | `replyRoom`, `agent/internal/backup/records.go` |
 | A backup or restore run | 21600 seconds (6 hours), 1 GiB of memory | `limits`, `agent/internal/jobs/limits.go` |
+| One part of a backup run | At least half of an equal share of the run's time, and more when other parts need less. The run's last 3 minutes are kept for finishing the backup | `partLimit`, `endReserve`, `agent/internal/backup/run.go` |
 
 ## Server security
 

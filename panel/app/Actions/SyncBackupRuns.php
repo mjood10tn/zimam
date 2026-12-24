@@ -53,10 +53,14 @@ final class SyncBackupRuns
             $since = $last;
         }
         // The server keeps no record of these any more, so nothing will ever
-        // finish them, and the poll would start before them every minute.
+        // finish them, and the poll would start before them every minute. The
+        // parts they had were uploads of an unfinished run. If the backup is
+        // whole after all, the plan's list brings it back (SyncBackupList).
         BackupRun::whereKey($running->keys()->diff($seen)->all())->where('status', BackupRun::RUNNING)->update([
             'status' => BackupRun::FAILED,
             'error' => __('zimam.backups.runs.lost'),
+            'parts' => [],
+            'size_bytes' => 0,
             'finished_at' => now(),
             'notified_at' => now(),
         ]);

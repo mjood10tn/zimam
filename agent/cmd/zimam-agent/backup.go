@@ -56,12 +56,23 @@ func backupRun(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return runBackup(ctx, d, env, audit.Writer{Paths: p}, contract.PlanID(args[0]), stderr)
 }
 
+// runPlan runs a backup plan; tests replace it.
+var runPlan = backup.RunPlan
+
+// runTime is how long a timer's run may take. The plan's service is stopped
+// after TimeoutStartSec=6h, and backup.run's job has the same limit; the run
+// ends a little before, as a job does, so it can still record how it went.
+// The time limits of its parts come from it.
+const runTime = 6*time.Hour - 10*time.Second
+
 // runBackup runs the plan and audits the run as cli:root (global rule 7).
 // A plan already running is skipped with exit 0: the timer fired during a
 // long run, or the owner started one from the panel.
 func runBackup(ctx context.Context, d sysexec.Deps, env backup.RunEnv, w audit.Writer, plan contract.PlanID, stderr io.Writer) int {
 	start := d.Now()
-	_, err := backup.RunPlan(ctx, d, env, plan, contract.TriggerTimer)
+	ctx, cancel := context.WithTimeout(ctx, runTime)
+	defer cancel()
+	_, err := runPlan(ctx, d, env, plan, contract.TriggerTimer)
 	outcome := "ok"
 	var ae *contract.AgentError
 	switch {

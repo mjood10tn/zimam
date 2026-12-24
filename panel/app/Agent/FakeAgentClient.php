@@ -1147,7 +1147,7 @@ final class FakeAgentClient implements AgentClient
         return ['id' => $id, 'encryption_password' => $this->destinations[$id]['password'], 'encryption_salt' => $this->destinations[$id]['salt']];
     }
 
-    /** @return array{backups: list<array<string, mixed>>} backup.list's data: the plan's succeeded runs */
+    /** @return array{backups: list<array<string, mixed>>} backup.list's data: the plan's succeeded runs, and the failed ones that kept parts */
     private function backupList(string $plan): array
     {
         if (! isset($this->plans[$plan])) {
@@ -1155,7 +1155,7 @@ final class FakeAgentClient implements AgentClient
         }
         $backups = [];
         foreach ($this->backupRuns as $run) {
-            if ($run['plan'] === $plan && $run['status'] === 'succeeded') {
+            if ($run['plan'] === $plan && ($run['status'] === 'succeeded' || ($run['status'] === 'failed' && $run['parts'] !== []))) {
                 $backups[] = ['backup' => $run['backup'], 'started_at' => $run['started_at'], 'finished_at' => $run['finished_at'], 'parts' => $run['parts']];
             }
         }

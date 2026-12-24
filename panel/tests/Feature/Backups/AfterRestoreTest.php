@@ -465,7 +465,7 @@ final class AfterRestoreTest extends BackupsTestCase
         $this->afterRestore()->assertSuccessful();
 
         $read = array_column(array_filter($this->agent->calls(), fn (array $c): bool => $c['method'] === 'call'), 'command');
-        $this->assertSame(['site.list', 'system.status', 'system.status', 'db.list', 'system.status', 'backup.plans', 'backup.runs', 'backup.list'], $read);
+        $this->assertSame(['site.list', 'system.status', 'system.status', 'db.list', 'system.status', 'backup.plans', 'backup.runs', 'backup.runs', 'backup.list'], $read);
         // The panel had no PHP rows, MySQL or Valkey: the server has them.
         $this->assertSame([
             __('zimam.panel_restore.change.php_added', ['version' => '8.5']),

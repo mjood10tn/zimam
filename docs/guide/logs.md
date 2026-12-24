@@ -86,7 +86,7 @@ The journal sources read these units: `ssh.service` and `ssh.socket`; `nginx.ser
 | **Keep the audit log for** | 365 days | 1 to 3650 days |
 | **Logs per site, at most** | 5 GiB | 1 to 100 GiB |
 
-- The retention for logs covers sites' logs, the journal, the panel's log, job logs, failed backup runs and the logs of all backup runs. A succeeded backup run stays in the Runs table while its backup exists. See [Backups](backups.md#retention). The audit log has its own retention.
+- The retention for logs covers sites' logs, the journal, the panel's log, job logs, backup runs that saved nothing and the logs of all backup runs. A backup run that saved something stays in the Runs table while its backup exists. See [Backups](backups.md#retention). The audit log has its own retention.
 - Rotation size: 200 MB per file.
 - A read returns 200 lines by default, and 1,000 at most.
 - A line longer than 16 KiB is cut and marked.

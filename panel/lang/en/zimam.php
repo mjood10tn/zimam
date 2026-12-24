@@ -1414,10 +1414,11 @@ return [
         ],
         'runs' => [
             'heading' => 'Runs',
-            'lede' => 'A backup counts only when every step succeeded. Failed runs leave nothing behind.',
+            'lede' => 'A run fails when any part of it fails. The parts it did save can still be restored.',
             'empty' => 'No run yet',
             'log' => 'Log',
             'log_heading' => 'Log of :plan, :backup',
+            'lost' => 'The server has no record of how this run ended.',
             'no_log' => 'This run’s log is no longer on the server. The Keep logs for setting decides how long logs are kept.',
             'columns' => [
                 'plan' => 'Plan',

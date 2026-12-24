@@ -89,7 +89,8 @@ class RunsTable extends Component implements HasActions, HasSchemas, HasTable
 
     public function table(Table $table): Table
     {
-        $restorable = fn (BackupRun $record): bool => $record->status === BackupRun::SUCCEEDED && $record->restorableParts() !== [];
+        // A failed run keeps the parts that didn't fail (BackupRun::$parts).
+        $restorable = fn (BackupRun $record): bool => $record->status !== BackupRun::RUNNING && $record->restorableParts() !== [];
 
         return $table
             ->query(BackupRun::query()->with('plan')->when($this->site !== null, fn (Builder $q) => $q->whereHas('plan.sites', fn (Builder $s) => $s->whereKey($this->site->id))))
@@ -200,7 +201,7 @@ class RunsTable extends Component implements HasActions, HasSchemas, HasTable
                         Action::make('restorePanel')
                             ->label(__('zimam.backups.panel_restore.label'))
                             ->color('danger')
-                            ->visible(fn (BackupRun $record): bool => $this->site === null && $record->status === BackupRun::SUCCEEDED && $record->hasPanelPart())
+                            ->visible(fn (BackupRun $record): bool => $this->site === null && $record->status !== BackupRun::RUNNING && $record->hasPanelPart())
                             ->modalHeading(fn (BackupRun $record): string => __('zimam.backups.panel_restore.heading', ['backup' => $record->backup_id]))
                             ->modalDescription(__('zimam.backups.panel_restore.description'))
                             ->modalSubmitActionLabel(__('zimam.backups.panel_restore.submit'))

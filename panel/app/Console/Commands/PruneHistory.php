@@ -32,10 +32,10 @@ final class PruneHistory extends Command
         $actionsBefore = now()->subDays($settings->auditRetentionDays());
         $actions = AgentAction::query()->where('created_at', '<', $actionsBefore)->delete();
         $deliveries = WebhookDelivery::query()->where('received_at', '<', now()->subHours(WebhookDelivery::KEEP_HOURS))->delete();
-        // Failed backup runs only: a succeeded run goes with its backup, in
-        // zimam:sync-backup-lists. An event's debounce row once it can't
+        // Only backup runs that left nothing: any other goes with its backup,
+        // in zimam:sync-backup-lists. An event's debounce row once it can't
         // repeat: cleared, or one that only notifies once (R05-D12).
-        BackupRun::query()->where('status', BackupRun::FAILED)->where('started_at', '<', $before)->delete();
+        BackupRun::query()->leftNothing()->where('started_at', '<', $before)->delete();
         NotificationState::query()->where('last_sent_at', '<', $before)
             ->where(fn ($q) => $q->whereNotNull('cleared_at')->orWhere(fn ($q) => $q->where('event_key', 'not like', 'warning:%')->where('event_key', 'not like', 'agent:%')))
             ->delete();

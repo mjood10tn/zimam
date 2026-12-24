@@ -61,7 +61,7 @@ The table shows each channel's **Name**, **Events** and **State** (**On** or **O
 | **Agent unreachable** | The panel cannot reach the agent. A second message says when it answers again. |
 | **Failed jobs** | Any job fails, except a deploy, a backup run or a certificate request, which have their own events. A failed change of a site's extra domains comes here too, even when its certificate request is what failed. A cancelled job sends nothing. |
 | **Deploys** | A deploy succeeds or fails. See [Deploys](deploys.md). |
-| **Backups** | A backup run succeeds or fails. See [Backups](backups.md). |
+| **Backups** | A backup run succeeds or fails. A run with a failed part counts as failed, and the message names the part. See [Backups](backups.md). |
 | **Certificate problems** | A certificate request fails, or a site's certificate fails its security check. See [Certificates](certificates.md). |
 | **Failed security checks** | A security check fails for a site or the server, other than the certificate check. See [Server security](server-security.md). |
 

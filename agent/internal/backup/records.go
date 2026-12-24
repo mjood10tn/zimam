@@ -101,11 +101,11 @@ func Runs(p paths.Paths, plan contract.PlanID, since contract.BackupID) (contrac
 		// next question from that id would skip those left out. The first id's
 		// runs always go, or the caller would never get past them.
 		id := res.Runs[n].Backup
-		out := func(r contract.BackupRunRecord) bool { return r.Backup >= id }
+		leftOut := func(r contract.BackupRunRecord) bool { return r.Backup >= id }
 		if res.Runs[0].Backup == id {
-			out = func(r contract.BackupRunRecord) bool { return r.Backup > id }
+			leftOut = func(r contract.BackupRunRecord) bool { return r.Backup > id }
 		}
-		if i := slices.IndexFunc(res.Runs, out); i >= 0 {
+		if i := slices.IndexFunc(res.Runs, leftOut); i >= 0 {
 			res.Runs = res.Runs[:i]
 		}
 	}

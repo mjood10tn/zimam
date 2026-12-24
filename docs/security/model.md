@@ -73,6 +73,7 @@ Each site's webhook secret, deploy token and password users are taken from the p
 - In MySQL, each site's user has grants only on its own `s_<site>_*` databases and no global privileges. MySQL listens on 127.0.0.1 only, with `local_infile` off.
 - In Valkey, the `default` user is off. Each site's user reaches only its own `s_<site>:` keys and channels. Valkey listens on 127.0.0.1 and ::1 only.
 - Only root may use `crontab` and `at`.
+- A site whose files or database can't be backed up, or take longer than their share of the time, leaves only its own part out of a backup plan's run. The other sites' parts are kept, and can be restored. Sites in one plan still share the run's 6 hours, and plans on one destination share its space, so give a site you don't trust a plan and a destination of its own. See [Backups](../guide/backups.md#what-to-do-when-it-fails).
 
 ### Releases
 

@@ -96,11 +96,11 @@ It has two parts:
 - Back up sites' files (the shared folder and the live release), MySQL databases and, if you want, the panel's own database, to S3-compatible storage (AWS, Backblaze B2, Cloudflare R2, Wasabi, MinIO and others) or an SFTP server.
 - Everything is encrypted on the server by rclone before it leaves. The panel generates the encryption keys, shows them once, and sends them only after you type back the end of the password; it never stores them. You can show them again with your password, and the read is audited.
 - Plans run hourly, daily or weekly from a systemd timer, even while the panel is down, or on demand. Each keeps the last N backups plus daily, weekly and monthly ones.
-- A backup counts only when every step succeeded: the database dump is checked to its last line, every program's exit status is checked, and a manifest is written last. A failed run leaves nothing behind.
+- Every part of a backup is checked before it counts: the database dump to its last line, and every program's exit status. A manifest written last lists the parts that passed. If one site or database fails, the run is marked failed and names it, and the other parts can still be restored.
 - Restore a database into a new database, or over an existing one with your password; restore a site's files into `~/restores/<backup>/` in its home, never over the live site. Each part's checksum is verified before anything is written.
 - A database's views, triggers, stored routines and events are restored too, owned by a locked account that has rights on that one database. Objects that use another database don't work after a restore.
 - Restore the panel itself from a backup that holds its database. The panel checks the copy first, keeps the database it replaces for an undo, and brings sites, services, backup plans and destinations in line with the server. Same server only.
-- A run fails within seconds, naming the database, when an event holds `;;` in its code, name or comment, because `mysqldump` can't finish dumping it.
+- A database with an event that holds `;;` in its code, name or comment is left out within seconds, and the run names it, because `mysqldump` can't finish dumping it.
 - SFTP servers get a key pair made on the server, and their host key is pinned on the first test (or the fingerprint you give).
 - Edit a destination's settings, or pin a new SFTP host key, without losing its encryption keys.
 

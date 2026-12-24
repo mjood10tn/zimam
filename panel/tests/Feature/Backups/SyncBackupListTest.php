@@ -154,10 +154,27 @@ final class SyncBackupListTest extends BackupsTestCase
         $this->assertSame([$this->id(70), $this->id(60), $this->id(1)], $this->backups($two));
     }
 
+    /** A failed run can leave a backup with the parts that didn't fail: its row goes with that backup too. */
+    public function testAFailedRunWithABackupStaysWhileItExists(): void
+    {
+        $plan = $this->plan($this->destination(), sites: [$this->site()]);
+        $partial = $this->row($plan, $this->id(60), BackupRun::FAILED);
+        $partial->update(['error' => '1 of 3 parts failed: files-blog. The rest was backed up.']);
+        $this->onDestination('nightly', $this->id(60), 'failed');
+        $this->row($plan, $this->id(61), BackupRun::FAILED);
+        $this->row($plan, $this->id(1));
+        $this->onDestination('nightly', $this->id(1));
+
+        $this->sync();
+
+        $this->assertSame([$this->id(60), $this->id(1)], $this->backups($plan));
+        $this->assertSame([BackupRun::FAILED, $partial->error], [$partial->fresh()->status, $partial->fresh()->error]);
+    }
+
     public function testFailedRunsStillExpire(): void
     {
         $plan = $this->plan($this->destination(), sites: [$this->site()]);
-        $this->row($plan, $this->id(60), BackupRun::FAILED);
+        $this->row($plan, $this->id(60), BackupRun::FAILED)->update(['parts' => []]);
         $this->row($plan, $this->id(61, '030000'), BackupRun::RUNNING);
         $this->row($plan, $this->id(1));
         $this->artisan('zimam:prune-history')->assertSuccessful();
@@ -225,13 +242,46 @@ final class SyncBackupListTest extends BackupsTestCase
         $this->row($plan, $this->id(1));
         // Its manifest is already listed while its record still says running.
         $this->onDestination('nightly', $this->id(60), 'running');
-        $this->agent->respond('backup.runs', ['runs' => []]);
+        $this->agent->respond('backup.list', $this->listing($this->id(60), $this->id(1)));
 
         $this->artisan('zimam:sync-backup-lists')->assertSuccessful();
         $this->artisan('zimam:prune-history')->assertSuccessful();
 
         $this->assertSame(BackupRun::RUNNING, $running->fresh()->status);
         $this->assertNull($running->fresh()->notified_at);
+    }
+
+    /** A run whose record is gone is marked failed, but its backup can be whole: the list says so. */
+    public function testAListedBackupReplacesALostRun(): void
+    {
+        $plan = $this->plan($this->destination(), sites: [$this->site()]);
+        $lost = $this->row($plan, $this->id(60), BackupRun::RUNNING);
+        $lost->update(['parts' => [self::PARTS[0]]]);
+        $this->agent->respond('backup.runs', ['runs' => []]);
+        $this->artisan('zimam:sync-backup-runs')->assertSuccessful();
+        $this->assertSame([BackupRun::FAILED, []], [$lost->fresh()->status, $lost->fresh()->parts]);
+        $this->agent->respond('backup.list', $this->listing($this->id(60)));
+
+        $this->artisan('zimam:sync-backup-lists')->assertSuccessful();
+
+        $run = $plan->runs()->sole();
+        $this->assertSame([BackupRun::SUCCEEDED, null, self::PARTS, 3072], [$run->status, $run->error, $run->parts, $run->size_bytes]);
+    }
+
+    /** The agent leaves the oldest backups out of a list that doesn't fit in one answer. */
+    public function testALongListDeletesNoRowOlderThanItsOldest(): void
+    {
+        $plan = $this->plan($this->destination(), sites: [$this->site()]);
+        $this->row($plan, $this->id(90));
+        $this->row($plan, $this->id(61, '030000'));
+        $this->row($plan, $this->id(61));
+        $long = $this->listing($this->id(61), $this->id(60));
+        $long['backups'][0]['parts'][0]['part'] = 'files-'.str_repeat('x', 740 * 1024);
+        $this->agent->respond('backup.list', $long);
+
+        $this->sync();
+
+        $this->assertSame([$this->id(90), $this->id(61), $this->id(60)], $this->backups($plan));
     }
 
     public function testABackupMadeWhileTheListIsReadKeepsItsRow(): void

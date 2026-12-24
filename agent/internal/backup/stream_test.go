@@ -83,6 +83,73 @@ func TestUploadFailureFailsPart(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "permission denied") {
 		t.Fatalf("err = %v, want rclone's failure", err)
 	}
+	if errors.As(err, new(leftoverError)) {
+		t.Errorf("%v says the object may still be there: it was deleted", err)
+	}
+
+	// The clean-up fails too: the run must know that the object may be there.
+	e.rclone.answer = func([]string) (sysexec.Result, error) {
+		return sysexec.Result{ExitCode: 1}, &sysexec.ExitError{Path: "rclone", Code: 1, Stderr: []byte("connection refused")}
+	}
+	_, err = Pipe(context.Background(), e.d, DatabaseSource(e.d, "s_shop_main"), testDst)
+	if !errors.As(err, new(leftoverError)) {
+		t.Errorf("err = %v, want a leftover object", err)
+	}
+}
+
+// A producer whose pipe breaks under it fails too, with an error of its
+// own. The part still fails for the upload's reason.
+func TestUploadFailureIsNotTheProducersFault(t *testing.T) {
+	e := newEnv(t)
+	e.rclone.answer = nil
+	rcloneRun = func(_ context.Context, _ sysexec.Deps, _ io.Reader, args ...string) (sysexec.Result, error) {
+		if args[0] == "rcat" {
+			return sysexec.Result{ExitCode: 1}, &sysexec.ExitError{Path: "rclone", Code: 1, Stderr: []byte("permission denied")}
+		}
+		return sysexec.Result{}, nil
+	}
+	src := Source{Part: "files-shop", write: func(ctx context.Context, w io.Writer) error {
+		if _, err := w.Write([]byte("tar")); err != nil {
+			return errors.New("as-user archive-tree as s_shop: signal: broken pipe")
+		}
+		return nil
+	}}
+	_, err := Pipe(context.Background(), e.d, src, testDst)
+	if err == nil || !strings.Contains(err.Error(), "permission denied") {
+		t.Errorf("err = %v, want rclone's failure", err)
+	}
+	src.write = func(context.Context, io.Writer) error { return errors.New("disk error") }
+	rcloneRun = func(ctx context.Context, _ sysexec.Deps, stdin io.Reader, args ...string) (sysexec.Result, error) {
+		if args[0] == "deletefile" { // the object was never stored
+			return sysexec.Result{ExitCode: 4}, &sysexec.ExitError{Path: "rclone", Code: 4, Stderr: []byte("object not found")}
+		}
+		_, err := io.Copy(io.Discard, stdin)
+		return sysexec.Result{}, err
+	}
+	if _, err := Pipe(context.Background(), e.d, src, testDst); err == nil || !strings.Contains(err.Error(), "disk error") || errors.As(err, new(leftoverError)) {
+		t.Errorf("err = %v, want the producer's failure alone", err)
+	}
+}
+
+// A failed upload stops a producer that hangs: it doesn't wait for the end of
+// the part's time.
+func TestUploadFailureStopsAStalledProducer(t *testing.T) {
+	e := newEnv(t)
+	rcloneRun = func(_ context.Context, _ sysexec.Deps, _ io.Reader, args ...string) (sysexec.Result, error) {
+		if args[0] == "rcat" {
+			return sysexec.Result{ExitCode: 1}, &sysexec.ExitError{Path: "rclone", Code: 1, Stderr: []byte("permission denied")}
+		}
+		return sysexec.Result{}, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	src := Source{Part: "files-shop", write: func(ctx context.Context, _ io.Writer) error { return stall(ctx) }}
+	if _, err := Pipe(ctx, e.d, src, testDst); err == nil || !strings.Contains(err.Error(), "permission denied") {
+		t.Errorf("err = %v, want rclone's failure", err)
+	}
+	if ctx.Err() != nil {
+		t.Error("the producer ran until the part's time was up")
+	}
 }
 
 // rclone that stops reading and exits 0 leaves gzip's last write with
