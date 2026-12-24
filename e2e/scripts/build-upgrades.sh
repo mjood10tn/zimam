@@ -31,9 +31,9 @@ for id in a b c; do
 	mkdir "$keys/$id"
 	release keygen -out "$keys/$id" >/dev/null
 done
-# set <n> <id>... writes key set n: every key's .pub (a channel signed by a
-# retired key still verifies when the next release extends it), and an
-# active file naming the ones agents carry.
+# set <n> <id>... writes key set n: every key's .pub (the release after a
+# rotation checks the channel before it with the retired key, by name), and
+# an active file naming the ones agents carry.
 set_of() {
 	local dir=$keys/set$1 id
 	shift
@@ -50,20 +50,22 @@ set_of 3 b
 log "the panel, once"
 bash "$E2E_ROOT/.github/scripts/build-panel.sh" "${versions[0]}" "$w/upgrade-panel"
 
-# build <n> <signing key> [min_upgrade_from] builds release n with set n.
+# build <n> <signing key> [min_upgrade_from] [retired key of the previous
+# channel] builds release n with set n.
 build() {
-	local n=$1 key=$2 min=${3:-} version=${versions[$1 - 1]} tarball previous=
+	local n=$1 key=$2 min=${3:-} retired=${4:-} version=${versions[$1 - 1]} tarball previous=
 	tarball=$w/upgrade-panel/zimam-panel-$version.tar.gz
 	[[ -f $tarball ]] || cp "$w/upgrade-panel/zimam-panel-${versions[0]}.tar.gz" "$tarball"
 	((n == 1)) || previous=$releases/${versions[$n - 2]}/channel.json
 	log "release $version, signed by e2e-$key, carrying $(paste -sd, "$keys/set$n/active")"
 	RELEASE_KEYS_DIR=$keys/set$n PREVIOUS_CHANNEL=$previous MIN_UPGRADE_FROM=$min RELEASE_KEY_ID=e2e-$key \
+		PREVIOUS_CHANNEL_KEY_ID=$retired \
 		bash "$E2E_ROOT/.github/scripts/build-release.sh" "$version" "http://$BRIDGE:$E2E_PORT" "$keys/$key/release-key" "$tarball" --e2e
 	mv "$E2E_ROOT/dist" "$releases/$version"
 }
 build 1 a
 build 2 a
-build 3 b "${versions[1]}"
+build 3 b "${versions[1]}" e2e-a
 
 log "the probe client, for ${E2E_GOARCH:-this host}"
 [[ -z ${E2E_GOARCH:-} ]] || export GOARCH=$E2E_GOARCH

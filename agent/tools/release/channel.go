@@ -5,28 +5,40 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/mjood10tn/zimam/agent/internal/release"
 )
 
-// channel writes channel.json (R07-D6): the previous release's channel,
-// whose signature is checked with every key in the directory (it may be
-// a retired one), plus the release the manifest describes, named as signed
-// by the manifest's key. sign then signs it. Without -previous, the
-// channel starts with this release.
+// channel writes channel.json (R07-D6): the previous release's channel
+// plus the release the manifest describes, named as signed by the
+// manifest's key. sign then signs it. Without -previous, the channel starts
+// with this release.
+//
+// The previous channel is checked with the active keys, because whatever it
+// lists ends up signed by this release's key. For the first release after a
+// rotation, -retired-key names the one retired key that signed it instead.
+// -previous-lists is the latest published release, which the previous
+// channel must list, or it isn't the one that release published.
 func channel(args []string, stdout, stderr io.Writer) error {
 	f := flags("channel", stderr)
 	keysDir := f.String("keys", "", "")
 	previous := f.String("previous", "", "")
+	lists := f.String("previous-lists", "", "")
+	retired := f.String("retired-key", "", "")
 	manifestPath := f.String("manifest", "", "")
 	out := f.String("out", "", "")
 	if f.Parse(args) != nil || *keysDir == "" || *manifestPath == "" || *out == "" || f.NArg() != 0 {
 		return errUsage
 	}
-	keys, err := loadKeys(*keysDir, false)
+	if *previous == "" && (*lists != "" || *retired != "") {
+		return errors.New("-previous-lists and -retired-key are about the previous channel: give it with -previous")
+	}
+	keys, err := loadKeys(*keysDir, true)
 	if err != nil {
 		return err
 	}
@@ -39,8 +51,11 @@ func channel(args []string, stdout, stderr io.Writer) error {
 	}
 	var prev *release.Channel
 	if *previous != "" {
-		if prev, err = readChannel(*previous, keys); err != nil {
+		if prev, err = readPrevious(*previous, *keysDir, *retired, keys); err != nil {
 			return fmt.Errorf("the previous channel: %w", err)
+		}
+		if *lists != "" && !prev.Lists(*lists) {
+			return fmt.Errorf("the previous channel doesn't list %s, the latest release", *lists)
 		}
 	}
 	next, err := prev.Add(m, m.KeyID, time.Now())
@@ -55,6 +70,61 @@ func channel(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	fmt.Fprintf(stdout, "channel: %d releases, latest per minor %v\n", len(next.Releases), next.Latest)
+	return nil
+}
+
+// readPrevious reads the previous channel: signed by an active key, or by
+// the retired key named, and then by no other.
+func readPrevious(name, keysDir, retired string, active release.KeySet) (*release.Channel, error) {
+	if retired == "" {
+		c, err := readChannel(name, active)
+		if errors.Is(err, release.ErrBadChannelSignature) {
+			return nil, fmt.Errorf("%w for the active keys in %s. Only for the first release after a key rotation, name the retired key that signed it with -retired-key (build-release.sh: PREVIOUS_CHANNEL_KEY_ID)", err, keysDir)
+		}
+		return c, err
+	}
+	if !release.ValidKeyID(retired) {
+		return nil, fmt.Errorf("-retired-key: %q isn't a key id", retired)
+	}
+	if active[retired] != nil {
+		return nil, fmt.Errorf("-retired-key: %s is active, not retired: leave it out", retired)
+	}
+	key, err := readPublicKey(filepath.Join(keysDir, retired+".pub"))
+	if err != nil {
+		return nil, err
+	}
+	c, err := readChannel(name, release.KeySet{retired: key})
+	if errors.Is(err, release.ErrBadChannelSignature) {
+		return nil, fmt.Errorf("%w for the retired key %s. Once a release has been signed by an active key, name no retired key", err, retired)
+	}
+	return c, err
+}
+
+// latest prints the tags of a channel's latest releases, one per minor, for
+// resign.yml. It prints nothing unless an active key signed the channel and
+// it lists -lists, the latest published release: an older channel is validly
+// signed too.
+func latest(args []string, stdout, stderr io.Writer) error {
+	f := flags("latest", stderr)
+	keysDir := f.String("keys", "", "")
+	lists := f.String("lists", "", "")
+	if f.Parse(args) != nil || *keysDir == "" || *lists == "" || f.NArg() != 1 {
+		return errUsage
+	}
+	keys, err := loadKeys(*keysDir, true)
+	if err != nil {
+		return err
+	}
+	c, err := readChannel(f.Arg(0), keys)
+	if err != nil {
+		return err
+	}
+	if !c.Lists(*lists) {
+		return fmt.Errorf("the channel doesn't list %s, the latest release", *lists)
+	}
+	for _, v := range slices.Sorted(maps.Values(c.Latest)) {
+		fmt.Fprintln(stdout, "v"+v)
+	}
 	return nil
 }
 

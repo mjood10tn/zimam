@@ -112,7 +112,7 @@ The settings:
 | `E2E_VERSION` | `build.sh` | `0.0.0-e2e`; set it to `release-previous/next-version` for the upgrade |
 | `E2E_DIST` | `serve-release.sh` | `$E2E_WORK/dist` |
 | `E2E_PREVIOUS_ROTATE` | `build-previous.sh`: `1` rebuilds the previous release across a key change (below) | unset |
-| `E2E_RELEASE_KEYS_DIR`, `E2E_PREVIOUS_CHANNEL`, `E2E_MIN_UPGRADE_FROM` | `build.sh`: the key set to carry, the channel to extend, the manifest's `min_upgrade_from`; `build-next.sh` sets all three | unset: `{e2e}`, a new channel, none |
+| `E2E_RELEASE_KEYS_DIR`, `E2E_PREVIOUS_CHANNEL`, `E2E_PREVIOUS_CHANNEL_KEY_ID`, `E2E_MIN_UPGRADE_FROM` | `build.sh`: the key set to carry, the channel to extend, the retired key that signed that channel, the manifest's `min_upgrade_from`; `build-next.sh` sets all four | unset: `{e2e}`, a new channel, none (the channel must be signed by a carried key), none |
 
 The scenario:
 1. Serves the previous release and installs it with `scripts/install.sh`.
@@ -146,7 +146,7 @@ v0.7.1 moved the real release key from `dev` to `zimam-2027` (R07-D4, R071-D5): 
 
 `build-previous.sh` with `E2E_PREVIOUS_ROTATE=1` (a tag from v0.7.0 on) makes `e2e-next` and leaves in `release-previous/keys/`:
 - `next-key`, `e2e-next`'s private key (0600);
-- `next-set/`, with `e2e.pub`, `e2e-next.pub` and `active` naming `e2e-next`. The previous channel, signed by `e2e`, still verifies through `e2e.pub`, as v0.7.0's does through the committed `dev.pub`.
+- `next-set/`, with `e2e.pub`, `e2e-next.pub` and `active` naming `e2e-next`. The previous channel, signed by `e2e`, verifies through `e2e.pub` only because `build-next.sh` names `e2e` as the retired key (`E2E_PREVIOUS_CHANNEL_KEY_ID`).
 
 `scenarios/upgrade.sh` runs on that pair in the upgrade's container (the installer path). `scenarios/upgrade-agent.sh` runs on the same pair in a fresh container (the `upgrade-agent` job, in `e2e.yml` and, on a server, in `vps.yml`), and checks first that the two releases are that key change. In order:
 1. serve the previous release, install it, set it up (`setup`), provision `up-static` and `up-php`; both answer;
@@ -168,7 +168,7 @@ No step rewrites a served file, so it runs on a VPS too.
 | `0.7.0-e2e.2` | `e2e-a` | `{e2e-a, e2e-b}` | – |
 | `0.7.0-e2e.3` | `e2e-b` | `{e2e-b}` | `0.7.0-e2e.2` |
 
-A third key, `e2e-c`, is in no set. Each release's channel extends the previous one's, as `release.yml`'s do. The panel is built once; its tarball holds no version. `serve-release.sh` with `E2E_RELEASES` serves all three under `download/v<version>/` and the one the scenario names as `latest/download/`.
+A third key, `e2e-c`, is in no set. Each release's channel extends the previous one's, as `release.yml`'s do; `.3` names `e2e-a` as the retired key that signed `.2`'s. The panel is built once; its tarball holds no version. `serve-release.sh` with `E2E_RELEASES` serves all three under `download/v<version>/` and the one the scenario names as `latest/download/`.
 
 The scenario runs in LXD only: `probes/upgrade.sh` rewrites the served files on this host (and puts them back). In order:
 1. install `.1`, set it up in Chromium (`setup`), provision `up-static` and `up-php`;

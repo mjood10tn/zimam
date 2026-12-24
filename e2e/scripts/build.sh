@@ -7,12 +7,14 @@
 #     the upgrade run signs both releases with the key build-previous.sh's
 #     build made, as one release key signs every real release. The
 #     upgrade across a key change (build-previous.sh's
-#     E2E_PREVIOUS_ROTATE=1) gives three more, each optional, unset as
+#     E2E_PREVIOUS_ROTATE=1) gives four more, each optional, unset as
 #     before:
 #       E2E_RELEASE_KEYS_DIR  the key set the release carries (an active
 #                             file and <id>.pub keys), instead of {e2e};
 #       E2E_PREVIOUS_CHANNEL  the previous release's channel.json, its .sig
 #                             beside it, which this release's extends;
+#       E2E_PREVIOUS_CHANNEL_KEY_ID  the retired key that signed that
+#                             channel, if this key set has dropped it;
 #       E2E_MIN_UPGRADE_FROM  the manifest's min_upgrade_from;
 #   - the panel with its dev dependencies, for the contract suite;
 #   - the probe client and the root-only test binaries, for E2E_GOARCH
@@ -56,7 +58,7 @@ else
 fi
 # The same two steps as release.yml: the panel first, then the signed release.
 bash "$E2E_ROOT/.github/scripts/build-panel.sh" "$E2E_VERSION" "$w/panel-dist"
-RELEASE_KEYS_DIR=$keys_dir PREVIOUS_CHANNEL=${E2E_PREVIOUS_CHANNEL:-} MIN_UPGRADE_FROM=${E2E_MIN_UPGRADE_FROM:-} bash "$E2E_ROOT/.github/scripts/build-release.sh" "$E2E_VERSION" "http://$BRIDGE:$E2E_PORT" "$w/keys/release-key" \
+RELEASE_KEYS_DIR=$keys_dir PREVIOUS_CHANNEL=${E2E_PREVIOUS_CHANNEL:-} PREVIOUS_CHANNEL_KEY_ID=${E2E_PREVIOUS_CHANNEL_KEY_ID:-} MIN_UPGRADE_FROM=${E2E_MIN_UPGRADE_FROM:-} bash "$E2E_ROOT/.github/scripts/build-release.sh" "$E2E_VERSION" "http://$BRIDGE:$E2E_PORT" "$w/keys/release-key" \
 	"$w/panel-dist/zimam-panel-$E2E_VERSION.tar.gz" --e2e
 mv "$E2E_ROOT/dist" "$w/dist"
 

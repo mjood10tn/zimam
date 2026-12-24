@@ -39,6 +39,8 @@ A new key replaces the current one through a bridge release:
 2. The bridge release is signed by the current key. Its agents and `install.sh` carry both keys. Its release notes say that older servers upgrade to it first.
 3. The release after it is signed by the new key, and its agents carry only the new key, or the new key and the next one. Only a server on the bridge release or newer can upgrade to it (`min_upgrade_from`).
 
+The release after the bridge release extends a channel that the old key signed. The person who builds it names that key once, in `PREVIOUS_CHANNEL_KEY_ID` (a variable of the `release` environment, which `.github/scripts/build-release.sh` also reads), and removes it after that release. Without it, the build stops; with it left in place, the next build stops too. From the time the old key leaves `active` until that release is published, the weekly re-sign fails, so re-sign by hand any release that needs it.
+
 A server on the bridge release or newer upgrades as usual. A server older than the bridge release trusts only the old key, so it can't read the newest `channel.json`, and the panel's update check fails. To move it forward, either:
 
 - run `sudo zimam-agent upgrade <bridge version>`, which checks the bridge release against its own `channel.json`, signed by the old key, then upgrade as usual. This works only while the bridge release's manifest hasn't expired: once the current key is the new one, the schedule no longer re-signs the bridge release, so it expires within 45 days; or
