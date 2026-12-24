@@ -38,3 +38,21 @@ test('done-when 8: metric samples, their pruning, and live values on the Monitor
   // Live: the reading's time moves on without a reload.
   await expect(readAt).not.toHaveText(first, { timeout: 20_000 });
 });
+
+test('on a phone the top bar keeps the logo and the panel name clear of the search', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signInAsAdmin(page);
+  await page.goto(`${panel}/admin/monitoring`);
+  const box = async (selector: string) => (await page.locator(selector).first().boundingBox())!;
+  const logo = await box('.fi-topbar .zimam-logo-reversed');
+  const host = await box('.zimam-topbar-host');
+  const search = await box('.fi-global-search-field');
+  expect(logo.x + logo.width).toBeLessThanOrEqual(host.x);
+  expect(host.width).toBeGreaterThanOrEqual(60);
+  expect(host.x + host.width).toBeLessThanOrEqual(search.x);
+  expect(search.height).toBeGreaterThanOrEqual(44);
+  // A tap on the icon opens the search over the bar.
+  await page.mouse.click(search.x + search.width / 2, search.y + search.height / 2);
+  await expect(page.getByRole('searchbox')).toBeFocused();
+  expect((await box('.fi-global-search-field')).width).toBeGreaterThan(300);
+});

@@ -289,6 +289,84 @@
     white-space: nowrap;
 }
 
+/*
+ * Below 1024px the search is a 44px icon beside the account menu, so the logo
+ * and the panel's domain keep their room. While the focus is in it, it opens
+ * over the whole bar.
+ */
+@media (max-width: 1023.98px) {
+    .fi-topbar {
+        position: relative;
+    }
+
+    .fi-topbar-end {
+        column-gap: 4px;
+    }
+
+    .fi-global-search {
+        position: static;
+
+        & .fi-input {
+            height: 44px;
+        }
+
+        &:focus-within .fi-global-search-field {
+            position: absolute;
+            inset: 6px 8px;
+            z-index: 1;
+        }
+
+        &:not(:focus-within) {
+            & .fi-global-search-field {
+                width: 44px;
+            }
+
+            & .fi-input-wrp {
+                position: relative;
+                justify-content: center;
+                height: 44px;
+                background-color: transparent;
+                --tw-ring-color: transparent;
+
+                &:hover {
+                    background-color: rgb(248 250 252 / 0.1);
+                }
+            }
+
+            & .fi-input-wrp-prefix {
+                padding: 0;
+
+                & > .fi-icon {
+                    color: var(--z-topbar-ink);
+                }
+            }
+
+            /* The field covers the icon, so a tap anywhere on it opens the search; what was typed before stays hidden. */
+            & .fi-input-wrp-content-ctn {
+                position: absolute;
+                inset: 0;
+            }
+
+            & .fi-input {
+                padding: 0;
+                color: transparent;
+                cursor: pointer;
+
+                &::placeholder {
+                    color: transparent;
+                }
+            }
+        }
+    }
+
+    .fi-topbar .fi-global-search-results-ctn {
+        top: 100%;
+        inset-inline: 8px;
+        width: auto;
+        max-width: none;
+    }
+}
+
 /* The beta footer: quiet ink, a text link as DESIGN.md draws it. */
 .zimam-beta-footer {
     display: flex;
