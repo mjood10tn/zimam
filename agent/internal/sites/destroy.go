@@ -166,10 +166,10 @@ func Destroy(ctx context.Context, d sysexec.Deps, h Helper, lookup Lookup, name 
 	// it dropped (see fail2ban.SyncSiteLogs).
 	SyncFail2banLogs(ctx, d, name)
 	// From the site's log rules to its state file, the logrotate lock is
-	// held: a policy job that ran in between would find the state file and
-	// write the rules again, naming a user about to be deleted, and
-	// logrotate -d fails on such a file for every later writer. Nothing in
-	// here takes the lock again.
+	// held: a policy job that ran in between would find the state file, and
+	// write and test the site's rules again. They run logrotate as the site's
+	// user, so once that user is deleted the test fails, and the whole policy
+	// job with it. Nothing in here takes the lock again.
 	err = logpolicy.WithLock(ctx, p, func() error {
 		if err := removeFile(p.SiteLogrotateConf(name)); err != nil {
 			return err

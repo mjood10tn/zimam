@@ -69,9 +69,15 @@ func certHasNames(d sysexec.Deps, st State) bool {
 	return slices.Equal(got, want)
 }
 
-// cleanupTimeout is how long putting a vhost back may take once the job's own
+// cleanupTimeout is how long putting a site back may take once the job's own
 // context has ended.
 const cleanupTimeout = time.Minute
+
+// undoContext is the context to put a site back with after a step failed. The
+// end of the job may be why it failed, so it doesn't end with the job's.
+func undoContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+}
 
 // lockSites takes the sites lock, which keeps a name check and the state file
 // that records the name together. It is held across certbot (up to the job's
@@ -178,10 +184,8 @@ func ApplyDomains(ctx context.Context, d sysexec.Deps, p contract.SiteDomainsPar
 	// refused nginx -t has already done it.
 	fail := func(err error) (contract.SiteDomainsResult, error) {
 		if adding && !vhostInSync(d, st) {
-			// The job may be ending (its time is up, or it was cancelled),
-			// which is why the step failed: the vhost still goes back.
 			d.Logf("Putting %s's vhost back", p.Name)
-			rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+			rctx, cancel := undoContext(ctx)
 			defer cancel()
 			if rerr := ensureVhost(rctx, d, st); rerr != nil {
 				err = errors.Join(err, fmt.Errorf("putting the vhost back: %w", rerr))

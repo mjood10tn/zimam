@@ -136,7 +136,7 @@ See [Paths](../reference/paths.md).
 - **Address lists:** at most 100 entries each. A CIDR range can't have host bits set.
 - **Password protection:** at most 20 users. A username is 1 to 32 letters, digits, dots, underscores or hyphens. A password is at most 72 characters and is hashed in the panel with bcrypt. Only hashes reach the agent.
 - **Job limits:** creating, deleting, switching PHP, changing domains and saving security settings each stop after 5 minutes.
-- **PHP pool:** at most 5 PHP processes per site, started on demand.
+- **PHP pool:** at most 5 PHP processes per site. It starts with 1, adds more when requests need them, and keeps 1 or 2 idle.
 
 See [Limits](../reference/limits.md).
 

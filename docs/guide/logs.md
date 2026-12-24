@@ -102,7 +102,7 @@ The journal sources read these units: `ssh.service` and `ssh.socket`; `nginx.ser
 
 **A log file is missing.** A site's cron log appears only after a cron job runs. The Laravel log appears after Laravel writes to it.
 
-**Saving the log settings fails.** The page says that the log settings are still being applied while another save runs. Wait, then try again. If logrotate rejects the rules, the old rules and settings stay. Read the job's log under **Jobs**, or run `logrotate -d /etc/zimam/logrotate.conf` over SSH to see why.
+**Saving the log settings fails.** The page says that the log settings are still being applied while another save runs. Wait, then try again. If logrotate rejects the rules, the old rules and settings stay. The job's log under **Jobs** has logrotate's message.
 
 **One site's own logs don't rotate, or its old archives stay.** Run `journalctl -u zimam-maintenance.service` over SSH. It names the site and the reason. Repair the site's `logs/` folder as the site's user: for `Permission denied`, set its mode back to 750; for `not a directory`, delete the file that took its place and create the folder again.
 
