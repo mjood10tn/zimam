@@ -42,7 +42,8 @@ import (
 // forge the end.
 
 // Output limits (R02-D1): each line is cut at MaxExecLineBytes, and the job
-// log gets at most MaxExecLogBytes of a run, then one notice.
+// log gets at most MaxExecLogBytes of a run, newlines counted so blank lines
+// aren't free, then one notice.
 const (
 	MaxExecLineBytes = 16 << 10
 	MaxExecLogBytes  = 16 << 20
@@ -289,11 +290,11 @@ func (l *lineLog) add(line []byte, cut bool) error {
 	if l.full {
 		return nil // dropped; the program keeps running
 	}
-	if l.logged+len(line) > MaxExecLogBytes {
+	if l.logged+len(line)+1 > MaxExecLogBytes {
 		l.full = true
 		return l.out.frame('L', []byte(execTotalCapNotice))
 	}
-	l.logged += len(line)
+	l.logged += len(line) + 1
 	if cut {
 		line = append(line, execLineCutMarker...)
 	}
@@ -746,7 +747,7 @@ func readExecFrames(r io.Reader, log func(string), capture io.Writer, captureMax
 				return execResult{}, fmt.Errorf("reading the helper's output: %w", err)
 			}
 			// The helper caps the log; this only bounds a helper that doesn't.
-			if logged += int64(n); logged <= MaxExecLogBytes+maxExecFrame {
+			if logged += int64(n) + 1; logged <= MaxExecLogBytes+maxExecFrame {
 				log(strings.ToValidUTF8(string(buf[:n]), "�"))
 			}
 		case 'C':

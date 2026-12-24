@@ -13,8 +13,10 @@ import (
 	"net/http"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/mjood10tn/zimam/agent/internal/config"
 	"github.com/mjood10tn/zimam/agent/internal/fetch"
@@ -75,7 +77,15 @@ func (e *ExitError) Error() string {
 		if len(s) > tail {
 			s = s[len(s)-tail:]
 		}
-		msg += ": " + string(s)
+		// Root prints this to a terminal, and the program may be one an
+		// unprivileged user controls: no control characters, so no escape
+		// sequences (C1 ones and raw bytes of them too).
+		msg += ": " + strings.Map(func(r rune) rune {
+			if r != '\n' && r != '\t' && unicode.IsControl(r) {
+				return -1
+			}
+			return r
+		}, strings.ToValidUTF8(string(s), ""))
 	}
 	return msg
 }

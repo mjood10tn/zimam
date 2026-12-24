@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -359,12 +360,12 @@ func TestExecOutputTotalCap(t *testing.T) {
 			notices++
 			continue
 		}
-		logged += len(l)
+		logged += len(l) + 1
 	}
 	if notices != 1 || lines[len(lines)-1] != execTotalCapNotice {
 		t.Errorf("%d notices, last line %q; want one notice at the end", notices, lines[len(lines)-1])
 	}
-	if logged > MaxExecLogBytes || logged < MaxExecLogBytes-1024 {
+	if logged > MaxExecLogBytes || logged < MaxExecLogBytes-2048 {
 		t.Errorf("logged %d bytes, want just under %d", logged, MaxExecLogBytes)
 	}
 }
@@ -794,4 +795,35 @@ func TestExecPHPDirStaysInHome(t *testing.T) {
 	if entries, _ := os.ReadDir(outside); len(entries) != 0 {
 		t.Errorf("the helper wrote outside the home: %v", entries)
 	}
+}
+
+// Blank lines cost the job log a newline each, so they count towards its cap,
+// in the helper and on root's side.
+func TestExecBlankLinesCountTowardsCap(t *testing.T) {
+	var out countFrames
+	l := &lineLog{out: &frameWriter{w: &out}}
+	for range MaxExecLogBytes + 1 {
+		if err := l.add(nil, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !l.full {
+		t.Error("the helper logs blank lines without end")
+	}
+	frames := MaxExecLogBytes + 2*maxExecFrame
+	r := io.MultiReader(strings.NewReader(strings.Repeat("L 0\n", frames)), strings.NewReader(`{"exit_code":0}`+"\n"))
+	logged := 0
+	if _, err := readExecFrames(r, func(string) { logged++ }, nil, 0); err != nil {
+		t.Fatal(err)
+	}
+	if logged > MaxExecLogBytes+maxExecFrame {
+		t.Errorf("root logged %d blank lines", logged)
+	}
+}
+
+type countFrames struct{ n int }
+
+func (c *countFrames) Write(p []byte) (int, error) {
+	c.n += len(p)
+	return len(p), nil
 }
