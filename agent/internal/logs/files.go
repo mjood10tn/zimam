@@ -3,6 +3,7 @@ package logs
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"encoding/json"
@@ -162,18 +163,17 @@ func readFile(ctx context.Context, e Env, src source, p contract.LogsReadParams)
 		return openHelper(ctx, e, src.acct, path.Join(dir, name), offset)
 	}
 	if p.Archive != "" {
-		return readStream(ctx, func() (io.Reader, func() error, error) {
-			rc, _, err := open(0)
-			if err != nil {
-				return nil, nil, err
-			}
-			zr, err := gzip.NewReader(rc)
-			if err != nil {
-				rc.Close()
-				return nil, nil, fmt.Errorf("%s isn't gzip: %w", name, err)
-			}
-			return io.LimitReader(zr, maxGzipBytes), rc.Close, nil
-		}, p)
+		rc, _, err := open(0)
+		if err != nil {
+			return contract.LogsReadResult{}, err
+		}
+		defer rc.Close()
+		f := &fileReader{r: rc}
+		zr, err := gzip.NewReader(f)
+		if err != nil {
+			return contract.LogsReadResult{}, fmt.Errorf("%s isn't gzip: %w", name, err)
+		}
+		return readStream(ctx, f, io.LimitReader(zr, maxGzipBytes), p)
 	}
 	return readPlain(ctx, open, p)
 }
@@ -248,13 +248,13 @@ func readPlain(ctx context.Context, open func(int64) (io.ReadCloser, int64, erro
 		from = int64(*p.Offset)
 	}
 	if p.Search != "" {
-		return readStream(ctx, func() (io.Reader, func() error, error) {
-			rc, _, err := open(from)
-			if err != nil {
-				return nil, nil, err
-			}
-			return &offsetReader{r: rc, base: from}, rc.Close, nil
-		}, p)
+		rc, _, err := open(from)
+		if err != nil {
+			return contract.LogsReadResult{}, err
+		}
+		defer rc.Close()
+		f := &fileReader{r: rc, base: from}
+		return readStream(ctx, f, f, p)
 	}
 	if p.Direction == contract.LogForward {
 		rc, size, err := open(from)
@@ -343,24 +343,18 @@ func cutPiece(offset int64, b []byte) contract.FileLogLine {
 
 // readStream reads a stream that can't seek (an archive, or a search) from
 // its start: back keeps the last lines before the offset, forward takes the
-// lines from it, a search the matching ones.
-func readStream(ctx context.Context, open func() (io.Reader, func() error, error), p contract.LogsReadParams) (contract.LogsReadResult, error) {
-	r, closer, err := open()
-	if err != nil {
-		return contract.LogsReadResult{}, err
-	}
-	defer closer()
+// lines from it, a search the matching ones. The stream r is f or what is
+// decompressed from it. An archive that is damaged or cut off shows the lines
+// up to there, but a file that can't be read to its end is an error.
+func readStream(ctx context.Context, f *fileReader, r io.Reader, p contract.LogsReadParams) (contract.LogsReadResult, error) {
+	readErr := func() error { return cmp.Or(ctx.Err(), f.err) }
 	var from int64 = -1
 	if p.Offset != nil {
 		from = int64(*p.Offset)
 	}
-	base := int64(0)
-	if or, ok := r.(*offsetReader); ok {
-		base = or.base
-	}
 	if p.Search != "" {
-		matches, next, stopped := search(ctx, r, base, from, p.Search)
-		if err := ctx.Err(); err != nil {
+		matches, next, stopped := search(ctx, r, f.base, from, p.Search)
+		if err := readErr(); err != nil {
 			return contract.LogsReadResult{}, err
 		}
 		res := fileResult(matches, next)
@@ -372,7 +366,7 @@ func readStream(ctx context.Context, open func() (io.Reader, func() error, error
 	if p.Direction == contract.LogForward {
 		var lines []contract.FileLogLine
 		end := int64(0)
-		forEachLine(r, base, canceled, func(l contract.FileLogLine, next int64) bool {
+		forEachLine(r, f.base, canceled, func(l contract.FileLogLine, next int64) bool {
 			end = next
 			if l.Offset < from {
 				return true
@@ -380,7 +374,7 @@ func readStream(ctx context.Context, open func() (io.Reader, func() error, error
 			lines = append(lines, l)
 			return len(lines) < n
 		})
-		if err := ctx.Err(); err != nil {
+		if err := readErr(); err != nil {
 			return contract.LogsReadResult{}, err
 		}
 		if len(lines) == 0 {
@@ -393,7 +387,7 @@ func readStream(ctx context.Context, open func() (io.Reader, func() error, error
 	}
 	var ring []contract.FileLogLine
 	end := int64(0)
-	forEachLine(r, base, canceled, func(l contract.FileLogLine, next int64) bool {
+	forEachLine(r, f.base, canceled, func(l contract.FileLogLine, next int64) bool {
 		if from >= 0 && next > from {
 			return false
 		}
@@ -404,7 +398,7 @@ func readStream(ctx context.Context, open func() (io.Reader, func() error, error
 		}
 		return true
 	})
-	if err := ctx.Err(); err != nil {
+	if err := readErr(); err != nil {
 		return contract.LogsReadResult{}, err
 	}
 	return fileResult(newestFitting(ring), end), nil
@@ -427,13 +421,21 @@ func fileResult(lines []contract.FileLogLine, end int64) contract.LogsReadResult
 	return res
 }
 
-// offsetReader marks a reader that starts at base in the file.
-type offsetReader struct {
+// fileReader reads a file from its offset base on and keeps the error that
+// ended the reading before the end.
+type fileReader struct {
 	r    io.Reader
 	base int64
+	err  error
 }
 
-func (o *offsetReader) Read(b []byte) (int, error) { return o.r.Read(b) }
+func (f *fileReader) Read(b []byte) (int, error) {
+	n, err := f.r.Read(b)
+	if err != nil && err != io.EOF {
+		f.err = err
+	}
+	return n, err
+}
 
 // forEachLine calls fn with each complete line from r, which starts at
 // offset base, and the offset after it, until fn answers false or stop

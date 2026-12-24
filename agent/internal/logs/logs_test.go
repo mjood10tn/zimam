@@ -283,6 +283,42 @@ func TestGzipArchive(t *testing.T) {
 	}
 }
 
+// failingHelper answers no read from the offset at on, as when no more helpers
+// are started.
+type failingHelper struct {
+	*fakeHelper
+	at int
+}
+
+var errNoHelper = errors.New("no more helpers")
+
+func (h failingHelper) Read(ctx context.Context, a helper.Account, name string, from, limit int64) (helper.ReadResult, error) {
+	if from >= int64(h.at) {
+		return helper.ReadResult{}, errNoHelper
+	}
+	return h.fakeHelper.Read(ctx, a, name, from, min(limit, int64(h.at)-from))
+}
+
+// A cut-off archive shows what is left of it. One that can't be read to its
+// end doesn't pass for a shorter one.
+func TestHalfAnArchive(t *testing.T) {
+	const name = "php-error.log-20261101-1761955200.gz"
+	archive := gz(t, numbered(20_000))
+	half := len(archive) / 2
+	e := newEnv(t)
+	for _, search := range []contract.LogSearch{"", "needle"} {
+		p := contract.LogsReadParams{Source: "site.php-error", Name: "shop", Archive: name, Direction: contract.LogBack, Search: search}
+		e.e.Helper, e.h.files["logs/"+name] = e.h, archive[:half]
+		if res := read(t, e.e, p); search == "" && len(res.Lines) == 0 || search != "" && res.SearchStopped != "end" {
+			t.Errorf("cut off, search %q: %d lines, stopped %q", search, len(res.Lines), res.SearchStopped)
+		}
+		e.e.Helper, e.h.files["logs/"+name] = failingHelper{e.h, half}, archive
+		if res, err := Read(context.Background(), e.e, p); !errors.Is(err, errNoHelper) {
+			t.Errorf("not read to its end, search %q: err = %v with %d lines, want %v", search, err, len(res.Lines), errNoHelper)
+		}
+	}
+}
+
 const journalOut = `{"__CURSOR":"s=a;i=1","__REALTIME_TIMESTAMP":"1762160400000000","PRIORITY":"6","_SYSTEMD_UNIT":"nginx.service","MESSAGE":"started"}
 {"__CURSOR":"s=a;i=2","__REALTIME_TIMESTAMP":"1762160401000000","PRIORITY":"3","_SYSTEMD_UNIT":"nginx.service","MESSAGE":[104,105,255]}
 `
