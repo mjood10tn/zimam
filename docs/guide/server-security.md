@@ -12,7 +12,7 @@ The **Server security** page holds the settings that decide who can reach your s
 
 A change that could cut off your own access is a guarded change. Zimam applies it, then counts down. If you don't press **Keep** in time, the server puts the old settings back by itself. Firewall rules and SSH settings are guarded, and so is Cloudflare's origin restriction.
 
-The **Security** page is separate. It runs checks on the server and on each site and shows what fails. See [Security checks](#security-checks).
+The **Security checks** page is separate. It runs checks on the server and on each site and shows what fails. See [Security checks](#security-checks).
 
 Every change here asks for your password, except **Save automatic updates**, **Cancel reboot**, **Unban** and **Unban another address**.
 
@@ -90,7 +90,7 @@ The **Updates** section is for operating system packages. Zimam's own upgrades a
 
 ### Security checks
 
-Open **Security** and press **Run checks now**. The checks also run every day at 03:30 UTC. The page shows each site's HTTPS state, certificate expiry, protections and failing checks, then the server's checks. Next to a failing server check you get a link such as **Open the firewall rules**.
+Open **Security checks** and press **Run checks now**. The checks also run every day at 03:30 UTC. The page shows each site's HTTPS state, certificate expiry, protections and failing checks, then the server's checks. Next to a failing server check you get a link such as **Open the firewall rules**.
 
 The server checks are:
 

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\NavigationGroup;
 use App\Models\NotificationChannel;
 use App\Notifications\PanelEvent;
 use App\Settings\PanelSettings;
@@ -27,6 +28,7 @@ use Filament\Tables\Table;
 use Illuminate\Support\Arr;
 use SensitiveParameter;
 use Throwable;
+use UnitEnum;
 
 /**
  * Notifications (R05-D11): the SMTP server email goes through, and the
@@ -40,7 +42,9 @@ class Notifications extends Page implements HasTable
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBell;
 
-    protected static ?int $navigationSort = 10;
+    protected static string|UnitEnum|null $navigationGroup = NavigationGroup::Panel;
+
+    protected static ?int $navigationSort = 1;
 
     public static function getNavigationLabel(): string
     {

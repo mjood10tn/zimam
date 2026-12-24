@@ -27,20 +27,20 @@ final class Palette
 
     /** Cool slate: ground, track, rules, the three inks and the night sheets. */
     public const SLATE = [
-        50 => '#F8FAFC',
-        100 => '#E4E9F0',
+        50 => '#F3F6FA',
+        100 => '#E2E8F0',
         200 => '#DCE3EC',
         300 => '#B9C6D6',
         400 => '#9DB0C7',
-        500 => '#56677E',
+        500 => '#52637A',
         600 => '#3B4F6B',
         700 => '#2C405F',
-        800 => '#1F3657',
-        900 => '#0F223D',
-        950 => '#0A1A30',
+        800 => '#223B5E',
+        900 => '#10233F',
+        950 => '#081628',
     ];
 
-    /** Amber with warn (#B45309) at 600 and warn-dark (#FBBF24) at 400. */
+    /** Amber with warn (#A14A07) at 600 and warn-dark (#FBBF24) at 400. */
     public const AMBER = [
         50 => '#FFFBEB',
         100 => '#FEF3C7',
@@ -48,20 +48,20 @@ final class Palette
         300 => '#FCD34D',
         400 => '#FBBF24',
         500 => '#F59E0B',
-        600 => '#B45309',
+        600 => '#A14A07',
         700 => '#92400E',
         800 => '#78350F',
         900 => '#5C2A0C',
         950 => '#451A03',
     ];
 
-    /** Red with crit (#B91C1C) at 600 and crit-dark (#F87171) at 400. */
+    /** Red with crit (#B91C1C) at 600 and crit-dark (#F98B8B) at 400. */
     public const RED = [
         50 => '#FEF2F2',
         100 => '#FEE2E2',
         200 => '#FECACA',
         300 => '#FCA5A5',
-        400 => '#F87171',
+        400 => '#F98B8B',
         500 => '#EF4444',
         600 => '#B91C1C',
         700 => '#991B1B',

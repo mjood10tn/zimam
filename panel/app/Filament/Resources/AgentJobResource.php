@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources;
 
+use App\Filament\NavigationGroup;
 use App\Filament\Resources\AgentJobResource\Pages\ListAgentJobs;
 use App\Filament\Resources\AgentJobResource\Pages\ViewAgentJob;
 use App\Livewire\JobLog;
@@ -17,6 +18,7 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use UnitEnum;
 
 /** Every job the panel submitted: the list with filters, and each job's page with its live log (§7.3). */
 class AgentJobResource extends Resource
@@ -25,7 +27,9 @@ class AgentJobResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedQueueList;
 
-    protected static ?int $navigationSort = 3;
+    protected static string|UnitEnum|null $navigationGroup = NavigationGroup::Sites;
+
+    protected static ?int $navigationSort = 2;
 
     public static function getModelLabel(): string
     {

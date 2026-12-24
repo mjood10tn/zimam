@@ -6,6 +6,7 @@ use App\Actions\SubmitAgentCommand;
 use App\Agent\AgentHealth;
 use App\Agent\Exceptions\AgentException;
 use App\Console\Commands\RunSecurityChecks;
+use App\Filament\NavigationGroup;
 use App\Models\Certificate;
 use App\Models\SecurityFinding;
 use App\Models\Site;
@@ -15,6 +16,7 @@ use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
+use UnitEnum;
 
 /**
  * Every site's HTTPS state, certificate expiry, active protections and
@@ -24,7 +26,9 @@ class Security extends Page
 {
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedShieldCheck;
 
-    protected static ?int $navigationSort = 2;
+    protected static string|UnitEnum|null $navigationGroup = NavigationGroup::Security;
+
+    protected static ?int $navigationSort = 1;
 
     protected string $view = 'filament.pages.security';
 

@@ -60,6 +60,7 @@ class AdminPanelProvider extends PanelProvider
             ->brandLogo(fn (): View => view('filament.logo'))
             ->brandLogoHeight('1.5rem')
             ->sidebarWidth('15rem')
+            ->collapsibleNavigationGroups(false)
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
             // App\Filament\Pages\Dashboard is found here and replaces Filament's.
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')

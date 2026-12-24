@@ -13,6 +13,7 @@ use App\Agent\Exceptions\AgentException;
 use App\Agent\Exceptions\AgentValidationFailed;
 use App\Agent\ServerStatus;
 use App\Filament\Actions\ConfirmsPassword;
+use App\Filament\NavigationGroup;
 use App\Models\Database;
 use App\Models\ServerService;
 use App\Models\Site;
@@ -34,6 +35,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Table;
+use UnitEnum;
 
 /**
  * MySQL: install it, and every database with its site and size; create
@@ -46,7 +48,9 @@ class Databases extends Page implements HasTable
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCircleStack;
 
-    protected static ?int $navigationSort = 3;
+    protected static string|UnitEnum|null $navigationGroup = NavigationGroup::Server;
+
+    protected static ?int $navigationSort = 2;
 
     public static function getNavigationLabel(): string
     {

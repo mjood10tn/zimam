@@ -5,6 +5,7 @@ namespace App\Filament\Pages;
 use App\Actions\SyncBackupRuns;
 use App\Agent\AgentHealth;
 use App\Agent\Exceptions\AgentException;
+use App\Filament\NavigationGroup;
 use App\Filament\Pages\Backups\DestinationsTable;
 use App\Filament\Pages\Backups\PlansTable;
 use App\Filament\Pages\Backups\RunsTable;
@@ -15,6 +16,7 @@ use Filament\Schemas\Components\Livewire;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
+use UnitEnum;
 
 /**
  * Backups (v0.5.0): destinations, plans and runs, each its own table
@@ -25,7 +27,9 @@ class Backups extends Page
 {
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArchiveBox;
 
-    protected static ?int $navigationSort = 5;
+    protected static string|UnitEnum|null $navigationGroup = NavigationGroup::Security;
+
+    protected static ?int $navigationSort = 3;
 
     public static function getNavigationLabel(): string
     {

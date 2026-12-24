@@ -150,7 +150,7 @@ See [Limits](../reference/limits.md).
 - **Delete didn't finish.** Press **Delete** again. Each step skips what is already gone.
 - **A domain was refused.** The message names the reason: the name has no DNS record yet (on a site with a certificate), another site already uses it, or it is the panel's domain. Fix that and add it again. The list on the tab stays as it was.
 - **A button is disabled.** The site has a job that isn't finished, which disables **Issue certificate**, **Switch PHP version** and **Delete**. Wait for it, or cancel it under **Jobs**.
-- **The Security page flags the site.** It runs checks on each site, such as whether its config still matches its template and whether its certificate is valid.
+- **The Security checks page flags the site.** It runs checks on each site, such as whether its config still matches its template and whether its certificate is valid.
 
 More: [Troubleshooting](troubleshooting.md).
 

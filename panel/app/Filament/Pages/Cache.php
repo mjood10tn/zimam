@@ -9,6 +9,7 @@ use App\Agent\Commands\ValkeyInstall;
 use App\Agent\Exceptions\AgentException;
 use App\Agent\Exceptions\AgentValidationFailed;
 use App\Agent\ServerStatus;
+use App\Filament\NavigationGroup;
 use App\Models\ServerService;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -18,6 +19,7 @@ use Filament\Schemas\Components\Text;
 use Filament\Schemas\Schema;
 use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
+use UnitEnum;
 
 /**
  * Valkey: install it, and see how the install went. Each site's own Valkey
@@ -28,7 +30,9 @@ class Cache extends Page
 {
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBolt;
 
-    protected static ?int $navigationSort = 4;
+    protected static string|UnitEnum|null $navigationGroup = NavigationGroup::Server;
+
+    protected static ?int $navigationSort = 3;
 
     public static function getNavigationLabel(): string
     {

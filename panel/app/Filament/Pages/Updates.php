@@ -13,6 +13,7 @@ use App\Agent\Commands\ZimamUpdates;
 use App\Agent\Commands\ZimamUpgrade as ZimamUpgradeCommand;
 use App\Agent\Exceptions\AgentException;
 use App\Filament\Actions\ConfirmsPassword;
+use App\Filament\NavigationGroup;
 use App\Filament\Pages\Backups\DestinationsTable;
 use App\Models\ZimamUpgrade;
 use BackedEnum;
@@ -25,6 +26,7 @@ use Filament\Pages\Page;
 use Filament\Schemas\Schema;
 use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
+use UnitEnum;
 
 /**
  * Updates (R07-D6..D10): the installed release and the newer ones the signed
@@ -39,7 +41,9 @@ class Updates extends Page
 {
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArrowPathRoundedSquare;
 
-    protected static ?int $navigationSort = 10;
+    protected static string|UnitEnum|null $navigationGroup = NavigationGroup::Panel;
+
+    protected static ?int $navigationSort = 3;
 
     protected string $view = 'filament.pages.updates';
 

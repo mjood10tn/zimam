@@ -13,6 +13,19 @@ return [
         'known_issues' => 'Known issues',
     ],
 
+    // The sidebar's groups.
+    'navigation' => [
+        'sites' => 'Sites',
+        'server' => 'Server',
+        'security' => 'Security',
+        'panel' => 'Panel',
+    ],
+
+    'meter' => [
+        'limit' => 'Limit :limit%',
+        'over' => 'Over the limit of :limit%',
+    ],
+
     'setup' => [
         'create' => [
             'title' => 'Set up Zimam',
@@ -832,7 +845,7 @@ return [
     ],
 
     'checks' => [
-        'title' => 'Security',
+        'title' => 'Security checks',
         'run' => 'Run checks now',
         'submitted' => 'Running the security checks',
         'server' => 'Server',

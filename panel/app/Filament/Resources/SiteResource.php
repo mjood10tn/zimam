@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources;
 
+use App\Filament\NavigationGroup;
 use App\Filament\Resources\SiteResource\Pages\BackupsTab;
 use App\Filament\Resources\SiteResource\Pages\CacheTab;
 use App\Filament\Resources\SiteResource\Pages\CreateSite;
@@ -39,6 +40,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
+use UnitEnum;
 
 /** Sites: the list, the create form and each site's page with its tabs (§7.3, §9). */
 class SiteResource extends Resource
@@ -46,6 +48,8 @@ class SiteResource extends Resource
     protected static ?string $model = Site::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedGlobeAlt;
+
+    protected static string|UnitEnum|null $navigationGroup = NavigationGroup::Sites;
 
     protected static ?int $navigationSort = 1;
 

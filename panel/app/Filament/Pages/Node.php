@@ -11,6 +11,7 @@ use App\Agent\Exceptions\AgentException;
 use App\Agent\Exceptions\AgentValidationFailed;
 use App\Agent\ServerStatus;
 use App\Filament\Actions\ConfirmsPassword;
+use App\Filament\NavigationGroup;
 use App\Models\AgentJob;
 use BackedEnum;
 use Carbon\CarbonImmutable;
@@ -22,6 +23,7 @@ use Filament\Schemas\Components\Text;
 use Filament\Schemas\Schema;
 use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
+use UnitEnum;
 
 /**
  * Node.js: install a major, update it, change the major or uninstall (R04-D6,
@@ -32,6 +34,8 @@ use Filament\Support\Icons\Heroicon;
 class Node extends Page
 {
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCommandLine;
+
+    protected static string|UnitEnum|null $navigationGroup = NavigationGroup::Server;
 
     protected static ?int $navigationSort = 4;
 

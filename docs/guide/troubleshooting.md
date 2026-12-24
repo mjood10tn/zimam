@@ -30,7 +30,7 @@ See [Logs](logs.md).
 
 ### Run the security checks
 
-Open **Security** and press **Run checks now**. A check that fails says what is wrong. See [Server security](server-security.md).
+Open **Security checks** and press **Run checks now**. A check that fails says what is wrong. See [Server security](server-security.md).
 
 ## What Zimam changes on the server
 

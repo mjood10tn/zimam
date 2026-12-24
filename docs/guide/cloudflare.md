@@ -20,7 +20,7 @@ A site's extra domains are separate names. Each name that you proxy needs its ow
 2. In the panel, open **Server security**, then the **Cloudflare** section.
 3. Turn on **Cloudflare mode**.
 4. Press **Save Cloudflare settings** and confirm with your password. Cloudflare mode changes no site. Nginx starts reading the visitor address that Cloudflare sends.
-5. Open **Security** and press **Run checks now**. The line **Ranges** under the Cloudflare form then shows the date of the ranges in use, as of the last check.
+5. Open **Security checks** and press **Run checks now**. The line **Ranges** under the Cloudflare form then shows the date of the ranges in use, as of the last check.
 
 To close the ports to everyone else:
 

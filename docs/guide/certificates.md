@@ -32,7 +32,7 @@ On the site's **Security** tab, **Redirect HTTP to HTTPS** is disabled until a c
 ### Watch for expiry
 
 - The **Dashboard** shows a warning when a certificate has 14 days or less left, and a critical problem when it has expired.
-- The **Security** page runs a certificate check on each site. **Run checks now** runs it at once.
+- The **Security checks** page runs a certificate check on each site. **Run checks now** runs it at once.
 - You can send these to a chat or an inbox. See [Notifications](notifications.md).
 
 ## What Zimam changes on the server

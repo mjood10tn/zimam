@@ -64,4 +64,43 @@ final class ThemeTest extends TestCase
             $this->assertTrue(Str::startsWith($view->getRealPath(), $scanned), $view->getRelativePathname().' is under no @source of the theme');
         }
     }
+
+    /** Every text colour reads on every ground it stands on, in both themes (WCAG AA). */
+    public function testTextColoursHaveEnoughContrast(): void
+    {
+        $css = file_get_contents(base_path(self::THEME));
+        foreach (['/^:root \{(.*?)^\}/ms', '/^:root\.dark \{(.*?)^\}/ms'] as $theme) {
+            $this->assertSame(1, preg_match($theme, $css, $block));
+            preg_match_all('/--z-([a-z0-9-]+): (#[0-9a-f]{6});/', $block[1], $found);
+            // The dark theme keeps the light one's value where it sets none.
+            $tokens = [...$tokens ?? [], ...array_combine($found[1], $found[2])];
+
+            $pairs = [['on-brand', 'brand'], ['on-brand', 'brand-hover'], ['ink', 'track'], ['warn', 'warn-bg'], ['crit', 'crit-bg'], ['on-navy', 'navy'], ['on-navy-2', 'navy'], ['on-navy-warn', 'navy'], ['on-navy', 'topbar'], ['on-navy-2', 'topbar']];
+            foreach (['ink', 'ink-2', 'ink-3', 'warn', 'crit'] as $text) {
+                foreach (['ground', 'surface', 'tint'] as $ground) {
+                    $pairs[] = [$text, $ground];
+                }
+            }
+            foreach ($pairs as [$text, $ground]) {
+                $ratio = $this->contrast($tokens[$text], $tokens[$ground]);
+                $this->assertGreaterThanOrEqual(4.5, $ratio, "{$text} on {$ground} in {$theme}");
+            }
+        }
+    }
+
+    private function contrast(string $a, string $b): float
+    {
+        $luminance = function (string $hex): float {
+            [$r, $g, $b] = array_map(function (string $part): float {
+                $c = hexdec($part) / 255;
+
+                return $c <= 0.04045 ? $c / 12.92 : (($c + 0.055) / 1.055) ** 2.4;
+            }, str_split(ltrim($hex, '#'), 2));
+
+            return 0.2126 * $r + 0.7152 * $g + 0.0722 * $b;
+        };
+        [$dark, $light] = [min($luminance($a), $luminance($b)), max($luminance($a), $luminance($b))];
+
+        return ($light + 0.05) / ($dark + 0.05);
+    }
 }

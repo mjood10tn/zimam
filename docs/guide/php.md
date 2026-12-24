@@ -85,7 +85,7 @@ These versions are on the agent's list in this release. Zimam treats a version a
 | 8.5 | 2029-12-31 |
 
 - A version past its end date can't be installed, and no site can be created on it or moved to it. A site that already runs on it keeps running.
-- The **Security** page warns about a site 90 days before its version's end date, and reports a failure after it. Switch the site to a newer version.
+- The **Security checks** page warns about a site 90 days before its version's end date, and reports a failure after it. Switch the site to a newer version.
 - The first default is the newest supported version, or the one you give the installer with `--php`.
 - Installing or uninstalling a version is a job with a 900-second limit. Making a version the default has a 120-second limit.
 - Installing a version that is already installed is refused.

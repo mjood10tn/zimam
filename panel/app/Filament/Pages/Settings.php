@@ -8,6 +8,7 @@ use App\Agent\Commands\LogsPolicy;
 use App\Agent\Exceptions\AgentException;
 use App\Agent\Exceptions\AgentValidationFailed;
 use App\Filament\Actions\ConfirmsPassword;
+use App\Filament\NavigationGroup;
 use App\Models\AgentJob;
 use App\Settings\PanelSettings;
 use App\Support\IpEntry;
@@ -26,6 +27,7 @@ use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\IpUtils;
+use UnitEnum;
 
 /**
  * Log retention, the audit log's retention and the per-site cap, sent to
@@ -40,7 +42,9 @@ class Settings extends Page
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCog6Tooth;
 
-    protected static ?int $navigationSort = 9;
+    protected static string|UnitEnum|null $navigationGroup = NavigationGroup::Panel;
+
+    protected static ?int $navigationSort = 2;
 
     protected string $view = 'filament.pages.settings';
 

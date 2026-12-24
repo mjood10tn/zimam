@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\NavigationGroup;
 use App\Filament\Pages\ServerSecurity\CloudflareForm;
 use App\Filament\Pages\ServerSecurity\Fail2banForm;
 use App\Filament\Pages\ServerSecurity\FirewallTable;
@@ -14,6 +15,7 @@ use Filament\Schemas\Components\Livewire;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
+use UnitEnum;
 
 /**
  * Server security (v0.6.0): the firewall rules and the SSH settings, each a
@@ -23,6 +25,8 @@ use Filament\Support\Icons\Heroicon;
 class ServerSecurity extends Page
 {
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedLockClosed;
+
+    protected static string|UnitEnum|null $navigationGroup = NavigationGroup::Security;
 
     protected static ?int $navigationSort = 2;
 
