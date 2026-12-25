@@ -4,7 +4,7 @@
         {{ $this->form }}
 
         <div>
-            <x-filament::button type="submit" :disabled="$site->hasUnfinishedJob()">
+            <x-filament::button type="submit" :disabled="$site->hasUnfinishedJob() || ! app(\App\Agent\AgentHealth::class)->isReachable()">
                 {{ __('zimam.security.save') }}
             </x-filament::button>
             @if ($blocker = $site->jobBlocker())

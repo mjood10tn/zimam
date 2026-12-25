@@ -23,7 +23,7 @@
                     <p class="zimam-error" role="alert">{{ $message }}</p>
                 @enderror
                 <div class="zimam-buttons">
-                    <x-filament::button type="submit" :disabled="$site->hasUnfinishedJob()">
+                    <x-filament::button type="submit" :disabled="$site->hasUnfinishedJob() || ! app(\App\Agent\AgentHealth::class)->isReachable()">
                         {{ __('zimam.environment.save') }}
                     </x-filament::button>
                     <x-filament::button color="gray" wire:click="cancel">

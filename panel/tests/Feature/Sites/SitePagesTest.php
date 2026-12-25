@@ -4,13 +4,17 @@ namespace Tests\Feature\Sites;
 
 use App\Filament\Resources\SiteResource;
 use App\Filament\Resources\SiteResource\Pages\CreateSite;
+use App\Filament\Resources\SiteResource\Pages\DeploymentsTab;
+use App\Filament\Resources\SiteResource\Pages\DomainsTab;
 use App\Filament\Resources\SiteResource\Pages\ListSites;
+use App\Filament\Resources\SiteResource\Pages\SecurityTab;
 use App\Filament\Resources\SiteResource\Pages\ViewSite;
 use App\Models\AgentJob;
 use App\Models\Certificate;
 use App\Models\Deployment;
 use App\Models\SecurityFinding;
 use App\Models\Site;
+use App\Models\SiteRepository;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use Tests\Feature\Dashboard\DashboardTestCase;
@@ -190,6 +194,21 @@ final class SitePagesTest extends DashboardTestCase
         $page->assertActionHasColor('issueCertificate', 'gray')
             ->assertActionHasColor('switchPhp', 'gray')
             ->assertActionHasColor('delete', 'danger');
+    }
+
+    /** The banner says that actions are paused: a button that would only answer the same is off, as every guarded action is. */
+    public function testFormsArePausedWhileTheAgentIsUnreachable(): void
+    {
+        $site = $this->site('shop');
+        $site->domains()->create(['hostname' => 'shop.net', 'is_primary' => false]);
+        $this->agent->connectRepository($site->name, 'octo/shop', 'main');
+        SiteRepository::createFor($site, 'octo/shop', 'main')->fill(['deploy_key_public' => 'ssh-ed25519 AAAA', 'deploy_key_fingerprint' => 'SHA256:x'])->save();
+        $off = fn (string $tab): int => preg_match_all('/<(?:button|fieldset)(?=[^>]*\sdisabled)[^>]*(?:type="submit"|wire:click="deployNow"|wire:key="redirect-)/', Livewire::test($tab, ['site' => $site])->html());
+
+        $this->assertSame([0, 0, 0], array_map($off, [DomainsTab::class, SecurityTab::class, DeploymentsTab::class]));
+        $this->agentDown();
+        // Deployments has Deploy now and Save repository.
+        $this->assertSame([1, 1, 2], array_map($off, [DomainsTab::class, SecurityTab::class, DeploymentsTab::class]));
     }
 
     public function testTabsStandInGroups(): void

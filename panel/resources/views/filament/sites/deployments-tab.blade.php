@@ -13,7 +13,7 @@
     @if ($repository !== null)
         <x-filament::section wire:key="sheet-deployments" :heading="__('zimam.deployments.list.heading')" :description="__('zimam.deployments.deploy.help', ['branch' => $repository->branch])">
             <x-slot name="afterHeader">
-                <x-filament::button wire:click="deployNow" :disabled="! $repository->isConnected() || $site->hasUnfinishedJob()">
+                <x-filament::button wire:click="deployNow" :disabled="! $repository->isConnected() || $site->hasUnfinishedJob() || ! app(\App\Agent\AgentHealth::class)->isReachable()">
                     {{ __('zimam.deployments.deploy.label') }}
                 </x-filament::button>
             </x-slot>
@@ -83,7 +83,7 @@
         <form wire:submit="connect">
             {{ $this->repositoryForm }}
             <div class="zimam-buttons">
-                <x-filament::button type="submit" :color="$repository === null ? 'primary' : 'gray'" :disabled="$site->hasUnfinishedJob()">
+                <x-filament::button type="submit" :color="$repository === null ? 'primary' : 'gray'" :disabled="$site->hasUnfinishedJob() || ! app(\App\Agent\AgentHealth::class)->isReachable()">
                     {{ $repository === null ? __('zimam.deployments.repository.connect') : __('zimam.deployments.repository.update') }}
                 </x-filament::button>
             </div>

@@ -35,7 +35,7 @@
 
     @if ($aliases !== [])
         <x-filament::section :heading="__('zimam.domains.mode.label')">
-            <fieldset wire:key="redirect-{{ $this->redirectClicks }}" @disabled($site->hasUnfinishedJob())>
+            <fieldset wire:key="redirect-{{ $this->redirectClicks }}" @disabled($site->hasUnfinishedJob() || ! app(\App\Agent\AgentHealth::class)->isReachable())>
                 <legend class="sr-only">{{ __('zimam.domains.mode.label') }}</legend>
                 <label class="zimam-choice">
                     <x-filament::input.radio name="redirect" value="1" :checked="$site->redirect_aliases" wire:click="setRedirect(true)" />
