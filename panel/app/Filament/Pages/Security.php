@@ -92,11 +92,11 @@ class Security extends Page
         $server = $this->inOrder(SecurityFinding::query()->where('scope', 'server')->get(), SecurityFinding::SERVER_CHECKS);
         $rows = [];
         foreach ($server as $finding) {
-            $rows[] = $this->failing($finding);
+            $rows[] = self::failing($finding);
         }
         foreach ($sites as $site) {
             foreach ($this->inOrder($site->securityFindings, SecurityFinding::SITE_CHECKS) as $finding) {
-                $rows[] = $this->failing($finding, $site);
+                $rows[] = self::failing($finding, $site);
             }
         }
         $findings = $server->concat($sites->flatMap->securityFindings);
@@ -134,7 +134,7 @@ class Security extends Page
      *
      * @return array{status: string, severity: 'critical'|'warning', word: string, title: string, detail: string, at: string, action?: array{label: string, url: string}}|null
      */
-    private function failing(SecurityFinding $finding, ?Site $site = null): ?array
+    public static function failing(SecurityFinding $finding, ?Site $site = null): ?array
     {
         if ($finding->status === SecurityFinding::PASS) {
             return null;

@@ -339,6 +339,38 @@
     }
 }
 
+/* The same inside a table's sheet. */
+.fi-ta-empty-state {
+    padding: 20px;
+
+    & .fi-ta-empty-state-content {
+        margin-inline: 0;
+        max-width: 52ch;
+        justify-items: start;
+        text-align: start;
+    }
+
+    & .fi-ta-empty-state-icon-bg {
+        display: none;
+    }
+
+    & .fi-ta-empty-state-heading {
+        color: var(--z-ink);
+        font-size: 1.125rem;
+        font-weight: 700;
+    }
+
+    & .fi-ta-empty-state-description {
+        color: var(--z-ink-2);
+        font-size: 0.9375rem;
+        text-wrap: pretty;
+    }
+
+    & .fi-ta-actions {
+        margin-top: 14px;
+    }
+}
+
 /* A state in a word: a hairline box, amber or red only for a warning or a failure. */
 .fi-badge {
     border-radius: 6px;
@@ -1862,6 +1894,271 @@ a.zimam-row-name:hover {
     & dd {
         color: var(--z-ink-2);
         overflow-wrap: anywhere;
+    }
+}
+
+/* A page whose opening stands in for Filament's header: the sheets begin one gap below it. */
+.fi-page:has(.fi-page-header-main-ctn > .zimam-opening) .fi-page-header-main-ctn {
+    gap: 0;
+
+    & > .fi-page-main {
+        margin-top: var(--z-gap);
+    }
+}
+
+/* The page above and the site's address keep their 44px, and take the space of a line. */
+.zimam-opening-words :is(.zimam-link:first-child, .zimam-issued > .zimam-link) {
+    margin-block: -10px;
+    color: var(--z-on-navy-2);
+}
+
+.zimam-opening-action {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+
+    @media (min-width: 640px) {
+        .zimam-opening-side:has(> &) {
+            justify-items: end;
+        }
+    }
+}
+
+/* The list of sites on a phone: the name and the state, the domain, then HTTPS and the last deploy. */
+@media (max-width: 639.98px) {
+    .zimam-site-list .fi-ta-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 4px 12px;
+        padding: 12px 16px;
+
+        & > .fi-ta-cell {
+            padding: 0;
+        }
+
+        & .fi-ta-cell-label {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+            clip-path: inset(50%);
+        }
+
+        & > .fi-ta-cell-primary-domain\.hostname {
+            grid-area: 2 / 1 / auto / -1;
+            overflow-wrap: anywhere;
+        }
+
+        & > .fi-ta-cell-status {
+            grid-area: 1 / 2;
+            justify-self: end;
+        }
+
+        & > .fi-ta-cell-https {
+            grid-area: 3 / 1;
+        }
+
+        & > .fi-ta-cell-deployed-at {
+            grid-area: 3 / 2;
+        }
+    }
+}
+
+/* A form on a page of its own is as wide as its longest line needs. */
+.zimam-form .fi-page-content {
+    max-width: 46rem;
+}
+
+/* A link among the facts keeps its 44px and leaves the line as it is. */
+.zimam-fact-grid .zimam-link {
+    margin-block: -11px;
+}
+
+.zimam-fact-grid > div:has(> .zimam-fact-action) {
+    align-items: center;
+}
+
+/* A sheet without a heading: as much space above its first field as below its last. */
+.fi-section:not(.fi-section-has-header, .fi-section-not-contained, .fi-divided) > .fi-section-content-ctn > .fi-section-content:not(.zimam-overview *) {
+    padding-top: 16px;
+}
+
+/* A fact with the rare action that changes it. */
+.zimam-fact-action {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 16px;
+}
+
+/* A site's own error may be several lines of a config test. */
+.zimam-site .zimam-detail {
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+/*
+ * A site's tabs: one row that scrolls, faded at an edge with more behind it,
+ * and from 1024px a column under the names of its groups. Where the fade isn't
+ * supported the scrollbar stays.
+ */
+@property --z-fade-start {
+    syntax: '<length>';
+    inherits: false;
+    initial-value: 0px;
+}
+
+@property --z-fade-end {
+    syntax: '<length>';
+    inherits: false;
+    initial-value: 0px;
+}
+
+@keyframes zimam-fade-start {
+    to {
+        --z-fade-start: 3rem;
+    }
+}
+
+@keyframes zimam-fade-end {
+    from {
+        --z-fade-end: 3rem;
+    }
+}
+
+.fi-sc-tabs.zimam-tabs {
+    flex-direction: column;
+    gap: var(--z-gap);
+
+    & > .fi-tabs {
+        align-self: stretch;
+        overflow: visible;
+        margin: 0;
+        padding: 0;
+        border-radius: 0;
+        background-color: transparent;
+        box-shadow: none;
+    }
+
+    & .fi-sc-tabs-tablist {
+        display: flex;
+        flex-direction: row;
+        gap: 4px;
+        overflow-x: auto;
+        scroll-padding-inline: 3rem;
+        border-bottom: 1px solid var(--z-rule-2);
+
+        @supports (animation-timeline: scroll()) {
+            scrollbar-width: none;
+            mask:
+                linear-gradient(black, black) no-clip subtract,
+                linear-gradient(to right, black, transparent) 0 0 / var(--z-fade-start) 100% no-repeat no-clip,
+                linear-gradient(to right, transparent, black) 100% 0 / var(--z-fade-end) 100% no-repeat no-clip;
+            animation:
+                zimam-fade-start linear both,
+                zimam-fade-end linear both;
+            /* The minifier writes 0s for a duration the shorthand leaves out, which ends both at once. */
+            animation-duration: auto;
+            animation-timeline: scroll(self inline);
+            animation-range:
+                0 3rem,
+                calc(100% - 3rem) 100%;
+        }
+    }
+
+    & .fi-tabs-item {
+        position: relative;
+        flex: none;
+        min-height: 44px;
+        padding: 0 12px;
+        border-radius: 8px 8px 0 0;
+        background-color: transparent;
+
+        &:hover {
+            background-color: var(--z-track);
+        }
+
+        & .fi-tabs-item-label {
+            color: var(--z-ink-2);
+            font-size: 0.9375rem;
+        }
+
+        /* The mark is a border, which forced colours keep. */
+        &[aria-selected='true'] {
+            & .fi-tabs-item-label {
+                color: var(--z-ink);
+                /* Bold without a new width, so no tab moves. */
+                -webkit-text-stroke: 0.4px;
+            }
+
+            &::after {
+                content: '';
+                position: absolute;
+                inset: auto 0 0;
+                border-bottom: 3px solid var(--z-ink);
+            }
+        }
+
+        &:focus-visible {
+            outline: 2px solid var(--z-focus);
+            outline-offset: -2px;
+        }
+    }
+
+    & .fi-sc-tabs-tab.fi-active {
+        margin: 0;
+        min-width: 0;
+    }
+
+    @media (min-width: 1024px) {
+        display: grid;
+        grid-template-columns: 160px minmax(0, 1fr);
+        align-items: start;
+
+        & .fi-sc-tabs-tablist {
+            flex-direction: column;
+            gap: 0;
+            overflow: visible;
+            border-bottom: 0;
+            mask: none;
+            animation: none;
+        }
+
+        & .fi-tabs-item {
+            justify-content: start;
+            width: 100%;
+            border-radius: 8px;
+
+            &[aria-selected='true'] {
+                background-color: var(--z-track);
+
+                &::after {
+                    inset: 8px auto 8px 0;
+                    border-bottom: 0;
+                    border-inline-start: 3px solid var(--z-ink);
+                }
+            }
+
+            /* The group's name, for the eye: a screen reader reads the tab's own. */
+            &[data-group] {
+                margin-top: 36px;
+
+                &:first-child {
+                    margin-top: 28px;
+                }
+
+                &::before {
+                    content: attr(data-group);
+                    content: attr(data-group) / '';
+                    position: absolute;
+                    inset: auto auto 100% 12px;
+                    padding-bottom: 6px;
+                    color: var(--z-ink-3);
+                    font-size: 0.8125rem;
+                    pointer-events: none;
+                }
+            }
+        }
     }
 }
 

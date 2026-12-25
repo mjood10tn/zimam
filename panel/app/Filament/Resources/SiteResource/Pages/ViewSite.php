@@ -12,7 +12,10 @@ use App\Agent\Exceptions\AgentNotFound;
 use App\Agent\ServerStatus;
 use App\Filament\Actions\ConfirmsPassword;
 use App\Filament\Resources\SiteResource;
+use App\Filament\Widgets\Warnings;
 use App\Models\Certificate;
+use App\Models\Deployment;
+use App\Models\SecurityFinding;
 use App\Models\Site;
 use App\Models\SiteCredential;
 use Filament\Actions\Action;
@@ -21,17 +24,66 @@ use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Support\Exceptions\Halt;
+use Illuminate\Contracts\View\View;
 
 /** A site's page: Overview, Jobs, Security, Deployments and Logs tabs; Issue certificate for an active site (§10); Switch PHP version for an active PHP site (§9.5); Retry for a site that failed to set up (§9.2); Delete for an active or failed one (§9.8). */
 class ViewSite extends ViewRecord
 {
     protected static string $resource = SiteResource::class;
 
+    public function getTitle(): string
+    {
+        return $this->getRecord()->name;
+    }
+
+    /** @return array<string> */
+    public function getPageClasses(): array
+    {
+        return ['zimam-site'];
+    }
+
+    /** The site's name, its state in a sentence, its address, and the step that brings it further. */
+    public function getHeader(): ?View
+    {
+        $site = $this->getRecord();
+        $warnings = Warnings::forSite($site);
+
+        return view('filament.opening', [
+            'back' => [__('zimam.sites.title'), SiteResource::getUrl('index')],
+            'headline' => $site->name,
+            'lede' => match ($site->status) {
+                Site::PROVISIONING => __('zimam.sites.lede.provisioning'),
+                Site::DELETING => __('zimam.sites.lede.deleting'),
+                default => Warnings::tally($warnings).' '.Warnings::sentence($warnings),
+            },
+            'address' => $site,
+            'actions' => array_filter([$this->getAction('issueCertificate', false), $this->getAction('retry', false)], fn (Action $action): bool => $action->isVisible()),
+        ]);
+    }
+
+    /** @return array<string, mixed> the Overview tab's data */
+    public function bulletin(): array
+    {
+        $site = $this->getRecord();
+
+        return [
+            'site' => $site,
+            'warnings' => Warnings::forSite($site),
+            'job' => $site->jobs()->latest('id')->first(),
+            'deployment' => $site->deployments()->where('status', Deployment::SUCCEEDED)->latest('finished_at')->first(),
+            'passing' => $site->securityFindings->where('status', SecurityFinding::PASS)->count(),
+            'checks' => $site->securityFindings->count(),
+            'switchPhp' => $this->getAction('switchPhp', false),
+            'delete' => $this->getAction('delete', false),
+        ];
+    }
+
     protected function getHeaderActions(): array
     {
         return [
             AgentHealth::guard(
                 Action::make('issueCertificate')
+                    ->color('gray')
                     ->label(fn (Site $record): string => $record->certificate?->status === Certificate::FAILED
                         ? __('zimam.sites.certificate.retry')
                         : __('zimam.sites.certificate.issue'))
@@ -46,6 +98,7 @@ class ViewSite extends ViewRecord
             ),
             AgentHealth::guard(
                 Action::make('switchPhp')
+                    ->color('gray')
                     ->label(__('zimam.sites.switch.label'))
                     ->modalHeading(fn (Site $record): string => __('zimam.sites.switch.heading', ['name' => $record->name]))
                     ->modalDescription(__('zimam.sites.switch.description'))
@@ -64,6 +117,7 @@ class ViewSite extends ViewRecord
             ),
             AgentHealth::guard(
                 Action::make('retry')
+                    ->color('gray')
                     ->label(__('zimam.sites.retry.label'))
                     ->visible(fn (Site $record): bool => $record->status === Site::FAILED && ! $record->deleteFailed())
                     ->action(fn (Site $record) => $this->retry($record)),
@@ -73,6 +127,7 @@ class ViewSite extends ViewRecord
                     Action::make('delete')
                         ->label(__('zimam.sites.delete.label'))
                         ->color('danger')
+                        ->outlined()
                         ->modalHeading(fn (Site $record): string => __('zimam.sites.delete.heading', ['name' => $record->name]))
                         ->modalDescription(fn (Site $record): string => $record->credentials()->where('kind', SiteCredential::VALKEY)->exists()
                             ? __('zimam.sites.delete.description').' '.__('zimam.sites.delete.cache_keys')

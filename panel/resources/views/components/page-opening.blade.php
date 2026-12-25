@@ -1,4 +1,4 @@
-@props(['headline', 'lede' => null, 'title' => null])
+@props(['headline', 'lede' => null, 'title' => null, 'back' => null])
 
 @php
     use App\Agent\AgentHealth;
@@ -8,10 +8,14 @@
     The navy panel an overview page opens with: the headline, one sentence and
     the issued line, with the page's readings beside them in the slot. The
     headline is the page's h1, unless the page passes its own name as title.
+    back is the label and the address of the page above this one.
     While the agent doesn't answer, its banner stands right below.
 --}}
 <header {{ $attributes->class(['zimam-opening']) }}>
     <div class="zimam-opening-words">
+        @if ($back)
+            <a class="zimam-link" href="{{ $back[1] }}">{{ $back[0] }}</a>
+        @endif
         @if ($title)
             <h1 class="zimam-opening-title">{{ $title }}</h1>
         @endif

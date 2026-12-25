@@ -410,6 +410,18 @@ return [
         'title' => 'Sites',
         'label' => 'site',
         'empty' => 'No sites yet.',
+        'no_match' => 'No site matches your search.',
+        'headline' => '{0} No sites yet.|{1} :number site.|[2,*] :number sites.',
+        'lede' => [
+            'provisioning' => 'This site is being set up. It opens here as soon as it is ready.',
+            'deleting' => 'This site is being deleted.',
+        ],
+        'warnings' => [
+            'certificate_failed' => 'The certificate for :site wasn’t issued',
+            'last_error' => 'The last change to :site failed',
+        ],
+        'facts' => 'This site',
+        'never' => 'Never',
         'cancelled' => 'Provisioning was cancelled before it finished.',
         'fields' => [
             'name' => 'Name',
@@ -429,9 +441,23 @@ return [
             'status' => 'Status',
             'url' => 'Address',
             'template_version' => 'Config template version',
-            'last_error' => 'Last error',
             'certificate' => 'Certificate',
-            'certificate_error' => 'Certificate error',
+            'https' => 'HTTPS and certificate',
+            'last_deploy' => 'Last deploy',
+            'last_job' => 'Latest job',
+        ],
+        'https' => [
+            'on' => '{1} HTTPS on, :days day left|[2,*] HTTPS on, :days days left',
+            'none' => 'HTTP only',
+            'issuing' => 'HTTP only, certificate requested',
+            'failed' => 'HTTP only, certificate failed',
+            'expired' => 'Certificate expired',
+        ],
+        'groups' => [
+            'site' => 'Site',
+            'code' => 'Code',
+            'data' => 'Data',
+            'activity' => 'Activity',
         ],
         'types' => [
             'php' => 'PHP',
@@ -453,6 +479,7 @@ return [
             'www_taken' => 'Another site already uses www.:domain. Untick the box, or free the name first.',
         ],
         'tabs' => [
+            'label' => 'Parts of this site',
             'overview' => 'Overview',
             'jobs' => 'Jobs',
             'security' => 'Security',
@@ -485,6 +512,7 @@ return [
         ],
         'delete' => [
             'label' => 'Delete',
+            'section' => 'Delete this site',
             'heading' => 'Delete :name',
             'description' => 'This removes the site’s files, logs, certificate, PHP pool and user from the server. It can’t be undone.',
             'drop_databases' => 'Also delete its databases',

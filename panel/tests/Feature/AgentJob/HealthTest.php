@@ -44,9 +44,9 @@ final class HealthTest extends TestCase
             ->assertSee('Its last answer came at 03:41:20.')
             ->assertSee('sudo systemctl status zimam-agent.socket');
         // On a page without a headline, above the page's own content.
-        $this->get('/admin/sites')
+        $this->get('/admin/sites/create')
             ->assertOk()
-            ->assertSeeInOrder([__('zimam.agent.banner.heading'), __('zimam.sites.empty')]);
+            ->assertSeeInOrder([__('zimam.agent.banner.heading'), __('zimam.sites.fields.name_help')]);
     }
 
     public function testActionsDisabledWhenUnreachable(): void

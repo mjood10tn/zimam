@@ -34,6 +34,16 @@ class Certificate extends Model
         return $this->expires_at->lte($now) ? 0 : (int) max(1, ceil($now->diffInHours($this->expires_at) / 24));
     }
 
+    /** How bad its state is: critical once it failed or ended, warning close to its end, null otherwise. */
+    public function severity(): ?string
+    {
+        return match (true) {
+            $this->status === self::FAILED, $this->status === self::ISSUED && $this->daysLeft() === 0 => 'critical',
+            $this->status === self::ISSUED && $this->daysLeft() <= self::WARN_DAYS => 'warning',
+            default => null,
+        };
+    }
+
     public function site(): BelongsTo
     {
         return $this->belongsTo(Site::class);

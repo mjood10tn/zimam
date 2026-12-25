@@ -136,7 +136,7 @@ test('done-when 9: every security setting applied from the panel, the checks, an
         scenario('m3-security.sh', 'broken');
         const url = page.url();
         await page.goto(url);
-        await untilText(page, /Last error/, null, 1 * minutes);
+        await untilText(page, /The last change to .+ failed/, null, 1 * minutes);
       } finally {
         scenario('m3-security.sh', 'restore');
       }

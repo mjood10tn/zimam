@@ -6,16 +6,20 @@ use App\Agent\AgentHealth;
 use App\Agent\MetricsReading;
 use App\Agent\ServerStatus;
 use App\Filament\Pages\Logs;
+use App\Filament\Pages\Security;
 use App\Filament\Pages\ServerSecurity;
 use App\Filament\Pages\Updates;
 use App\Filament\Resources\SiteResource;
 use App\Models\Certificate;
+use App\Models\SecurityFinding;
 use App\Models\Site;
 use App\Support\DisplayTime;
 use App\Support\LoadMeters;
 use App\Support\MetricWarnings;
 use Carbon\CarbonImmutable;
 use Filament\Widgets\Widget;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 
 /**
@@ -54,10 +58,76 @@ class Warnings extends Widget
         ];
     }
 
+    /**
+     * What needs attention on one site, for its own page: what the Dashboard
+     * says of it, then a certificate that wasn't issued, the last change's
+     * error, its failing workers and the checks that don't pass. Whole, in
+     * view and without links, as the reader is on the page they would open.
+     *
+     * @return list<array{severity: 'critical'|'warning', title: string, detail: string, at: string, word?: string}>
+     */
+    public static function forSite(Site $site): array
+    {
+        $warnings = self::ofSites($site);
+        if ($site->certificate?->status === Certificate::FAILED) {
+            $warnings[] = [
+                'severity' => 'critical',
+                'title' => __('zimam.sites.warnings.certificate_failed', ['site' => $site->name]),
+                'detail' => (string) $site->certificate->last_error,
+                'at' => __('zimam.dashboard.failed', ['time' => self::time($site->certificate->updated_at->toImmutable(), 'j M H:i')]),
+            ];
+        }
+        if ($site->status === Site::ACTIVE && filled($site->last_error)) {
+            $warnings[] = [
+                'severity' => 'warning',
+                'title' => __('zimam.sites.warnings.last_error', ['site' => $site->name]),
+                'detail' => $site->last_error,
+                'at' => __('zimam.dashboard.failed', ['time' => self::time($site->updated_at->toImmutable(), 'j M H:i')]),
+            ];
+        }
+        $metrics = MetricsReading::current();
+        if ($metrics !== null) {
+            array_push($warnings, ...array_filter(
+                MetricWarnings::from($metrics->data, $metrics->at),
+                fn (array $warning): bool => str_starts_with($warning['key'], "worker-crashloop:{$site->name}:"),
+            ));
+        }
+        foreach ($site->securityFindings as $finding) {
+            // The certificate's end is above, from the panel's own copy.
+            if (in_array($finding->status, [SecurityFinding::FAIL, SecurityFinding::WARN], true) && $finding->check !== 'certificate_valid') {
+                $warnings[] = Security::failing($finding);
+            }
+        }
+
+        return array_map(fn (array $warning): array => Arr::except($warning, ['key', 'action']), self::criticalFirst($warnings));
+    }
+
+    /**
+     * What needs attention on every site, or on one: those that failed, then
+     * the certificates near or past their end.
+     *
+     * @return list<array{key: string, severity: 'critical'|'warning', title: string, detail: string, at: string, action: array{label: string, url: string}}>
+     */
+    public static function ofSites(?Site $site = null): array
+    {
+        return [...self::siteWarnings($site), ...self::certificateWarnings($site)];
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $warnings
+     * @return list<array<string, mixed>> critical first; otherwise in their order
+     */
+    private static function criticalFirst(array $warnings): array
+    {
+        usort($warnings, fn (array $a, array $b): int => ($a['severity'] === 'critical' ? 0 : 1) <=> ($b['severity'] === 'critical' ? 0 : 1));
+
+        return $warnings;
+    }
+
     /** @return list<array{key: string, severity: 'critical'|'warning', title: string, detail: string, at: string, action?: array{label: string, url: string}}> */
     public static function inForce(ServerStatus $status): array
     {
-        $warnings = self::siteWarnings();
+        $warnings = self::siteWarnings(null);
         if ($status->data['reboot_required'] ?? false) {
             $warnings[] = [
                 'key' => 'reboot',
@@ -96,10 +166,8 @@ class Warnings extends Widget
         if ($metrics !== null) {
             array_push($warnings, ...self::withActions(MetricWarnings::from($metrics->data, $metrics->at)));
         }
-        // Critical first; otherwise in the order above.
-        usort($warnings, fn (array $a, array $b): int => ($a['severity'] === 'critical' ? 0 : 1) <=> ($b['severity'] === 'critical' ? 0 : 1));
 
-        return $warnings;
+        return self::criticalFirst($warnings);
     }
 
     /**
@@ -136,13 +204,16 @@ class Warnings extends Widget
      *
      * @return list<array{key: string, severity: 'critical', title: string, detail: string, at: string, action: array{label: string, url: string}}>
      */
-    private static function siteWarnings(): array
+    private static function siteWarnings(?Site $only): array
     {
-        return Site::query()->where('status', Site::FAILED)->orderBy('name')->get()->map(fn (Site $site): array => [
+        $failed = Site::query()->where('status', Site::FAILED)->when($only, fn (Builder $query) => $query->whereKey($only))->orderBy('name')->get();
+
+        return $failed->map(fn (Site $site): array => [
             'key' => "site:{$site->name}",
             'severity' => 'critical',
             'title' => __('zimam.dashboard.warnings.site_failed.'.($site->deleteFailed() ? 'title_delete' : 'title'), ['site' => $site->name]),
-            'detail' => Str::before((string) $site->last_error, "\n"),
+            // The site's own page has the room for all of it.
+            'detail' => $only ? (string) $site->last_error : Str::before((string) $site->last_error, "\n"),
             'at' => __('zimam.dashboard.failed', ['time' => self::time($site->updated_at->toImmutable(), 'j M H:i')]),
             'action' => self::openSite($site),
         ])->all();
@@ -155,12 +226,13 @@ class Warnings extends Widget
      *
      * @return list<array{key: string, severity: 'critical'|'warning', title: string, detail: string, at: string, action: array{label: string, url: string}}>
      */
-    private static function certificateWarnings(): array
+    private static function certificateWarnings(?Site $only = null): array
     {
         $certificates = Certificate::query()
             ->with('site')
             ->where('status', Certificate::ISSUED)
             ->where('expires_at', '<=', now()->addDays(Certificate::WARN_DAYS))
+            ->when($only, fn (Builder $query) => $query->whereBelongsTo($only))
             ->orderBy('expires_at')
             ->get();
 
@@ -184,9 +256,12 @@ class Warnings extends Widget
     /** @param list<array{severity: string}> $warnings */
     protected function headline(bool $reachable, array $warnings): string
     {
-        if (! $reachable) {
-            return __('zimam.dashboard.headline.unreachable');
-        }
+        return $reachable ? self::tally($warnings) : __('zimam.dashboard.headline.unreachable');
+    }
+
+    /** How many warnings are in force, in words. @param list<array{severity: string}> $warnings */
+    public static function tally(array $warnings): string
+    {
         $critical = count(array_filter($warnings, fn (array $w): bool => $w['severity'] === 'critical'));
         $warning = count($warnings) - $critical;
 
@@ -207,13 +282,19 @@ class Warnings extends Widget
         if ($status === null) {
             return __('zimam.dashboard.lede.no_report');
         }
-        $sentence = $warnings === []
-            ? __('zimam.dashboard.lede.none')
-            : implode(' ', array_map(fn (array $w): string => $w['title'].'.', $warnings));
+        $sentence = self::sentence($warnings);
 
         return $status->fresh
             ? $sentence
             : __('zimam.dashboard.lede.cached', ['time' => self::time($status->issuedAt), 'sentence' => lcfirst($sentence)]);
+    }
+
+    /** The warnings by name, or that there are none. @param list<array{title: string}> $warnings */
+    public static function sentence(array $warnings): string
+    {
+        return $warnings === []
+            ? __('zimam.dashboard.lede.none')
+            : implode(' ', array_map(fn (array $w): string => $w['title'].'.', $warnings));
     }
 
     /** Time in the panel's display zone: seconds for the bulletin, which refreshes every 10 s; minutes for checks. */

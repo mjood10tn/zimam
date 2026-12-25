@@ -34,7 +34,7 @@ async function issueCertificate(page: Page, url: string): Promise<void> {
   await page.getByRole('button', { name: 'Issue certificate' }).click();
   // A confirmation is an alertdialog.
   await page.getByRole('alertdialog').getByRole('button', { name: 'Issue certificate' }).click();
-  await untilText(page, /Certificate\s+Issued, expires \d{1,2} [A-Z][a-z]{2} \d{4}/, /Certificate error/, 5 * minutes);
+  await untilText(page, /Certificate\s+Issued, expires \d{1,2} [A-Z][a-z]{2} \d{4}/, /The certificate for .+ wasn’t issued/, 5 * minutes);
 }
 
 async function switchTo(page: Page, url: string, version: string): Promise<void> {
@@ -44,7 +44,7 @@ async function switchTo(page: Page, url: string, version: string): Promise<void>
   await dialog.getByRole('combobox', { name: /^PHP version/ }).selectOption(version);
   await dialog.getByRole('button', { name: 'Switch', exact: true }).click();
   await expect(page.getByText(`Switching php84 to PHP ${version}`)).toBeVisible();
-  await untilText(page, new RegExp(`PHP version\\s+${version.replace('.', '\\.')}\\b`), /Last error/, 5 * minutes);
+  await untilText(page, new RegExp(`PHP version\\s+${version.replace('.', '\\.')}\\b`), /The last change to .+ failed/, 5 * minutes);
 }
 
 test('done-when 4, 7 and 5: three sites, their certificates, and a switch without a failed request', async ({ page }) => {
