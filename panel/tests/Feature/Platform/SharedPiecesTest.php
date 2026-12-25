@@ -62,6 +62,9 @@ final class SharedPiecesTest extends TestCase
             ->assertDontSee('zimam-stale', false);
 
         $this->blade('<x-fact-grid :rows="[[\'Nginx\', \'1.28.3\']]" stale />')->assertSee('zimam-stale', false);
+
+        $this->blade('<x-fact-grid :rows="[[\'Valkey\', \'Stopped\', \'critical\']]" />')
+            ->assertSee('<dd><span class="zimam-word zimam-word-critical">Stopped</span></dd>', false);
     }
 
     public function testStatusRow(): void

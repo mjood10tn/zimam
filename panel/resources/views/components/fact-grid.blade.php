@@ -5,13 +5,7 @@
     @foreach ($rows as $row)
         <div>
             <dt>{{ $row[0] }}</dt>
-            <dd>
-                @if (isset($row[2]))
-                    <span class="zimam-word zimam-word-{{ $row[2] }}">{{ $row[1] }}</span>
-                @else
-                    {{ $row[1] }}
-                @endif
-            </dd>
+            <dd>@if (isset($row[2]))<span class="zimam-word zimam-word-{{ $row[2] }}">{{ $row[1] }}</span>@else{{ $row[1] }}@endif</dd>
         </div>
     @endforeach
     {{ $slot }}
