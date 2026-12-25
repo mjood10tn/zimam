@@ -6,6 +6,7 @@ use App\Agent\AgentHealth;
 use App\Filament\Auth\LongSecretAppAuthentication;
 use App\Filament\AvatarProviders\InitialAvatarProvider;
 use App\Filament\Pages\Auth\Login;
+use App\Filament\Pages\Backups;
 use App\Filament\Pages\Dashboard;
 use App\Filament\Pages\Monitoring;
 use App\Filament\Pages\Security;
