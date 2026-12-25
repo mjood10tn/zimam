@@ -9,7 +9,7 @@ During the beta, only the latest minor release gets security fixes.
 | 0.9.x | Yes |
 | Older | No |
 
-If you run an older release, upgrade. See [Upgrades](docs/guide/upgrades.md). From v1.0.0, the [stability and support policy](docs/reference/policy.md) applies.
+If you run an older release, upgrade. See [Upgrades](docs/guide/upgrades.md).
 
 ## Report a vulnerability
 

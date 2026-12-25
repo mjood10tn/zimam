@@ -1,6 +1,6 @@
-# Stability and support policy
+# Stability policy
 
-What you can count on from v1.0.0, and for how long. Before v1.0.0, only the latest minor release gets fixes.
+What you can count on from v1.0.0.
 
 ## Version numbers
 
@@ -25,16 +25,6 @@ It doesn't cover the look of the panel's pages, the wording of messages and logs
 The [agent commands](commands.md) of protocol 1 only grow: a release may add a command, an optional parameter or a field in a result. Each change is checked against the previous release.
 
 A security fix may have to break this rule. The release notes then say so.
-
-## Supported releases
-
-| Release | Gets |
-| --- | --- |
-| The latest minor release | Fixes and security fixes. |
-| The minor release before it | Security fixes, for 3 months after the newer one came out. |
-| Older releases | Nothing. Upgrade. |
-
-There is no long-term support line. Fixes come as patch releases, which a server can [install by itself](../guide/upgrades.md#automatic-patch-updates). To report a vulnerability, see the [security policy](../../SECURITY.md).
 
 ## Pre-releases
 
