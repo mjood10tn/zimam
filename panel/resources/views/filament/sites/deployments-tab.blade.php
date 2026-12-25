@@ -20,7 +20,7 @@
                     </p>
                     <pre class="overflow-x-auto whitespace-pre-wrap break-all rounded-lg bg-gray-50 p-3 font-mono text-xs dark:bg-white/5">{{ $repository->deploy_key_public }}</pre>
                     <div class="flex flex-wrap items-center gap-3">
-                        <x-filament::button size="xs" color="gray" x-data x-on:click="navigator.clipboard.writeText(@js($repository->deploy_key_public))">
+                        <x-filament::button size="xs" color="gray" x-data x-on:click="navigator.clipboard.writeText({{ Js::from($repository->deploy_key_public) }})">
                             {{ __('zimam.deployments.copy') }}
                         </x-filament::button>
                         <span class="text-gray-500 dark:text-gray-400">{{ __('zimam.deployments.key.fingerprint') }} <code>{{ $repository->deploy_key_fingerprint }}</code></span>
