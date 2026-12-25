@@ -48,12 +48,12 @@ class ServerSecurity extends Page
     public function content(Schema $schema): Schema
     {
         return $schema->components([
-            Livewire::make(GuardedChangeModal::class)->key('guarded-change'),
             Livewire::make(UpdatesSection::class)->key('updates'),
             Livewire::make(FirewallTable::class)->key('firewall-rules'),
             Livewire::make(SshForm::class)->key('ssh-settings'),
             Livewire::make(Fail2banForm::class)->key('fail2ban'),
             Livewire::make(CloudflareForm::class)->key('cloudflare'),
+            Livewire::make(GuardedChangeModal::class)->key('guarded-change'),
         ]);
     }
 }

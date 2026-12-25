@@ -6,7 +6,8 @@
         </x-filament::section>
     @else
         @if ($memoryWarning)
-            <section class="fi-section" aria-label="{{ __('zimam.dashboard.warnings_label') }}">
+            <section class="fi-section" aria-labelledby="zimam-worker-warnings">
+                <h2 id="zimam-worker-warnings" class="sr-only">{{ __('zimam.dashboard.warnings_label') }}</h2>
                 @include('filament.widgets.warning-list', ['warnings' => [[
                     'severity' => 'warning',
                     'title' => __('zimam.workers.memory_over_title'),

@@ -335,6 +335,12 @@ input:is(.fi-radio-input, .fi-checkbox-input):not(:checked, :indeterminate, :foc
     --tw-ring-color: var(--z-field);
 }
 
+.fi-input::placeholder,
+.fi-fo-textarea textarea::placeholder,
+.fi-select-input-placeholder {
+    color: var(--z-ink-3);
+}
+
 .fi-toggle {
     background-color: var(--z-field);
 
@@ -345,6 +351,58 @@ input:is(.fi-radio-input, .fi-checkbox-input):not(:checked, :indeterminate, :foc
     & > :first-child {
         background-color: var(--z-surface);
     }
+}
+
+/*
+ * Targets are 44px. Fields are that tall. What looks smaller has a larger area
+ * around it, and what stands in a line of text keeps the line's height.
+ */
+:is(input.fi-input, .fi-select-input, .fi-select-input-btn, .fi-pagination-item-btn) {
+    min-height: 44px;
+}
+
+.fi-pagination-item-btn {
+    justify-content: center;
+    align-items: center;
+    min-width: 44px;
+}
+
+:is(.fi-icon-btn, .fi-toggle, .fi-select-input-value-remove-btn)::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 100%;
+    min-width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
+}
+
+.fi-breadcrumbs-item-label,
+a.fi-in-entry-content,
+.fi-ta-actions .fi-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin-block: -12px;
+}
+
+.fi-ta-actions .fi-link > .fi-link-label {
+    align-self: center;
+}
+
+/* On a phone the buttons of a row stand on a line of their own. */
+@media (max-width: 639.98px) {
+    .fi-ta-actions .fi-link {
+        margin-block: 0;
+    }
+}
+
+.fi-fo-checkbox-list-option,
+.fi-fo-field-label:has(> .fi-checkbox-input) {
+    align-items: center;
+    min-height: 44px;
+    margin-block: -10px;
 }
 
 /* An empty list says what belongs in it, at the left, with its one action. */
@@ -922,7 +980,7 @@ input:is(.fi-radio-input, .fi-checkbox-input):not(:checked, :indeterminate, :foc
     & > .fi-one-time-code-input-digit {
         flex: 1;
         min-width: 0;
-        height: 46px;
+        height: 44px;
         border-color: var(--z-field);
         color: var(--z-ink);
 
@@ -1420,7 +1478,7 @@ input:is(.fi-radio-input, .fi-checkbox-input):not(:checked, :indeterminate, :foc
     display: flex;
     justify-content: space-between;
     color: var(--z-on-navy-2);
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
 }
 
 /* A link in ink, underlined, with room for a finger. */
@@ -2733,5 +2791,59 @@ a.zimam-row-name:hover {
     .fi-sidebar-item-btn,
     .fi-btn {
         transition: none;
+    }
+}
+
+/*
+ * High-contrast mode drops shadows and backgrounds, and with them the edges
+ * of cards and controls, what a switch says and what a bar measures.
+ */
+@media (forced-colors: active) {
+    .fi-section,
+    .fi-simple-main,
+    .fi-modal-window,
+    .fi-dropdown-panel,
+    .fi-no-notification,
+    .fi-btn,
+    .fi-badge,
+    .fi-input-wrp,
+    .fi-one-time-code-input,
+    .zimam-meter-track,
+    .zimam-bar {
+        border: 1px solid;
+    }
+
+    input.fi-checkbox-input,
+    input.fi-radio-input {
+        appearance: auto !important;
+    }
+
+    .fi-toggle > :first-child {
+        background-color: ButtonText;
+    }
+
+    /* A see-through outline shows here: only the current page and the focus get a line. */
+    .fi-sc-tabs-tab:not(:focus-visible),
+    .fi-sidebar-item-btn:not(:focus-visible) {
+        outline: none;
+    }
+
+    .fi-sidebar-item.fi-active > .fi-sidebar-item-btn {
+        border: 1px solid;
+    }
+
+    .zimam-meter-track > b,
+    .zimam-bar > b {
+        background-color: Highlight;
+    }
+
+    .zimam-meter-track > i {
+        background-color: CanvasText;
+    }
+
+    /* The logo's light letters need their navy band. */
+    .fi-logo {
+        forced-color-adjust: none;
+        background-color: var(--z-topbar);
     }
 }
