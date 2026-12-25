@@ -1539,7 +1539,7 @@ return [
                 'sites_help' => 'Each site’s shared files and live release. Its databases are picked below.',
                 'databases' => 'Databases',
                 'include_panel' => 'Also back up the panel’s database',
-                'include_panel_help' => 'Settings and history. This version can’t restore it from the panel.',
+                'include_panel_help' => 'Settings and history. It can be restored only on this server.',
                 'frequency' => 'How often',
                 'day' => 'Day',
                 'time' => 'Time',
