@@ -61,6 +61,7 @@ class ScheduleTab extends Component implements HasActions, HasSchemas, HasTable
             ->query($this->site->cronJobs()->getQuery())
             ->defaultSort('id')
             ->paginated(false)
+            ->stackedOnMobile()
             ->emptyStateHeading(__('zimam.schedule.empty'))
             ->columns([
                 TextColumn::make('job_id')

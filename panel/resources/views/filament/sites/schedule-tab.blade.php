@@ -18,13 +18,13 @@
             {{ $this->addAction }}
         </x-slot>
 
-        <p class="mb-3 text-sm text-gray-500 dark:text-gray-400">{{ __('zimam.schedule.zone', ['zone' => $zone]) }}</p>
+        <p class="zimam-quiet">{{ __('zimam.schedule.zone', ['zone' => $zone]) }}</p>
 
         {{ $this->table }}
     </x-filament::section>
 
     <x-filament::section :heading="__('zimam.schedule.help.heading')" collapsible>
-        <ul class="grid gap-2 text-sm">
+        <ul class="zimam-text">
             <li>{{ __('zimam.schedule.help.zone', ['zone' => $zone]) }}</li>
             <li>{{ __('zimam.schedule.help.days') }}</li>
             <li>{{ __('zimam.schedule.help.overlap') }}</li>

@@ -861,6 +861,8 @@ return [
 
     'deployments' => [
         'copy' => 'Copy',
+        'copied' => 'Copied',
+        'copy_failed' => 'Copy failed. Select the key and copy it.',
         'once' => 'Copy it now: it’s shown only this once.',
         'fields' => [
             'repository' => 'GitHub repository',

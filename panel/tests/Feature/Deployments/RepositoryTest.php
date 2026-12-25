@@ -119,7 +119,8 @@ final class RepositoryTest extends DeploymentsTestCase
         $this->assertMatchesRegularExpression('/^SHA256:[A-Za-z0-9+\/]{43}\z/', $repository->deploy_key_fingerprint);
         Livewire::test(DeploymentsTab::class, ['site' => $site->fresh()])
             ->assertSee($repository->deploy_key_public)
-            ->assertSeeHtml('x-on:click="navigator.clipboard.writeText('.e(Js::from($repository->deploy_key_public)).')"')
+            ->assertSeeHtml('x-on:click="navigator.clipboard.writeText('.e(Js::from($repository->deploy_key_public)).')')
+            ->assertSee(__('zimam.deployments.copied'))
             ->assertSee($repository->deploy_key_fingerprint)
             ->assertSee(__('zimam.deployments.key.hint'))
             ->assertDontSee(__('zimam.deployments.key.pending'));
