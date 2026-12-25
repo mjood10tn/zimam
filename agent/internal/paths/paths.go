@@ -186,6 +186,12 @@ func (p Paths) CertRecord(name string) string { return p.at("var/lib/zimam/certs
 func (p Paths) UpdatesCache() string          { return p.at("var/lib/zimam/updates.json") }
 func (p Paths) LogrotateState() string        { return p.at("var/lib/zimam/logrotate.state") }
 
+// SiteLogrotateState is a site's own logrotate state: its user chooses the
+// names in it, so no other site's run reads them.
+func (p Paths) SiteLogrotateState(name contract.SiteName) string {
+	return p.at("var/lib/zimam", "logrotate-"+string(name)+".state")
+}
+
 // ServicesState (root 0600) records which optional services, MySQL and
 // Valkey, Zimam installed, and their versions.
 func (p Paths) ServicesState() string { return p.at("var/lib/zimam/services.json") }

@@ -50,7 +50,8 @@ These live in `/run`, so a reboot clears them.
 | `/var/lib/zimam/keyring-refresh.json` | Maintenance's last try at refreshing the PHP repository key. |
 | `/var/lib/zimam/node-keyring-refresh.json` | The same for the Node.js repository key. |
 | `/var/lib/zimam/downloads/` | Release files downloaded during an install or an upgrade (root only). |
-| `/var/lib/zimam/logrotate.state` | The state file for Zimam's logrotate run. |
+| `/var/lib/zimam/logrotate.state` | The logrotate state of the audit log and the panel's log. |
+| `/var/lib/zimam/logrotate-<name>.state` | The logrotate state of one site's logs. |
 | `/var/lib/zimam/backups/` | Backup state (root only): `destinations.json`, `plans.json`, and for each plan `<plan>/runs/<backup id>.json` (root only). |
 | `/var/lib/zimam/restore-spool/` | A backup part held while a restore checks its hash, before anything is written (root only). |
 | `/var/lib/zimam/panel-restore.json` | The last panel restore: its backup, time, outcome and the database it kept (root only). It says `pending` while the database is being swapped; if the agent finds it so when it starts or in maintenance, it puts the database from before back. |

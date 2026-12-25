@@ -171,8 +171,10 @@ func Destroy(ctx context.Context, d sysexec.Deps, h Helper, lookup Lookup, name 
 	// user, so once that user is deleted the test fails, and the whole policy
 	// job with it. Nothing in here takes the lock again.
 	err = logpolicy.WithLock(ctx, p, func() error {
-		if err := removeFile(p.SiteLogrotateConf(name)); err != nil {
-			return err
+		for _, file := range []string{p.SiteLogrotateConf(name), p.SiteLogrotateState(name)} {
+			if err := removeFile(file); err != nil {
+				return err
+			}
 		}
 		if exists(p.LetsEncryptCert(CertName(name))) {
 			d.Logf("Deleting %s's certificate", name)

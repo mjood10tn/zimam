@@ -67,6 +67,7 @@ var production = map[string]string{
 	"ValkeyDataDir":           "/var/lib/valkey",
 	"ProcPID":                 "/proc/site:shop",
 	"LogrotateState":          "/var/lib/zimam/logrotate.state",
+	"SiteLogrotateState":      "/var/lib/zimam/logrotate-shop.state",
 	"RebootRequired":          "/run/reboot-required",
 	"Localtime":               "/etc/localtime",
 	"AptCheck":                "/usr/lib/update-notifier/apt-check",

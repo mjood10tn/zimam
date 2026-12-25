@@ -128,6 +128,7 @@ A hook over a limit gets HTTP 429. The two limits for failed requests hold back 
 | Size of one site's logs | 1 to 100 GiB, 5 GiB by default | `minSiteCapBytes`, `maxSiteCapBytes`, `DefaultSiteLogCapBytes` |
 | Time maintenance may take to list and delete old logs in one site's home | 15 seconds | `siteCapBudget`, `agent/internal/maintenance/cap.go` |
 | Time for logrotate over one rules file | 3 minutes | `perFileBudget`, `agent/internal/maintenance/rotate.go` |
+| Size of one logrotate state file; a larger one starts again empty | 4 MiB | `maxRotationState`, `agent/internal/maintenance/rotate.go` |
 
 ## Backups
 
