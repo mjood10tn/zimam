@@ -81,6 +81,14 @@ final class UpdatesTest extends DeploymentsTestCase
             ->assertSee(__('zimam.upgrades.up_to_date'));
     }
 
+    /** Before the first check nobody knows whether a newer release is out. */
+    public function testNothingClaimedBeforeTheFirstCheck(): void
+    {
+        Livewire::test(Updates::class)
+            ->assertSee(__('zimam.upgrades.never_checked'))
+            ->assertDontSee(__('zimam.upgrades.up_to_date'));
+    }
+
     public function testRollbackHiddenWhenNotOffered(): void
     {
         $this->agent->zimamRelease('0.7.1');

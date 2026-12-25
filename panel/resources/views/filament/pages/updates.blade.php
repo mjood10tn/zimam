@@ -19,7 +19,9 @@
         @endif
 
         @if (($updates['available'] ?? []) === [])
-            <p class="zimam-quiet">{{ __('zimam.upgrades.up_to_date') }}</p>
+            @if (isset($updates['checked_at']))
+                <p class="zimam-quiet">{{ __('zimam.upgrades.up_to_date') }}</p>
+            @endif
         @else
             <h3 class="zimam-subhead">{{ __('zimam.upgrades.available') }}</h3>
             <ul class="zimam-list">
