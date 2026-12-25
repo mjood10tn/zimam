@@ -21,7 +21,7 @@ The panel never sends a path to the agent. It names a source from a fixed list, 
    - **System journal**, **Kernel**, **SSH**, **Nginx service**, **PHP x.y-FPM** (one per installed PHP version), **Zimam agent and jobs**, **Panel queue and scheduler**;
    - **Nginx global error log**, **Certbot**, **APT history**, **Unattended upgrades**, **Zimam audit log**;
    - **Panel (Laravel) log**.
-3. The page shows the last 200 lines or entries. Press **Load older** for more.
+3. The log opens at its newest line and shows the last 200 lines or entries. For more, scroll up to its first line and press **Load older**.
 4. Turn on **Follow live** to watch new lines arrive. It checks every 3 seconds and keeps the last 2,000 lines on screen.
 5. Type in **Search (plain text)** to find lines. The search ignores case and is not a regular expression.
 6. For a journal source, **Priority** keeps entries of that level and the more severe ones, from **0 Emergency** to **7 Everything (debug)**.

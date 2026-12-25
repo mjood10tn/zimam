@@ -51,6 +51,7 @@ class AgentJobResource extends Resource
         return $table
             ->defaultSort('id', 'desc')
             ->poll('5s')
+            ->stackedOnMobile()
             ->emptyStateHeading(__('zimam.jobs.empty'))
             ->recordUrl(fn (AgentJob $record): string => self::getUrl('view', ['record' => $record]))
             ->columns([

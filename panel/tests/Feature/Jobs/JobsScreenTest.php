@@ -181,7 +181,10 @@ final class JobsScreenTest extends TestCase
 
         Livewire::test(SiteJobs::class, ['site' => $site])
             ->assertCanSeeTableRecords([$mine])
-            ->assertCanNotSeeTableRecords([$theirs, $server]);
+            ->assertCanNotSeeTableRecords([$theirs, $server])
+            // Every row would name the site whose page this is.
+            ->assertTableColumnHidden('subject');
+        Livewire::test(ListAgentJobs::class)->assertTableColumnVisible('subject');
         Livewire::test(ViewSite::class, ['record' => $site->getRouteKey()])
             ->assertSeeLivewire(SiteJobs::class);
     }

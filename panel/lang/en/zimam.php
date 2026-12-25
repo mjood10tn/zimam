@@ -1084,6 +1084,7 @@ return [
         'current' => 'Current',
         'follow' => 'Follow live',
         'older' => 'Load older',
+        'reading' => 'Reading the log.',
         'empty' => 'Nothing logged here.',
         'search_stopped' => [
             'end' => 'Searched to the end.',
