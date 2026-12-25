@@ -28,6 +28,7 @@ use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\EmbeddedTable;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
@@ -91,6 +92,8 @@ class Databases extends Page implements HasTable
             $this->serviceSheet(ServerService::MYSQL, 3306, 'databases'),
             // Rows can outlive the service, and stay in sight if they do.
             EmbeddedTable::make()->visible(fn (): bool => $this->mysqlInstalled() || Database::query()->exists()),
+            // Filament draws a table page's dialogs with its table: without one, Install MySQL had nowhere to open.
+            View::make('filament-actions::components.modals'),
         ]);
     }
 
