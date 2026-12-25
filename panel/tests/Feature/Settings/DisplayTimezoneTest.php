@@ -49,8 +49,8 @@ final class DisplayTimezoneTest extends TestCase
         app(PanelSettings::class)->setDisplayTimezone('Asia/Riyadh');
 
         Livewire::test(Settings::class)
-            ->assertFormSet(['display_timezone' => 'Asia/Riyadh'])
-            ->assertFormFieldExists('display_timezone', function (Select $field): bool {
+            ->assertFormSet(['display_timezone' => 'Asia/Riyadh'], 'displayForm')
+            ->assertFormFieldExists('display_timezone', 'displayForm', function (Select $field): bool {
                 $options = $field->getOptions();
 
                 return $field->isSearchable()
@@ -63,9 +63,9 @@ final class DisplayTimezoneTest extends TestCase
     public function testSaveStoresZone(): void
     {
         Livewire::test(Settings::class)
-            ->fillForm(['display_timezone' => 'Asia/Riyadh'])
-            ->call('save')
-            ->assertHasNoFormErrors()
+            ->fillForm(['display_timezone' => 'Asia/Riyadh'], 'displayForm')
+            ->call('saveDisplay')
+            ->assertHasNoFormErrors([], 'displayForm')
             ->assertNotified(__('zimam.settings.timezone_saved'));
 
         $this->assertSame('Asia/Riyadh', app(PanelSettings::class)->displayTimezone());
@@ -75,9 +75,9 @@ final class DisplayTimezoneTest extends TestCase
     {
         foreach (['Mars/Base', '../etc', '', 'asia/riyadh'] as $zone) {
             Livewire::test(Settings::class)
-                ->fillForm(['display_timezone' => $zone])
-                ->call('save')
-                ->assertHasFormErrors(['display_timezone']);
+                ->fillForm(['display_timezone' => $zone], 'displayForm')
+                ->call('saveDisplay')
+                ->assertHasFormErrors(['display_timezone'], 'displayForm');
             $this->assertSame('UTC', app(PanelSettings::class)->displayTimezone());
 
             try {
@@ -107,7 +107,7 @@ final class DisplayTimezoneTest extends TestCase
     public function testStorageStaysUtc(): void
     {
         app(PanelSettings::class)->setDisplayTimezone('Asia/Riyadh');
-        Livewire::test(Settings::class)->fillForm(['display_timezone' => 'Asia/Riyadh'])->call('save');
+        Livewire::test(Settings::class)->fillForm(['display_timezone' => 'Asia/Riyadh'], 'displayForm')->call('saveDisplay');
 
         $this->travelTo(CarbonImmutable::parse('2026-11-11 09:00:00', 'UTC'));
         $job = AgentJob::create(['command' => 'logs.policy', 'subject' => 'server', 'status' => AgentJob::QUEUED, 'params' => []]);
@@ -121,9 +121,9 @@ final class DisplayTimezoneTest extends TestCase
     public function testNoAgentCallOnSave(): void
     {
         Livewire::test(Settings::class)
-            ->fillForm(['display_timezone' => 'Asia/Riyadh'])
-            ->call('save')
-            ->assertHasNoFormErrors();
+            ->fillForm(['display_timezone' => 'Asia/Riyadh'], 'displayForm')
+            ->call('saveDisplay')
+            ->assertHasNoFormErrors([], 'displayForm');
 
         $this->assertSame('Asia/Riyadh', app(PanelSettings::class)->displayTimezone());
         $this->assertSame([], $this->agent->calls());

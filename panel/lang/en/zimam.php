@@ -1158,7 +1158,11 @@ return [
 
     'settings' => [
         'title' => 'Settings',
-        'save' => 'Save settings',
+        'save' => [
+            'logs' => 'Save log settings',
+            'display' => 'Save time zone',
+            'access' => 'Save panel access',
+        ],
         'logs' => 'Logs',
         'access' => 'Panel access',
         'display' => 'Display',

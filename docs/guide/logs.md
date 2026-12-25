@@ -40,7 +40,7 @@ The viewer works as described above. A cron log that doesn't exist yet reads as 
 
 1. Open **Settings**, then the **Logs** section.
 2. Set **Keep logs for** (days), **Keep the audit log for** (days) and **Logs per site, at most** (GiB).
-3. Press **Save settings**.
+3. Press **Save log settings**.
 
 See [Settings](../reference/settings.md).
 

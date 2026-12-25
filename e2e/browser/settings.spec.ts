@@ -19,7 +19,7 @@ test('done-when 10: rotation at 200 MB, and retention set in Settings', async ({
     await expect(days).toHaveValue('14');
     await days.fill('1');
     scenario('m3-logs.sh', 'mark');
-    await page.getByRole('button', { name: 'Save settings' }).click();
+    await page.getByRole('button', { name: 'Save log settings' }).click();
     await expect(page.getByText('Applying the log settings')).toBeVisible();
     scenario('m3-logs.sh', 'policy');
     await page.reload();
@@ -43,7 +43,7 @@ test('Settings: the display time zone moves the times the panel shows', async ({
     await page.getByRole('button', { name: /^Time zone/ }).click();
     await page.getByRole('combobox').fill(zone);
     await page.getByRole('option', { name: zone, exact: true }).click();
-    await page.getByRole('button', { name: 'Save settings' }).click();
+    await page.getByRole('button', { name: 'Save time zone' }).click();
     if (zone !== current) await expect(page.getByText('The time zone is saved')).toBeVisible();
     current = zone;
     await page.reload();

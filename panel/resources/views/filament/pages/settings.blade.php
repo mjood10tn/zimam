@@ -1,8 +1,13 @@
+{{-- Settings: each section is a form that saves only itself. --}}
 <x-filament-panels::page>
-    <form wire:submit="save" class="zimam-stack">
-        {{ $this->form }}
-        <div>
-            <x-filament::button type="submit">{{ __('zimam.settings.save') }}</x-filament::button>
-        </div>
-    </form>
+    @foreach (['logs' => 'saveLogs', 'display' => 'saveDisplay', 'access' => 'saveAccess'] as $section => $save)
+        <x-filament::section :heading="__('zimam.settings.'.$section)">
+            <form wire:submit="{{ $save }}" class="zimam-settings">
+                {{ $this->{$section.'Form'} }}
+                <div>
+                    <x-filament::button type="submit" color="gray">{{ __('zimam.settings.save.'.$section) }}</x-filament::button>
+                </div>
+            </form>
+        </x-filament::section>
+    @endforeach
 </x-filament-panels::page>
