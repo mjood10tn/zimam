@@ -21,7 +21,8 @@ test('done-when 8: metric samples, their pruning, and live values on the Monitor
   const meter = (label: string) => page.locator('.zimam-meter').filter({ has: page.getByText(label, { exact: true }) });
   await expect(meter('CPU').locator('.zimam-meter-value')).toHaveText(/^\s*\d+%\s*$/, { timeout: 30_000 });
   await expect(meter('Memory').getByText(/ of .* available/)).toBeVisible();
-  await expect(meter('Disk /').getByText(/ of .* used, \d+% of inodes/)).toBeVisible();
+  // btrfs, which CI's containers are on, has no inode count to show.
+  await expect(meter('Disk /').getByText(/ of .* used(, \d+% of inodes)?/)).toBeVisible();
   await expect(page.getByText(/ in · .* out/)).toBeVisible();
   const nginx = page.locator('.zimam-area-services .zimam-row').filter({ hasText: 'nginx.service' });
   await expect(nginx.getByText('Active', { exact: true })).toBeVisible();
