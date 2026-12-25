@@ -267,6 +267,25 @@ final class RunsTest extends BackupsTestCase
             ->assertDontSee('blogs');
     }
 
+    /** A failed restore says so in words and gives its reason; one that runs is dashed. */
+    public function testSiteTabStatesWhatEachRestoreDid(): void
+    {
+        $shop = $this->site();
+        foreach ([[AgentJob::FAILED, 'The backup is no longer on the destination.'], [AgentJob::RUNNING, null]] as [$status, $error]) {
+            AgentJob::forceCreate([
+                'command' => 'backup.restore', 'status' => $status, 'error_message' => $error,
+                'params' => ['plan' => 'nightly', 'backup' => '20261123T020000Z', 'part' => 'files-shop'],
+                'related_type' => $shop->getMorphClass(), 'related_id' => $shop->id,
+            ]);
+        }
+
+        $html = Livewire::test(BackupsTab::class, ['site' => $shop])
+            ->assertSeeHtml('<span class="zimam-word zimam-word-critical">'.__('zimam.jobs.status.failed').'</span>')
+            ->assertSee('The backup is no longer on the destination.')
+            ->html();
+        $this->assertSame(1, substr_count($html, 'zimam-pending'));
+    }
+
     /**
      * VACUUM INTO can't run inside the test's transaction, so this runs it
      * against a file database of its own, as the panel's is on a server.

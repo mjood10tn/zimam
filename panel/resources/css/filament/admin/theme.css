@@ -1399,6 +1399,10 @@ a.zimam-row-name:hover {
         padding-top: 4px;
         font-size: inherit;
     }
+
+    & .zimam-text {
+        font-size: inherit;
+    }
 }
 
 .zimam-word-warning {
@@ -1691,15 +1695,107 @@ a.zimam-row-name:hover {
     overflow-wrap: anywhere;
 }
 
+/*
+ * A log, on every page that shows one. It opens at its newest line and stays there as lines arrive: in a
+ * reversed column the scroll starts from the end, without a script. Long lines wrap, indented after the first.
+ */
+.zimam-log {
+    display: flex;
+    flex-direction: column-reverse;
+    max-height: 65vh;
+    margin-top: 12px;
+    padding: 12px;
+    overflow-y: auto;
+    border-radius: 8px;
+    background-color: var(--z-tint);
+    box-shadow: inset 0 0 0 1px var(--z-rule);
+    color: var(--z-ink);
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    line-height: 1.6;
+
+    & > pre {
+        font: inherit;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+
+        & > code {
+            display: block;
+            font: inherit;
+        }
+
+        & > code > span {
+            display: block;
+            min-height: 1lh;
+            padding-inline-start: 2ch;
+            text-indent: -2ch;
+        }
+    }
+
+    /*
+     * The browser holds on to the line being read while lines arrive at the end. Older lines arrive above
+     * it, which leaves it where it is, but Livewire puts every line in again and the browser would follow.
+     */
+    &.zimam-log-still {
+        overflow-anchor: none;
+    }
+
+    & > .fi-btn {
+        align-self: start;
+        margin-bottom: 12px;
+        font-family: var(--font-sans);
+    }
+}
+
+.zimam-log-meta {
+    color: var(--z-ink-3);
+}
+
+/* Fields side by side where there is room. */
+.zimam-fields {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 12px 16px;
+
+    .zimam-field + * > & {
+        margin-top: 12px;
+    }
+
+    & > .zimam-field {
+        flex: 1 1 14rem;
+        max-width: 28rem;
+    }
+}
+
 /* A field of ours beside Filament's: its label over it, the same edge, and code in it. */
 .zimam-field {
     display: grid;
     gap: 6px;
 
-    & > span:first-child {
+    color: var(--z-ink-2);
+    font-size: 0.875rem;
+
+    & > :is(span, label):first-child {
         color: var(--z-ink);
-        font-size: 0.875rem;
         font-weight: 500;
+    }
+}
+
+/* What is on screen once, such as a new password, set apart from the sheet it is on. */
+.zimam-once {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    margin-top: 12px;
+    padding: 12px 16px 16px;
+    border: 1px solid var(--z-rule-2);
+    border-radius: 8px;
+    color: var(--z-ink-2);
+    font-size: 0.9375rem;
+
+    & > :is(.zimam-error, .zimam-buttons) {
+        padding-top: 0;
     }
 }
 
@@ -2106,6 +2202,45 @@ a.zimam-row-name:hover {
     @media (min-width: 640px) {
         .zimam-opening-side:has(> &) {
             justify-items: end;
+        }
+    }
+}
+
+/* A table that stacks on a phone: each label beside its value, as in the facts. The list of sites has its own way below. */
+@media (max-width: 639.98px) {
+    .fi-ta-table-stacked-on-mobile > tbody > .fi-ta-row:not(.zimam-site-list *) {
+        display: flex;
+        flex-direction: column;
+
+        & > .fi-ta-cell:has(> .fi-ta-cell-label) {
+            display: grid;
+            grid-template-columns: 6.5rem minmax(0, 1fr);
+            gap: 12px;
+            padding-block: 4px;
+            text-align: start;
+        }
+
+        & .fi-ta-cell-label {
+            padding: 0;
+        }
+
+        /* The buttons come last, also where the table has them first, and are as tall as a finger needs. */
+        & > .fi-ta-cell:has(> .fi-ta-actions) {
+            order: 1;
+            padding-block: 0;
+
+            & .fi-link {
+                min-height: 44px;
+                padding-inline-end: 8px;
+            }
+
+            & .fi-link-label {
+                align-self: center;
+            }
+        }
+
+        & .fi-align-end {
+            text-align: start;
         }
     }
 }
