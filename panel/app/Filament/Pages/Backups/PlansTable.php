@@ -57,7 +57,7 @@ class PlansTable extends Component implements HasActions, HasSchemas, HasTable
                 ->modalHeading(__('zimam.backups.plans.create'))
                 ->modalSubmitActionLabel(__('zimam.backups.plans.save.submit'))
                 ->fillForm([
-                    'include_panel' => false,
+                    'include_panel' => true,
                     'frequency' => 'daily',
                     'time' => '02:00',
                     'day' => 'sun',
