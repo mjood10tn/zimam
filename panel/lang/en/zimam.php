@@ -1166,6 +1166,7 @@ return [
     'php' => [
         'title' => 'PHP versions',
         'empty' => 'No PHP versions reported by the agent yet.',
+        'ended' => 'No more security fixes',
         'columns' => [
             'version' => 'Version',
             'roles' => 'Used by',
@@ -1212,10 +1213,25 @@ return [
         ],
     ],
 
+    // The first sheet of the MySQL, Cache and Node.js pages.
+    'service' => [
+        'heading' => 'On this server',
+        'version' => 'Version',
+        'state' => 'State',
+        'running' => 'Running',
+        'stopped' => 'Not running',
+        'listens' => 'Listens on',
+        'local' => '127.0.0.1, port :port. This server only.',
+    ],
+
     'databases' => [
         'title' => 'MySQL',
         'empty' => 'No databases yet.',
         'not_installed' => 'MySQL isn’t installed on this server. Install it from the MySQL page.',
+        'offer' => 'MySQL isn’t installed on this server. Install it to give sites a database.',
+        'installing' => 'Installing MySQL…',
+        'installed' => 'Each site gets its own user on the site’s Database tab.',
+        'install_failed' => 'Installing MySQL failed: :reason',
         'unknown' => 'Zimam could not read whether MySQL is installed. Try again in a moment.',
         'sizes_note' => 'Sizes come from MySQL’s statistics and may lag a little.',
         'submitted_body' => 'The job runs in the background. Follow it under Jobs.',
@@ -1320,9 +1336,13 @@ return [
         'not_installed' => 'Node.js isn’t installed on this server. Install it to give deploy scripts node, npm and npx.',
         'unknown' => 'Zimam could not read whether Node.js is installed. Try again in a moment.',
         'working' => 'A Node.js change is running. Follow it under Jobs.',
-        'installed' => 'Node.js :version (major :major) is installed.',
-        'ends' => 'Security support for Node :major ends on :date.',
-        'ended' => 'Security support for Node :major ended on :date. Change to a supported major.',
+        'installed' => 'Deploy scripts can use node, npm and npx.',
+        'major' => 'Major version',
+        'support' => 'Security support',
+        'ends' => 'Ends :date',
+        'ended' => 'Ended :date',
+        'unsupported' => 'This major version gets no more security fixes. Change to a supported one.',
+        'rare' => 'Change or remove',
         'install' => [
             'label' => 'Install Node.js',
             'major' => 'Major version',
@@ -1356,11 +1376,11 @@ return [
     ],
     'cache' => [
         'title' => 'Cache',
-        'not_installed' => 'Valkey isn’t installed on this server. Install it from this page to give sites a cache, queue or session store.',
+        'offer' => 'Valkey isn’t installed on this server. Install it to give sites a cache, queue or session store.',
         'unknown' => 'Zimam could not read whether Valkey is installed. Try again in a moment.',
         'installing' => 'Installing Valkey…',
-        'installed' => 'Valkey :version is installed. It listens on this server only. Each site gets its own user on the site’s Cache tab.',
-        'failed' => 'Installing Valkey failed: :reason',
+        'installed' => 'Each site gets its own user on the site’s Cache tab.',
+        'install_failed' => 'Installing Valkey failed: :reason',
         'install' => [
             'label' => 'Install Valkey',
             'heading' => 'Install Valkey?',

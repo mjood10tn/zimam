@@ -13,6 +13,7 @@ use App\Agent\Exceptions\AgentException;
 use App\Agent\Exceptions\AgentValidationFailed;
 use App\Agent\ServerStatus;
 use App\Filament\Actions\ConfirmsPassword;
+use App\Filament\Concerns\StatesService;
 use App\Filament\NavigationGroup;
 use App\Models\Database;
 use App\Models\ServerService;
@@ -26,7 +27,6 @@ use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\EmbeddedTable;
-use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Exceptions\Halt;
@@ -45,6 +45,7 @@ use UnitEnum;
 class Databases extends Page implements HasTable
 {
     use InteractsWithTable;
+    use StatesService;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCircleStack;
 
@@ -87,12 +88,9 @@ class Databases extends Page implements HasTable
     public function content(Schema $schema): Schema
     {
         return $schema->components([
-            Text::make(fn (): string => match (true) {
-                $this->mysqlInstalled() => __('zimam.databases.sizes_note'),
-                $this->mysqlUnknown() => __('zimam.databases.unknown'),
-                default => __('zimam.databases.not_installed'),
-            }),
-            EmbeddedTable::make(),
+            $this->serviceSheet(ServerService::MYSQL, 3306, 'databases'),
+            // Rows can outlive the service, and stay in sight if they do.
+            EmbeddedTable::make()->visible(fn (): bool => $this->mysqlInstalled() || Database::query()->exists()),
         ]);
     }
 
@@ -102,6 +100,9 @@ class Databases extends Page implements HasTable
             ->query(Database::query()->with('site'))
             ->defaultSort('name')
             ->paginated(false)
+            ->stackedOnMobile()
+            ->heading(__('zimam.databases.tab.heading'))
+            ->description(__('zimam.databases.sizes_note'))
             ->emptyStateHeading(__('zimam.databases.empty'))
             ->columns([
                 TextColumn::make('name')

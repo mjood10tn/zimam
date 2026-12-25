@@ -75,6 +75,8 @@ class PhpVersions extends Page implements HasTable
             ->query(PhpVersion::query())
             ->defaultSort('version', 'desc')
             ->paginated(false)
+            ->poll('10s')
+            ->stackedOnMobile()
             ->emptyStateHeading(__('zimam.php.empty'))
             ->columns([
                 TextColumn::make('version')
@@ -86,7 +88,8 @@ class PhpVersions extends Page implements HasTable
                         $record->is_default ? __('zimam.php.badges.default') : null,
                         $record->is_panel ? __('zimam.php.badges.panel') : null,
                     ])))
-                    ->badge(),
+                    ->badge()
+                    ->placeholder('—'),
                 TextColumn::make('status')
                     ->label(__('zimam.php.columns.status'))
                     ->badge()
@@ -99,6 +102,7 @@ class PhpVersions extends Page implements HasTable
                 TextColumn::make('eol_date')
                     ->label(__('zimam.php.columns.eol'))
                     ->date(timezone: 'UTC')
+                    ->description(fn (PhpVersion $record): ?string => $record->eol_date?->isPast() ? __('zimam.php.ended') : null)
                     ->color(fn (PhpVersion $record): ?string => $record->eol_date?->isPast() ? 'danger' : null),
             ])
             ->recordActions([

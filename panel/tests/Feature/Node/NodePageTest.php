@@ -43,7 +43,7 @@ final class NodePageTest extends DeploymentsTestCase
         $this->trackToTheEnd($job);
 
         Livewire::test(Node::class)
-            ->assertSee(__('zimam.node.installed', ['version' => '24.1.0', 'major' => '24']))
+            ->assertSeeInOrder([__('zimam.service.version'), '24.1.0', __('zimam.node.support'), 'Apr 30, 2028'])
             ->assertActionHidden('install')
             ->assertActionVisible('uninstall');
     }
@@ -54,7 +54,7 @@ final class NodePageTest extends DeploymentsTestCase
         $this->installed('24');
 
         Livewire::test(Node::class)
-            ->assertSee(__('zimam.node.installed', ['version' => '24.3.1', 'major' => '24']))
+            ->assertSee('24.3.1')
             ->callAction('update')
             ->assertNotified(__('zimam.node.update.submitted', ['major' => '24']));
 
@@ -126,7 +126,8 @@ final class NodePageTest extends DeploymentsTestCase
         });
 
         Livewire::test(Node::class)
-            ->assertSee(__('zimam.node.ended', ['major' => '22', 'date' => 'Apr 30, 2025']))
+            ->assertSeeHtml('<span class="zimam-word zimam-word-critical">'.__('zimam.node.ended', ['date' => 'Apr 30, 2025']).'</span>')
+            ->assertSee(__('zimam.node.unsupported'))
             ->assertActionHidden('update')
             ->assertActionVisible('change');
     }

@@ -75,6 +75,16 @@ final class PhpVersionsPageTest extends TestCase
             ->assertSee(__('zimam.php.badges.panel'));
     }
 
+    /** An ended version says so in words, not only in red. */
+    public function testEndedVersionSaysSo(): void
+    {
+        $this->server();
+        Livewire::test(PhpVersions::class)->assertDontSee(__('zimam.php.ended'));
+
+        $this->travelTo(Carbon::parse('2027-01-02 09:00:00', 'UTC'));
+        Livewire::test(PhpVersions::class)->assertSeeInOrder(['Dec 31, 2026', __('zimam.php.ended')]);
+    }
+
     public function testInstallSubmits(): void
     {
         Livewire::test(PhpVersions::class)

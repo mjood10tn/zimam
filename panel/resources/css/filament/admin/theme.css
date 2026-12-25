@@ -316,7 +316,8 @@
     }
 }
 
-.fi-section .fi-section-header-heading {
+.fi-section .fi-section-header-heading,
+.fi-ta .fi-ta-header-heading {
     color: var(--z-ink);
     font-size: 1.125rem;
     font-weight: 700;
@@ -2204,6 +2205,33 @@ a.zimam-row-name:hover {
             justify-items: end;
         }
     }
+}
+
+/* A table has a sheet's insets. A cell of text has 12px of its own inside. */
+@media (min-width: 640px) {
+    .fi-ta :is(.fi-ta-header, .fi-pagination) {
+        padding-inline: 20px;
+    }
+
+    .fi-ta-table > :is(thead, tbody) > tr > :is(th, td) {
+        --inset: 20px;
+
+        &:is(td):not(:has(.fi-ta-actions)) {
+            --inset: 8px;
+        }
+
+        &:first-of-type {
+            padding-inline-start: var(--inset);
+        }
+
+        &:last-of-type {
+            padding-inline-end: var(--inset);
+        }
+    }
+}
+
+.fi-ta .fi-ta-placeholder {
+    color: var(--z-ink-3);
 }
 
 /* A table that stacks on a phone: each label beside its value, as in the facts. The list of sites has its own way below. */

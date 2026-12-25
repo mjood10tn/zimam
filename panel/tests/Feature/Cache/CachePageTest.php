@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Cache;
 
+use App\Agent\Exceptions\AgentUnavailable;
 use App\Filament\Pages\Cache;
 use App\Models\AgentJob;
 use App\Models\ServerService;
@@ -14,7 +15,7 @@ final class CachePageTest extends DatabasesTestCase
     public function testInstallValkeySubmits(): void
     {
         Livewire::test(Cache::class)
-            ->assertSee(__('zimam.cache.not_installed'))
+            ->assertSee(__('zimam.cache.offer'))
             ->assertActionVisible('install')
             ->callAction('install')
             ->assertNotified(__('zimam.cache.install.submitted'));
@@ -31,7 +32,7 @@ final class CachePageTest extends DatabasesTestCase
         $this->assertSame('9.0.4', $row->version);
         Livewire::test(Cache::class)
             ->assertActionHidden('install')
-            ->assertSee(__('zimam.cache.installed', ['version' => '9.0.4']));
+            ->assertSeeInOrder([__('zimam.service.version'), '9.0.4', __('zimam.service.state'), __('zimam.service.running'), __('zimam.cache.installed')]);
         // MySQL's row is none of its business.
         $this->assertNull(ServerService::named(ServerService::MYSQL));
     }
@@ -61,11 +62,32 @@ final class CachePageTest extends DatabasesTestCase
         $this->assertSame(__('zimam.cache.install.cancelled'), ServerService::named(ServerService::VALKEY)->last_error);
     }
 
+    /** A stopped Valkey is said in a word, and figures the agent can't confirm now are marked old. */
+    public function testStoppedValkeyIsCritical(): void
+    {
+        $this->agent->installValkey('9.0.4');
+        $this->agent->changeServer(function (array $status): array {
+            $status['services']['valkey']['active'] = false;
+
+            return $status;
+        });
+
+        Livewire::test(Cache::class)
+            ->assertSeeHtml('<span class="zimam-word zimam-word-critical">'.__('zimam.service.stopped').'</span>')
+            ->assertDontSeeHtml('zimam-stale');
+
+        $this->agent->respond('agent.version', new AgentUnavailable('down'));
+        $this->agent->respond('system.status', new AgentUnavailable('down'));
+        $this->travel(11)->seconds();
+        $this->app->forgetScopedInstances();
+        Livewire::test(Cache::class)->assertSee('9.0.4')->assertSeeHtml('zimam-stale');
+    }
+
     public function testInstallIsOfferedOnlyWhileValkeyIsMissing(): void
     {
         $this->agent->installValkey();
 
-        Livewire::test(Cache::class)->assertActionHidden('install')->assertDontSee(__('zimam.cache.not_installed'));
+        Livewire::test(Cache::class)->assertActionHidden('install')->assertDontSee(__('zimam.cache.offer'));
     }
 
     /** A page opened after the agent says Valkey is there records it. */
