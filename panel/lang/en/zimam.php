@@ -2030,6 +2030,8 @@ return [
             'submit' => 'Roll back',
             'description' => 'The agent and the panel go back to :version, kept from the last upgrade. The panel’s data stays as it is. Only one step back is kept.',
             'submitted' => 'Rollback to :version started',
+            'previous' => 'Previous release',
+            'kept' => ':version is kept from the last upgrade, so you can go back to it.',
             'across_minor' => ':version is kept, but it is from an older minor release, so a rollback isn’t offered.',
         ],
         'auto' => [

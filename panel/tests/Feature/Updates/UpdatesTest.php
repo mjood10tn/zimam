@@ -27,6 +27,18 @@ final class UpdatesTest extends DeploymentsTestCase
             ->assertSee('https://github.com/mjood10tn/zimam/releases/tag/v0.8.0');
     }
 
+    /** What is installed and what is out come first; going back and the channel follow, each under its own heading. */
+    public function testPageOrder(): void
+    {
+        $this->agent->zimamRelease('0.7.1', ['0.7.2'], previous: '0.7.0', rollbackOffered: true);
+        ZimamUpgrade::create(['from_version' => '0.7.0', 'to_version' => '0.7.1', 'trigger' => ZimamUpgrade::PANEL, 'status' => ZimamUpgrade::SUCCEEDED, 'started_at' => now()]);
+        ZimamUpgrade::create(['from_version' => '0.7.1', 'to_version' => '0.7.2', 'trigger' => ZimamUpgrade::AUTO, 'status' => ZimamUpgrade::FAILED, 'error_message' => 'health check failed', 'started_at' => now()]);
+
+        Livewire::test(Updates::class)
+            ->assertSeeInOrder(['Zimam 0.7.1 is installed.', 'Available releases', '0.7.2', 'Check now', 'Previous release', 'Roll back to 0.7.0', 'Release channel', 'Change channel', 'Automatic patch updates', 'History'])
+            ->assertSeeInOrder(['0.7.1 to 0.7.2', 'zimam-word-critical', 'Failed', 'health check failed', '0.7.0 to 0.7.1', 'Done'], false);
+    }
+
     public function testUpgradeNeedsPasswordConfirmation(): void
     {
         $this->agent->zimamRelease('0.7.0', available: ['0.7.1']);

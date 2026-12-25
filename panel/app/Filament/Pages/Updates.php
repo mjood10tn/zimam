@@ -100,8 +100,8 @@ class Updates extends Page
 
     public function form(Schema $schema): Schema
     {
-        return $schema->statePath('data')->components([
-            Toggle::make('enabled')->label(__('zimam.upgrades.auto.enabled')),
+        return $schema->statePath('data')->columns(2)->components([
+            Toggle::make('enabled')->label(__('zimam.upgrades.auto.enabled'))->columnSpanFull(),
             TextInput::make('window_start')
                 ->label(__('zimam.upgrades.auto.window_start'))
                 ->helperText(__('zimam.upgrades.auto.window_start_help'))
