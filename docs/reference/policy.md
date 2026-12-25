@@ -12,7 +12,15 @@ Zimam follows [Semantic Versioning](https://semver.org). The agent, the panel an
 | Minor | 1.0.0 to 1.1.0 | Adds features. What you use keeps working. |
 | Major | 1.0.0 to 2.0.0 | May change or remove something you use. The release notes say what, and what to do. |
 
-This covers what the [guide](../README.md#guide) and the [reference](../README.md#reference) describe: the installer's options, the `zimam-agent` commands, the settings, the paths on the server and the [agent commands](commands.md). It doesn't cover the look of the panel's pages or the wording of messages and logs.
+This covers what you and your scripts use:
+
+- the [installer's options](../guide/install.md) and the [`zimam-agent` commands](cli.md);
+- the [agent commands](commands.md);
+- the addresses of the [deploy hooks](../guide/deploys.md);
+- where a site's own files are, in its home folder;
+- backups: a release restores the backups that earlier ones made.
+
+It doesn't cover the look of the panel's pages, the wording of messages and logs, or Zimam's own files on the server. A release may move those; [Paths](paths.md) says where they are.
 
 The [agent commands](commands.md) of protocol 1 only grow: a release may add a command, an optional parameter or a field in a result. Each change is checked against the previous release.
 
