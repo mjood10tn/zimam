@@ -22,6 +22,17 @@ final class UpdatesTest extends DeploymentsTestCase
         ServerStatus::fresh();
     }
 
+    /** The page starts with what changes by itself, and its one primary button is there only when it has work to do. */
+    public function testUpdatesComeFirstAndArePrimaryOnlyWhilePending(): void
+    {
+        Livewire::test(ServerSecurity::class)->assertSeeInOrder(['id="updates"', 'id="firewall"', 'id="ssh"', 'id="fail2ban"', 'id="cloudflare"'], false);
+
+        foreach ([3 => null, 0 => 'gray'] as $total => $color) {
+            $this->server(['updates' => ['total' => $total, 'security' => 0]]);
+            $this->assertSame($color, Livewire::test(UpdatesSection::class)->instance()->installAction()->getColor());
+        }
+    }
+
     public function testAutoToggleSubmits(): void
     {
         Livewire::test(UpdatesSection::class)

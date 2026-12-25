@@ -1789,6 +1789,63 @@ a.zimam-row-name:hover {
     overflow-wrap: anywhere;
 }
 
+/* Settings with their own save, in a sheet: as wide as their longest line needs. */
+.zimam-settings {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+    max-width: 46rem;
+    padding-top: 6px;
+
+    /* A group of them: a line above and its name, not a box in the sheet's box. */
+    & .fi-fieldset {
+        padding-top: 14px;
+        border-top: 1px solid var(--z-rule);
+
+        & > legend {
+            float: left;
+            margin: 0 0 10px;
+            padding: 0;
+            color: var(--z-ink);
+            font-size: 0.9375rem;
+            font-weight: 700;
+
+            & + * {
+                clear: both;
+            }
+        }
+    }
+}
+
+/* Lines of text in a sheet, each with its age or its button at the end. */
+.zimam-list {
+    color: var(--z-ink-2);
+    font-size: 0.9375rem;
+    font-variant-numeric: tabular-nums;
+
+    & > li {
+        padding-block: 8px;
+        border-top: 1px solid var(--z-rule);
+        overflow-wrap: anywhere;
+
+        &:first-child {
+            border-top: 0;
+        }
+    }
+
+    & strong:not(.zimam-word) {
+        color: var(--z-ink);
+    }
+}
+
+.zimam-list-action {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 12px;
+}
+
 /* What is on screen once, such as a new password, set apart from the sheet it is on. */
 .zimam-once {
     display: grid;

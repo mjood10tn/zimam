@@ -72,6 +72,7 @@ class FirewallTable extends Component implements HasActions, HasSchemas, HasTabl
             ConfirmsPassword::apply(
                 Action::make('add')
                     ->label(__('zimam.server_security.firewall.add'))
+                    ->color('gray')
                     ->modalHeading(__('zimam.server_security.firewall.add'))
                     ->modalSubmitActionLabel(__('zimam.server_security.firewall.save'))
                     ->fillForm(['action' => 'allow', 'proto' => 'tcp'])
@@ -149,6 +150,7 @@ class FirewallTable extends Component implements HasActions, HasSchemas, HasTabl
         return $table
             ->query(FirewallRule::query()->orderByDesc('locked')->orderBy('key'))
             ->paginated(false)
+            ->stackedOnMobile()
             ->emptyStateHeading(__('zimam.server_security.firewall.empty'))
             ->columns([
                 TextColumn::make('key')

@@ -126,6 +126,8 @@ class UpdatesSection extends Component implements HasActions, HasSchemas
             ConfirmsPassword::apply(
                 Action::make('install')
                     ->label(__('zimam.server_security.updates.install.label'))
+                    // The page's one primary button, while it has something to install.
+                    ->color(fn (): ?string => ($this->status()['updates']['total'] ?? 0) > 0 ? null : 'gray')
                     ->modalHeading(__('zimam.server_security.updates.install.heading'))
                     ->modalSubmitActionLabel(__('zimam.server_security.updates.install.label'))
                     ->fillForm(['scope' => 'security'])
@@ -177,6 +179,7 @@ class UpdatesSection extends Component implements HasActions, HasSchemas
                 Action::make('rebootNow')
                     ->label(__('zimam.server_security.updates.reboot.now'))
                     ->color('danger')
+                    ->outlined()
                     ->modalHeading(__('zimam.server_security.updates.reboot.now_heading'))
                     ->modalDescription(__('zimam.server_security.updates.reboot.now_description'))
                     ->modalSubmitActionLabel(__('zimam.server_security.updates.reboot.now'))

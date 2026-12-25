@@ -79,7 +79,8 @@ class Fail2banForm extends Component implements HasActions, HasSchemas
                 ->integer()->minValue(intdiv($seconds[0], 60))->maxValue(intdiv($seconds[1], 60))
                 ->required();
             $jails[] = Fieldset::make(__("zimam.server_security.fail2ban.jails.{$name}"))
-                ->columns(['default' => 1, 'sm' => 2])
+                ->contained(false)
+                ->columns(['sm' => 3, 'lg' => 3])
                 ->schema([
                     Toggle::make("jails.{$name}.enabled")->label(__('zimam.server_security.fail2ban.fields.enabled'))->columnSpanFull(),
                     TextInput::make("jails.{$name}.max_retry")
@@ -126,6 +127,7 @@ class Fail2banForm extends Component implements HasActions, HasSchemas
             ConfirmsPassword::apply(
                 Action::make('save')
                     ->label(fn (): string => __($this->status !== null && ! $this->status['installed'] ? 'zimam.server_security.fail2ban.save.install' : 'zimam.server_security.fail2ban.save.label'))
+                    ->color('gray')
                     ->modalHeading(__('zimam.server_security.fail2ban.save.heading'))
                     ->modalDescription(__('zimam.server_security.fail2ban.save.description'))
                     ->modalSubmitActionLabel(__('zimam.server_security.fail2ban.save.label'))

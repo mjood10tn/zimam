@@ -91,6 +91,7 @@ class CloudflareForm extends Component implements HasActions, HasSchemas
             ConfirmsPassword::apply(
                 Action::make('save')
                     ->label(__('zimam.server_security.cloudflare.save.label'))
+                    ->color('gray')
                     ->modalHeading(__('zimam.server_security.cloudflare.save.heading'))
                     ->modalDescription(fn (): string => $this->restricting() ? $this->restrictWarning() : __('zimam.server_security.cloudflare.save.description'))
                     ->modalSubmitActionLabel(__('zimam.server_security.cloudflare.save.label'))

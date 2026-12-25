@@ -95,10 +95,11 @@ class SshForm extends Component implements HasActions, HasSchemas
 
     public function form(Schema $schema): Schema
     {
-        return $schema->statePath('data')->components([
+        return $schema->statePath('data')->columns(['default' => 1, 'sm' => 2])->components([
             Toggle::make('password_auth')
                 ->label(__('zimam.server_security.ssh.fields.password_auth'))
-                ->helperText(__('zimam.server_security.ssh.fields.password_auth_help')),
+                ->helperText(__('zimam.server_security.ssh.fields.password_auth_help'))
+                ->columnSpanFull(),
             Select::make('root_login')
                 ->label(__('zimam.server_security.ssh.fields.root_login'))
                 ->options($this->rootLoginOptions())
@@ -163,6 +164,7 @@ class SshForm extends Component implements HasActions, HasSchemas
             ConfirmsPassword::apply(
                 Action::make('save')
                     ->label(__('zimam.server_security.ssh.save.label'))
+                    ->color('gray')
                     ->modalHeading(__('zimam.server_security.ssh.save.heading'))
                     ->modalDescription(fn (): string => __('zimam.server_security.ssh.save.description')
                         .($this->portsChange() ? ' '.__('zimam.server_security.ssh.save.ports') : '')

@@ -1709,7 +1709,7 @@ return [
     // v0.6.0 server security: firewall rules and SSH settings (R06-D1..D4).
     'server_security' => [
         'title' => 'Server security',
-        'lede' => 'Firewall rules and SSH settings. A change that could cut off your access reverts by itself unless you keep it.',
+        'lede' => 'Updates, firewall, SSH, fail2ban and Cloudflare for this server. A change that could cut off your access reverts by itself unless you keep it.',
         'busy' => 'A change is waiting for you to keep it.',
         'applying' => 'A change is being applied.',
         'firewall' => [
@@ -1873,8 +1873,9 @@ return [
             'counts_unknown' => 'Pending updates haven’t been counted yet.',
             'checked' => 'Counted :time',
             'auto' => [
+                'heading' => 'Automatic updates',
                 'enabled' => 'Install security updates automatically',
-                'enabled_help' => 'Ubuntu’s own unattended upgrades, from its security archive only. PHP, Node and other added sources follow the button below.',
+                'enabled_help' => 'Ubuntu’s own unattended upgrades, from its security archive only. PHP, Node and other added sources are updated only by “Install updates now”.',
                 'auto_reboot' => 'Reboot automatically when an update needs it',
                 'reboot_time' => 'Reboot at',
                 'reboot_help' => 'Sites are down for a minute or two while the server restarts, at this time in the server’s time zone.',
@@ -1906,6 +1907,7 @@ return [
                 'new' => ':package :to (new)',
             ],
             'reboot' => [
+                'heading' => 'Reboot',
                 'required' => 'A reboot is needed for installed updates to take effect.',
                 'not_required' => 'No reboot is needed.',
                 'scheduled' => 'Reboot scheduled for :time.',
