@@ -33,7 +33,7 @@ test('done-when 10: rotation at 200 MB, and retention set in Settings', async ({
 // UTC afterwards, also when a check fails, so later specs see UTC.
 test('Settings: the display time zone moves the times the panel shows', async ({ page }) => {
   test.setTimeout(10 * 60_000);
-  const stamp = /([A-Z][a-z]{2}) (\d{1,2}), (\d{4}) (\d{2}):(\d{2}):(\d{2})/;
+  const stamp = /(\d{1,2}) ([A-Z][a-z]{2}) (\d{4}), (\d{2}):(\d{2}):(\d{2})/;
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   let current = 'UTC';
   const setZone = async (zone: string) => {
@@ -69,7 +69,7 @@ test('Settings: the display time zone moves the times the panel shows', async ({
     await expect(entry).toContainText(stamp);
     const m = stamp.exec((await entry.textContent()) ?? '');
     if (m === null) throw new Error('no finished time on the job page');
-    return Date.UTC(Number(m[3]), months.indexOf(m[1]), Number(m[2]), Number(m[4]), Number(m[5]), Number(m[6]));
+    return Date.UTC(Number(m[3]), months.indexOf(m[2]), Number(m[1]), Number(m[4]), Number(m[5]), Number(m[6]));
   };
 
   await signInAsAdmin(page);
