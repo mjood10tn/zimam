@@ -4,6 +4,8 @@ name: nightly
 # push; here each one runs for 10 minutes. A failing input is uploaded: fix the
 # cause, and commit the input under its package's testdata/fuzz/ as a
 # regression case.
+# A clean run uploads the inputs that reached new code. Review them, and
+# commit the useful ones to the same place: every later run starts from them.
 
 on:
   schedule:
@@ -115,4 +117,23 @@ jobs:
         with:
           name: fuzz-failure-${{ matrix.target.name }}
           path: fuzz-failure/
+          if-no-files-found: ignore
+      - name: collect the new inputs
+        # go test keeps them in its build cache, in the format testdata/fuzz/
+        # has. The artifact unpacks over the repository.
+        env:
+          PKG: ${{ matrix.target.pkg }}
+          NAME: ${{ matrix.target.name }}
+        run: |
+          found="$(go env GOCACHE)/fuzz/$PKG/$NAME"
+          if [ -d "$found" ]; then
+            to="../fuzz-corpus/agent/${PKG#"$(go list -m)"/}/testdata/fuzz"
+            mkdir -p "$to"
+            cp -r "$found" "$to/"
+            echo "new inputs: $(find "$to" -type f | wc -l)"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-corpus-${{ matrix.target.name }}
+          path: fuzz-corpus/
           if-no-files-found: ignore
