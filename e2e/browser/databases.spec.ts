@@ -166,7 +166,7 @@ test('v0.3.0: MySQL and Valkey from the panel, two sites with their own users, a
   await test.step('install MySQL, then Valkey, from the panel', async () => {
     await install(page, 'databases', 'Install MySQL', 'mysql.install', page.getByRole('button', { name: 'Create a database', exact: true }));
     scenario(script, 'mem', 'MySQL installed');
-    await install(page, 'cache', 'Install Valkey', 'valkey.install', page.getByText(/Valkey [0-9.]+ is installed\./));
+    await install(page, 'cache', 'Install Valkey', 'valkey.install', page.locator('dl').filter({ hasText: /Version\s*[0-9.]+\s*State\s*Running/ }));
     scenario(script, 'mem', 'Valkey installed');
     scenario(script, 'installed');
   });
