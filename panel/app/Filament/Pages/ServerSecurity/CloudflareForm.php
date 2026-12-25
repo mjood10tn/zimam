@@ -52,6 +52,8 @@ class CloudflareForm extends Component implements HasActions, HasSchemas
     {
         return $schema->statePath('data')->components([
             Toggle::make('enabled')
+                // The Updates section's switch is named enabled too, and a label acts on the first field with its id.
+                ->id('cloudflare-enabled')
                 ->label(__('zimam.server_security.cloudflare.fields.enabled'))
                 ->live(),
             Toggle::make('restrict_origin')
