@@ -92,6 +92,7 @@ var designCommands = []struct {
 	{"zimam.updates", KindRead, "", false, true},
 	{"zimam.refresh_updates", KindJob, "server", true, true},
 	{"zimam.auto_patch", KindJob, "server", true, true},
+	{"zimam.channel", KindJob, "server", true, true},
 	// v0.8.1: what the SSH form starts from.
 	{"ssh.status", KindRead, "", false, true},
 	// v0.9.0 extra domains and panel restore (D3, D9, D10).
@@ -112,8 +113,8 @@ func subjectPattern(s string) *regexp.Regexp {
 }
 
 func TestDescriptorsMatchDesign(t *testing.T) {
-	if len(designCommands) != 70 {
-		t.Fatalf("the table has %d rows, want all 18 of §5.3, v0.2.0's 6, v0.3.0's 7, v0.4.0's 6, v0.5.0's 10, v0.6.0's 13, v0.7.0's 5, v0.8.1's 1 and v0.9.0's 4", len(designCommands))
+	if len(designCommands) != 71 {
+		t.Fatalf("the table has %d rows, want all 18 of §5.3, v0.2.0's 6, v0.3.0's 7, v0.4.0's 6, v0.5.0's 10, v0.6.0's 13, v0.7.0's 5, v0.8.1's 1, v0.9.0's 4 and v1.0.0's 1", len(designCommands))
 	}
 	rows := map[string]int{}
 	for i, row := range designCommands {

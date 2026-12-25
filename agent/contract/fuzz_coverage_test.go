@@ -119,6 +119,7 @@ var paramSeeds = []string{
 	`{"scope":"security"}`,
 	`{"at":"now"}`,
 	`{"enabled":true,"window_start":"03:00","window_hours":4}`,
+	`{"channel":"pre-release"}`,
 	`{"id":"offsite","type":"s3","s3":{"endpoint":"https://s3.example.com","region":"eu-central-1","bucket":"zimam-backups","prefix":"prod","access_key_id":"AKIA","secret_access_key":"secret/key+="}}`,
 	`{"id":"box","type":"sftp","sftp":{"host":"box.example.com","port":23,"user":"u123","path":"zimam","host_key_fingerprint":"SHA256:` + strings.Repeat("a", 43) + `"},"encryption_password":"` + strings.Repeat("p", 43) + `","encryption_salt":"` + strings.Repeat("s", 43) + `"}`,
 	`{"id":"nightly","destination":"offsite","sites":["shop"],"databases":["s_shop_main"],"panel":true,"schedule":"weekly mon 03:30","retention":{"keep_last":7,"keep_daily":7,"keep_weekly":4,"keep_monthly":6}}`,

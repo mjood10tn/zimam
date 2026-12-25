@@ -640,6 +640,14 @@ Params:
 - `window_hours` (integer, required): minimum 1, maximum 12
 - `window_start` (string, required): pattern `^([01][0-9]|2[0-3]):[0-5][0-9]$`
 
+### `zimam.channel`
+
+Kind: job. Audited: yes.
+
+Params:
+
+- `channel` (string, required): one of `stable`, `pre-release`
+
 ### `zimam.refresh_updates`
 
 Kind: job. Audited: yes.

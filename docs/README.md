@@ -34,6 +34,7 @@ Zimam is a self-hosted server control panel for Ubuntu 26.04 LTS. These pages co
 - [Limits](reference/limits.md)
 - [Agent commands](reference/commands.md)
 - [Providers](reference/providers.md)
+- [Stability and support policy](reference/policy.md)
 
 ## Security
 

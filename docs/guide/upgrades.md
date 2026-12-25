@@ -48,6 +48,19 @@ Under **Automatic patch updates**:
 
 Once a day, inside the window, the server upgrades itself to the newest patch of the installed minor release, such as 0.7.1 to 0.7.2. It never moves to a new minor release by itself. The setting is off by default.
 
+### Choose the release channel
+
+From v1.0.0, the page says which releases this server is offered. A server is offered stable releases only, until you choose otherwise.
+
+1. Press **Change channel**.
+2. Pick **Stable releases** or **Pre-releases too**, and press **Save**. The server checks that channel at once.
+
+A pre-release, such as 1.0.0-rc.1, is a release candidate for testing. It can have bugs, so don't use it on a server that matters. See [Pre-releases](../reference/policy.md#pre-releases).
+
+- An upgrade only moves forward. If you go back to stable releases while a pre-release is installed, the server stays on it until a newer stable release is out.
+- Automatic patches never move a stable release to a pre-release. With **Pre-releases too** and a release candidate installed, they do install the next candidate of the same release.
+- v0.9.2 and older can't choose a channel, and are never offered a pre-release. To test one, [re-run the installer](#re-run-the-installer) with `--version 1.0.0-rc.1`.
+
 ### History
 
 **History** lists the last 10 upgrades with the version change, how it started (**from the panel** or **automatic patch**) and the result (**Running**, **Done** or **Failed**). An upgrade you run over SSH doesn't appear here.
@@ -78,6 +91,8 @@ The state files are:
 | `/var/lib/zimam/release.json` | The installed release, the one kept for a rollback, and the floor. |
 | `/var/lib/zimam/channel.json` | The last verified release channel, when it was fetched, and the last failure. |
 | `/var/lib/zimam/auto-patch.json` | The window of the last automatic patch, and its result. |
+
+`/etc/zimam/agent.json` holds the release channel as `channel`, only while the server is offered pre-releases.
 
 ### Automatic patches
 
@@ -155,6 +170,7 @@ From v0.9.2, the repair also restarts a PHP version's PHP-FPM once if one of its
 | Window length | 2 hours by default, 1 to 12 hours. |
 | Patches per window | At most one, and one a day. |
 | Release check | Once a day, or when you press **Check now**. |
+| Release channel | Stable releases only. |
 | Upgrade job time limit | 1800 seconds (30 minutes). |
 | Rollback job time limit | 900 seconds (15 minutes). |
 | Panel migrations | Stopped after 15 minutes. |
@@ -183,6 +199,8 @@ The Updates page, automatic patches and `zimam-agent upgrade` apply all of these
 **"release <version> is already installed" or "is older than the installed".** Pick a newer release.
 
 **"release <version> isn't in the signed channel".** Check the version number. The upgrade downloads the newest channel itself, so this release isn't in it. Pick a version that the **Updates** page offers.
+
+**"release <version> is a pre-release, and this server follows stable releases".** Choose **Pre-releases too** first. See [Choose the release channel](#choose-the-release-channel).
 
 **"an earlier upgrade to <version> was interrupted".** The agent puts the installed release back on its next start. Wait for it, or restart the agent, then try again.
 

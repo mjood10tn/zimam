@@ -34,6 +34,10 @@
                 <p class="text-sm">{{ __('zimam.upgrades.rollback.across_minor', ['version' => $updates['previous']]) }}</p>
             @endif
 
+            @if ($updates !== [])
+                <p class="text-sm">{{ __('zimam.upgrades.channel.follows.'.$this->channel()) }}</p>
+            @endif
+
             {{-- {{ $action }} renders a hidden action as a disabled button. --}}
             <div class="flex flex-wrap gap-3">
                 @if ($this->upgradeAction->isVisible())
@@ -43,6 +47,7 @@
                     {{ $this->rollbackAction }}
                 @endif
                 {{ $this->refreshAction }}
+                {{ $this->channelAction }}
             </div>
 
             @if ($running !== null)

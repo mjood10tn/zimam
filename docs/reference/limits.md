@@ -71,6 +71,7 @@ Each job runs in its own systemd unit with a memory limit and a run-time limit. 
 | `zimam.rollback` | 1G | 900, and up to 150 seconds to end when stopped (`TimeoutStopSec`) |
 | `zimam.refresh_updates` | 128M | 120 |
 | `zimam.auto_patch` | 64M | 60 |
+| `zimam.channel` | 128M | 120 |
 | `site.domains` | 512M | 300 |
 | `panel.restore` | 512M | 1800, and up to 240 seconds to end when stopped (`TimeoutStopSec`) |
 

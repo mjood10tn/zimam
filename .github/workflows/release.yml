@@ -12,8 +12,9 @@ name: release
 #   servers, amd64 and arm64 (design §14.3). It never gets the signing key,
 #   since it runs Composer and npm; HCLOUD_TOKEN reaches only its create and
 #   delete jobs, which run neither.
-# - publish, the one job with write access, creates the GitHub release once
-#   every gate has passed.
+# - publish creates the GitHub release once every gate has passed.
+# - pre-release-channel then points the servers that follow pre-releases at
+#   this release (R10-D9). Only these two jobs have write access.
 on:
   push:
     tags: ['v*.*.*']
@@ -244,3 +245,28 @@ jobs:
           fi
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" \
             --generate-notes "${prerelease[@]}" dist/*
+
+  # R10-D9: releases/latest/ never holds a pre-release, so a server that
+  # follows pre-releases reads the newest channel from one fixed release,
+  # tagged pre-release (no v* tag, so it starts nothing). A stable release
+  # goes there too, or those servers would never hear of it. A job of its
+  # own, so it can be run again: gh release create can't.
+  pre-release-channel:
+    needs: [build, publish]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.dist-id }}
+          path: dist
+      - name: publish the channel for servers that follow pre-releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view pre-release --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create pre-release --repo "$GITHUB_REPOSITORY" --prerelease --title "Pre-release channel" \
+              --notes "The signed release list that servers on the pre-release channel read. Nothing to install here."
+          fi
+          gh release upload pre-release --repo "$GITHUB_REPOSITORY" --clobber dist/channel.json dist/channel.json.sig

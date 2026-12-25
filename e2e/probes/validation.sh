@@ -310,6 +310,9 @@ for v in ../0.1.0 1.0 '1.0.0; id' ''; do
 done
 send_field "zimam.auto_patch from 25:00" zimam.auto_patch '{"enabled":true,"window_start":"25:00","window_hours":4}' window_start
 send_field "zimam.auto_patch for 0 hours" zimam.auto_patch '{"enabled":true,"window_start":"03:00","window_hours":0}' window_hours
+for v in beta Stable ../stable ''; do
+	send_field "zimam.channel to '$v'" zimam.channel "{\"channel\":\"$v\"}" channel
+done
 send_field "logs.list of ../../etc/shadow" logs.list '{"source":"../../etc/shadow"}' source
 send_field "logs.list of the site ../php84" logs.list '{"source":"site.nginx-access","name":"../php84"}' name
 send_field "logs.policy keeping logs 0 days" logs.policy '{"retention_days":0,"audit_retention_days":365,"site_cap_bytes":5368709120}' retention_days

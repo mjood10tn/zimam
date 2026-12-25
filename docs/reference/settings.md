@@ -38,6 +38,7 @@ The SMTP server that email notifications use. It is empty until you set it.
 | Automatic patch updates | On or off | Off |
 | Window start | `HH:MM`, 24-hour, in the server's time zone | `03:00` |
 | Window length | 1 to 12 hours | 2 |
+| Release channel | Stable releases, or pre-releases too | Stable releases |
 
 ## Server settings
 

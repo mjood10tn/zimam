@@ -31,3 +31,18 @@ func TestAutoPatchValidate(t *testing.T) {
 		}
 	}
 }
+
+// R10-D9: a server follows stable or pre-release, and nothing else.
+func TestZimamChannelParams(t *testing.T) {
+	for _, ok := range []ReleaseChannel{ChannelStable, ChannelPreRelease} {
+		if err := (&ZimamChannelParams{Channel: ok}).Validate(); err != nil {
+			t.Errorf("%q: %v", ok, err)
+		}
+	}
+	for _, bad := range []ReleaseChannel{"", "beta", "Stable", "stable\n", "../stable"} {
+		err := (&ZimamChannelParams{Channel: bad}).Validate()
+		if fe, ok := err.(*AgentError); !ok || fe.Code != ErrValidationFailed || fe.Fields["channel"] == "" {
+			t.Errorf("%q: err = %v, want validation_failed on channel", bad, err)
+		}
+	}
+}

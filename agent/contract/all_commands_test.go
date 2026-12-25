@@ -7,8 +7,8 @@ import "testing"
 // against its row and refuses one that isn't there, this proves the list is
 // complete.
 func TestAllCommandsRegistered(t *testing.T) {
-	if len(designCommands) != 70 {
-		t.Fatalf("the table lists %d commands, want 70 (§5.3's 18, v0.2.0's 6, v0.3.0's 7, v0.4.0's 6, v0.5.0's 10, v0.6.0's 13, v0.7.0's 5, v0.8.1's 1 and v0.9.0's 4)", len(designCommands))
+	if len(designCommands) != 71 {
+		t.Fatalf("the table lists %d commands, want 71 (§5.3's 18, v0.2.0's 6, v0.3.0's 7, v0.4.0's 6, v0.5.0's 10, v0.6.0's 13, v0.7.0's 5, v0.8.1's 1, v0.9.0's 4 and v1.0.0's 1)", len(designCommands))
 	}
 	for _, row := range designCommands {
 		if _, ok := Lookup(row.name); !ok {

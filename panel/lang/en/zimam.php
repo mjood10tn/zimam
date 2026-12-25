@@ -119,6 +119,7 @@ return [
             'updates.install' => 'Install updates',
             'valkey.install' => 'Install Valkey',
             'zimam.auto_patch' => 'Change automatic patches',
+            'zimam.channel' => 'Change release channel',
             'zimam.refresh_updates' => 'Check for Zimam updates',
             'zimam.rollback' => 'Roll back Zimam',
             'zimam.upgrade' => 'Upgrade Zimam',
@@ -1905,6 +1906,25 @@ return [
         'refresh' => [
             'label' => 'Check now',
             'submitted' => 'Checking for updates',
+        ],
+        'channel' => [
+            'label' => 'Change channel',
+            'heading' => 'Release channel',
+            'submit' => 'Save',
+            'submitted' => 'Changing the release channel',
+            'field' => 'Offer this server',
+            'follows' => [
+                'stable' => 'This server is offered stable releases only.',
+                'pre-release' => 'This server is offered pre-releases too, such as 1.0.0-rc.1.',
+            ],
+            'options' => [
+                'stable' => 'Stable releases',
+                'pre-release' => 'Pre-releases too',
+            ],
+            'help' => [
+                'stable' => 'Finished releases only.',
+                'pre-release' => 'Release candidates as well, for testing the next release. They can have bugs, so don’t use them on a server that matters.',
+            ],
         ],
         'upgrade' => [
             'label' => 'Upgrade',

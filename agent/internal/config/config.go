@@ -2,6 +2,7 @@
 package config
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -41,6 +42,10 @@ type Agent struct {
 	// AutoPatch is the automatic patch updates setting (R07-D10); absent
 	// means contract.DefaultAutoPatch, off (OQ6).
 	AutoPatch *contract.AutoPatch `json:"auto_patch,omitempty"`
+	// Channel is the release channel this server follows (R10-D9); absent
+	// means stable, and a stable server leaves it out, since agents older
+	// than v1.0.0 refuse an agent.json that has it.
+	Channel contract.ReleaseChannel `json:"channel,omitempty"`
 	// E2EGitHost is for e2e builds only (e2egithost.go): release builds
 	// refuse an agent.json that has it.
 	E2EGitHost *E2EGitHost `json:"e2e_git_host,omitempty"`
@@ -82,6 +87,9 @@ func (a Agent) Validate() error {
 	if a.AutoPatch != nil {
 		f.Check("auto_patch", a.AutoPatch)
 	}
+	if a.Channel != "" {
+		f.Check("channel", a.Channel)
+	}
 	if a.E2EGitHost != nil {
 		f.Check("e2e_git_host", a.E2EGitHost)
 	}
@@ -95,6 +103,12 @@ func (a Agent) AutoPatchSetting() contract.AutoPatch {
 		return contract.DefaultAutoPatch
 	}
 	return *a.AutoPatch
+}
+
+// ReleaseChannel is the release channel this server follows, stable when
+// none was chosen.
+func (a Agent) ReleaseChannel() contract.ReleaseChannel {
+	return cmp.Or(a.Channel, contract.ChannelStable)
 }
 
 // Load reads agent.json strictly, then validates it.

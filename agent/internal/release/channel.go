@@ -8,11 +8,16 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/mjood10tn/zimam/agent/contract"
 )
 
 // Channel is channel.json (R07-D6): every published release, oldest first,
 // and per minor its newest release. Each release publishes the channel it
-// had plus itself, signed by its own key, at <base>/latest/download/.
+// had plus itself, signed by its own key, at <base>/latest/download/. A
+// pre-release is never the latest: its channel, and every later release's,
+// is at <base>/download/pre-release/ too, for the servers that follow
+// pre-releases (R10-D9).
 type Channel struct {
 	ChannelVersion int               `json:"channel_version"`
 	KeyID          string            `json:"key_id"`
@@ -62,8 +67,8 @@ func latestPerMinor(rs []ChannelRelease) map[string]string {
 		switch {
 		case !ok:
 			latest[minor] = r.Version
-		case prerelease(cur) != prerelease(r.Version):
-			if prerelease(cur) {
+		case PreRelease(cur) != PreRelease(r.Version):
+			if PreRelease(cur) {
 				latest[minor] = r.Version
 			}
 		case CompareVersions(r.Version, cur) > 0:
@@ -82,9 +87,25 @@ func Minor(v string) string {
 	return parts[0] + "." + parts[1]
 }
 
-func prerelease(v string) bool {
+// PreRelease says whether a SemVer version is a pre-release, such as
+// 1.0.0-rc.1.
+func PreRelease(v string) bool {
 	core, _, _ := strings.Cut(v, "+")
 	return strings.Contains(core, "-")
+}
+
+// For is the channel as a server that follows name sees it (R10-D9): only a
+// pre-release server sees pre-releases. The version itself says which ones
+// they are; a field for it would stop every agent up to v0.9.2, which reads
+// channel.json strictly.
+func (c *Channel) For(name contract.ReleaseChannel) *Channel {
+	if name == contract.ChannelPreRelease {
+		return c
+	}
+	seen := *c
+	seen.Releases = slices.DeleteFunc(slices.Clone(c.Releases), func(r ChannelRelease) bool { return PreRelease(r.Version) })
+	seen.Latest = latestPerMinor(seen.Releases)
+	return &seen
 }
 
 func (c *Channel) find(version string) *ChannelRelease {

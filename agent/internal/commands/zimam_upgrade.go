@@ -53,6 +53,14 @@ func init() {
 	jobHandlers["zimam.auto_patch"] = func(ctx context.Context, j *jobs.Context, p contract.Params) (any, error) {
 		return upgrade.SetAutoPatch(ctx, j.Deps(), *p.(*contract.AutoPatch))
 	}
+	// zimam.channel (R10-D9): follow stable releases or pre-releases too.
+	jobHandlers["zimam.channel"] = func(ctx context.Context, j *jobs.Context, p contract.Params) (any, error) {
+		d, err := upgrade.SystemDeps(j.Deps(), j.Helper)
+		if err != nil {
+			return nil, err
+		}
+		return upgrade.SetChannel(ctx, d, p.(*contract.ZimamChannelParams).Channel)
+	}
 }
 
 // zimamUpdates answers zimam.updates from the cached channel (R07-D6). It

@@ -7,6 +7,7 @@ use App\Agent\Commands\JobFollow;
 use App\Agent\Commands\JobStatus;
 use App\Agent\Commands\PanelRestore;
 use App\Agent\Commands\ZimamAutoPatch;
+use App\Agent\Commands\ZimamChannel;
 use App\Agent\Commands\ZimamUpgrade;
 use App\Agent\Exceptions\AgentBusy;
 use App\Agent\Exceptions\AgentConflict;
@@ -148,7 +149,7 @@ final class FakeAgentClient implements AgentClient
 
     /** @var array<string, mixed> Zimam's own releases as zimam.updates answers them (R07-D6) */
     private array $zimam = [
-        'installed' => '0.7.0', 'previous' => null, 'rollback_offered' => false, 'floor' => '0.7.0',
+        'installed' => '0.7.0', 'previous' => null, 'rollback_offered' => false, 'floor' => '0.7.0', 'channel' => 'stable',
         'available' => [], 'update_available' => null, 'checked_at' => null,
         'auto_patch' => ['enabled' => false, 'window_start' => '03:00', 'window_hours' => 2], 'last_auto_patch' => null,
     ];
@@ -834,6 +835,7 @@ final class FakeAgentClient implements AgentClient
             'logs.policy' => $params,
             'zimam.refresh_updates' => ['checked_at' => self::goTime(CarbonImmutable::now('UTC'))] + $this->zimam,
             'zimam.auto_patch' => $params,
+            'zimam.channel' => ['checked_at' => self::goTime(CarbonImmutable::now('UTC'))] + $params + $this->zimam,
             'zimam.upgrade' => ['from' => $this->zimam['installed'], 'to' => $params['version']],
             'zimam.rollback' => ['from' => $this->zimam['installed'], 'to' => $this->zimam['previous'] ?? $this->zimam['installed']],
             // Let's Encrypt's certificates last 90 days.
@@ -987,6 +989,9 @@ final class FakeAgentClient implements AgentClient
         }
         if ($command === 'zimam.auto_patch') {
             $this->zimam['auto_patch'] = $params;
+        }
+        if ($command === 'zimam.channel') {
+            $this->zimam['channel'] = $params['channel'];
         }
         // The new release is installed with the old one kept (R07-D7); a
         // rollback goes back to it and keeps nothing (R07-D9).
@@ -1386,6 +1391,9 @@ final class FakeAgentClient implements AgentClient
             if ($errors !== []) {
                 throw new AgentValidationFailed('Invalid parameters', $errors);
             }
+        }
+        if ($command->name() === 'zimam.channel' && ! in_array($params['channel'], ZimamChannel::CHANNELS, true)) {
+            throw new AgentValidationFailed('Invalid parameters', ['channel' => 'must be stable or pre-release']);
         }
         $time = '/^([01][0-9]|2[0-3]):[0-5][0-9]\z/';
         if ($command->name() === 'updates.auto' && $params['auto_reboot'] && ! preg_match($time, $params['reboot_time'] ?? '')) {

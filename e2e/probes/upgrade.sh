@@ -8,7 +8,8 @@
 # before and after. scenarios/v07-upgrade.sh runs it, LXD only (the release
 # server is this host's $E2E_WORK/www), with build-upgrades.sh's releases
 # and keys:
-#   signed  on a server running .1, with .2 the latest release: a manifest
+#   signed  on a server running .1 on the pre-release channel (R10-D9),
+#           with .2 the latest release: a manifest
 #           with another manifest's signature, one signed by a key the
 #           agent doesn't carry (e2e-c), one with data after its JSON
 #           object, an expired one, and a tampered panel tarball are
@@ -155,7 +156,7 @@ signed)
 	cached() {
 		in_c python3 -I -c 'import json; c = json.load(open("/var/lib/zimam/channel.json")); print(json.dumps([c.get("channel"), c.get("checked_at")], sort_keys=True))' | sha256sum
 	}
-	sig=$www/latest/download/channel.json.sig
+	sig=$www/download/pre-release/channel.json.sig
 	cp "$sig" "$sig.orig"
 	undo_sig() { mv "$sig.orig" "$sig"; }
 	undo=undo_sig
@@ -184,7 +185,7 @@ floor)
 	edit_manifest "m[\"version\"] = \"$between\"; m[\"artifacts\"][\"zimam-panel-$between.tar.gz\"] = m[\"artifacts\"].pop(\"zimam-panel-$v1.tar.gz\")" a "$dir"
 	"$tool" channel -keys "$keys/set1" -previous "$releases/$v1/channel.json" -manifest "$dir/manifest.json" -out "$dir/channel.json" >/dev/null
 	"$tool" sign -key "$keys/a/release-key" "$dir/channel.json" >/dev/null
-	latest=$www/latest/download
+	latest=$www/download/pre-release
 	rm -rf "$latest.orig" && cp -a "$latest" "$latest.orig"
 	undo_latest() { rm -rf "$latest" "$dir" && mv "$latest.orig" "$latest"; }
 	undo=undo_latest

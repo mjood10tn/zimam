@@ -65,6 +65,7 @@
   "updates.install": {"kind": "job", "audited": true, "validation": ["validation.sh"]},
   "valkey.install": {"kind": "job", "audited": true, "validation": ["validation.sh"]},
   "zimam.auto_patch": {"kind": "job", "audited": true, "validation": ["validation.sh"]},
+  "zimam.channel": {"kind": "job", "audited": true, "validation": ["validation.sh"]},
   "zimam.refresh_updates": {"kind": "job", "audited": true, "validation": ["validation.sh"]},
   "zimam.rollback": {"kind": "job", "audited": true, "validation": ["validation.sh"]},
   "zimam.updates": {"kind": "read", "audited": false, "validation": ["validation.sh"]},

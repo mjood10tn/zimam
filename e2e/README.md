@@ -168,11 +168,11 @@ No step rewrites a served file, so it runs on a VPS too.
 | `0.7.0-e2e.2` | `e2e-a` | `{e2e-a, e2e-b}` | – |
 | `0.7.0-e2e.3` | `e2e-b` | `{e2e-b}` | `0.7.0-e2e.2` |
 
-A third key, `e2e-c`, is in no set. Each release's channel extends the previous one's, as `release.yml`'s do; `.3` names `e2e-a` as the retired key that signed `.2`'s. The panel is built once; its tarball holds no version. `serve-release.sh` with `E2E_RELEASES` serves all three under `download/v<version>/` and the one the scenario names as `latest/download/`.
+A third key, `e2e-c`, is in no set. Each release's channel extends the previous one's, as `release.yml`'s do; `.3` names `e2e-a` as the retired key that signed `.2`'s. The panel is built once; its tarball holds no version. `serve-release.sh` with `E2E_RELEASES` serves all three under `download/v<version>/` and the one the scenario names as `latest/download/`, whose channel is also at `download/pre-release/`.
 
 The scenario runs in LXD only: `probes/upgrade.sh` rewrites the served files on this host (and puts them back). In order:
 1. install `.1`, set it up in Chromium (`setup`), provision `up-static` and `up-php`;
-2. with `.2` the latest, `probes/upgrade.sh signed` (`probes/README.md`);
+2. with `.2` the latest, `zimam.updates` doesn't offer it until `zimam.channel` puts the server on the pre-release channel (every e2e version is a pre-release); then `probes/upgrade.sh signed` (`probes/README.md`);
 3. `up-php`'s state is set to template version 3 and its vhost edited; the panel upgrades to `.2` (`--project v07-upgrade`): Check now lists it, Upgrade with the password, and the progress follows the job through the panel's own restart without the test reloading. A request loop against both sites runs throughout and every answer must be 200. Then the agent, the panel's `current` and `release.json` say `.2` (previous `.1`, floor `.2`), and `up-php` is re-rendered (R07-D12);
 4. with `.3` the latest and the panel's HTTPS on 127.0.0.1 blocked (an nftables rule in the container), `zimam-agent upgrade` to `.3` fails at its health step and swaps both back: `.2` runs, `release.json` is unchanged, `/up` answers;
 5. the panel rolls back to `.1` (`--project v07-rollback`); the floor stays `.2`, and `probes/upgrade.sh floor` refuses a signed release between `.1` and `.2`;

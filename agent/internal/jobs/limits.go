@@ -73,6 +73,8 @@ var limits = map[string]Limits{
 	// R07-D6, D10: a refresh may wait 30 s for its one retry.
 	"zimam.refresh_updates": {MemoryMax: "128M", RuntimeMaxSec: 120},
 	"zimam.auto_patch":      {MemoryMax: "64M", RuntimeMaxSec: 60},
+	// R10-D9: it refreshes too.
+	"zimam.channel": {MemoryMax: "128M", RuntimeMaxSec: 120},
 	// v0.9.0: site.domains may reissue a certificate (as cert.issue does);
 	// panel.restore times are provisional until the e2e run (spec D9); a
 	// stop leaves it putBackTimeout (3 min) and a margin to put back.

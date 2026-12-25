@@ -110,6 +110,30 @@ final class UpdatesTest extends DeploymentsTestCase
         $this->assertCount(1, $this->submitted('zimam.auto_patch'));
     }
 
+    /** Pre-releases are the owner's choice (R10-D9); a server is on stable until then. */
+    public function testChannelChoiceSubmits(): void
+    {
+        $this->agent->zimamRelease('0.9.2');
+
+        $page = Livewire::test(Updates::class)
+            ->assertSee(__('zimam.upgrades.channel.follows.stable'))
+            ->mountAction('channel')
+            ->assertActionDataSet(['channel' => 'stable']);
+        $page->setActionData(['channel' => 'beta'])
+            ->callMountedAction()
+            ->assertHasActionErrors(['channel']);
+        $this->assertSame([], $this->submitted('zimam.channel'));
+
+        $page->setActionData(['channel' => 'pre-release'])
+            ->callMountedAction()
+            ->assertHasNoActionErrors()
+            ->assertNotified(__('zimam.upgrades.channel.submitted'));
+        $this->assertSame([['channel' => 'pre-release']], $this->submitted('zimam.channel'));
+
+        $this->trackToTheEnd(AgentJob::where('command', 'zimam.channel')->sole());
+        Livewire::test(Updates::class)->assertSee(__('zimam.upgrades.channel.follows.pre-release'));
+    }
+
     public function testRefreshSubmits(): void
     {
         $this->agent->zimamRelease('0.7.0');
