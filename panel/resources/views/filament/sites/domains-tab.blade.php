@@ -1,46 +1,48 @@
 {{-- A site's Domains tab (v0.9.0, D1): the main domain, the extra ones, and what the extra ones do. --}}
-<div class="zimam-stack">
+<div class="zimam-stack" @if ($site->hasUnfinishedJob()) wire:poll.5s @endif>
     <x-filament::section :heading="__('zimam.domains.heading')" :description="__('zimam.domains.lede', ['max' => \App\Models\Site::MAX_ALIASES])">
-        <ul class="grid gap-2 text-sm">
-            <li class="flex flex-wrap items-center justify-between gap-2">
-                <span class="font-medium">{{ $main }}</span>
-                <span class="text-gray-500 dark:text-gray-400">{{ __('zimam.domains.main') }}</span>
+        <ul>
+            <li class="zimam-row">
+                <span class="zimam-row-name">{{ $main }}</span>
+                <span class="zimam-count">{{ __('zimam.domains.main') }}</span>
             </li>
             @foreach ($aliases as $alias)
-                <li wire:key="alias-{{ $alias }}" class="flex flex-wrap items-center justify-between gap-2">
-                    <span class="font-medium">{{ $alias }}</span>
-                    <span class="flex items-center gap-3">
-                        <span class="text-gray-500 dark:text-gray-400">
-                            {{ $site->redirect_aliases ? __('zimam.domains.redirects', ['main' => $main]) : __('zimam.domains.serves') }}
-                        </span>
-                        {{ ($this->removeAction)(['domain' => $alias]) }}
-                    </span>
+                <li wire:key="alias-{{ $alias }}" class="zimam-row">
+                    <span class="zimam-row-name">{{ $alias }}</span>
+                    {{ ($this->removeAction)(['domain' => $alias]) }}
+                    <div class="zimam-row-sub">{{ $site->redirect_aliases ? __('zimam.domains.redirects', ['main' => $main]) : __('zimam.domains.serves') }}</div>
                 </li>
             @endforeach
-            @if ($aliases === [])
-                <li class="text-gray-500 dark:text-gray-400">{{ __('zimam.domains.none') }}</li>
-            @endif
         </ul>
+        @if ($aliases === [])
+            <p class="zimam-quiet">{{ __('zimam.domains.none') }}</p>
+        @endif
 
-        <div class="mt-4 flex flex-wrap gap-2">
+        <div class="zimam-buttons">
             {{ $this->addAction }}
-            {{ $this->addWwwAction }}
+            @if ($this->addWwwAction->isVisible())
+                {{ $this->addWwwAction }}
+            @endif
         </div>
 
+        @if ($blocker = $site->jobBlocker())
+            <p class="zimam-note">{{ $blocker }}</p>
+        @endif
         @if ($site->last_error)
-            <p class="mt-3 text-sm text-danger-600 dark:text-danger-400">{{ $site->last_error }}</p>
+            <p class="zimam-error">{{ $site->last_error }}</p>
         @endif
     </x-filament::section>
 
     @if ($aliases !== [])
         <x-filament::section :heading="__('zimam.domains.mode.label')">
-            <fieldset wire:key="redirect-{{ $this->redirectClicks }}" class="grid gap-2 text-sm" @disabled($site->hasUnfinishedJob())>
-                <label class="flex items-center gap-2">
-                    <input type="radio" name="redirect" value="1" @checked($site->redirect_aliases) wire:click="setRedirect(true)">
+            <fieldset wire:key="redirect-{{ $this->redirectClicks }}" @disabled($site->hasUnfinishedJob())>
+                <legend class="sr-only">{{ __('zimam.domains.mode.label') }}</legend>
+                <label class="zimam-choice">
+                    <x-filament::input.radio name="redirect" value="1" :checked="$site->redirect_aliases" wire:click="setRedirect(true)" />
                     {{ __('zimam.domains.mode.redirect', ['main' => $main]) }}
                 </label>
-                <label class="flex items-center gap-2">
-                    <input type="radio" name="redirect" value="0" @checked(! $site->redirect_aliases) wire:click="setRedirect(false)">
+                <label class="zimam-choice">
+                    <x-filament::input.radio name="redirect" value="0" :checked="! $site->redirect_aliases" wire:click="setRedirect(false)" />
                     {{ __('zimam.domains.mode.serve') }}
                 </label>
             </fieldset>

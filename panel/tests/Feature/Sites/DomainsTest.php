@@ -136,6 +136,32 @@ final class DomainsTest extends TestCase
         Livewire::test(DomainsTab::class, ['site' => $site->fresh()])->assertActionHidden('addWww');
     }
 
+    /** A hidden action still draws itself, disabled, unless the view asks first. */
+    public function testWwwButtonIsNotDrawnOnceTheNameIsThere(): void
+    {
+        Livewire::test(DomainsTab::class, ['site' => $this->site()])->assertSee('Add www.shop.com');
+        Livewire::test(DomainsTab::class, ['site' => $this->site(['www.wiki.com'], name: 'wiki', main: 'wiki.com')])->assertDontSee('Add www.wiki.com');
+    }
+
+    /** Several Remove buttons on one page each say what they remove. */
+    public function testRemoveNamesItsDomain(): void
+    {
+        Livewire::test(DomainsTab::class, ['site' => $this->site(['shop.net', 'www.shop.com'])])
+            ->assertSeeHtml(['aria-label="Remove shop.net"', 'aria-label="Remove www.shop.com"']);
+    }
+
+    /** The list changes when the job ends, without a reload. */
+    public function testFollowsTheSitesJob(): void
+    {
+        $site = $this->site();
+        Livewire::test(DomainsTab::class, ['site' => $site])->assertDontSeeHtml('wire:poll');
+
+        AgentJob::forceCreate(['command' => 'site.domains', 'status' => AgentJob::RUNNING, 'params' => [], 'related_type' => $site->getMorphClass(), 'related_id' => $site->id]);
+        Livewire::test(DomainsTab::class, ['site' => $site->fresh()])
+            ->assertSeeHtml('wire:poll.5s')
+            ->assertSee(__('zimam.sites.busy'));
+    }
+
     public function testRemoveSendsTheListWithoutIt(): void
     {
         $site = $this->site(['shop.net', 'www.shop.com']);

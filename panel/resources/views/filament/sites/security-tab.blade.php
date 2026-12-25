@@ -7,6 +7,9 @@
             <x-filament::button type="submit" :disabled="$site->hasUnfinishedJob()">
                 {{ __('zimam.security.save') }}
             </x-filament::button>
+            @if ($blocker = $site->jobBlocker())
+                <p class="zimam-note">{{ $blocker }}</p>
+            @endif
         </div>
     </form>
 

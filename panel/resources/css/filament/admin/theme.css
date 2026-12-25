@@ -59,6 +59,8 @@
     --z-rule: #dce3ec;
     --z-rule-2: #b9c6d6;
     --z-track: #e2e8f0;
+    /* The edge of a field, 3:1 on every surface (WCAG 1.4.11). */
+    --z-field: #7d8ea4;
     --z-brand: #047857;
     --z-brand-hover: #065f46;
     --z-on-brand: #ffffff;
@@ -107,6 +109,7 @@
     --z-rule: #223b5e;
     --z-rule-2: #3a5679;
     --z-track: #213a5c;
+    --z-field: #5f7b9f;
     --z-brand: #34d399;
     --z-brand-hover: #6ee7b7;
     --z-on-brand: #0b2545;
@@ -268,6 +271,25 @@
 
         & > .fi-section-header-content {
             align-items: center;
+
+            /* The words give way, so the buttons stay at the right of them. */
+            @media (min-width: 640px) {
+                flex-wrap: nowrap;
+            }
+
+            @media (max-width: 639.98px) {
+                & > .fi-section-header-after-ctn {
+                    margin-block: 4px;
+                }
+            }
+        }
+
+        &:has(.fi-section-header-description) {
+            padding-top: 14px;
+        }
+
+        &:only-child {
+            padding-bottom: 14px;
         }
     }
 
@@ -304,6 +326,24 @@
 .fi-section .fi-section-header-description {
     color: var(--z-ink-2);
     font-size: 0.9375rem;
+}
+
+/* The edges of fields, 3:1 against the sheet. A toggle is ink when on, as a checked box is. */
+.fi-input-wrp:not(.fi-invalid, :focus-within),
+input:is(.fi-radio-input, .fi-checkbox-input):not(:checked, :indeterminate, :focus, .fi-invalid) {
+    --tw-ring-color: var(--z-field);
+}
+
+.fi-toggle {
+    background-color: var(--z-field);
+
+    &.fi-toggle-on {
+        background-color: var(--z-ink);
+    }
+
+    & > :first-child {
+        background-color: var(--z-surface);
+    }
 }
 
 /* An empty list says what belongs in it, at the left, with its one action. */
@@ -1324,6 +1364,15 @@
     }
 }
 
+.zimam-row > .fi-link {
+    align-self: start;
+    min-height: 44px;
+
+    & > .fi-link-label {
+        align-self: center;
+    }
+}
+
 a.zimam-row-name:hover {
     text-decoration: underline;
     text-decoration-thickness: 1px;
@@ -1335,6 +1384,21 @@ a.zimam-row-name:hover {
     margin-top: -8px;
     padding-bottom: 10px;
     font-size: 0.875rem;
+
+    /* A button in the line under the name keeps its 44px and leaves the line as it is. */
+    & .zimam-link {
+        margin-block: -12px;
+        font-size: inherit;
+    }
+
+    & > :is(span, .zimam-link):not(:last-child) {
+        margin-inline-end: 12px;
+    }
+
+    & .zimam-error {
+        padding-top: 4px;
+        font-size: inherit;
+    }
 }
 
 .zimam-word-warning {
@@ -1554,6 +1618,128 @@ a.zimam-row-name:hover {
     padding-block: 8px;
     color: var(--z-ink-2);
     font-size: 0.9375rem;
+}
+
+/* An error in the words of the job that failed, which may be several lines of a config test. */
+.zimam-error {
+    padding-top: 12px;
+    color: var(--z-crit);
+    font-size: 0.9375rem;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+/* The buttons that end a sheet or a form. */
+.zimam-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-top: 12px;
+}
+
+.zimam-row > .fi-btn {
+    margin-block: 4px;
+}
+
+/* A radio button or a checkbox and its words: one 44px target. */
+.zimam-choice {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: fit-content;
+    min-height: 44px;
+    color: var(--z-ink-2);
+    font-size: 0.9375rem;
+    cursor: pointer;
+
+    :disabled > & {
+        cursor: default;
+    }
+}
+
+/* Paragraphs, lists and code in a sheet. */
+.zimam-text {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    color: var(--z-ink-2);
+    font-size: 0.9375rem;
+
+    & :is(p, li) {
+        max-width: 75ch;
+        overflow-wrap: anywhere;
+        text-wrap: pretty;
+    }
+
+    &:is(ul) {
+        padding-inline-start: 20px;
+        list-style: disc;
+    }
+}
+
+/* A value to copy whole, such as a key. */
+.zimam-code {
+    padding: 12px;
+    border-radius: 8px;
+    background-color: var(--z-tint);
+    box-shadow: 0 0 0 1px var(--z-rule);
+    color: var(--z-ink);
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* A field of ours beside Filament's: its label over it, the same edge, and code in it. */
+.zimam-field {
+    display: grid;
+    gap: 6px;
+
+    & > span:first-child {
+        color: var(--z-ink);
+        font-size: 0.875rem;
+        font-weight: 500;
+    }
+}
+
+.zimam-editor {
+    display: block;
+    width: 100%;
+    padding: 12px;
+    border: 1px solid var(--z-field);
+    border-radius: 8px;
+    background-color: var(--z-surface);
+    color: var(--z-ink);
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    line-height: 1.6;
+}
+
+/* What a button beside it has just done. */
+.zimam-said {
+    align-self: center;
+    color: var(--z-ink-2);
+    font-size: 0.9375rem;
+}
+
+.zimam-subhead {
+    margin-block: 16px 8px;
+    color: var(--z-ink);
+    font-size: 0.9375rem;
+    font-weight: 700;
+}
+
+.zimam-spaced {
+    margin-top: 10px;
+}
+
+/* A link inside a sentence. */
+.zimam-inline-link {
+    color: var(--z-ink);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
 }
 
 .zimam-empty {

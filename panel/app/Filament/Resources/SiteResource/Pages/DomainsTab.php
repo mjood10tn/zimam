@@ -85,6 +85,7 @@ class DomainsTab extends Component implements HasActions, HasSchemas
             ConfirmsPassword::apply(
                 Action::make('remove')
                     ->label(__('zimam.domains.remove.label'))
+                    ->extraAttributes(fn (array $arguments): array => ['aria-label' => __('zimam.domains.remove.heading', ['domain' => $arguments['domain'] ?? ''])])
                     ->color('danger')
                     ->link()
                     ->modalHeading(fn (array $arguments): string => __('zimam.domains.remove.heading', ['domain' => $arguments['domain'] ?? '']))
