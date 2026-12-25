@@ -73,6 +73,26 @@ return [
         'title' => 'Jobs',
         'label' => 'job',
         'empty' => 'No jobs yet.',
+        'none_match' => 'No job matches these filters.',
+        'opening' => [
+            'running' => '{0} No job is running.|{1} One job is running.|[2,*] :number jobs are running.',
+            'waiting' => '{1} One waits for the server or its site.|[2,*] :number wait for the server or their sites.',
+            'failed' => '{0} None failed in the last :days days.|{1} One failed in the last :days days.|[2,*] :number failed in the last :days days.',
+            'none' => 'Every change Zimam makes on the server runs as a job, and keeps its log here.',
+        ],
+        // How a job went, in its page's opening. A job cancelled while it waited says why instead.
+        'lede' => [
+            'waiting' => 'Waiting for the server or its site to be free. It starts by itself.',
+            'queued' => 'Queued. The agent starts it next.',
+            'running' => 'Running since :time.',
+            'succeeded' => 'Succeeded in :ran, on :time.',
+            'succeeded_unstarted' => 'Succeeded on :time.',
+            'failed' => 'Failed after :ran, on :time.',
+            'failed_unstarted' => 'Failed before it started, on :time.',
+            'cancelled' => 'Cancelled after :ran, on :time.',
+            'cancelled_unstarted' => 'Cancelled before it started, on :time.',
+        ],
+        'details' => 'Details',
         // What each job command does, in the words the time line uses; its subject follows after a dot.
         'names' => [
             'backup.destination' => 'Save backup destination',
@@ -125,6 +145,7 @@ return [
             'zimam.upgrade' => 'Upgrade Zimam',
         ],
         'fields' => [
+            'job' => 'Job',
             'command' => 'Command',
             'subject' => 'Subject',
             'status' => 'Status',

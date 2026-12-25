@@ -121,7 +121,7 @@ class Databases extends Page implements HasTable
                     ->color(fn (string $state): string => match ($state) {
                         Database::FAILED => 'danger',
                         Database::ACTIVE => 'success',
-                        default => 'warning',
+                        default => 'gray',
                     }),
             ])
             ->recordActions([

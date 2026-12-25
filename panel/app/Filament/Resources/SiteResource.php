@@ -296,7 +296,7 @@ class SiteResource extends Resource
         return match ($status) {
             Site::ACTIVE => 'success',
             Site::FAILED => 'danger',
-            default => 'warning',
+            default => 'gray',
         };
     }
 

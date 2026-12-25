@@ -227,11 +227,7 @@ class PlansTable extends Component implements HasActions, HasSchemas, HasTable
                     ->label(__('zimam.backups.plans.columns.status'))
                     ->badge()
                     ->formatStateUsing(fn (string $state): string => __("zimam.backups.status.{$state}"))
-                    ->color(fn (string $state): string => match ($state) {
-                        BackupPlan::FAILED => 'danger',
-                        BackupPlan::ACTIVE => 'gray',
-                        default => 'warning',
-                    })
+                    ->color(fn (string $state): string => $state === BackupPlan::FAILED ? 'danger' : 'gray')
                     ->description(fn (BackupPlan $record): ?string => $record->last_error),
                 TextColumn::make('last_run')
                     ->label(__('zimam.backups.plans.columns.last_run'))

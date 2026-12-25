@@ -60,11 +60,7 @@
                         :state="$elapsed === null || ! $event['limit'] ? __('zimam.jobs.status.'.$event['status']) : null"
                     >
                         {{-- The time against its limit, which the row already says in words. --}}
-                        <div @class(['zimam-bar', 'zimam-bar-waiting' => $elapsed === null]) aria-hidden="true">
-                            @if ($elapsed !== null && $event['limit'])
-                                <b style="width: {{ min(100, intdiv(100 * $elapsed, $event['limit'])) }}%"></b>
-                            @endif
-                        </div>
+                        <x-job-bar :elapsed="$elapsed" :limit="$event['limit']" />
                     </x-status-row>
                 @endforeach
             </ul>

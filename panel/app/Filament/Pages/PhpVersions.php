@@ -100,7 +100,7 @@ class PhpVersions extends Page implements HasTable
                     ->color(fn (string $state): string => match ($state) {
                         PhpVersion::FAILED => 'danger',
                         PhpVersion::INSTALLED => 'success',
-                        default => 'warning',
+                        default => 'gray',
                     }),
                 TextColumn::make('eol_date')
                     ->label(__('zimam.php.columns.eol'))

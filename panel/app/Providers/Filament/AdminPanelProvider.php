@@ -10,6 +10,8 @@ use App\Filament\Pages\Dashboard;
 use App\Filament\Pages\Monitoring;
 use App\Filament\Pages\Security;
 use App\Filament\Palette;
+use App\Filament\Resources\AgentJobResource\Pages\ListAgentJobs;
+use App\Filament\Resources\AgentJobResource\Pages\ViewAgentJob;
 use App\Filament\Resources\SiteResource\Pages\ListSites;
 use App\Filament\Resources\SiteResource\Pages\ViewSite;
 use App\Http\Middleware\NoStorePanelPages;
@@ -74,7 +76,7 @@ class AdminPanelProvider extends PanelProvider
             ->renderHook(PanelsRenderHook::TOPBAR_LOGO_AFTER, fn (): string => view('filament.topbar-host')->render())
             // The blocking banner while the agent doesn't answer (D10). A page
             // that begins with an opening shows it there, under its headline.
-            ->renderHook(PanelsRenderHook::CONTENT_START, fn (array $scopes): string => app(AgentHealth::class)->isReachable() || array_intersect([Dashboard::class, Monitoring::class, Security::class, Backups::class, ListSites::class, ViewSite::class], $scopes) !== []
+            ->renderHook(PanelsRenderHook::CONTENT_START, fn (array $scopes): string => app(AgentHealth::class)->isReachable() || array_intersect([Dashboard::class, Monitoring::class, Security::class, Backups::class, ListSites::class, ViewSite::class, ListAgentJobs::class, ViewAgentJob::class], $scopes) !== []
                 ? ''
                 : view('filament.agent-banner', ['since' => app(AgentHealth::class)->lastAnswer()])->render())
             // After a panel restore: what changed and Undo restore (v0.9.0, D7).

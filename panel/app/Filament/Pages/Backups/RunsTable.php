@@ -107,11 +107,7 @@ class RunsTable extends Component implements HasActions, HasSchemas, HasTable
                     ->label(__('zimam.backups.runs.columns.status'))
                     ->badge()
                     ->formatStateUsing(fn (string $state): string => __("zimam.backups.runs.status.{$state}"))
-                    ->color(fn (string $state): string => match ($state) {
-                        BackupRun::FAILED => 'danger',
-                        BackupRun::RUNNING => 'warning',
-                        default => 'gray',
-                    })
+                    ->color(fn (string $state): string => $state === BackupRun::FAILED ? 'danger' : 'gray')
                     ->description(fn (BackupRun $record): ?string => $record->error)
                     ->wrap(),
                 TextColumn::make('size_bytes')

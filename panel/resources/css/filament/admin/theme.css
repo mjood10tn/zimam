@@ -1784,6 +1784,11 @@ a.zimam-row-name:hover {
 }
 
 /* A table's cell with a key, a fingerprint or an address in it, which has no place to wrap. */
+/* Filters above a table are labelled selects: "All" resets each, so no heading or reset stands over them. */
+.fi-ta-filters-above-content-ctn .fi-ta-filters-header {
+    display: none;
+}
+
 .fi-ta-cell .zimam-break {
     min-width: 12rem;
     overflow-wrap: anywhere;
@@ -2161,6 +2166,7 @@ a.zimam-row-name:hover {
 
 /* A job's time against its limit; dashed while it waits. */
 .zimam-bar {
+    display: block;
     height: 8px;
     margin-block: 6px 2px;
     border-radius: 4px;

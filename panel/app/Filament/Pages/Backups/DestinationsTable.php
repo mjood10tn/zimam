@@ -366,11 +366,7 @@ class DestinationsTable extends Component implements HasActions, HasSchemas, Has
                     ->label(__('zimam.backups.destinations.columns.status'))
                     ->badge()
                     ->formatStateUsing(fn (string $state): string => __("zimam.backups.status.{$state}"))
-                    ->color(fn (string $state): string => match ($state) {
-                        BackupDestination::FAILED => 'danger',
-                        BackupDestination::ACTIVE => 'gray',
-                        default => 'warning',
-                    }),
+                    ->color(fn (string $state): string => $state === BackupDestination::FAILED ? 'danger' : 'gray'),
                 TextColumn::make('details')
                     ->label(__('zimam.backups.destinations.columns.details'))
                     ->state(fn (BackupDestination $record): array => array_values(array_filter([

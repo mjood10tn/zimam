@@ -90,6 +90,12 @@ class AgentJob extends Model
         return in_array($this->status, self::FINISHED, true);
     }
 
+    /** How long it has run so far, in seconds, or null unless it runs. */
+    public function elapsed(): ?int
+    {
+        return $this->status === self::RUNNING && $this->started_at !== null ? (int) $this->started_at->diffInSeconds(now(), true) : null;
+    }
+
     /** The agent accepted the job. */
     public function markQueued(string $agentJobId): void
     {
