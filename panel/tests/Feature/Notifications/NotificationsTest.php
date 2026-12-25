@@ -301,6 +301,23 @@ final class NotificationsTest extends TestCase
         $this->assertNotNull(BackupRun::sole()->notified_at);
     }
 
+    /** Channels, then the email server they may need. Adding a channel is the green step only while there is none. */
+    public function testPageShowsChannelsThenTheEmailServer(): void
+    {
+        $page = fn () => Livewire::test(Notifications::class);
+        $page()->assertSeeInOrder(['Channels', 'No channel yet', 'Zimam tells nobody', 'Email server', 'No email server is set'])
+            ->assertActionHasColor('add', 'primary')
+            ->assertDontSee('zimam-word-warning', false);
+
+        $email = $this->channel(NotificationChannel::EMAIL);
+        $email->update(['last_error' => 'Connection refused']);
+        $page()->assertActionHasColor('add', 'gray')
+            ->assertSee(['zimam-word-warning', 'Last send failed: Connection refused'], false);
+
+        app(PanelSettings::class)->setSmtp(['host' => 'smtp.example.com', 'port' => 587, 'security' => 'starttls', 'username' => '', 'password' => '', 'from' => 'zimam@example.com']);
+        $page()->assertSee('Email goes through smtp.example.com.')->assertDontSee('zimam-word-warning', false);
+    }
+
     public function testTestButtonSends(): void
     {
         $channel = $this->channel();

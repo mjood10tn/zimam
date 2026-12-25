@@ -2068,7 +2068,12 @@ return [
 
     'notify' => [
         'title' => 'Notifications',
+        'lede' => 'Where Zimam sends word of a warning, a failed job, a deploy or a backup.',
+        'channels' => 'Channels',
         'empty' => 'No channel yet',
+        'empty_help' => 'Until you add one, Zimam tells nobody when something fails.',
+        'every_event' => 'Every event',
+        'no_event' => 'None',
         'on' => 'On',
         'off' => 'Off',
         'edit' => 'Edit',
