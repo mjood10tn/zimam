@@ -12,7 +12,7 @@ For problems that stop you from signing in, see [Recovery](recovery.md).
 
 ### Read a failed job
 
-1. Open **Jobs**. Each row shows **Command**, **Subject**, **Status**, **Submitted** and **Finished**.
+1. Open **Jobs**. The top says how many jobs run now and how many failed in the last 7 days. Each row shows the **Job** with its command under it, **Subject**, **Status**, **Submitted** and **Finished**. **Status** and **Job** above the table filter the list.
 2. Open the job. **Error** says what went wrong. **Log** shows what the agent did, and updates every 2 seconds while the job runs.
 3. A job's status is **Waiting**, **Queued**, **Running**, **Succeeded**, **Failed** or **Cancelled**.
 4. For a job that hasn't started, **Cancel job** changes nothing on the server. For a running job, it stops the agent where it is. For most jobs, what it already changed stays, and running the same action again continues from there. An upgrade, a rollback, a panel restore, an added extra domain, and a PHP switch before the site runs on the new version are undone instead. A backup run deletes what it uploaded.

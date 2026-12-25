@@ -968,11 +968,8 @@ return [
         'list' => [
             'heading' => 'Deployments',
             'empty' => 'No deployments yet.',
-            'when' => 'Started',
-            'trigger' => 'Trigger',
             'commit' => 'Commit',
             'release' => 'Release',
-            'status' => 'Status',
             'log' => 'Show log',
             'log_of' => 'Log of the deployment from :when',
         ],

@@ -18,7 +18,7 @@ Valkey listens on this server only. A site reaches it at `127.0.0.1`, port `6379
 2. Press **Install Valkey**, then **Install**.
 3. Follow the job under **Jobs**. It can take a few minutes.
 
-When it is done, the page reads "Valkey *version* is installed." The panel has no action to uninstall Valkey.
+When it is done, the page shows the **Version**, the **State** and where Valkey listens. The panel has no action to uninstall Valkey.
 
 ### Give a site a user
 

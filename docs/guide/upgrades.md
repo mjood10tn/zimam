@@ -19,7 +19,7 @@ This page is about Zimam's own upgrades. For Ubuntu's packages, see [Server secu
 
 ### Check for a new release
 
-1. Open **Updates**. It shows **Zimam <version> is installed.**, and either **No newer release is out.** or the list under **Available releases**, each with **Release notes**.
+1. Open **Updates**. It shows **Zimam <version> is installed.**, and either **No newer release is out.** or the list under **Available releases**, each with **Release notes**. Before the first check it says **Not checked yet.**
 2. Press **Check now** to look for new releases at once. The server also checks once a day.
 3. If the last check failed, the page shows **The last check failed:** and the reason. The list you see is then the last one that was verified.
 
@@ -36,7 +36,7 @@ Only one upgrade or rollback runs at a time. None starts while a [panel restore]
 
 ### Roll back
 
-**Roll back to <version>** appears only when a rollback is possible. It needs your password. It takes the server back to the release the last upgrade replaced. See [Roll back one step](#roll-back-one-step).
+Under **Previous release**, the page names the release the last upgrade kept. **Roll back to <version>** appears there only when a rollback is possible. It needs your password. It takes the server back to the release the last upgrade replaced. See [Roll back one step](#roll-back-one-step).
 
 ### Automatic patch updates
 
@@ -50,7 +50,7 @@ Once a day, inside the window, the server upgrades itself to the newest patch of
 
 ### Choose the release channel
 
-From v1.0.0, the page says which releases this server is offered. A server is offered stable releases only, until you choose otherwise.
+From v1.0.0, the page says under **Release channel** which releases this server is offered. A server is offered stable releases only, until you choose otherwise.
 
 1. Press **Change channel**.
 2. Pick **Stable releases** or **Pre-releases too**, and press **Save**. The server checks that channel at once.
