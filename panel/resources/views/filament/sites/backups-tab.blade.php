@@ -4,7 +4,7 @@
 @endphp
 
 {{-- A site's Backups tab (v0.5.0): the plans that include it, their runs with restore, and its recent restores. --}}
-<div class="zimam-stack" @if ($pending) wire:poll.5s @endif>
+<div class="zimam-stack" @if ($pending) wire:poll.5s="mountedActions.length || $refresh()" @endif>
     <x-filament::section :heading="__('zimam.backups.tab.plans')">
         <x-slot name="afterHeader">
             <a href="{{ \App\Filament\Pages\Backups::getUrl() }}" class="zimam-link">{{ __('zimam.backups.tab.manage') }}</a>

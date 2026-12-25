@@ -23,6 +23,7 @@ use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\EmbeddedTable;
+use Filament\Schemas\Components\Group;
 use Filament\Schemas\Schema;
 use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
@@ -66,7 +67,10 @@ class PhpVersions extends Page implements HasTable
 
     public function content(Schema $schema): Schema
     {
-        return $schema->components([EmbeddedTable::make()]);
+        return $schema->components([
+            // Not the table's own poll(): that goes on while the uninstall dialog's password is being typed.
+            Group::make([EmbeddedTable::make()])->extraAttributes(['wire:poll.10s' => 'mountedActions.length || $refresh()']),
+        ]);
     }
 
     public function table(Table $table): Table
@@ -75,7 +79,6 @@ class PhpVersions extends Page implements HasTable
             ->query(PhpVersion::query())
             ->defaultSort('version', 'desc')
             ->paginated(false)
-            ->poll('10s')
             ->stackedOnMobile()
             ->emptyStateHeading(__('zimam.php.empty'))
             ->columns([

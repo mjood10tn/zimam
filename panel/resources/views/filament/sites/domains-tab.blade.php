@@ -1,5 +1,5 @@
 {{-- A site's Domains tab (v0.9.0, D1): the main domain, the extra ones, and what the extra ones do. --}}
-<div class="zimam-stack" @if ($site->hasUnfinishedJob()) wire:poll.5s @endif>
+<div class="zimam-stack" @if ($site->hasUnfinishedJob()) wire:poll.5s="mountedActions.length || $refresh()" @endif>
     <x-filament::section :heading="__('zimam.domains.heading')" :description="__('zimam.domains.lede', ['max' => \App\Models\Site::MAX_ALIASES])">
         <ul>
             <li class="zimam-row">

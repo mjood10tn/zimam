@@ -9,7 +9,7 @@
     then the setup. Until there is a repository, the setup is only its form. Every sheet has a key, so one that
     appears leaves the once-shown secrets of the others in the browser.
 --}}
-<div class="zimam-stack" @if ($polling) wire:poll.5s @endif>
+<div class="zimam-stack" @if ($polling) wire:poll.5s="mountedActions.length || $refresh()" @endif>
     @if ($repository !== null)
         <x-filament::section wire:key="sheet-deployments" :heading="__('zimam.deployments.list.heading')" :description="__('zimam.deployments.deploy.help', ['branch' => $repository->branch])">
             <x-slot name="afterHeader">

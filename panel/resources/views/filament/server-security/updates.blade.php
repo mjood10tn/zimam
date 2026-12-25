@@ -12,7 +12,7 @@
         ? trans_choice('zimam.server_security.updates.counts', $updates['total'], ['count' => $updates['total'], 'security' => $updates['security']])
         : __('zimam.server_security.updates.counts_unknown')"
 >
-    <div class="grid gap-6" @if ($installing !== null) wire:poll.5s @endif>
+    <div class="grid gap-6" @if ($installing !== null) wire:poll.5s="mountedActions.length || $refresh()" @endif>
         @if (is_string($updates['checked_at'] ?? null))
             <p class="text-sm text-gray-600 dark:text-gray-400">{{ __('zimam.server_security.updates.checked', ['time' => \App\Support\DisplayTime::format(\Carbon\CarbonImmutable::parse($updates['checked_at']), 'j M H:i')]) }}</p>
         @endif
