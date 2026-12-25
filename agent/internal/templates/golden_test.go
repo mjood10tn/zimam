@@ -310,7 +310,7 @@ func units() []goldenFile {
 	for _, name := range []string{"zimam-panel-queue.service", "zimam-panel-scheduler.service", "zimam-panel-scheduler.timer", "zimam-maintenance.service", "zimam-maintenance.timer", "zimam-agent.service"} {
 		files = append(files, goldenFile{path: p.SystemdUnit(name), tmpl: "systemd/" + name, data: func() any { return PanelUnits{PanelPHP: "8.4"} }})
 	}
-	return files
+	return append(files, goldenFile{path: p.SystemdUnit("zimam-.service.d/50-zimam.conf"), tmpl: "systemd/site-ports.conf"})
 }
 
 func backupUnits(units ...BackupUnit) []goldenFile {

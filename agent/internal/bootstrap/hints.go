@@ -23,7 +23,7 @@ func hint(step string, o Options) string {
 	case "panel-certificate":
 		return fmt.Sprintf("DNS for %s doesn't point at this server, or port 80 isn't reachable from the internet. Fix that, then run the installer again.", o.PanelDomain)
 	case "units":
-		return "systemd rejected Zimam's units. Run `systemd-analyze verify /etc/systemd/system/zimam-*` to see why."
+		return "systemd rejected Zimam's units. Run `systemd-analyze verify /etc/systemd/system/zimam-*.{service,timer}` to see why."
 	case "log-policy":
 		return "logrotate rejected the log rules. The message above names the rules file. Run `logrotate -d` on that file to see why."
 	case "pool-sockets":

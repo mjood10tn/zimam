@@ -95,6 +95,7 @@ These live in `/run`, so a reboot clears them.
 | `/etc/systemd/system/zimam-*` | Zimam's systemd units: `zimam-panel-queue.service`, `zimam-panel-scheduler.service` and `.timer`, `zimam-maintenance.service` and `.timer`, `zimam-agent.service`, each plan's `zimam-backup-<plan>.service` and `.timer`, and each site's worker units `zimam-worker-<name>_<id>@.service` and its group target `zimam-site-<name>.target` (with its `.target.wants` directory). |
 | `/etc/systemd/system/zimam-agent.socket` | The agent's socket unit, written by the installer. It listens on `/run/zimam/agent.sock`. |
 | `/etc/systemd/journald.conf.d/50-zimam.conf` | Zimam's journal limits. |
+| `/etc/systemd/system/<service>.service.d/50-zimam.conf` | Keeps a site's programs off MySQL's and Valkey's ports. `<service>` is `zimam-` (all of Zimam's own services), `cron`, `user@` and `php<version>-fpm`. |
 | `/etc/systemd/system/valkey-server.service.d/50-zimam.conf` | Zimam's drop-in for the Valkey unit. |
 | `/etc/mysql/mysql.conf.d/zz-zimam.cnf` | Zimam's MySQL drop-in. |
 | `/etc/ssh/sshd_config.d/10-zimam.conf` | Zimam's SSH settings. |

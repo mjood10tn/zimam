@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mjood10tn/zimam/agent/contract"
 	"github.com/mjood10tn/zimam/agent/internal/configtx"
 	"github.com/mjood10tn/zimam/agent/internal/paths"
 	"github.com/mjood10tn/zimam/agent/internal/sysexec"
@@ -79,6 +80,61 @@ func TestInstallUnitsReloadsAndEnables(t *testing.T) {
 	}
 }
 
+// The drop-ins that keep a site's programs off MySQL's and
+// Valkey's ports are written with the units and take effect with the same
+// daemon-reload. systemd-analyze verify takes units, not drop-ins: it reads
+// zimam-.service.d with Zimam's own.
+func TestInstallUnitsWritesDropIns(t *testing.T) {
+	d, run := newDeps(t)
+	run.Add(verify(d.Paths, "zimam-maintenance.service"))
+	run.Add(systemctlCmd("daemon-reload"))
+	dropIn := Unit{Name: "cron.service.d/50-zimam.conf", Content: []byte("[Service]\nSocketBindDeny=6379\n")}
+	if err := InstallUnits(context.Background(), d, []Unit{maintenance[0], dropIn}); err != nil {
+		t.Fatalf("InstallUnits: %v", err)
+	}
+	if b, err := os.ReadFile(d.Paths.SystemdUnit(dropIn.Name)); err != nil || string(b) != string(dropIn.Content) {
+		t.Errorf("%s = %q, %v", dropIn.Name, b, err)
+	}
+	if fi, err := os.Stat(d.Paths.SystemdUnit("cron.service.d")); err != nil || fi.Mode().Perm() != 0o755 {
+		t.Errorf("the drop-in's directory: %v, %v; want mode 0755", fi, err)
+	}
+	if got := commands(run); len(got) != 2 {
+		t.Errorf("ran %q, want the verify and the reload", got)
+	}
+}
+
+// A site's program that takes MySQL's or Valkey's port while the
+// server is down gets the passwords sent to it. Every service a site's code
+// can run in denies both ports, whatever the protocol.
+func TestSitePortsAreDenied(t *testing.T) {
+	units, err := ZimamUnits("8.4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	guarded := map[string]bool{}
+	for _, u := range units {
+		dir, isDropIn := strings.CutSuffix(u.Name, ".service.d/50-zimam.conf")
+		if !isDropIn {
+			continue
+		}
+		guarded[dir] = true
+		for _, line := range []string{"[Service]", "SocketBindDeny=3306", "SocketBindDeny=6379"} {
+			if !strings.Contains(string(u.Content), "\n"+line+"\n") {
+				t.Errorf("%s lacks %s:\n%s", u.Name, line, u.Content)
+			}
+		}
+	}
+	want := []string{"zimam-", "cron", "user@"}
+	for _, r := range contract.PHPAllowlist {
+		want = append(want, "php"+string(r.Version)+"-fpm")
+	}
+	for _, name := range want {
+		if !guarded[name] {
+			t.Errorf("%s has no drop-in that denies the ports", name)
+		}
+	}
+}
+
 func TestInstallUnitsVerifyFailureRestores(t *testing.T) {
 	d, run := newDeps(t)
 	old := "[Service]\nType=oneshot\nExecStart=/usr/local/sbin/zimam-agent maintenance\n"
@@ -108,7 +164,8 @@ func TestInstallUnitsVerifyFailureRestores(t *testing.T) {
 }
 
 func TestInstallUnitsRefusesBadNames(t *testing.T) {
-	for _, name := range []string{"../zimam-x.service", "zimam-x.conf", "sshd.service", "zimam-x.service\n", ""} {
+	for _, name := range []string{"../zimam-x.service", "zimam-x.conf", "sshd.service", "zimam-x.service\n", "",
+		"sshd.service.d/50-zimam.conf", "cron.service.d/../../x.conf", "php8.4-fpm.service.d/99-other.conf"} {
 		d, run := newDeps(t)
 		err := InstallUnits(context.Background(), d, []Unit{{Name: name, Content: []byte("[Service]\n")}})
 		if err == nil {
@@ -135,7 +192,9 @@ func TestZimamUnits(t *testing.T) {
 			t.Errorf("%s is empty", u.Name)
 		}
 	}
-	want := []string{"zimam-panel-queue.service", "zimam-panel-scheduler.service", "zimam-panel-scheduler.timer", "zimam-maintenance.service", "zimam-maintenance.timer", "zimam-agent.service"}
+	want := []string{"zimam-panel-queue.service", "zimam-panel-scheduler.service", "zimam-panel-scheduler.timer", "zimam-maintenance.service", "zimam-maintenance.timer", "zimam-agent.service",
+		"zimam-.service.d/50-zimam.conf", "cron.service.d/50-zimam.conf", "user@.service.d/50-zimam.conf", "php8.2-fpm.service.d/50-zimam.conf",
+		"php8.3-fpm.service.d/50-zimam.conf", "php8.4-fpm.service.d/50-zimam.conf", "php8.5-fpm.service.d/50-zimam.conf"}
 	if !slices.Equal(got, want) {
 		t.Errorf("units %q, want %q", got, want)
 	}

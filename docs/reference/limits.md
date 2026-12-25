@@ -155,6 +155,7 @@ A hook over a limit gets HTTP 429. The two limits for failed requests hold back 
 | fail2ban retries | 1 to 50 | `Fail2banJail::MAX_RETRY`, `panel/app/Models/Fail2banJail.php` |
 | fail2ban find time | 60 to 86400 seconds | `Fail2banJail::FIND_TIME` |
 | fail2ban ban time | 60 to 2592000 seconds | `Fail2banJail::BAN_TIME` |
+| Ports a site's programs can't listen on | 3306 and 6379 (MySQL's and Valkey's) | `agent/internal/templates/files/systemd/site-ports.conf.tmpl` |
 | fail2ban bans listed | the newest 500 of each jail | `maxBans`, `agent/internal/fail2ban/fail2ban.go` |
 
 ## Sign-in

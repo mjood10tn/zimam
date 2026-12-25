@@ -128,6 +128,11 @@ The site checks are dotfiles blocked, config matches Zimam's template, no world-
 - A reboot drops transient timers. The agent reverts overdue changes when it starts, and the maintenance run (every 15 minutes) reverts them too.
 - **Keep** stops the timer and deletes the record.
 
+### MySQL's and Valkey's ports
+
+- A site's programs can't listen on ports 3306 and 6379. Otherwise one could take a port while MySQL or Valkey is down, and receive the passwords meant for the server.
+- The drop-in `50-zimam.conf` sets this for PHP-FPM, workers, cron jobs, deploys and each user's own systemd services. It applies whether or not MySQL and Valkey are installed. To run your own server on one of these ports, start it as a system service of its own.
+
 ### SSH
 
 - Zimam writes `/etc/ssh/sshd_config.d/10-zimam.conf`, which sorts before Ubuntu's own drop-ins. It tests the result with `sshd -t` before it reloads SSH.

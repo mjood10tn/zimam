@@ -46,6 +46,9 @@ Zimam has no WebSocket proxy yet.
 
 ### Server security and updates
 
+**In a container, a site can take MySQL's or Valkey's port while the server is down.**
+Zimam keeps a site's programs off ports 3306 and 6379 with systemd's `SocketBindDeny`. systemd can't enforce that where the kernel is shared, as in an LXC or OpenVZ container. Use a virtual or dedicated server. See [Server security](guide/server-security.md#mysqls-and-valkeys-ports).
+
 **The SSH form doesn't show settings from a `Match` block or from `ssh.socket`.**
 It shows the settings `sshd` uses for every connection. A setting that applies only to some users or addresses, or a port you set only in your own `ssh.socket` drop-in, isn't in the form. Check those files yourself before you change SSH. See [Server security](guide/server-security.md).
 

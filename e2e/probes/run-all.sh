@@ -39,7 +39,7 @@ in_c systemctl start zimam-maintenance.service
 
 in_c zimam-fs-hash >"$E2E_WORK/fs-before.txt"
 code=0
-probes=(callers protocol validation server-security archive-names log-symlink journal-paging oom destroy-symlink destroy-schedules home-links
+probes=(callers protocol validation server-security archive-names log-symlink journal-paging oom destroy-symlink destroy-schedules home-links site-ports
 	deploy workers databases backups restore-dump panel-restore-archive maintenance)
 ran=()
 export E2E_PROBES_SENT=$E2E_WORK/probes-sent.txt
