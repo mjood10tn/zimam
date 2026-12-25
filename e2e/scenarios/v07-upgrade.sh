@@ -246,16 +246,22 @@ for line in sys.stdin:
         e = json.loads(line)
     except ValueError:
         continue
-    if e.get("command") in ("zimam.upgrade", "zimam.rollback") and e.get("outcome") == "ok":
+    if e.get("command", "").startswith("zimam.") and e.get("outcome") == "ok":
         seen.append("%s:%s" % (e["command"], e.get("actor")))
 print(" ".join(sorted(set(seen))))')
-want=("zimam.rollback:" "zimam.upgrade:cli:root")
+# Every audited zimam.* command (R10-D6), and the automatic patch as cli:root.
+mapfile -t want < <(python3 -I -c '
+import json, sys
+for command, d in json.load(open(sys.argv[1])).items():
+    if command.startswith("zimam.") and d["audited"]:
+        print(command + ":")' "$E2E_ROOT/e2e/probes/inventory.json")
+want+=("zimam.upgrade:cli:root")
 missing=()
 for w in "${want[@]}"; do
 	[[ " $entries" == *" $w"* ]] || missing+=("$w")
 done
 if ((${#missing[@]} == 0)); then
-	pass "audit: the upgrades and the rollback were audited: $entries"
+	pass "audit: every audited zimam command was audited: $entries"
 else
 	fail "audit: missing ${missing[*]} in: $entries"
 fi

@@ -2,7 +2,8 @@
 # v0.6.0's guarded changes (R06-D1): change.confirm and change.revert of a
 # change that doesn't exist answer not_found and are audited, and leave
 # nothing behind. Where UFW is active (the VM and VPS runs), an unconfirmed
-# change reverts even across an agent restart, and its revert is audited.
+# change reverts even across an agent restart, and its revert is audited;
+# so does change.revert, at once.
 # shellcheck source=lib.sh
 source "$(dirname "$0")/lib.sh"
 
@@ -43,4 +44,13 @@ until audit_since "$first" | grep -q '"command":"change revert".*"outcome":"ok"'
 	sleep 1
 done
 pass "an unconfirmed change reverts across an agent restart"
+
+change=$(e2e_job firewall.rules '{"rules":[{"id":"vprobe","action":"allow","proto":"tcp","port_from":9191,"port_to":9191,"from":[]}]}' 120 | e2e_jq 'd["change"]')
+in_c ufw status | grep -e 9191 >/dev/null || fail "the rule for 9191 isn't in force"
+e2e_data change.revert "{\"change\":\"$change\"}" >/dev/null
+if [[ $(in_c cat /etc/ufw/user.rules) == "$before" ]]; then
+	pass "change.revert puts the rules back at once"
+else
+	fail "change.revert left other rules"
+fi
 exit "$failed"

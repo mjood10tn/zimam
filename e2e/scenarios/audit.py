@@ -21,26 +21,24 @@ import json
 import os
 import sys
 
-# 59 commands: the 47 of §5.3 and v0.2.0 to v0.5.0, the eight v0.6.0 ones v06-security.sh runs everywhere (its
-# guarded firewall and SSH changes run only where UFW is active), v0.8.1's ssh.status and v0.9.0's site.domains,
-# panel.restore (LXD only, like the backups it needs) and site.list: the jobs are
-# audited at submission and outcome, job.cancel when it acts, the routine
-# reads never, unless refused, and site.env.read, which returns a secret,
-# every time.
-JOBS = ["php.install", "php.uninstall", "php.default", "site.provision", "site.php", "site.security",
-        "site.destroy", "cert.issue", "security.check", "logs.policy",
-        "site.repo", "site.deploy", "site.rollback", "site.env.write",
-        "mysql.install", "valkey.install", "db.create", "db.drop", "db.user", "cache.user",
-        "site.workers", "site.workers.restart", "site.cron", "node.install", "node.uninstall",
-        "backup.destination", "backup.destination.test", "backup.plan", "backup.plan.delete", "backup.run",
-        "backup.restore", "backup.destination.delete",
-        "updates.auto", "updates.install", "system.reboot", "system.reboot.cancel", "fail2ban.config", "fail2ban.unban",
-        "cloudflare.mode", "site.domains", "panel.restore"]
-READS = ["agent.version", "system.status", "system.metrics", "job.status", "job.follow", "logs.list", "logs.read",
-         "site.releases", "db.list", "site.workers.status", "backup.list", "backup.runs", "fail2ban.status",
-         "ssh.status", "site.list"]
-AUDITED_READS = ["site.env.read", "backup.destination.keys"]
-assert len(JOBS) + 1 + len(READS) + len(AUDITED_READS) == 59
+# Every command, with its kind and whether it is audited: the registry's own
+# flags, which agent/contract/probes_test.go holds this file to (R10-D6). The
+# jobs are audited at submission and outcome, the direct commands when they
+# act, the routine reads never, unless refused, and the reads that return a
+# secret every time.
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "probes", "inventory.json")) as f:
+    COMMANDS = json.load(f)
+READS = [c for c, d in COMMANDS.items() if d["kind"] == "read" and not d["audited"]]
+
+# The audited commands that can't end well in a target's main run, by the
+# start of their names, and why. Every other one must have.
+UPGRADES = {"zimam.": "v07-upgrade.sh runs it on a server of its own, and checks that server's log"}
+ELSEWHERE = {
+    "lxd": UPGRADES | {c: "it needs UFW, which the container goes without; a VPS run has it"
+                       for c in ("firewall.", "ssh.", "change.")},
+    "vps": UPGRADES | {c: "it needs the LXD host's backup sinks" for c in ("backup.", "panel.")}
+    | {"site.domains": "it needs challtestsrv's answers for the extra names"},
+}
 
 failed = False
 
@@ -183,12 +181,19 @@ def check_totals(target, paths):
         check(n >= want, f"{what}: {n}, want at least {want}")
 
     backups = target == "lxd"
-    jobs = JOBS if backups else [c for c in JOBS if not c.startswith(("backup.", "panel.", "site.domains"))]
-    for command in jobs:
-        for outcome in ("accepted", "ok"):
+    for command, d in COMMANDS.items():
+        # Refused, any command is audited; validation.sh sees to one refusal each.
+        n = count(command, "error:validation_failed")
+        check(n >= 1, f"{command} refused as validation_failed: {n}")
+        if not d["audited"]:
+            continue
+        why = next((why for start, why in ELSEWHERE[target].items() if command.startswith(start)), None)
+        if why:
+            print(f"NOTE  {command} needn't have run: {why}")
+            continue
+        for outcome in ("accepted", "ok") if d["kind"] == "job" else ("ok",):
             n = count(command, outcome)
             check(n >= 1, f"{command} {outcome}: {n}")
-    check(count("job.cancel", "ok") >= 1, "job.cancel audited")
     least(count("site.env.read", "ok"), 3, "site.env.read audited when it answered (two reveals and audit.sh's)")
 
     least(found["password_hash"], 1, "password hashes redacted")
