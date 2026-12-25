@@ -36,7 +36,7 @@ Remove real secrets, passwords, setup links and server addresses from what you s
 
 Disclosure is coordinated. We publish the details after a fix release, or 90 days after your report, whichever comes first, unless we agree a later date with you. Please keep the report private until then.
 
-We publish each fixed vulnerability as a GitHub security advisory that names the fixing release. We credit you if you want us to.
+We credit you if you want us to.
 
 ## Fixes
 
