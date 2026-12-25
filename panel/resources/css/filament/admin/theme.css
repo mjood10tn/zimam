@@ -1783,6 +1783,12 @@ a.zimam-row-name:hover {
     }
 }
 
+/* A table's cell with a key, a fingerprint or an address in it, which has no place to wrap. */
+.fi-ta-cell .zimam-break {
+    min-width: 12rem;
+    overflow-wrap: anywhere;
+}
+
 /* What is on screen once, such as a new password, set apart from the sheet it is on. */
 .zimam-once {
     display: grid;

@@ -9,13 +9,16 @@ use App\Filament\NavigationGroup;
 use App\Filament\Pages\Backups\DestinationsTable;
 use App\Filament\Pages\Backups\PlansTable;
 use App\Filament\Pages\Backups\RunsTable;
+use App\Filament\Widgets\Warnings;
+use App\Models\BackupPlan;
 use App\Models\BackupRun;
+use App\Support\DisplayTime;
 use BackedEnum;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Livewire;
-use Filament\Schemas\Components\Text;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Contracts\View\View;
 use UnitEnum;
 
 /**
@@ -52,10 +55,29 @@ class Backups extends Page
         }
     }
 
+    /** How many runs failed lately, and how the last one went. */
+    public function getHeader(): ?View
+    {
+        $last = BackupRun::query()->with('plan')->latest('backup_id')->first();
+        $failed = BackupRun::query()->where('status', BackupRun::FAILED)->where('started_at', '>=', now()->subDay())->count();
+        $none = BackupPlan::query()->exists() ? 'not_run' : 'not_set_up';
+
+        return view('filament.opening', [
+            'headline' => $last === null
+                ? __("zimam.backups.headline.{$none}")
+                : trans_choice('zimam.backups.headline.failed', $failed, ['number' => ucfirst(Warnings::word($failed))]),
+            'lede' => match (true) {
+                $last === null => __("zimam.backups.last.{$none}"),
+                $last->status === BackupRun::RUNNING => __('zimam.backups.last.running', ['plan' => $last->plan->key]),
+                default => __("zimam.backups.last.{$last->status}", ['plan' => $last->plan->key, 'time' => DisplayTime::format($last->started_at, 'j M H:i')]),
+            },
+            'actions' => [],
+        ]);
+    }
+
     public function content(Schema $schema): Schema
     {
         return $schema->components([
-            Text::make(fn (): string => trans_choice('zimam.backups.lede', BackupRun::where('status', BackupRun::FAILED)->where('started_at', '>=', now()->subDay())->count())),
             Livewire::make(DestinationsTable::class)->key('backup-destinations'),
             Livewire::make(PlansTable::class)->key('backup-plans'),
             Livewire::make(RunsTable::class)->key('backup-runs'),

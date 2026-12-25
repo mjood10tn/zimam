@@ -52,6 +52,8 @@ class PlansTable extends Component implements HasActions, HasSchemas, HasTable
         return AgentHealth::guard(
             Action::make('create')
                 ->label(__('zimam.backups.plans.create'))
+                // The primary button is the next step of setting backups up.
+                ->color(fn (): ?string => BackupPlan::query()->exists() || BackupDestination::query()->doesntExist() ? 'gray' : null)
                 ->modalHeading(__('zimam.backups.plans.create'))
                 ->modalSubmitActionLabel(__('zimam.backups.plans.save.submit'))
                 ->fillForm([
@@ -202,6 +204,7 @@ class PlansTable extends Component implements HasActions, HasSchemas, HasTable
             ->query(BackupPlan::query()->with(['destination', 'sites', 'databases']))
             ->defaultSort('key')
             ->paginated(false)
+            ->stackedOnMobile()
             ->emptyStateHeading(__('zimam.backups.plans.empty'))
             ->columns([
                 TextColumn::make('key')

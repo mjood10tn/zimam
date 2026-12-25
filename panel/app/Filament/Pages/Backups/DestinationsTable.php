@@ -86,6 +86,8 @@ class DestinationsTable extends Component implements HasActions, HasSchemas, Has
         return AgentHealth::guard(
             Action::make('add')
                 ->label(__('zimam.backups.destinations.add.label'))
+                // The primary button is the next step of setting backups up.
+                ->color(fn (): ?string => BackupDestination::query()->exists() ? 'gray' : null)
                 ->modalHeading(__('zimam.backups.destinations.add.heading'))
                 ->modalSubmitActionLabel(__('zimam.backups.destinations.add.submit'))
                 ->mountUsing(function (?Schema $schema): void {
@@ -348,12 +350,15 @@ class DestinationsTable extends Component implements HasActions, HasSchemas, Has
             ->query(BackupDestination::query())
             ->defaultSort('key')
             ->paginated(false)
+            ->stackedOnMobile()
             ->emptyStateHeading(__('zimam.backups.destinations.empty'))
             ->columns([
                 TextColumn::make('key')
                     ->label(__('zimam.backups.destinations.columns.name'))
                     ->weight('bold')
-                    ->description(fn (BackupDestination $record): string => $record->location()),
+                    ->description(fn (BackupDestination $record): string => $record->location())
+                    ->extraAttributes(['class' => 'zimam-break'])
+                    ->wrap(),
                 TextColumn::make('type')
                     ->label(__('zimam.backups.destinations.columns.type'))
                     ->formatStateUsing(fn (string $state): string => __("zimam.backups.destinations.types.{$state}")),
@@ -375,6 +380,7 @@ class DestinationsTable extends Component implements HasActions, HasSchemas, Has
                         $record->public_key ? __('zimam.backups.destinations.public_key', ['key' => $record->public_key]) : null,
                     ])))
                     ->listWithLineBreaks()
+                    ->extraAttributes(['class' => 'zimam-break'])
                     ->wrap(),
             ])
             ->recordActions([

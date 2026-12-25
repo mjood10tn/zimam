@@ -1434,7 +1434,18 @@ return [
     ],
     'backups' => [
         'title' => 'Backups',
-        'lede' => '{0} Backups are encrypted on this server before they leave it. No run failed in the last day.|{1} Backups are encrypted on this server before they leave it. One run failed in the last day.|[2,*] Backups are encrypted on this server before they leave it. :count runs failed in the last day.',
+        'headline' => [
+            'not_set_up' => 'No backups are set up yet.',
+            'not_run' => 'No backup has run yet.',
+            'failed' => '{0} No backup failed in the last day.|{1} One backup failed in the last day.|[2,*] :number backups failed in the last day.',
+        ],
+        'last' => [
+            'not_set_up' => 'A backup needs a destination, and a plan that says what to back up and when.',
+            'not_run' => 'The first one starts at its plan’s time, or with Run now.',
+            'running' => ':plan is running now.',
+            'succeeded' => 'The last run, :plan, succeeded on :time.',
+            'failed' => 'The last run, :plan, failed on :time.',
+        ],
         'key_help' => '2–24 lowercase letters, digits or hyphens, starting with a letter. It can’t be changed later.',
         'busy' => 'The agent is busy. Try again in a moment.',
         'working' => 'A change is running. Wait for it to finish.',
@@ -1479,7 +1490,7 @@ return [
         ],
         'destinations' => [
             'heading' => 'Destinations',
-            'lede' => 'Where backups go: S3-compatible storage or an SFTP server. Each one encrypts with its own keys.',
+            'lede' => 'Where backups go: S3-compatible storage or an SFTP server. Backups are encrypted on this server before they leave it, with each destination’s own keys.',
             'empty' => 'No destination yet',
             'not_ready' => 'The destination isn’t ready.',
             'tested' => 'Tested :time',
