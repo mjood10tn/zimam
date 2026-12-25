@@ -73,6 +73,36 @@ final class DatabaseTabTest extends DatabasesTestCase
             ->assertSee(__('zimam.databases.rotate.label_first'));
     }
 
+    /** A database that isn't active says so in a word; one that is being made or deleted is dashed. */
+    public function testDatabasesStateWhatIsWrong(): void
+    {
+        $this->installed();
+        $site = $this->site();
+        $this->database($site, 'main', 1024);
+        // MySQL has neither of these: the first was never made, the second is being made.
+        foreach (['old' => Database::FAILED, 'new' => Database::CREATING] as $suffix => $status) {
+            Database::create(['site_id' => $site->id, 'name' => "s_shop_{$suffix}", 'size_bytes' => 0, 'status' => $status]);
+        }
+
+        $html = $this->tab($site)
+            ->assertSeeHtml('<span class="zimam-word zimam-word-critical">'.__('zimam.databases.status.failed').'</span>')
+            ->assertSee(__('zimam.databases.status.creating'))
+            ->assertDontSee(__('zimam.databases.status.active'))
+            ->html();
+        $this->assertSame(1, substr_count($html, 'zimam-pending'));
+    }
+
+    /** The first password is what the tab waits for; changing one that works is rare, and cuts the site off until its .env has it. */
+    public function testOnlyTheFirstPasswordIsThePrimaryButton(): void
+    {
+        $this->installed();
+        $site = $this->site();
+
+        $this->tab($site)->assertActionHasColor('rotate', 'primary');
+        SiteCredential::create(['site_id' => $site->id, 'kind' => SiteCredential::MYSQL, 'username' => 's_shop', 'rotated_at' => now()]);
+        $this->tab($site)->assertActionHasColor('rotate', 'gray');
+    }
+
     public function testTabOnTheSitePage(): void
     {
         $site = $this->site();

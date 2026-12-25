@@ -29,7 +29,7 @@ Zimam checks that every name on the certificate resolves before it asks Let's En
    - **PHP version**: shown for **PHP** and **Laravel** only. It starts on the server's default version.
 3. Press **Create**.
 
-The panel opens the site's page. Its **Status** shows **Provisioning** and then **Active**. If it shows **Failed**, read **Last error** and press **Retry**. See [What to do when it fails](#what-to-do-when-it-fails).
+The panel opens the site's page. Its **Status** shows **Provisioning** and then **Active**. If it shows **Failed**, read the message at the top of the **Overview** tab and press **Retry**. See [What to do when it fails](#what-to-do-when-it-fails).
 
 ### 3. Look at the placeholder
 

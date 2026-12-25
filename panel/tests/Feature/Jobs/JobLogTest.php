@@ -81,6 +81,20 @@ final class JobLogTest extends TestCase
         $log->call('poll')->assertDontSeeHtml('wire:poll.2s');
     }
 
+    /** Above a running job's log stands its time against its limit; a waiting job's bar is empty. */
+    public function testRunningLogShowsItsTime(): void
+    {
+        $this->travelTo(now()->startOfSecond());
+        $job = AgentJob::create(['command' => 'site.provision', 'status' => AgentJob::WAITING, 'runtime_max_seconds' => 600, 'params' => []]);
+        $log = Livewire::test(JobLog::class, ['agentJob' => $job])->assertSeeHtml('zimam-bar-waiting');
+
+        $job->update(['status' => AgentJob::RUNNING, 'agent_job_id' => self::JOB, 'started_at' => now()->subMinute()]);
+        $log->call('poll')->assertSeeInOrder(['1:00 of 10:00', 'width: 10%'], false)->assertDontSeeHtml('zimam-bar-waiting');
+
+        $job->update(['status' => AgentJob::SUCCEEDED, 'finished_at' => now()]);
+        $log->call('poll')->assertDontSeeHtml('zimam-bar');
+    }
+
     /** The path is built only from a job id that passed the ULID check (§5.4). */
     public function testReaderRejectsInvalidId(): void
     {

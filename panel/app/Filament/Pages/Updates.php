@@ -7,16 +7,19 @@ use App\Agent\AgentClient;
 use App\Agent\AgentCommand;
 use App\Agent\AgentHealth;
 use App\Agent\Commands\ZimamAutoPatch;
+use App\Agent\Commands\ZimamChannel;
 use App\Agent\Commands\ZimamRefreshUpdates;
 use App\Agent\Commands\ZimamRollback;
 use App\Agent\Commands\ZimamUpdates;
 use App\Agent\Commands\ZimamUpgrade as ZimamUpgradeCommand;
 use App\Agent\Exceptions\AgentException;
 use App\Filament\Actions\ConfirmsPassword;
+use App\Filament\NavigationGroup;
 use App\Filament\Pages\Backups\DestinationsTable;
 use App\Models\ZimamUpgrade;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -25,11 +28,13 @@ use Filament\Pages\Page;
 use Filament\Schemas\Schema;
 use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
+use UnitEnum;
 
 /**
  * Updates (R07-D6..D10): the installed release and the newer ones the signed
  * channel lists, with their notes; Upgrade and Roll back (both with the
- * password); automatic patch updates and their window; the history. While
+ * password); the release channel it follows (R10-D9); automatic patch
+ * updates and their window; the history. While
  * an upgrade runs, its progress follows the job across the restart
  * (UpgradeProgress).
  *
@@ -39,7 +44,9 @@ class Updates extends Page
 {
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArrowPathRoundedSquare;
 
-    protected static ?int $navigationSort = 10;
+    protected static string|UnitEnum|null $navigationGroup = NavigationGroup::Panel;
+
+    protected static ?int $navigationSort = 3;
 
     protected string $view = 'filament.pages.updates';
 
@@ -93,8 +100,8 @@ class Updates extends Page
 
     public function form(Schema $schema): Schema
     {
-        return $schema->statePath('data')->components([
-            Toggle::make('enabled')->label(__('zimam.upgrades.auto.enabled')),
+        return $schema->statePath('data')->columns(2)->components([
+            Toggle::make('enabled')->label(__('zimam.upgrades.auto.enabled'))->columnSpanFull(),
             TextInput::make('window_start')
                 ->label(__('zimam.upgrades.auto.window_start'))
                 ->helperText(__('zimam.upgrades.auto.window_start_help'))
@@ -121,6 +128,34 @@ class Updates extends Page
                 ->label(__('zimam.upgrades.refresh.label'))
                 ->color('gray')
                 ->action(fn () => $this->submit(new ZimamRefreshUpdates, __('zimam.upgrades.refresh.submitted'))),
+        );
+    }
+
+    /** The release channel this server follows; an agent that names none is on stable. */
+    public function channel(): string
+    {
+        return $this->updates()['channel'] ?? ZimamChannel::STABLE;
+    }
+
+    public function channelAction(): Action
+    {
+        $texts = fn (string $key): array => array_combine(ZimamChannel::CHANNELS, array_map(fn (string $c): string => __("zimam.upgrades.channel.{$key}.{$c}"), ZimamChannel::CHANNELS));
+
+        return AgentHealth::guard(
+            Action::make('channel')
+                ->label(__('zimam.upgrades.channel.label'))
+                ->color('gray')
+                ->modalHeading(__('zimam.upgrades.channel.heading'))
+                ->modalSubmitActionLabel(__('zimam.upgrades.channel.submit'))
+                ->fillForm(fn (): array => ['channel' => $this->channel()])
+                ->schema([
+                    Radio::make('channel')
+                        ->label(__('zimam.upgrades.channel.field'))
+                        ->options($texts('options'))
+                        ->descriptions($texts('help'))
+                        ->required(),
+                ])
+                ->action(fn (array $data) => $this->submit(new ZimamChannel($data['channel']), __('zimam.upgrades.channel.submitted'))),
         );
     }
 

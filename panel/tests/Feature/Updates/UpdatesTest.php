@@ -27,6 +27,18 @@ final class UpdatesTest extends DeploymentsTestCase
             ->assertSee('https://github.com/mjood10tn/zimam/releases/tag/v0.8.0');
     }
 
+    /** What is installed and what is out come first; going back and the channel follow, each under its own heading. */
+    public function testPageOrder(): void
+    {
+        $this->agent->zimamRelease('0.7.1', ['0.7.2'], previous: '0.7.0', rollbackOffered: true);
+        ZimamUpgrade::create(['from_version' => '0.7.0', 'to_version' => '0.7.1', 'trigger' => ZimamUpgrade::PANEL, 'status' => ZimamUpgrade::SUCCEEDED, 'started_at' => now()]);
+        ZimamUpgrade::create(['from_version' => '0.7.1', 'to_version' => '0.7.2', 'trigger' => ZimamUpgrade::AUTO, 'status' => ZimamUpgrade::FAILED, 'error_message' => 'health check failed', 'started_at' => now()]);
+
+        Livewire::test(Updates::class)
+            ->assertSeeInOrder(['Zimam 0.7.1 is installed.', 'Available releases', '0.7.2', 'Check now', 'Previous release', 'Roll back to 0.7.0', 'Release channel', 'Change channel', 'Automatic patch updates', 'History'])
+            ->assertSeeInOrder(['0.7.1 to 0.7.2', 'zimam-word-critical', 'Failed', 'health check failed', '0.7.0 to 0.7.1', 'Done'], false);
+    }
+
     public function testUpgradeNeedsPasswordConfirmation(): void
     {
         $this->agent->zimamRelease('0.7.0', available: ['0.7.1']);
@@ -69,6 +81,14 @@ final class UpdatesTest extends DeploymentsTestCase
             ->assertSee(__('zimam.upgrades.up_to_date'));
     }
 
+    /** Before the first check nobody knows whether a newer release is out. */
+    public function testNothingClaimedBeforeTheFirstCheck(): void
+    {
+        Livewire::test(Updates::class)
+            ->assertSee(__('zimam.upgrades.never_checked'))
+            ->assertDontSee(__('zimam.upgrades.up_to_date'));
+    }
+
     public function testRollbackHiddenWhenNotOffered(): void
     {
         $this->agent->zimamRelease('0.7.1');
@@ -108,6 +128,30 @@ final class UpdatesTest extends DeploymentsTestCase
             ->call('saveAutoPatch')
             ->assertHasErrors(['data.window_start', 'data.window_hours']);
         $this->assertCount(1, $this->submitted('zimam.auto_patch'));
+    }
+
+    /** Pre-releases are the owner's choice (R10-D9); a server is on stable until then. */
+    public function testChannelChoiceSubmits(): void
+    {
+        $this->agent->zimamRelease('0.9.2');
+
+        $page = Livewire::test(Updates::class)
+            ->assertSee(__('zimam.upgrades.channel.follows.stable'))
+            ->mountAction('channel')
+            ->assertActionDataSet(['channel' => 'stable']);
+        $page->setActionData(['channel' => 'beta'])
+            ->callMountedAction()
+            ->assertHasActionErrors(['channel']);
+        $this->assertSame([], $this->submitted('zimam.channel'));
+
+        $page->setActionData(['channel' => 'pre-release'])
+            ->callMountedAction()
+            ->assertHasNoActionErrors()
+            ->assertNotified(__('zimam.upgrades.channel.submitted'));
+        $this->assertSame([['channel' => 'pre-release']], $this->submitted('zimam.channel'));
+
+        $this->trackToTheEnd(AgentJob::where('command', 'zimam.channel')->sole());
+        Livewire::test(Updates::class)->assertSee(__('zimam.upgrades.channel.follows.pre-release'));
     }
 
     public function testRefreshSubmits(): void

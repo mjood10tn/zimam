@@ -2,15 +2,17 @@
 
 namespace App\Filament\Widgets;
 
+use App\Agent\AgentHealth;
 use App\Agent\MetricsReading;
 use App\Models\MetricSample;
 use App\Support\Bytes;
+use App\Support\LoadMeters;
 use App\Support\MetricRates;
 use App\Support\MetricWarnings;
 use Filament\Widgets\Widget;
 
 /**
- * The Monitoring page's live values (§7.3, §7.5), from a direct
+ * The Monitoring page's opening (§7.3, §7.5): the live values, from a direct
  * system.metrics call every 5 seconds, with the warnings they raise. CPU
  * and network rates need two readings: the first comes from the latest
  * stored sample, so they show at once when the scheduler is sampling.
@@ -47,18 +49,31 @@ class LiveMetrics extends Widget
     protected function getViewData(): array
     {
         $reading = MetricsReading::current();
-        if ($reading === null) {
-            return ['reading' => null, 'rows' => [], 'disks' => [], 'warnings' => []];
+        if ($reading !== null) {
+            $this->measure($reading);
         }
-        $this->measure($reading);
-        $data = $reading->data;
+        $warnings = $reading === null ? [] : Warnings::withActions(MetricWarnings::from($reading->data, $reading->at));
+        // Critical first; otherwise as they come.
+        usort($warnings, fn (array $a, array $b): int => ($b['severity'] === 'critical') <=> ($a['severity'] === 'critical'));
 
         return [
             'reading' => $reading,
-            'rows' => $this->rows($data),
-            'disks' => $this->disks($data['disks']),
-            'warnings' => MetricWarnings::from($data, $reading->at),
+            'headline' => $this->headline($reading, count($warnings)),
+            'meters' => $reading === null ? [] : LoadMeters::all($reading, $this->rates['cpu'] ?? null),
+            'network' => $this->network(),
+            'uptime' => $reading === null ? '' : $this->uptime((int) $reading->data['uptime_seconds']),
+            'warnings' => $warnings,
         ];
+    }
+
+    private function headline(?MetricsReading $reading, int $warnings): string
+    {
+        return match (true) {
+            ! app(AgentHealth::class)->isReachable() => __('zimam.dashboard.headline.unreachable'),
+            $reading === null => __('zimam.monitoring.live.headline.no_reading'),
+            $warnings === 0 => __('zimam.monitoring.live.headline.none'),
+            default => trans_choice('zimam.monitoring.live.headline.some', $warnings, ['number' => ucfirst(Warnings::word($warnings))]),
+        };
     }
 
     /** Takes the rates since the previous reading, when this one is newer. */
@@ -80,61 +95,22 @@ class LiveMetrics extends Widget
         $this->previous = $current;
     }
 
-    /**
-     * @param  array<string, mixed>  $data
-     * @return list<array{string, string}>
-     */
-    private function rows(array $data): array
+    /** What the network carries a second, or null until two readings tell. */
+    private function network(): ?string
     {
-        $measuring = __('zimam.monitoring.live.measuring');
-        $cpu = $this->rates['cpu'] ?? null;
         $rx = $this->rates['rx'] ?? null;
         $tx = $this->rates['tx'] ?? null;
-        $memory = $data['memory'];
-        $uptime = (int) $data['uptime_seconds'];
-        $days = intdiv($uptime, 86400);
 
-        return [
-            [__('zimam.monitoring.live.cpu'), $cpu === null ? $measuring : __('zimam.monitoring.live.cpu_value', ['percent' => (int) round($cpu)])],
-            [__('zimam.monitoring.live.load'), __('zimam.monitoring.live.load_value', [
-                'load1' => number_format($data['load']['load1'], 2),
-                'load5' => number_format($data['load']['load5'], 2),
-                'load15' => number_format($data['load']['load15'], 2),
-            ])],
-            [__('zimam.monitoring.live.memory'), __('zimam.monitoring.live.memory_value', [
-                'available' => Bytes::format($memory['available_bytes']),
-                'total' => Bytes::format($memory['total_bytes']),
-            ])],
-            [__('zimam.monitoring.live.swap'), $memory['swap_total_bytes'] === 0
-                ? __('zimam.monitoring.live.swap_none')
-                : __('zimam.monitoring.live.swap_value', [
-                    'used' => Bytes::format($memory['swap_total_bytes'] - $memory['swap_free_bytes']),
-                    'total' => Bytes::format($memory['swap_total_bytes']),
-                ])],
-            [__('zimam.monitoring.live.network'), $rx === null || $tx === null ? $measuring : __('zimam.monitoring.live.network_value', [
-                'rx' => __('zimam.monitoring.live.per_second', ['size' => Bytes::format($rx)]),
-                'tx' => __('zimam.monitoring.live.per_second', ['size' => Bytes::format($tx)]),
-            ])],
-            [__('zimam.monitoring.live.uptime'), trans_choice('zimam.monitoring.live.uptime_value', $days, ['count' => $days, 'hours' => intdiv($uptime % 86400, 3600)])],
-        ];
+        return $rx === null || $tx === null ? null : __('zimam.monitoring.live.network_value', [
+            'rx' => __('zimam.monitoring.live.per_second', ['size' => Bytes::format($rx)]),
+            'tx' => __('zimam.monitoring.live.per_second', ['size' => Bytes::format($tx)]),
+        ]);
     }
 
-    /**
-     * @param  list<array<string, mixed>>  $disks
-     * @return list<array{mount: string, usage: string, inodes: ?string}>
-     */
-    private function disks(array $disks): array
+    private function uptime(int $seconds): string
     {
-        return array_map(fn (array $disk): array => [
-            'mount' => $disk['mount'],
-            'usage' => __('zimam.monitoring.live.disk_value', [
-                'percent' => (int) floor(MetricWarnings::diskPercent($disk) ?? 0),
-                'available' => Bytes::format($disk['available_bytes']),
-                'total' => Bytes::format($disk['total_bytes']),
-            ]),
-            'inodes' => $disk['inodes_total'] > 0
-                ? __('zimam.monitoring.live.inodes_value', ['percent' => (int) floor(100 * ($disk['inodes_total'] - $disk['inodes_free']) / $disk['inodes_total'])])
-                : null,
-        ], $disks);
+        $days = intdiv($seconds, 86400);
+
+        return trans_choice('zimam.monitoring.live.uptime', $days, ['count' => $days, 'hours' => intdiv($seconds % 86400, 3600)]);
     }
 }

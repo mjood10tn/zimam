@@ -96,6 +96,7 @@ class RunsTable extends Component implements HasActions, HasSchemas, HasTable
             ->query(BackupRun::query()->with('plan')->when($this->site !== null, fn (Builder $q) => $q->whereHas('plan.sites', fn (Builder $s) => $s->whereKey($this->site->id))))
             ->defaultSort('backup_id', 'desc')
             ->paginated([10, 25, 50])
+            ->stackedOnMobile()
             ->emptyStateHeading(__('zimam.backups.runs.empty'))
             ->columns([
                 TextColumn::make('plan.key')
@@ -106,11 +107,7 @@ class RunsTable extends Component implements HasActions, HasSchemas, HasTable
                     ->label(__('zimam.backups.runs.columns.status'))
                     ->badge()
                     ->formatStateUsing(fn (string $state): string => __("zimam.backups.runs.status.{$state}"))
-                    ->color(fn (string $state): string => match ($state) {
-                        BackupRun::FAILED => 'danger',
-                        BackupRun::RUNNING => 'warning',
-                        default => 'gray',
-                    })
+                    ->color(fn (string $state): string => $state === BackupRun::FAILED ? 'danger' : 'gray')
                     ->description(fn (BackupRun $record): ?string => $record->error)
                     ->wrap(),
                 TextColumn::make('size_bytes')
@@ -127,7 +124,8 @@ class RunsTable extends Component implements HasActions, HasSchemas, HasTable
                     ->color('gray')
                     ->modalHeading(fn (BackupRun $record): string => __('zimam.backups.runs.log_heading', ['plan' => $record->plan->key, 'backup' => $record->backup_id]))
                     ->modalContent(fn (BackupRun $record): View => view('filament.backups.run-log', ['log' => $record->logTail()]))
-                    ->modalSubmitAction(false),
+                    ->modalSubmitAction(false)
+                    ->modalCancelActionLabel(__('filament::components/modal.actions.close.label')),
                 AgentHealth::guard(
                     Action::make('restore')
                         ->label(__('zimam.backups.restore.label'))

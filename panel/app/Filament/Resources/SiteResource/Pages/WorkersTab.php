@@ -68,6 +68,7 @@ class WorkersTab extends Component implements HasActions, HasSchemas, HasTable
             ->query($this->site->workers()->getQuery())
             ->defaultSort('id')
             ->paginated(false)
+            ->stackedOnMobile()
             ->emptyStateHeading(__('zimam.workers.empty'))
             ->columns([
                 TextColumn::make('worker_id')

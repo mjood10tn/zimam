@@ -6,7 +6,13 @@ use App\Agent\AgentClient;
 use App\Agent\AgentHealth;
 use App\Agent\Exceptions\AgentUnavailable;
 use App\Agent\FakeAgentClient;
+use App\Filament\Pages\PanelRestoring;
+use App\Filament\Resources\AgentJobResource;
+use App\Filament\Resources\SiteResource;
+use App\Models\AgentJob;
+use App\Models\Site;
 use App\Models\User;
+use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Livewire\Livewire;
@@ -39,10 +45,37 @@ final class HealthTest extends TestCase
 
         $this->get('/admin')
             ->assertOk()
-            // Above the page's own content.
-            ->assertSeeInOrder([__('zimam.agent.banner.heading'), 'Agent unreachable.'])
+            // Right below the headline that says so, above everything else.
+            ->assertSeeInOrder(['Agent unreachable.', __('zimam.agent.banner.heading'), __('zimam.dashboard.sites.heading')])
             ->assertSee('Its last answer came at 03:41:20.')
             ->assertSee('sudo systemctl status zimam-agent.socket');
+        // On a page without a headline, above the page's own content.
+        $this->get('/admin/sites/create')
+            ->assertOk()
+            ->assertSeeInOrder([__('zimam.agent.banner.heading'), __('zimam.sites.fields.name_help')]);
+    }
+
+    /** Above a page's content or under its headline, never both and never neither. */
+    public function testEveryPageShowsTheBannerOnce(): void
+    {
+        $site = Site::create(['name' => 'shop', 'type' => Site::PHP, 'php_version' => '8.4', 'status' => Site::ACTIVE]);
+        $job = AgentJob::create(['command' => 'php.install', 'params' => ['version' => '8.4'], 'status' => AgentJob::SUCCEEDED]);
+        // The progress page of a panel restore goes to the Dashboard while none runs.
+        $pages = array_diff(Filament::getPanel('admin')->getPages(), [PanelRestoring::class]);
+        $urls = [
+            ...array_map(fn (string $page): string => $page::getUrl(), array_values($pages)),
+            SiteResource::getUrl(), SiteResource::getUrl('create'), SiteResource::getUrl('view', ['record' => $site]),
+            AgentJobResource::getUrl(), AgentJobResource::getUrl('view', ['record' => $job]),
+        ];
+        $this->agentDown();
+
+        $shown = [];
+        foreach ($urls as $url) {
+            $shown[$url] = substr_count($this->get($url)->assertOk()->getContent(), __('zimam.agent.banner.heading'));
+        }
+
+        $this->assertGreaterThan(15, count($urls));
+        $this->assertSame(array_fill_keys($urls, 1), $shown);
     }
 
     public function testActionsDisabledWhenUnreachable(): void

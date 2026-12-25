@@ -52,6 +52,8 @@ class CloudflareForm extends Component implements HasActions, HasSchemas
     {
         return $schema->statePath('data')->components([
             Toggle::make('enabled')
+                // The Updates section's switch is named enabled too, and a label acts on the first field with its id.
+                ->id('cloudflare-enabled')
                 ->label(__('zimam.server_security.cloudflare.fields.enabled'))
                 ->live(),
             Toggle::make('restrict_origin')
@@ -91,6 +93,7 @@ class CloudflareForm extends Component implements HasActions, HasSchemas
             ConfirmsPassword::apply(
                 Action::make('save')
                     ->label(__('zimam.server_security.cloudflare.save.label'))
+                    ->color('gray')
                     ->modalHeading(__('zimam.server_security.cloudflare.save.heading'))
                     ->modalDescription(fn (): string => $this->restricting() ? $this->restrictWarning() : __('zimam.server_security.cloudflare.save.description'))
                     ->modalSubmitActionLabel(__('zimam.server_security.cloudflare.save.label'))

@@ -29,6 +29,17 @@ class CreateSite extends CreateRecord
 
     protected static bool $canCreateAnother = false;
 
+    public function getTitle(): string
+    {
+        return __('zimam.dashboard.sites.new');
+    }
+
+    /** @return array<string> */
+    public function getPageClasses(): array
+    {
+        return ['zimam-form'];
+    }
+
     /**
      * The versions a new site can use: installed and still supported (§8.1),
      * straight from system.status, since php_versions may not be synced yet.

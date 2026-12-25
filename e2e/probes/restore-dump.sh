@@ -19,8 +19,7 @@ source "$(dirname "$0")/lib.sh"
 load_state
 
 if [[ $E2E_TARGET != lxd || ! -f $E2E_WORK/v05/secrets ]]; then
-	echo "SKIP  restore-dump.sh needs v05-backups.sh's destination (LXD only)"
-	exit 0
+	skip "restore-dump.sh needs v05-backups.sh's destination (LXD only)"
 fi
 
 site=probe-rs

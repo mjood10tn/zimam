@@ -45,6 +45,13 @@
       },
       "type": "array"
     },
+    "channel": {
+      "enum": [
+        "stable",
+        "pre-release"
+      ],
+      "type": "string"
+    },
     "checked_at": {
       "anyOf": [
         {
@@ -180,6 +187,7 @@
   "required": [
     "auto_patch",
     "available",
+    "channel",
     "checked_at",
     "floor",
     "installed",

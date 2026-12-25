@@ -13,6 +13,8 @@ use App\Agent\Exceptions\AgentException;
 use App\Agent\Exceptions\AgentValidationFailed;
 use App\Agent\ServerStatus;
 use App\Filament\Actions\ConfirmsPassword;
+use App\Filament\Concerns\StatesService;
+use App\Filament\NavigationGroup;
 use App\Models\Database;
 use App\Models\ServerService;
 use App\Models\Site;
@@ -25,8 +27,8 @@ use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\EmbeddedTable;
-use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
@@ -34,6 +36,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Table;
+use UnitEnum;
 
 /**
  * MySQL: install it, and every database with its site and size; create
@@ -43,10 +46,13 @@ use Filament\Tables\Table;
 class Databases extends Page implements HasTable
 {
     use InteractsWithTable;
+    use StatesService;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCircleStack;
 
-    protected static ?int $navigationSort = 3;
+    protected static string|UnitEnum|null $navigationGroup = NavigationGroup::Server;
+
+    protected static ?int $navigationSort = 2;
 
     public static function getNavigationLabel(): string
     {
@@ -83,12 +89,11 @@ class Databases extends Page implements HasTable
     public function content(Schema $schema): Schema
     {
         return $schema->components([
-            Text::make(fn (): string => match (true) {
-                $this->mysqlInstalled() => __('zimam.databases.sizes_note'),
-                $this->mysqlUnknown() => __('zimam.databases.unknown'),
-                default => __('zimam.databases.not_installed'),
-            }),
-            EmbeddedTable::make(),
+            $this->serviceSheet(ServerService::MYSQL, 3306, 'databases'),
+            // Rows can outlive the service, and stay in sight if they do.
+            EmbeddedTable::make()->visible(fn (): bool => $this->mysqlInstalled() || Database::query()->exists()),
+            // Filament draws a table page's dialogs with its table: without one, Install MySQL had nowhere to open.
+            View::make('filament-actions::components.modals'),
         ]);
     }
 
@@ -98,6 +103,9 @@ class Databases extends Page implements HasTable
             ->query(Database::query()->with('site'))
             ->defaultSort('name')
             ->paginated(false)
+            ->stackedOnMobile()
+            ->heading(__('zimam.databases.tab.heading'))
+            ->description(__('zimam.databases.sizes_note'))
             ->emptyStateHeading(__('zimam.databases.empty'))
             ->columns([
                 TextColumn::make('name')
@@ -116,7 +124,7 @@ class Databases extends Page implements HasTable
                     ->color(fn (string $state): string => match ($state) {
                         Database::FAILED => 'danger',
                         Database::ACTIVE => 'success',
-                        default => 'warning',
+                        default => 'gray',
                     }),
             ])
             ->recordActions([

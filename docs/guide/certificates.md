@@ -21,7 +21,7 @@ Zimam gets HTTPS certificates from Let's Encrypt with Certbot, over HTTP-01. Let
    - **None yet**: no certificate has been requested.
    - **Issuing…**: the request is running.
    - **Issued, expires** a date: it worked.
-   - **Failed**: the **Certificate error** field shows the last lines of Certbot's output.
+   - **Failed**: a warning at the top of the tab shows the last lines of Certbot's output.
 
 After a failure the button reads **Retry certificate**.
 
@@ -32,7 +32,7 @@ On the site's **Security** tab, **Redirect HTTP to HTTPS** is disabled until a c
 ### Watch for expiry
 
 - The **Dashboard** shows a warning when a certificate has 14 days or less left, and a critical problem when it has expired.
-- The **Security** page runs a certificate check on each site. **Run checks now** runs it at once.
+- The **Security checks** page runs a certificate check on each site. **Run checks now** runs it at once.
 - You can send these to a chat or an inbox. See [Notifications](notifications.md).
 
 ## What Zimam changes on the server
@@ -64,7 +64,7 @@ See [Limits](../reference/limits.md).
 
 ## What to do when it fails
 
-Open the site's **Jobs** tab and read the log. The **Certificate error** field on the **Overview** tab shows the last 20 lines of Certbot's output.
+Open the site's **Jobs** tab and read the log. The warning at the top of the **Overview** tab shows the last 20 lines of Certbot's output.
 
 - **`has no DNS record`.** The name has no DNS record that this server can see. Add one and wait for DNS to spread, then press **Retry certificate**.
 - **A renewal fails because one name no longer resolves.** Certbot renews the whole certificate or none of it, so one name that stopped pointing at this server stops it for all names. The **Dashboard** warns as the expiry gets close. Open the site's **Domains** tab and remove that name. Zimam then asks for the certificate again with the names that are left.

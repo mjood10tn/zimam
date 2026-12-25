@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net/netip"
 	"os"
 	"path"
@@ -105,10 +106,18 @@ var goldenCases = map[string][]goldenFile{
 	// Zimam's own units (§7.1, §11.3).
 	"units": units(),
 	// rclone.conf (R05-D2): one S3 destination, one SFTP destination with a
-	// pinned key, and both together with an SFTP one not yet tested.
+	// pinned key, both together with an SFTP one not yet tested, an SFTP one
+	// that keeps its backups in the login folder, and what stays after the
+	// last destination is removed.
 	"rclone-s3":   rcloneConf(func() []RcloneRemote { return []RcloneRemote{goldenS3Remote()} }),
 	"rclone-sftp": rcloneConf(func() []RcloneRemote { return []RcloneRemote{goldenSFTPRemote("ssh-ed25519")} }),
 	"rclone-two":  rcloneConf(func() []RcloneRemote { return []RcloneRemote{goldenSFTPRemote(""), goldenS3Remote()} }),
+	"rclone-sftp-login-folder": rcloneConf(func() []RcloneRemote {
+		r := goldenSFTPRemote("ssh-ed25519")
+		r.Target, r.SFTP.Path = "", ""
+		return []RcloneRemote{r}
+	}),
+	"rclone-none": rcloneConf(func() []RcloneRemote { return nil }),
 	// A backup plan's service and timer (R05-D7), one plan per schedule shape.
 	"backup-plans": backupUnits(
 		BackupUnit{Plan: "nightly", Schedule: "daily 03:30"},
@@ -301,7 +310,7 @@ func units() []goldenFile {
 	for _, name := range []string{"zimam-panel-queue.service", "zimam-panel-scheduler.service", "zimam-panel-scheduler.timer", "zimam-maintenance.service", "zimam-maintenance.timer", "zimam-agent.service"} {
 		files = append(files, goldenFile{path: p.SystemdUnit(name), tmpl: "systemd/" + name, data: func() any { return PanelUnits{PanelPHP: "8.4"} }})
 	}
-	return files
+	return append(files, goldenFile{path: p.SystemdUnit("zimam-.service.d/50-zimam.conf"), tmpl: "systemd/site-ports.conf"})
 }
 
 func backupUnits(units ...BackupUnit) []goldenFile {
@@ -492,16 +501,29 @@ func renderedStrings(t testing.TB) []renderedString {
 	// A string a template checks again before writing it, such as a
 	// bcrypt hash in htpasswd, or a cron schedule, takes the sentinel in its
 	// own shape, as is an rclone host key algorithm, one of a fixed list,
-	// a backup schedule, whose "hourly" renders as it is, and a clock time.
-	sentinels := []string{"zimamsentinel", "$2y$12$zimamsentinel" + strings.Repeat("a", 40), "0 0 1 1 *", "rsa-sha2-512 rsa-sha2-256", "hourly", "12:34"}
+	// a backup schedule, whose "hourly" renders as it is, a clock time, and a
+	// Laravel key.
+	sentinels := []string{"zimamsentinel", "$2y$12$zimamsentinel" + strings.Repeat("a", 40), "0 0 1 1 *", "rsa-sha2-512 rsa-sha2-256", "hourly", "12:34", "base64:" + strings.Repeat("A", 42) + "E="}
+	cases := maps.Clone(goldenCases)
+	for _, s := range siteFiles {
+		// A worker's words are quoted, not rendered as given: FuzzShquote.
+		if s.tmpl != "site/worker.sh" {
+			cases[s.file] = []goldenFile{{tmpl: s.tmpl, data: func() any { return s.data }}}
+		}
+	}
 	var found []renderedString
-	for name, files := range goldenCases {
+	for name, files := range cases {
 		for _, gf := range files {
 			if gf.data == nil {
 				continue
 			}
 			_, fields := stringsIn(gf.data())
 			for i := range fields {
+				// The owner's own command is a script's text as it is;
+				// contract.FuzzOwnerCommand covers what it may hold.
+				if fields[i].Type() == reflect.TypeFor[contract.OwnerCommand]() {
+					continue
+				}
 				var errs []string
 				for _, sentinel := range sentinels {
 					root, fields := stringsIn(gf.data())
@@ -557,10 +579,50 @@ func FuzzRenderSafe(f *testing.F) {
 	})
 }
 
+// FuzzShquote reads a quoted word back the way bash does: outside quotes only
+// \' may stand, and what the quotes hold is the word.
+func FuzzShquote(f *testing.F) {
+	for _, s := range []string{"", "plain", "it's", "'", "a b", "$(x)", "a\nb", "\\'", "a\x00b"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		q, err := shquote(s)
+		if err != nil {
+			if !strings.Contains(s, "\x00") {
+				t.Errorf("refused %q: %v", s, err)
+			}
+			return
+		}
+		var word strings.Builder
+		for rest := q; rest != ""; {
+			if after, ok := strings.CutPrefix(rest, `\'`); ok {
+				word.WriteByte('\'')
+				rest = after
+				continue
+			}
+			inside, after, closed := strings.Cut(strings.TrimPrefix(rest, "'"), "'")
+			if rest[0] != '\'' || !closed {
+				t.Fatalf("%q quoted as %q, which bash reads on from %q", s, q, rest)
+			}
+			word.WriteString(inside)
+			rest = after
+		}
+		if word.String() != s {
+			t.Errorf("%q quoted as %q, which bash reads as %q", s, q, word.String())
+		}
+	})
+}
+
 func TestRenderedStringsFindsTemplateFields(t *testing.T) {
 	found := map[string]bool{}
 	for _, r := range renderedStrings(t) {
 		found[r.what] = true
+	}
+	// The files of a site's home are fuzzed too.
+	for _, what := range []string{"laravel.env site/laravel.env (string 0)", "laravel.env site/laravel.env (string 1)", "cron-job.sh site/cron.sh (string 0)", "site.env.sh site/site.env.sh (string 0)"} {
+		if !found[what] {
+			t.Errorf("%s isn't fuzzed", what)
+		}
 	}
 	// SuryRepo's string 0 is URL, which only the source file renders; string
 	// 1 is Host, which only the pin renders.

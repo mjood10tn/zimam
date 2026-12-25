@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Support\CronSchedule;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -76,6 +78,23 @@ class BackupPlan extends Model
     public function hasUnfinishedJob(): bool
     {
         return $this->jobs()->whereNotIn('status', AgentJob::FINISHED)->exists();
+    }
+
+    /**
+     * When the plan's timer runs it next, in $zone, the server's (R05-D7).
+     * The timer adds up to 5 minutes at random.
+     */
+    public function nextRunAt(string $zone): CarbonImmutable
+    {
+        $f = explode(' ', $this->schedule);
+        [$hour, $minute] = explode(':', end($f)) + [1 => '0'];
+        $cron = match ($f[0]) {
+            'daily' => (int) $minute.' '.(int) $hour.' * * *',
+            'weekly' => (int) $minute.' '.(int) $hour." * * {$f[1]}",
+            default => '@hourly',
+        };
+
+        return CarbonImmutable::instance(CronSchedule::parse($cron)->nextRuns(1, now($zone))[0]);
     }
 
     /** The schedule in words. */

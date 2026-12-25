@@ -120,6 +120,6 @@ final class CertificateTest extends TestCase
         $this->get('/admin')->assertOk()->assertSeeInOrder([
             __('zimam.dashboard.warnings.certificate_expired.title', ['site' => 'gone']),
             trans_choice('zimam.dashboard.warnings.certificate_expiring.title', 10, ['site' => 'soon', 'days' => 10]),
-        ])->assertDontSee('fine.example.com')->assertDontSee('The certificate for fine');
+        ])->assertDontSee('The certificate for fine');
     }
 }

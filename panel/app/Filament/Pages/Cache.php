@@ -9,15 +9,17 @@ use App\Agent\Commands\ValkeyInstall;
 use App\Agent\Exceptions\AgentException;
 use App\Agent\Exceptions\AgentValidationFailed;
 use App\Agent\ServerStatus;
+use App\Filament\Concerns\StatesService;
+use App\Filament\NavigationGroup;
 use App\Models\ServerService;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
-use Filament\Schemas\Components\Text;
 use Filament\Schemas\Schema;
 use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
+use UnitEnum;
 
 /**
  * Valkey: install it, and see how the install went. Each site's own Valkey
@@ -26,9 +28,13 @@ use Filament\Support\Icons\Heroicon;
  */
 class Cache extends Page
 {
+    use StatesService;
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBolt;
 
-    protected static ?int $navigationSort = 4;
+    protected static string|UnitEnum|null $navigationGroup = NavigationGroup::Server;
+
+    protected static ?int $navigationSort = 3;
 
     public static function getNavigationLabel(): string
     {
@@ -61,22 +67,7 @@ class Cache extends Page
 
     public function content(Schema $schema): Schema
     {
-        return $schema->components([
-            Text::make(function (): string {
-                $service = ServerService::named(ServerService::VALKEY);
-                if ($this->valkeyInstalled()) {
-                    return __('zimam.cache.installed', ['version' => $service?->version ?? ServerStatus::current()?->service(ServerService::VALKEY)['version'] ?? '']);
-                }
-                if ($service?->status === ServerService::INSTALLING) {
-                    return __('zimam.cache.installing');
-                }
-                if ($service?->status === ServerService::FAILED) {
-                    return __('zimam.cache.failed', ['reason' => (string) $service->last_error]);
-                }
-
-                return $this->valkeyUnknown() ? __('zimam.cache.unknown') : __('zimam.cache.not_installed');
-            }),
-        ]);
+        return $schema->components([$this->serviceSheet(ServerService::VALKEY, 6379, 'cache')]);
     }
 
     protected function getHeaderActions(): array

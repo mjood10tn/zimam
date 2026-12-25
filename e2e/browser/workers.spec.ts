@@ -95,8 +95,8 @@ test('v0.4.0: a worker, a cron job and the scheduler from a site\'s tabs, and No
 
   await test.step('the Node.js page shows the installed version', async () => {
     await page.goto(`${panel}/admin/node`);
-    await expect(page.getByText(/Node\.js 26\.\d+\.\d+\S* \(major 26\) is installed\./)).toBeVisible();
-    await expect(page.getByText(/Security support for Node 26 ends on /)).toBeVisible();
+    await expect(page.locator('dd').filter({ hasText: /^\s*26\.\d+\.\d+\s*$/ })).toBeVisible();
+    await expect(page.locator('dd').filter({ hasText: /^\s*Ends / })).toBeVisible();
     await shoot(page, 'node-page', () => page.goto(`${panel}/admin/node`).then(() => undefined));
   });
 

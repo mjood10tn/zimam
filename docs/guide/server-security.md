@@ -12,7 +12,7 @@ The **Server security** page holds the settings that decide who can reach your s
 
 A change that could cut off your own access is a guarded change. Zimam applies it, then counts down. If you don't press **Keep** in time, the server puts the old settings back by itself. Firewall rules and SSH settings are guarded, and so is Cloudflare's origin restriction.
 
-The **Security** page is separate. It runs checks on the server and on each site and shows what fails. See [Security checks](#security-checks).
+The **Security checks** page is separate. It runs checks on the server and on each site and shows what fails. See [Security checks](#security-checks).
 
 Every change here asks for your password, except **Save automatic updates**, **Cancel reboot**, **Unban** and **Unban another address**.
 
@@ -90,7 +90,7 @@ The **Updates** section is for operating system packages. Zimam's own upgrades a
 
 ### Security checks
 
-Open **Security** and press **Run checks now**. The checks also run every day at 03:30 UTC. The page shows each site's HTTPS state, certificate expiry, protections and failing checks, then the server's checks. Next to a failing server check you get a link such as **Open the firewall rules**.
+Open **Security checks** and press **Run checks now**. The checks also run every day at 03:30 UTC. The page opens with how many checks fail or warn. Those checks come first, each with what it found and a button to the page that fixes it, such as **Open the firewall rules** or **Open site**. Below them, **Sites** shows each site's HTTPS state, certificate expiry, protections and how many of its checks pass. **Server** folds away the server checks that pass.
 
 The server checks are:
 
@@ -127,6 +127,13 @@ The site checks are dotfiles blocked, config matches Zimam's template, no world-
 - Only one change can wait at a time. A second one is refused until you keep or revert the first.
 - A reboot drops transient timers. The agent reverts overdue changes when it starts, and the maintenance run (every 15 minutes) reverts them too.
 - **Keep** stops the timer and deletes the record.
+
+### MySQL's and Valkey's ports
+
+- A site's programs can't listen on ports 3306 and 6379. Otherwise one could take a port while MySQL or Valkey is down, and receive the passwords meant for the server.
+- The drop-in `50-zimam.conf` sets this for PHP-FPM, workers, cron jobs, deploys and each user's own systemd services. It applies whether or not MySQL and Valkey are installed. To run your own server on one of these ports, start it as a system service of its own.
+- Jobs that install or update packages may use port 3306, because MySQL's package starts MySQL during an update. Port 6379 stays closed to them too.
+- Don't update packages from a cron job of your own. The rule covers all of cron, so an update of MySQL would fail there and leave MySQL stopped. Use **Install security updates automatically**, the **Updates** section above, or a systemd timer. See [Known issues](../known-issues.md#server-security-and-updates).
 
 ### SSH
 

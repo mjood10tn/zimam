@@ -1,11 +1,14 @@
 <div @unless ($finished) wire:poll.2s="poll" @endunless class="zimam-job-log">
+    @unless ($finished)
+        <div><x-job-bar :elapsed="$agentJob->elapsed()" :limit="$agentJob->runtime_max_seconds" words /></div>
+    @endunless
     @if ($lines === [])
-        <p class="text-sm text-gray-500 dark:text-gray-400">{{ __('zimam.jobs.log.empty') }}</p>
+        <p class="zimam-quiet">{{ __('zimam.jobs.log.empty') }}</p>
     @else
-        <pre class="overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-gray-950 p-4 font-mono text-xs leading-relaxed text-gray-100" role="log" aria-live="polite">@foreach ($lines as $line){{ $line }}
-@endforeach</pre>
+        <div class="zimam-log" role="log" aria-live="polite" aria-label="{{ __('zimam.logs.source') }}" tabindex="0"><pre>@foreach ($lines as $line){{ $line }}
+@endforeach</pre></div>
     @endif
     @unless ($finished)
-        <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">{{ __('zimam.jobs.log.live') }}</p>
+        <p class="zimam-note">{{ __('zimam.jobs.log.live') }}</p>
     @endunless
 </div>

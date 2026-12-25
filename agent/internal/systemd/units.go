@@ -6,6 +6,8 @@ package systemd
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 
 	"github.com/mjood10tn/zimam/agent/contract"
@@ -19,11 +21,14 @@ const (
 	systemdAnalyze = "/usr/bin/systemd-analyze"
 )
 
-var unitName = regexp.MustCompile(`^zimam-[a-z0-9-]+\.(service|timer)$`)
+var (
+	unitName = regexp.MustCompile(`^zimam-[a-z0-9-]+\.(service|timer)$`)
+	dropIn   = regexp.MustCompile(`^(zimam-|cron|user@|php[0-9]\.[0-9]-fpm)\.service\.d/50-zimam\.conf$`)
+)
 
-// Unit is one unit file in /etc/systemd/system.
+// Unit is one unit file in /etc/systemd/system, or one drop-in.
 type Unit struct {
-	Name    string // zimam-<name>.service or .timer
+	Name    string // zimam-<name>.service or .timer, or <service>.service.d/50-zimam.conf
 	Content []byte
 	Enable  bool // enable --now; a service its timer starts stays off
 }
@@ -44,7 +49,21 @@ var zimamUnits = []struct {
 	{"zimam-agent.service", false},
 }
 
-// ZimamUnits renders Zimam's own units for the panel's PHP version.
+// sitePortServices are the services a site's code can run in, which must not
+// take MySQL's or Valkey's port: Zimam's own, with the workers
+// and the jobs (systemd reads zimam-.service.d for each name that starts so),
+// cron, a user's own service manager, which any user starts by turning
+// lingering on, and PHP-FPM of every version, installed or not.
+func sitePortServices() []string {
+	names := []string{"zimam-", "cron", "user@"}
+	for _, r := range contract.PHPAllowlist {
+		names = append(names, "php"+string(r.Version)+"-fpm")
+	}
+	return names
+}
+
+// ZimamUnits renders Zimam's own units for the panel's PHP version, and the
+// drop-ins that keep a site's code off the two ports.
 func ZimamUnits(panelPHP contract.PHPVersion) ([]Unit, error) {
 	if err := panelPHP.Validate(); err != nil {
 		return nil, fmt.Errorf("panel PHP %q %v", panelPHP, err)
@@ -58,6 +77,13 @@ func ZimamUnits(panelPHP contract.PHPVersion) ([]Unit, error) {
 		}
 		units[i] = Unit{Name: u.name, Content: content, Enable: u.enable}
 	}
+	ports, err := templates.Render("systemd/site-ports.conf", nil)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range sitePortServices() {
+		units = append(units, Unit{Name: name + ".service.d/50-zimam.conf", Content: ports})
+	}
 	return units, nil
 }
 
@@ -68,12 +94,22 @@ func InstallUnits(ctx context.Context, d sysexec.Deps, units []Unit) error {
 	var changes []configtx.Change
 	verify := []string{"verify"}
 	for _, u := range units {
-		if !unitName.MatchString(u.Name) {
+		path := d.Paths.SystemdUnit(u.Name)
+		switch {
+		case unitName.MatchString(u.Name):
+			verify = append(verify, path)
+		case dropIn.MatchString(u.Name):
+			// verify takes no drop-in; it reads zimam-.service.d with Zimam's units.
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				return err
+			}
+			if err := os.Chmod(filepath.Dir(path), 0o755); err != nil { // whatever the umask
+				return err
+			}
+		default:
 			return fmt.Errorf("%q isn't a Zimam unit name", u.Name)
 		}
-		path := d.Paths.SystemdUnit(u.Name)
 		changes = append(changes, configtx.RootFile(path, u.Content, 0o644))
-		verify = append(verify, path)
 	}
 	d.Logf("Writing %d units, then running systemd-analyze verify", len(units))
 	err := configtx.Apply(ctx, changes, func(ctx context.Context) error {

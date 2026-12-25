@@ -1,10 +1,15 @@
 package contract
 
 import (
+	"bytes"
 	"encoding/json"
+	"maps"
+	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -23,6 +28,134 @@ func FuzzDecodeRequest(f *testing.F) {
 		var req Request
 		if DecodeStrict(data, &req) == nil && (!utf8.Valid(data) || !json.Valid(data)) {
 			t.Errorf("accepted %q, which is not valid UTF-8 JSON", data)
+		}
+	})
+}
+
+// eachChecked calls visit on every value in v, which must be addressable, that
+// can validate itself.
+func eachChecked(v reflect.Value, visit func(reflect.Value, checked)) {
+	if c, ok := v.Addr().Interface().(checked); ok {
+		visit(v, c)
+	}
+	switch v.Kind() {
+	case reflect.Pointer:
+		if !v.IsNil() {
+			eachChecked(v.Elem(), visit)
+		}
+	case reflect.Struct:
+		for i := range v.NumField() {
+			eachChecked(v.Field(i), visit)
+		}
+	case reflect.Slice, reflect.Array:
+		for i := range v.Len() {
+			eachChecked(v.Index(i), visit)
+		}
+	}
+}
+
+// setScalar gives v the text or the number, whichever it holds, and reports
+// whether it could.
+func setScalar(v reflect.Value, text string, number int64) bool {
+	switch {
+	case v.Kind() == reflect.String:
+		v.SetString(text)
+	case v.CanInt() && !v.OverflowInt(number):
+		v.SetInt(number)
+	default:
+		return false
+	}
+	return true
+}
+
+// FuzzCommandParams decodes one JSON document as every command's params. What
+// a command accepts holds no value that value's own type refuses, also with
+// text or number put in any one field. It reads the same after a job file has
+// kept it, and gives a job a one-line subject.
+func FuzzCommandParams(f *testing.F) {
+	for _, s := range paramSeeds {
+		f.Add([]byte(s), "a b\x00", int64(-1<<40))
+	}
+	commands := All()
+	f.Fuzz(func(t *testing.T, data []byte, text string, number int64) {
+		for _, d := range commands {
+			p := d.Params()
+			if DecodeStrict(data, p) != nil || p.Validate() != nil {
+				continue
+			}
+			kept, err := json.Marshal(p)
+			if err != nil {
+				t.Fatalf("%s: %v", d.Name, err)
+			}
+			again := d.Params()
+			if err := DecodeStrict(kept, again); err != nil {
+				t.Errorf("%s accepted %s, but not as it is kept, %s: %v", d.Name, data, kept, err)
+			} else if err := again.Validate(); err != nil {
+				t.Errorf("%s accepted %s, but not as it is kept, %s: %v", d.Name, data, kept, err)
+			} else if b, _ := json.Marshal(again); !bytes.Equal(b, kept) {
+				t.Errorf("%s keeps %s as %s, which reads as %s", d.Name, data, kept, b)
+			}
+			if d.Subject != nil {
+				if s := d.Subject(p); s == "" || strings.ContainsFunc(s, unicode.IsControl) {
+					t.Errorf("%s accepted %s, whose subject is %q", d.Name, data, s)
+				}
+			}
+
+			// A zero value stands for a field left out.
+			refused := func(v reflect.Value, c checked) error {
+				if v.IsZero() {
+					return nil
+				}
+				return c.Validate()
+			}
+			eachChecked(reflect.ValueOf(p).Elem(), func(v reflect.Value, c checked) {
+				if err := refused(v, c); err != nil {
+					t.Errorf("%s accepted %s with a %T that is refused: %v", d.Name, data, c, err)
+				}
+				was := reflect.New(v.Type()).Elem()
+				was.Set(v)
+				if setScalar(v, text, number) && refused(v, c) != nil && p.Validate() == nil {
+					t.Errorf("%s accepted %s with %v in a %T, which refuses it", d.Name, data, v, c)
+				}
+				v.Set(was)
+			})
+		}
+	})
+}
+
+// manyLines are the types whose text may have more than one line.
+var manyLines = map[string]bool{"DeployScript": true, "EnvContent": true}
+
+// FuzzNamedTypes gives every contract type of a text or a number the same
+// value. A type that accepts it says so in its schema too, and no text holds
+// a NUL, or a line break unless it is a file's content.
+func FuzzNamedTypes(f *testing.F) {
+	for _, s := range []string{"", "shop", "shop.example.com", "8.4", "1.0.0", "03:30", "daily 03:30", "server", "203.0.113.7", "SHA256:" + strings.Repeat("a", 43), strings.Repeat("a", 40), "20261123T033000Z", "s=abc;i=1", "a\nb", "a\x00b"} {
+		f.Add(s, int64(len(s)))
+	}
+	f.Add("22", int64(-1))
+	f.Add("22", int64(5*GiB))
+	var types []reflect.Type
+	fuzzed := fuzzedTypes()
+	for _, name := range slices.Sorted(maps.Keys(fuzzed)) {
+		if scalar(fuzzed[name]) {
+			types = append(types, fuzzed[name])
+		}
+	}
+	f.Fuzz(func(t *testing.T, s string, n int64) {
+		for _, typ := range types {
+			v := reflect.New(typ).Elem()
+			if !setScalar(v, s, n) {
+				continue
+			}
+			c := v.Interface().(validator)
+			if c.Validate() != nil || !utf8.ValidString(s) {
+				continue
+			}
+			if typ.Kind() == reflect.String && (strings.Contains(s, "\x00") || strings.ContainsAny(s, "\r\n") && !manyLines[typ.Name()]) {
+				t.Errorf("%s accepted %q", typ.Name(), s)
+			}
+			checkSchemaShape(t, c, true)
 		}
 	})
 }

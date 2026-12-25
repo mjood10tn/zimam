@@ -7,7 +7,8 @@
 # way. The version comes from the release's manifest. E2E_RELEASES names a
 # directory of more releases, one per subdirectory (build-upgrades.sh's):
 # each is served under download/v<its version>/ too, beside E2E_DIST, which
-# is the latest.
+# is the latest. The latest's channel is also at download/pre-release/, as
+# release.yml publishes it (R10-D9).
 # shellcheck source=common.sh
 source "$(dirname "$0")/common.sh"
 load_state
@@ -32,6 +33,7 @@ if [[ $E2E_TARGET == vps ]]; then
 	for f in "$dist"/*; do
 		lxc file push -q "$f" "$E2E_CONTAINER$www/latest/download/${f##*/}"
 	done
+	in_c bash -c "mkdir -p $www/download/pre-release && cp $www/latest/download/channel.json* $www/download/pre-release/"
 	for v in "${!served[@]}"; do
 		in_c mkdir -p "$www/download/v$v"
 		for f in "${served[$v]}"/*; do
@@ -54,6 +56,8 @@ www=$E2E_WORK/www
 rm -rf "$www"
 mkdir -p "$www/latest/download"
 cp "$dist"/* "$www/latest/download/"
+mkdir -p "$www/download/pre-release"
+cp "$dist"/channel.json* "$www/download/pre-release/"
 for v in "${!served[@]}"; do
 	mkdir -p "$www/download/v$v"
 	cp "${served[$v]}"/* "$www/download/v$v/"

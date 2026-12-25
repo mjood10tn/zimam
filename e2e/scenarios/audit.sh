@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Done-when 11 (design §2, §5.8): the audit re-check. The scenarios and
+# Done-when 11 (design §2, §5.8): the audit re-check. audit.py takes the
+# commands and which of them are audited from e2e/probes/inventory.json, which
+# a Go test holds to the registry (R10-D6). The scenarios and
 # probes before this sent every command but php.uninstall, which runs here on
 # PHP 8.3 (installed for it and removed again), and
 # backup.destination.delete, which takes v05-backups.sh's SFTP destination

@@ -1,44 +1,52 @@
 {{-- A site's Database tab: its databases and MySQL user. The new password is in no request but the one that made it, and the one that writes it to .env. --}}
+@php
+    use App\Models\Database;
+    use App\Support\DisplayTime;
+@endphp
+
 <div class="zimam-stack">
     <x-filament::section :heading="__('zimam.databases.tab.heading')" :description="__('zimam.databases.tab.help')">
+        <x-slot name="afterHeader">
+            <a href="{{ \App\Filament\Pages\Databases::getUrl() }}" class="zimam-link">{{ __('zimam.databases.tab.manage') }}</a>
+        </x-slot>
+
         @if (! $installed)
-            <p class="text-sm text-gray-500 dark:text-gray-400">{{ __('zimam.databases.not_installed') }}</p>
+            <p class="zimam-quiet">{{ __('zimam.databases.not_installed') }}</p>
         @elseif ($databases->isEmpty())
-            <p class="text-sm text-gray-500 dark:text-gray-400">{{ __('zimam.databases.tab.none') }}</p>
+            <p class="zimam-quiet">{{ __('zimam.databases.tab.none') }}</p>
         @else
-            <dl class="zimam-facts">
+            <ul>
                 @foreach ($databases as $database)
-                    <dt wire:key="database-{{ $database->id }}">{{ $database->name }}</dt>
-                    <dd>
-                        {{ \App\Support\Bytes::format($database->size_bytes) }}
-                        @if ($database->status !== \App\Models\Database::ACTIVE)
-                            · {{ __("zimam.databases.status.{$database->status}") }}
-                        @endif
-                    </dd>
+                    {{-- The size stands in the trailing column; a state only when it isn't the usual one. --}}
+                    <x-status-row
+                        wire:key="database-{{ $database->id }}"
+                        :name="$database->name"
+                        :age="\App\Support\Bytes::format($database->size_bytes)"
+                        :state="$database->status === Database::ACTIVE ? null : __('zimam.databases.status.'.$database->status)"
+                        :severity="$database->status === Database::FAILED ? 'critical' : null"
+                        :pending="in_array($database->status, [Database::CREATING, Database::DROPPING], true)"
+                    />
                 @endforeach
-            </dl>
-            <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">{{ __('zimam.databases.sizes_note') }}</p>
+            </ul>
+            <p class="zimam-note">{{ __('zimam.databases.sizes_note') }}</p>
         @endif
-        <p class="mt-3 text-sm">
-            <a href="{{ \App\Filament\Pages\Databases::getUrl() }}" class="underline">{{ __('zimam.databases.tab.manage') }}</a>
-        </p>
     </x-filament::section>
 
     <x-filament::section :heading="__('zimam.databases.tab.user')">
-        <div class="grid gap-3 text-sm">
+        <div class="zimam-text">
             <p>
                 <strong>{{ \App\Models\SiteCredential::usernameFor($site->name) }}</strong>
                 ·
                 @if ($credential?->rotated_at)
-                    {{ __('zimam.databases.tab.rotated', ['time' => \App\Support\DisplayTime::format($credential->rotated_at, 'j M Y, H:i')]) }}
+                    {{ __('zimam.databases.tab.rotated', ['time' => DisplayTime::format($credential->rotated_at, 'j M Y, H:i')]) }}
                 @else
                     {{ __('zimam.databases.tab.user_never') }}
                 @endif
             </p>
-            <p class="text-gray-500 dark:text-gray-400">{{ __('zimam.databases.tab.host') }}</p>
-
-            @include('filament.sites.rotation', ['lang' => 'databases', 'envFields' => 'filament.sites.database-env-fields'])
+            <p>{{ __('zimam.databases.tab.host') }}</p>
         </div>
+
+        @include('filament.sites.rotation', ['lang' => 'databases', 'envFields' => 'filament.sites.database-env-fields'])
     </x-filament::section>
 
     <x-filament-actions::modals />

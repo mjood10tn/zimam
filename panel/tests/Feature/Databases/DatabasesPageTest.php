@@ -16,7 +16,8 @@ final class DatabasesPageTest extends DatabasesTestCase
     public function testInstallMysqlSubmits(): void
     {
         Livewire::test(Databases::class)
-            ->assertSee(__('zimam.databases.not_installed'))
+            ->assertSee(__('zimam.databases.offer'))
+            ->assertDontSee(__('zimam.databases.empty'))
             ->assertActionVisible('install')
             ->assertActionHidden('create')
             ->callAction('install')
@@ -30,7 +31,7 @@ final class DatabasesPageTest extends DatabasesTestCase
         $this->assertSame(900, $job->runtime_max_seconds);
 
         // While it installs there is nothing to offer twice.
-        Livewire::test(Databases::class)->assertActionHidden('install');
+        Livewire::test(Databases::class)->assertActionHidden('install')->assertSee(__('zimam.databases.installing'));
 
         $this->trackToTheEnd($job);
         $service->refresh();
@@ -40,7 +41,8 @@ final class DatabasesPageTest extends DatabasesTestCase
         Livewire::test(Databases::class)
             ->assertActionHidden('install')
             ->assertActionVisible('create')
-            ->assertDontSee(__('zimam.databases.not_installed'));
+            ->assertSeeInOrder([__('zimam.service.version'), '8.4.13', __('zimam.service.state'), __('zimam.service.running'), __('zimam.databases.empty')])
+            ->assertDontSee(__('zimam.databases.offer'));
     }
 
     public function testFailedInstallKeepsTheReasonAndCanBeTriedAgain(): void
@@ -53,7 +55,9 @@ final class DatabasesPageTest extends DatabasesTestCase
         $service = ServerService::named(ServerService::MYSQL);
         $this->assertSame(ServerService::FAILED, $service->status);
         $this->assertSame('apt-get failed: no space left on device', $service->last_error);
-        Livewire::test(Databases::class)->assertActionVisible('install');
+        Livewire::test(Databases::class)
+            ->assertActionVisible('install')
+            ->assertSee(__('zimam.databases.install_failed', ['reason' => 'apt-get failed: no space left on device']));
     }
 
     public function testInstallRefusalPutsTheRowBack(): void

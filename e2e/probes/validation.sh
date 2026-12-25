@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Validation probes (design §14.4), sent as zimam for milestone 2's
 # commands (bad site names, domains and PHP versions), milestone 3's
-# site.security, every field of v0.2.0's six commands, and v0.4.0's worker,
-# cron and Node.js commands, and v0.5.0's backup commands: each answers validation_failed before anything
-# runs, and leaves exactly one error:validation_failed audit entry.
+# site.security, every field of v0.2.0's six commands, v0.4.0's worker, cron
+# and Node.js commands, v0.5.0's backup commands, and at least one bad value
+# for every other command (inventory.json): each answers validation_failed
+# before anything runs, and leaves exactly one error:validation_failed audit
+# entry.
 # run-all.sh runs them between its two file snapshots.
 # shellcheck source=lib.sh
 source "$(dirname "$0")/lib.sh"
@@ -270,4 +272,61 @@ done
 send_field "ssh.settings with root login yes" ssh.settings '{"password_auth":false,"root_login":"yes","ports":[22],"max_auth_tries":6,"login_grace_seconds":120}' root_login
 send_field "cloudflare.mode restricting without the mode" cloudflare.mode '{"enabled":false,"restrict_origin":true}' restrict_origin
 send_field "fail2ban.unban of a prefix" fail2ban.unban '{"jail":"sshd","address":"192.0.2.0/24"}' address
+# The commands no probe above covers. One without params refuses any.
+for command in agent.version system.status system.metrics system.reboot.cancel site.list backup.plans fail2ban.status firewall.status ssh.status \
+	mysql.install valkey.install node.uninstall zimam.updates zimam.refresh_updates zimam.rollback; do
+	send_field "$command with a param" "$command" '{"name":"php84"}' params
+done
+# Ids of jobs, changes, destinations and plans: each names a file of root's.
+for id in ../x "$ULID/../x" "${ULID,,}" ''; do
+	for command in job.status job.cancel; do
+		send_field "$command of the job '$id'" "$command" "{\"job\":\"$id\"}" job
+	done
+	send_field "job.follow of the job '$id'" job.follow "{\"job\":\"$id\",\"from_offset\":0}" job
+	for command in change.confirm change.revert; do
+		send_field "$command of the change '$id'" "$command" "{\"change\":\"$id\"}" change
+	done
+done
+for id in ../s3 's3/..' S3 ''; do
+	for command in backup.destination.delete backup.destination.keys backup.destination.test; do
+		send_field "$command of the destination '$id'" "$command" "{\"id\":\"$id\"}" id
+	done
+	for command in backup.list backup.plan.delete; do
+		send_field "$command of the plan '$id'" "$command" "{\"plan\":\"$id\"}" plan
+	done
+done
+send_field "backup.runs of the plan ../x" backup.runs '{"plan":"../x"}' plan
+send_field "backup.runs since ../x" backup.runs '{"plan":"nightly","since":"../x"}' since
+send_field "panel.restore of nothing" panel.restore '{}' plan
+send_field "panel.restore of the plan ../x" panel.restore '{"plan":"../x","backup":"20261123T020000Z"}' plan
+send_field "panel.restore of the backup ../../x" panel.restore '{"plan":"nightly","backup":"../../x"}' backup
+send_field "panel.restore of a backup and the undo" panel.restore '{"plan":"nightly","backup":"20261123T020000Z","undo":true}' undo
+for v in '8.5; rm -rf /' ../8.4 8.1; do
+	send_field "php.default to $v" php.default "{\"version\":\"$v\"}" version
+	send_field "php.uninstall of $v" php.uninstall "{\"version\":\"$v\"}" version
+done
+for v in ../0.1.0 1.0 '1.0.0; id' ''; do
+	send_field "zimam.upgrade to '$v'" zimam.upgrade "{\"version\":\"$v\"}" version
+done
+send_field "zimam.auto_patch from 25:00" zimam.auto_patch '{"enabled":true,"window_start":"25:00","window_hours":4}' window_start
+send_field "zimam.auto_patch for 0 hours" zimam.auto_patch '{"enabled":true,"window_start":"03:00","window_hours":0}' window_hours
+for v in beta Stable ../stable ''; do
+	send_field "zimam.channel to '$v'" zimam.channel "{\"channel\":\"$v\"}" channel
+done
+send_field "logs.list of ../../etc/shadow" logs.list '{"source":"../../etc/shadow"}' source
+send_field "logs.list of the site ../php84" logs.list '{"source":"site.nginx-access","name":"../php84"}' name
+send_field "logs.policy keeping logs 0 days" logs.policy '{"retention_days":0,"audit_retention_days":365,"site_cap_bytes":5368709120}' retention_days
+send_field "logs.policy with a cap of -1" logs.policy '{"retention_days":14,"audit_retention_days":365,"site_cap_bytes":-1}' site_cap_bytes
+send_field "security.check of everything" security.check '{"scope":"all"}' scope
+send_field "security.check of the site ../php84" security.check '{"scope":"site","name":"../php84"}' name
+send_field "security.check of the server and a site" security.check '{"scope":"server","name":"php84"}' name
+send_field "site.domains of the site ../php84" site.domains '{"name":"../php84","aliases":[],"redirect":false}' name
+# shellcheck disable=SC2016 # the $ is the probe
+for alias in '*.zimam.test' 'a b.zimam.test' 'a;b.zimam.test' 'a\nb.zimam.test' 'a$b.zimam.test'; do
+	send_field "site.domains with the name $alias" site.domains "{\"name\":\"php84\",\"aliases\":[\"$alias\"],\"redirect\":false}" aliases
+done
+send_field "fail2ban.config with one jail" fail2ban.config '{"jails":[{"name":"sshd","enabled":true,"max_retry":5,"find_time":600,"ban_time":3600}],"ignore":[]}' jails
+jail() { echo "{\"name\":\"$1\",\"enabled\":true,\"max_retry\":5,\"find_time\":600,\"ban_time\":3600}"; }
+send_field "fail2ban.config of the jail ../sshd" fail2ban.config "{\"jails\":[$(jail ../sshd),$(jail zimam-panel),$(jail zimam-site-auth)],\"ignore\":[]}" jails.0.name
+send_field "fail2ban.config ignoring 10.0.0.1/8" fail2ban.config "{\"jails\":[$(jail sshd),$(jail zimam-panel),$(jail zimam-site-auth)],\"ignore\":[\"10.0.0.1/8\"]}" ignore
 exit "$failed"

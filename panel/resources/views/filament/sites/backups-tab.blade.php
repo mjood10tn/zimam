@@ -1,17 +1,22 @@
+@php
+    use App\Models\AgentJob;
+    use App\Support\DisplayTime;
+@endphp
+
 {{-- A site's Backups tab (v0.5.0): the plans that include it, their runs with restore, and its recent restores. --}}
-<div class="zimam-stack" @if ($pending) wire:poll.5s @endif>
+<div class="zimam-stack" @if ($pending) wire:poll.5s="mountedActions.length || $refresh()" @endif>
     <x-filament::section :heading="__('zimam.backups.tab.plans')">
         <x-slot name="afterHeader">
-            <a href="{{ \App\Filament\Pages\Backups::getUrl() }}" class="text-sm underline">{{ __('zimam.backups.tab.manage') }}</a>
+            <a href="{{ \App\Filament\Pages\Backups::getUrl() }}" class="zimam-link">{{ __('zimam.backups.tab.manage') }}</a>
         </x-slot>
         @if ($plans->isEmpty())
-            <p class="text-sm text-gray-500 dark:text-gray-400">{{ __('zimam.backups.tab.no_plans') }}</p>
+            <p class="zimam-quiet">{{ __('zimam.backups.tab.no_plans') }}</p>
         @else
-            <ul class="grid gap-2 text-sm">
+            <ul>
                 @foreach ($plans as $plan)
-                    <li wire:key="plan-{{ $plan->id }}">
-                        <strong>{{ $plan->key }}</strong> · {{ $plan->scheduleLabel() }} · {{ __('zimam.backups.plans.to', ['destination' => $plan->destination->key]) }}
-                    </li>
+                    <x-status-row wire:key="plan-{{ $plan->id }}" :name="$plan->key">
+                        {{ $plan->scheduleLabel() }} · {{ __('zimam.backups.plans.to', ['destination' => $plan->destination->key]) }}
+                    </x-status-row>
                 @endforeach
             </ul>
         @endif
@@ -23,33 +28,36 @@
 
     <x-filament::section :heading="__('zimam.backups.tab.restores')">
         @if ($restores->isEmpty())
-            <p class="text-sm text-gray-500 dark:text-gray-400">{{ __('zimam.backups.tab.no_restores') }}</p>
+            <p class="zimam-quiet">{{ __('zimam.backups.tab.no_restores') }}</p>
         @else
-            <ul class="grid gap-3 text-sm">
+            <ul>
                 @foreach ($restores as $job)
-                    <li wire:key="restore-{{ $job->id }}" class="grid gap-1">
-                        <p>
-                            <strong>{{ $job->params['part'] ?? '' }}</strong>
-                            · {{ __('zimam.backups.tab.from', ['plan' => $job->params['plan'] ?? '', 'backup' => $job->params['backup'] ?? '']) }}
-                            · {{ __("zimam.jobs.status.{$job->status}") }}
-                        </p>
+                    <x-status-row
+                        wire:key="restore-{{ $job->id }}"
+                        :name="$job->params['part'] ?? ''"
+                        :age="DisplayTime::format($job->created_at, 'j M Y H:i')"
+                        :state="__('zimam.jobs.status.'.$job->status)"
+                        :severity="$job->status === AgentJob::FAILED ? 'critical' : null"
+                        :pending="! $job->isFinished()"
+                    >
+                        <span>{{ __('zimam.backups.tab.from', ['plan' => $job->params['plan'] ?? '', 'backup' => $job->params['backup'] ?? '']) }}</span>
                         @if (isset($job->result['folder']))
                             <p>{{ __('zimam.backups.tab.into_folder', ['folder' => $job->result['folder']]) }}</p>
                         @elseif (isset($job->result['database']))
                             <p>{{ __('zimam.backups.tab.into_database', ['database' => $job->result['database']]) }}</p>
                         @endif
                         @if (! empty($job->result['skipped_links']))
-                            <p class="text-gray-500 dark:text-gray-400">{{ __('zimam.backups.tab.skipped_links') }}</p>
-                            <ul class="list-disc pl-5">
+                            <p>{{ __('zimam.backups.tab.skipped_links') }}</p>
+                            <ul class="zimam-text">
                                 @foreach ($job->result['skipped_links'] as $link)
                                     <li>{{ $link }}</li>
                                 @endforeach
                             </ul>
                         @endif
-                        @if ($job->status === \App\Models\AgentJob::FAILED && $job->error_message)
-                            <p class="text-danger-600 dark:text-danger-400">{{ $job->error_message }}</p>
+                        @if ($job->status === AgentJob::FAILED && $job->error_message)
+                            <p class="zimam-error">{{ $job->error_message }}</p>
                         @endif
-                    </li>
+                    </x-status-row>
                 @endforeach
             </ul>
         @endif

@@ -2,9 +2,9 @@
 <div class="zimam-stack">
     <x-filament::section :heading="__('zimam.environment.heading')" :description="__('zimam.environment.help')">
         @if ($revealed)
-            <form wire:key="env-editor-{{ $editorKey }}" x-data x-on:submit.prevent="$wire.save($refs.content.value)" class="grid gap-3 text-sm">
+            <form wire:key="env-editor-{{ $editorKey }}" x-data x-on:submit.prevent="$wire.save($refs.content.value)" class="zimam-text">
                 @if ($missing)
-                    <p class="text-gray-500 dark:text-gray-400">{{ __('zimam.environment.missing') }}</p>
+                    <p>{{ __('zimam.environment.missing') }}</p>
                 @endif
                 {{--
                     The content is rendered only in the response that read it. wire:ignore keeps the browser's
@@ -13,32 +13,35 @@
                     nor the component's state ever carries it. The newline after the tag keeps a leading
                     blank line: the parser drops the first one.
                 --}}
-                <label wire:ignore class="grid gap-1">
-                    <span class="font-medium">{{ __('zimam.environment.field') }}</span>
-                    <textarea x-ref="content" rows="20" spellcheck="false" autocomplete="off" autocapitalize="off" class="block w-full rounded-lg border border-gray-300 bg-white p-3 font-mono text-xs dark:border-white/10 dark:bg-white/5">
+                <label wire:ignore class="zimam-field">
+                    <span>{{ __('zimam.environment.field') }}</span>
+                    <textarea x-ref="content" rows="20" spellcheck="false" autocomplete="off" autocapitalize="off" class="zimam-editor">
 {{ $content ?? '' }}</textarea>
                 </label>
-                <p class="text-gray-500 dark:text-gray-400">{{ __('zimam.environment.limit', ['max' => \App\Agent\Commands\SiteEnvWrite::MAX_BYTES]) }} {{ __('zimam.environment.line_endings') }}</p>
+                <p>{{ __('zimam.environment.limit', ['max' => \App\Agent\Commands\SiteEnvWrite::MAX_BYTES]) }} {{ __('zimam.environment.line_endings') }}</p>
                 @error('content')
-                    <p class="text-danger-600 dark:text-danger-400">{{ $message }}</p>
+                    <p class="zimam-error" role="alert">{{ $message }}</p>
                 @enderror
-                <div class="flex flex-wrap gap-3">
-                    <x-filament::button type="submit" :disabled="$site->hasUnfinishedJob()">
+                <div class="zimam-buttons">
+                    <x-filament::button type="submit" :disabled="$site->hasUnfinishedJob() || ! app(\App\Agent\AgentHealth::class)->isReachable()">
                         {{ __('zimam.environment.save') }}
                     </x-filament::button>
                     <x-filament::button color="gray" wire:click="cancel">
                         {{ __('zimam.environment.cancel') }}
                     </x-filament::button>
                 </div>
+                @if ($blocker = $site->jobBlocker())
+                    <p class="zimam-note">{{ $blocker }}</p>
+                @endif
             </form>
         @else
-            <div class="grid gap-3 text-sm">
-                <p class="text-gray-500 dark:text-gray-400">{{ __('zimam.environment.hidden') }}</p>
+            <div class="zimam-text">
+                <p>{{ __('zimam.environment.hidden') }}</p>
                 @if ($readError !== null)
-                    <p class="text-danger-600 dark:text-danger-400">{{ $readError }}</p>
+                    <p class="zimam-error">{{ $readError }}</p>
                 @endif
-                <div>{{ $this->revealAction }}</div>
             </div>
+            <div class="zimam-buttons">{{ $this->revealAction }}</div>
         @endif
     </x-filament::section>
 

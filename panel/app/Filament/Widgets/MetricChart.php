@@ -6,7 +6,9 @@ use App\Models\MetricSample;
 use App\Support\MetricRates;
 use App\Support\MetricWarnings;
 use Carbon\CarbonImmutable;
+use Filament\Support\RawJs;
 use Filament\Widgets\ChartWidget;
+use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -14,14 +16,23 @@ use Illuminate\Support\Facades\DB;
  * days of samples. The hour and the day plot every sample; the week
  * averages them into 10-minute buckets in SQL, about 1,000 points rather
  * than 10,000. CPU and network rates come from consecutive points, so the
- * interval across a reboot is a gap.
+ * interval across a reboot is a gap. The page's one control sets the range.
  */
 class MetricChart extends ChartWidget
 {
+    use InteractsWithPageFilters;
+
     public const METRICS = ['cpu', 'load', 'memory', 'network', 'disk'];
 
     /** Each range's length in seconds. */
     public const RANGES = ['hour' => 3600, 'day' => 86400, 'week' => 604800];
+
+    /**
+     * The lines' colours, in order; a line past the last keeps Filament's grey.
+     * Each reads on the light and the dark sheet, and any two differ to colour-blind
+     * eyes. None is the brand's emerald, or the amber and red of a warning.
+     */
+    private const LINES = ['#3d84ea', '#ca358b', '#7da127'];
 
     /** The week's bucket, in seconds. */
     private const BUCKET = 600;
@@ -29,8 +40,6 @@ class MetricChart extends ChartWidget
     protected static bool $isDiscovered = false;
 
     public string $metric = 'cpu';
-
-    public ?string $filter = 'hour';
 
     protected ?string $pollingInterval = '60s';
 
@@ -41,11 +50,6 @@ class MetricChart extends ChartWidget
         return __("zimam.monitoring.charts.{$this->metric}");
     }
 
-    protected function getFilters(): ?array
-    {
-        return array_map(fn (string $range): string => __("zimam.monitoring.charts.ranges.{$range}"), array_combine(array_keys(self::RANGES), array_keys(self::RANGES)));
-    }
-
     protected function getType(): string
     {
         return 'line';
@@ -53,17 +57,74 @@ class MetricChart extends ChartWidget
 
     protected function getData(): array
     {
-        return self::points($this->metric, array_key_exists((string) $this->filter, self::RANGES) ? $this->filter : 'hour');
+        $range = $this->pageFilters['range'] ?? null;
+
+        $data = self::points($this->metric, is_string($range) && array_key_exists($range, self::RANGES) ? $range : 'hour');
+        foreach (self::LINES as $i => $colour) {
+            if (isset($data['datasets'][$i])) {
+                $data['datasets'][$i] += ['borderColor' => $colour, 'backgroundColor' => $colour];
+            }
+        }
+
+        return $data;
     }
 
-    protected function getOptions(): array
+    /** Each line's latest, lowest and highest value, for a screen reader: the canvas tells it nothing. */
+    public function getChartAssistiveContent(): string
     {
-        return [
-            'animation' => false,
-            'elements' => ['point' => ['radius' => 0]],
-            'scales' => ['y' => ['beginAtZero' => true]],
-            'plugins' => ['legend' => ['display' => $this->metric !== 'cpu']],
-        ];
+        ['labels' => $labels, 'datasets' => $datasets] = $this->getCachedData();
+        $sentences = [];
+        foreach ($datasets as $line) {
+            $values = array_filter($line['data'], fn (?float $value): bool => $value !== null);
+            if ($values !== []) {
+                $sentences[] = __('zimam.monitoring.charts.spoken', [
+                    'line' => $line['label'],
+                    'latest' => round(end($values), 2),
+                    'time' => $labels[array_key_last($values)],
+                    'lowest' => round(min($values), 2),
+                    'highest' => round(max($values), 2),
+                ]);
+            }
+        }
+
+        return implode(' ', $sentences);
+    }
+
+    public function isEmpty(): bool
+    {
+        return $this->getCachedData()['labels'] === [];
+    }
+
+    public function getEmptyStateHeading(): string
+    {
+        return __('zimam.monitoring.charts.empty');
+    }
+
+    public function getEmptyStateDescription(): string
+    {
+        return __('zimam.monitoring.charts.empty_detail');
+    }
+
+    /**
+     * The pointer reads every line at the nearest time. The axes ask for the
+     * text colour at each draw, so they follow the theme as the legend does.
+     */
+    protected function getOptions(): RawJs
+    {
+        $legend = $this->metric === 'cpu' ? 'false' : 'true';
+
+        return RawJs::make(<<<JS
+            {
+                animation: { duration: 0 },
+                pointRadius: 0,
+                interaction: { mode: 'index', intersect: false },
+                scales: {
+                    x: { ticks: { color: (axis) => axis.chart.options.color, maxRotation: 0, autoSkipPadding: 24 } },
+                    y: { ticks: { color: (axis) => axis.chart.options.color, maxTicksLimit: 6 }, beginAtZero: true },
+                },
+                plugins: { legend: { display: {$legend} } },
+            }
+            JS);
     }
 
     /**

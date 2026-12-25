@@ -28,31 +28,42 @@ Open **Sites** and press **New site**. See [Create your first site](first-site.m
 
 ### The site page
 
-Open a site from the list. The list shows **Name**, **Domain** (with `+2` after it when the site has two extra domains), **Type**, **PHP version** and **Status**: **Provisioning**, **Active**, **Failed** or **Deleting**.
+Open a site from the list. The list shows:
 
-The tabs:
+- **Name** and **Domain** (with `+2` after it when the site has two extra domains).
+- **Status**: **Provisioning**, **Active**, **Failed** or **Deleting**.
+- **HTTPS and certificate**: whether the site answers on HTTPS, and how many days its certificate has left.
+- **Type** and **PHP version**. A phone hides these two.
+- **Last deploy**.
 
-| Tab | What it is |
-| --- | --- |
-| **Overview** | **Status**, **Address**, **Type**, **PHP version**, **Certificate**, **Config template version** and, if there is one, **Last error**. |
-| **Jobs** | The jobs that ran for this site, with their logs. |
-| **Security** | Per-site security settings. See below. |
-| **Domains** | The main domain and the extra ones. See below. |
-| **Deployments** | Git deploys, releases and rollback. See [Deploys](deploys.md). |
-| **Environment** | The site's `.env`, shown after you confirm your password. See [Laravel sites](laravel.md). |
-| **Workers** | Queue workers (PHP and Laravel sites only). See [Queue workers](workers.md). |
-| **Schedule** | Cron jobs, and the Laravel scheduler. See [Scheduler](scheduler.md). |
-| **Database** | MySQL databases and the site's database user. See [Databases](databases.md). |
-| **Cache** | The site's Valkey user. See [Cache](cache.md). |
-| **Backups** | Backup plans that include the site. See [Backups](backups.md). |
-| **Logs** | The site's logs. See [Logs](logs.md). |
+The top of the site's page says how many warnings the site has and names them. Under it is the site's address, which opens the site. The tabs come in four groups:
+
+| Group | Tab | What it is |
+| --- | --- | --- |
+| Site | **Overview** | The site's warnings with their details, then its status, address, type, PHP version, certificate, last deploy, latest job, security checks and config template version. |
+| | **Domains** | The main domain and the extra ones. See below. |
+| | **Security** | Per-site security settings. See below. |
+| Code | **Deployments** | Git deploys, releases and rollback. See [Deploys](deploys.md). |
+| | **Environment** | The site's `.env`, shown after you confirm your password. See [Laravel sites](laravel.md). |
+| | **Workers** | Queue workers (PHP and Laravel sites only). See [Queue workers](workers.md). |
+| | **Schedule** | Cron jobs, and the Laravel scheduler. See [Scheduler](scheduler.md). |
+| Data | **Database** | MySQL databases and the site's database user. See [Databases](databases.md). |
+| | **Cache** | The site's Valkey user. See [Cache](cache.md). |
+| | **Backups** | Backup plans that include the site. See [Backups](backups.md). |
+| Activity | **Jobs** | The jobs that ran for this site, with their logs. |
+| | **Logs** | The site's logs. See [Logs](logs.md). |
+
+On a small screen the tabs are one row that scrolls sideways.
 
 The buttons at the top of the page:
 
-- **Issue certificate** (or **Retry certificate**): see [Certificates](certificates.md).
-- **Switch PHP version**: for an active PHP or Laravel site. See [PHP versions](php.md).
+- **Issue certificate** (or **Retry certificate**): shown while the site has no certificate. See [Certificates](certificates.md).
 - **Retry**: for a site that failed to set up. Zimam continues where the last attempt stopped, and tests and loads the site's PHP-FPM pool and Nginx config again. A site whose delete failed has no **Retry**: press **Delete** again.
-- **Delete**: for an active or failed site. See below.
+
+The buttons on the **Overview** tab:
+
+- **Switch PHP version**, beside the version: for an active PHP or Laravel site. See [PHP versions](php.md).
+- **Delete**, at the end: for an active or failed site. See below.
 
 **Issue certificate**, **Switch PHP version** and **Delete** are disabled while one of the site's jobs is still running. **Retry** is not.
 
@@ -96,7 +107,7 @@ The buttons are disabled while one of the site's jobs is still running.
 
 ### Delete a site
 
-Press **Delete** and confirm with your password. The site's files, logs, certificate, PHP pool and user are removed. It can't be undone.
+Press **Delete** at the end of the **Overview** tab and confirm with your password. The site's files, logs, certificate, PHP pool and user are removed. It can't be undone.
 
 If the site has MySQL databases, tick **Also delete its databases**. Without it, a site that still has databases isn't deleted. If the site has a Valkey user, the user and its keys are removed too, and Valkey must be running for that. MySQL must be running if the site has databases or a MySQL user.
 
@@ -150,7 +161,7 @@ See [Limits](../reference/limits.md).
 - **Delete didn't finish.** Press **Delete** again. Each step skips what is already gone.
 - **A domain was refused.** The message names the reason: the name has no DNS record yet (on a site with a certificate), another site already uses it, or it is the panel's domain. Fix that and add it again. The list on the tab stays as it was.
 - **A button is disabled.** The site has a job that isn't finished, which disables **Issue certificate**, **Switch PHP version** and **Delete**. Wait for it, or cancel it under **Jobs**.
-- **The Security page flags the site.** It runs checks on each site, such as whether its config still matches its template and whether its certificate is valid.
+- **The Security checks page flags the site.** It runs checks on each site, such as whether its config still matches its template and whether its certificate is valid.
 
 More: [Troubleshooting](troubleshooting.md).
 

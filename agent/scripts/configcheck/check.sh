@@ -172,7 +172,8 @@ if [ -f "$src/etc/zimam/backup/rclone.conf" ]; then
 	if grep -E 'ERROR|NOTICE|CRITICAL' <<<"$out"; then
 		fail "rclone reported a problem with rclone.conf"
 	fi
-	want=$(grep -cE '^\[[^]]+\]$' "$conf")
+	# Without a destination the file has no section, and grep exits 1.
+	want=$(grep -cE '^\[[^]]+\]$' "$conf" || true)
 	got=$(rclone --config "$conf" listremotes | wc -l)
 	[ "$got" -eq "$want" ] || fail "rclone lists $got remotes, the file has $want sections"
 	for v in $(sed -n 's/^password2\{0,1\} = //p' "$conf"); do

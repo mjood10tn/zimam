@@ -70,9 +70,19 @@ final class PhpVersionsPageTest extends TestCase
             ->assertOk()
             ->assertCanSeeTableRecords(PhpVersion::all())
             ->assertSee(['8.2', '8.3', '8.4', '8.5'])
-            ->assertSee('Dec 31, 2026')
+            ->assertSee('31 Dec 2026')
             ->assertSee(__('zimam.php.badges.default'))
             ->assertSee(__('zimam.php.badges.panel'));
+    }
+
+    /** An ended version says so in words, not only in red. */
+    public function testEndedVersionSaysSo(): void
+    {
+        $this->server();
+        Livewire::test(PhpVersions::class)->assertDontSee(__('zimam.php.ended'));
+
+        $this->travelTo(Carbon::parse('2027-01-02 09:00:00', 'UTC'));
+        Livewire::test(PhpVersions::class)->assertSeeInOrder(['31 Dec 2026', __('zimam.php.ended')]);
     }
 
     public function testInstallSubmits(): void

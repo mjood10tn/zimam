@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mjood10tn/zimam/agent/contract"
 )
 
 func manifestFor(version string) *Manifest {
@@ -140,5 +142,37 @@ func TestChannelRoundTrips(t *testing.T) {
 	}
 	if raw["channel_version"] != float64(1) || raw["key_id"] != "a" {
 		t.Fatalf("encoded as %s", data)
+	}
+}
+
+// versions is a channel's releases, joined.
+func versions(c *Channel) string {
+	var vs []string
+	for _, r := range c.Releases {
+		vs = append(vs, r.Version)
+	}
+	return strings.Join(vs, " ")
+}
+
+// A stable server sees no pre-release, even one a channel lists, and no
+// minor that has only pre-releases (R10-D9).
+func TestStableChannelHidesPreReleases(t *testing.T) {
+	c := channelOf(t, "0.9.2", "1.0.0-rc.1", "0.9.3-rc.1")
+	seen := c.For(contract.ChannelStable)
+	if got := versions(seen); got != "0.9.2" {
+		t.Errorf("releases = %q, want 0.9.2 only", got)
+	}
+	if len(seen.Latest) != 1 || seen.Latest["0.9"] != "0.9.2" {
+		t.Errorf("latest = %v, want 0.9: 0.9.2 only", seen.Latest)
+	}
+	if versions(c) != "0.9.2 0.9.3-rc.1 1.0.0-rc.1" || len(c.Latest) != 2 {
+		t.Errorf("the channel itself changed: %q, %v", versions(c), c.Latest)
+	}
+}
+
+func TestPreReleaseChannelShowsThem(t *testing.T) {
+	c := channelOf(t, "0.9.2", "1.0.0-rc.1").For(contract.ChannelPreRelease)
+	if got := versions(c); got != "0.9.2 1.0.0-rc.1" || c.Latest["1.0"] != "1.0.0-rc.1" {
+		t.Errorf("releases = %q, latest = %v", got, c.Latest)
 	}
 }

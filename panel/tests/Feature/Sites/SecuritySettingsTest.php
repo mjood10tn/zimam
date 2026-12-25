@@ -314,6 +314,7 @@ final class SecuritySettingsTest extends TestCase
 
         AgentJob::forceCreate(['command' => 'site.php', 'status' => AgentJob::RUNNING, 'params' => [], 'related_type' => $site->getMorphClass(), 'related_id' => $site->id]);
         Livewire::test(SecurityTab::class, ['site' => $site->fresh()])
+            ->assertSee(__('zimam.sites.busy'))
             ->call('save')
             ->assertNotified(__('zimam.sites.busy'));
         $this->assertSame([], $this->submitted());

@@ -212,3 +212,30 @@ func TestConfigAutoPatch(t *testing.T) {
 		t.Error("a 13-hour window was saved")
 	}
 }
+
+// channel is absent on a stable server (R10-D9), so an older agent, which
+// reads agent.json strictly, can still read it after a failed upgrade.
+func TestConfigChannel(t *testing.T) {
+	p := paths.Paths{Root: t.TempDir()}
+	a := testAgent()
+	if got := a.ReleaseChannel(); got != contract.ChannelStable {
+		t.Errorf("default = %q", got)
+	}
+	if err := Save(p, a); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(p.AgentConfig()); strings.Contains(string(data), `"channel"`) {
+		t.Errorf("a stable server's agent.json names a channel: %s", data)
+	}
+	a.Channel = contract.ChannelPreRelease
+	if err := Save(p, a); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Load(p); err != nil || got.ReleaseChannel() != contract.ChannelPreRelease {
+		t.Errorf("Load = %q, %v", got.ReleaseChannel(), err)
+	}
+	a.Channel = "beta"
+	if err := Save(p, a); err == nil {
+		t.Error("the channel beta was saved")
+	}
+}

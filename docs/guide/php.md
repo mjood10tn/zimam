@@ -31,7 +31,7 @@ Press **Uninstall**, then confirm with your password. The panel refuses while:
 
 ### Move a site to another version
 
-Open the site, press **Switch PHP version**, pick a version and press **Switch**. The new pool starts serving before the old one stops, so the site stays up. Extensions and `php.ini` settings are per version. The site's workers restart on the new version. The server's default version doesn't change.
+Open the site, press **Switch PHP version** on its **Overview** tab, pick a version and press **Switch**. The new pool starts serving before the old one stops, so the site stays up. Extensions and `php.ini` settings are per version. The site's workers restart on the new version. The server's default version doesn't change.
 
 ## What Zimam changes on the server
 
@@ -85,7 +85,7 @@ These versions are on the agent's list in this release. Zimam treats a version a
 | 8.5 | 2029-12-31 |
 
 - A version past its end date can't be installed, and no site can be created on it or moved to it. A site that already runs on it keeps running.
-- The **Security** page warns about a site 90 days before its version's end date, and reports a failure after it. Switch the site to a newer version.
+- The **Security checks** page warns about a site 90 days before its version's end date, and reports a failure after it. Switch the site to a newer version.
 - The first default is the newest supported version, or the one you give the installer with `--php`.
 - Installing or uninstalling a version is a job with a 900-second limit. Making a version the default has a 120-second limit.
 - Installing a version that is already installed is refused.

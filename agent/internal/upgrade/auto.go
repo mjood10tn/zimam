@@ -1,6 +1,7 @@
 package upgrade
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -42,11 +43,15 @@ func retryOnce[T any](ctx context.Context, logf func(string, ...any), f func() (
 
 // channelCache is channel.json under /var/lib/zimam (R07-D6): the last
 // verified channel, when it was downloaded, and the last try's failure.
+// Follows is the release channel it was downloaded for (R10-D9), none in a
+// cache from before v1.0.0, which is stable's.
 type channelCache struct {
 	AttemptedAt time.Time        `json:"attempted_at"`
 	CheckedAt   *time.Time       `json:"checked_at"`
 	Error       string           `json:"error,omitempty"`
 	Channel     *release.Channel `json:"channel"`
+
+	Follows contract.ReleaseChannel `json:"follows,omitempty"`
 }
 
 // autoPatchState is auto-patch.json: the start of the last window
@@ -94,8 +99,10 @@ func Refresh(ctx context.Context, d Deps) (contract.ZimamUpdatesResult, error) {
 	u := &run{Deps: d}
 	channel, err := u.fetchChannel(ctx)
 	// A replayed older channel would hide newer releases (it can never
-	// install an older one: the floor): keep the newer one cached.
-	if err == nil && c.Channel != nil && channel.Generated.Before(c.Channel.Generated) {
+	// install an older one: the floor): keep the newer one cached. The two
+	// release channels are each as old as their own last release.
+	follows := d.Config.ReleaseChannel()
+	if err == nil && c.Channel != nil && cmp.Or(c.Follows, contract.ChannelStable) == follows && channel.Generated.Before(c.Channel.Generated) {
 		err = fmt.Errorf("the release channel served was generated %s, before the one this server has (%s)", channel.Generated.Format(time.RFC3339), c.Channel.Generated.Format(time.RFC3339))
 	}
 	now := d.Now().UTC()
@@ -108,8 +115,8 @@ func Refresh(ctx context.Context, d Deps) (contract.ZimamUpdatesResult, error) {
 	if err != nil {
 		c.Error = err.Error()
 	} else {
-		c.CheckedAt, c.Channel = &now, channel
-		d.Logf("The signed channel lists %d releases", len(channel.Releases))
+		c.CheckedAt, c.Channel, c.Follows = &now, channel, follows
+		d.Logf("The signed %s channel lists %d releases", follows, len(channel.Releases))
 	}
 	if werr := writeJSON(d.Paths.ChannelCache(), c); werr != nil {
 		return contract.ZimamUpdatesResult{}, errors.Join(err, werr)
@@ -140,6 +147,7 @@ func Updates(p paths.Paths, cfg config.Agent, running string) (contract.ZimamUpd
 	res := contract.ZimamUpdatesResult{
 		Installed:     contract.ReleaseVersion(installed),
 		Floor:         contract.ReleaseVersion(st.Floor),
+		Channel:       cfg.ReleaseChannel(),
 		Available:     []contract.AvailableRelease{},
 		CheckedAt:     c.CheckedAt,
 		RefreshError:  c.Error,
@@ -155,18 +163,19 @@ func Updates(p paths.Paths, cfg config.Agent, running string) (contract.ZimamUpd
 	if c.Channel == nil {
 		return res, nil
 	}
-	for _, r := range c.Channel.Releases {
+	channel := c.Channel.For(cfg.ReleaseChannel())
+	for _, r := range channel.Releases {
 		if release.CompareVersions(r.Version, installed) > 0 {
 			res.Available = append(res.Available, contract.AvailableRelease{Version: contract.ReleaseVersion(r.Version), NotesURL: r.NotesURL})
 		}
 	}
 	var u contract.UpdateAvailable
-	for _, v := range c.Channel.Latest {
+	for _, v := range channel.Latest {
 		if release.CompareVersions(v, installed) > 0 && (u.Newest == nil || release.CompareVersions(v, string(*u.Newest)) > 0) {
 			u.Newest = new(contract.ReleaseVersion(v))
 		}
 	}
-	if patch := newestPatch(c.Channel, installed); patch != "" {
+	if patch := newestPatch(channel, installed); patch != "" {
 		u.NewestPatch = new(contract.ReleaseVersion(patch))
 	}
 	if u.Newest != nil {
@@ -254,7 +263,7 @@ func autoPatch(ctx context.Context, d Deps, j Jobs, st *autoPatchState, window t
 		return err
 	}
 	installed := rel.Installed.Version
-	if patch := newestPatch(c.Channel, installed); patch != "" {
+	if patch := newestPatch(c.Channel.For(d.Config.ReleaseChannel()), installed); patch != "" {
 		desc, _ := contract.Lookup("zimam.upgrade")
 		params := &contract.ZimamUpgradeParams{Version: contract.ReleaseVersion(patch)}
 		id, err := j.Submit(audit.WithCaller(ctx, audit.Caller{Actor: "cli:root"}), desc, params)
@@ -343,4 +352,40 @@ func SetAutoPatch(ctx context.Context, d sysexec.Deps, a contract.AutoPatch) (co
 	}
 	d.Logf("Automatic patch updates %s, window %s for %d hours", state, a.WindowStart, a.WindowHours)
 	return a, nil
+}
+
+// SetChannel is zimam.channel (R10-D9): it stores the release channel in
+// agent.json and downloads that channel at once. The choice stands when the
+// download fails; the cache then says why, as after a daily refresh, and
+// still hides pre-releases from a stable server.
+func SetChannel(ctx context.Context, d Deps, to contract.ReleaseChannel) (contract.ZimamUpdatesResult, error) {
+	cfg, err := saveChannel(ctx, d, to)
+	if err != nil {
+		return contract.ZimamUpdatesResult{}, err
+	}
+	d.Config = cfg
+	d.Logf("This server follows the %s channel", to)
+	res, err := Refresh(ctx, d)
+	if err != nil {
+		d.Logf("%v", err)
+		return Updates(d.Paths, cfg, d.Running)
+	}
+	return res, nil
+}
+
+func saveChannel(ctx context.Context, d Deps, to contract.ReleaseChannel) (config.Agent, error) {
+	unlock, err := sysexec.Lock(ctx, d.Paths.ConfigLock())
+	if err != nil {
+		return config.Agent{}, err
+	}
+	defer unlock()
+	cfg, err := config.Load(d.Paths)
+	if err != nil {
+		return config.Agent{}, err
+	}
+	cfg.Channel = to
+	if to == contract.ChannelStable {
+		cfg.Channel = "" // agents older than v1.0.0 refuse the field
+	}
+	return cfg, config.Save(d.Paths, cfg)
 }

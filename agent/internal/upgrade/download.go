@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/mjood10tn/zimam/agent/contract"
 	"github.com/mjood10tn/zimam/agent/internal/paths"
 	"github.com/mjood10tn/zimam/agent/internal/release"
 )
@@ -65,12 +66,16 @@ func (u *run) fetch(ctx context.Context, rel string) ([]byte, error) {
 }
 
 // fetchChannel downloads and verifies the latest channel (R07-D6), and
-// tries once more after a failure (retryOnce).
+// tries once more after a failure (retryOnce). A server that follows
+// pre-releases reads theirs, which latest/ never holds (R10-D9).
 func (u *run) fetchChannel(ctx context.Context) (*release.Channel, error) {
 	return retryOnce(ctx, u.Logf, func() (*release.Channel, error) { return u.fetchChannelOnce(ctx) })
 }
 
 func (u *run) fetchChannelOnce(ctx context.Context) (*release.Channel, error) {
+	if u.Config.ReleaseChannel() == contract.ChannelPreRelease {
+		return u.fetchChannelAt(ctx, "download/pre-release/")
+	}
 	return u.fetchChannelAt(ctx, "latest/download/")
 }
 

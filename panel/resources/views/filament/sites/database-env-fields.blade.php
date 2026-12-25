@@ -1,14 +1,16 @@
 {{-- The database DB_DATABASE is set to, in the Database tab's .env write. --}}
 @if ($databases->isNotEmpty())
-    <label class="grid gap-1">
-        <span class="font-medium">{{ __('zimam.databases.write_env.database') }}</span>
-        <select wire:model="envDatabase" class="block w-full rounded-lg border border-gray-300 bg-white p-2 dark:border-white/10 dark:bg-white/5">
-            @foreach ($databases as $database)
-                <option value="{{ $database->name }}">{{ $database->name }}</option>
-            @endforeach
-        </select>
-    </label>
+    <div class="zimam-field">
+        <label for="env-database">{{ __('zimam.databases.write_env.database') }}</label>
+        <x-filament::input.wrapper>
+            <x-filament::input.select id="env-database" wire:model="envDatabase">
+                @foreach ($databases as $database)
+                    <option value="{{ $database->name }}">{{ $database->name }}</option>
+                @endforeach
+            </x-filament::input.select>
+        </x-filament::input.wrapper>
+    </div>
 @endif
 @error('envDatabase')
-    <p class="text-danger-600 dark:text-danger-400">{{ $message }}</p>
+    <p class="zimam-error" role="alert">{{ $message }}</p>
 @enderror

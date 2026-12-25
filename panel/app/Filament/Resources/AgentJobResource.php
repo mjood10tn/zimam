@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources;
 
+use App\Filament\NavigationGroup;
 use App\Filament\Resources\AgentJobResource\Pages\ListAgentJobs;
 use App\Filament\Resources\AgentJobResource\Pages\ViewAgentJob;
 use App\Livewire\JobLog;
@@ -10,13 +11,17 @@ use App\Models\Site;
 use BackedEnum;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Html;
 use Filament\Schemas\Components\Livewire;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Support\HtmlString;
+use UnitEnum;
 
 /** Every job the panel submitted: the list with filters, and each job's page with its live log (§7.3). */
 class AgentJobResource extends Resource
@@ -25,7 +30,9 @@ class AgentJobResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedQueueList;
 
-    protected static ?int $navigationSort = 3;
+    protected static string|UnitEnum|null $navigationGroup = NavigationGroup::Sites;
+
+    protected static ?int $navigationSort = 2;
 
     public static function getModelLabel(): string
     {
@@ -47,12 +54,15 @@ class AgentJobResource extends Resource
         return $table
             ->defaultSort('id', 'desc')
             ->poll('5s')
-            ->emptyStateHeading(__('zimam.jobs.empty'))
+            ->stackedOnMobile()
+            ->emptyStateHeading(fn (Table $table): string => __($table->isFiltered() ? 'zimam.jobs.none_match' : 'zimam.jobs.empty'))
             ->recordUrl(fn (AgentJob $record): string => self::getUrl('view', ['record' => $record]))
             ->columns([
                 TextColumn::make('command')
-                    ->label(__('zimam.jobs.fields.command'))
-                    ->fontFamily('mono'),
+                    ->label(__('zimam.jobs.fields.job'))
+                    ->weight('bold')
+                    ->formatStateUsing(fn (string $state): string => self::nameOf($state))
+                    ->description(fn (AgentJob $record): HtmlString => new HtmlString('<code>'.e($record->command).'</code>')),
                 TextColumn::make('subject')
                     ->label(__('zimam.jobs.fields.subject'))
                     ->placeholder('—'),
@@ -60,7 +70,10 @@ class AgentJobResource extends Resource
                     ->label(__('zimam.jobs.fields.status'))
                     ->badge()
                     ->formatStateUsing(fn (string $state): string => __("zimam.jobs.status.{$state}"))
-                    ->color(fn (string $state): string => self::statusColor($state)),
+                    ->color(fn (string $state): string => self::statusColor($state))
+                    ->description(fn (AgentJob $record): ?HtmlString => $record->elapsed() === null
+                        ? null
+                        : new HtmlString(view('components.job-bar', ['elapsed' => $record->elapsed(), 'limit' => $record->runtime_max_seconds, 'words' => true])->render())),
                 TextColumn::make('created_at')
                     ->label(__('zimam.jobs.fields.created_at'))
                     ->since()
@@ -69,7 +82,8 @@ class AgentJobResource extends Resource
                     ->label(__('zimam.jobs.fields.finished_at'))
                     ->since()
                     ->dateTimeTooltip()
-                    ->placeholder('—'),
+                    ->placeholder('—')
+                    ->alignEnd(),
             ])
             ->filters([
                 SelectFilter::make('status')
@@ -78,43 +92,48 @@ class AgentJobResource extends Resource
                         ->mapWithKeys(fn (string $status): array => [$status => __("zimam.jobs.status.{$status}")])
                         ->all()),
                 SelectFilter::make('command')
-                    ->label(__('zimam.jobs.fields.command'))
-                    ->options(fn (): array => AgentJob::query()->distinct()->orderBy('command')->pluck('command', 'command')->all()),
-            ]);
+                    ->label(__('zimam.jobs.fields.job'))
+                    ->options(fn (): array => AgentJob::query()->distinct()->orderBy('command')->pluck('command', 'command')->map(self::nameOf(...))->all()),
+            ])
+            ->filtersLayout(fn (): FiltersLayout => AgentJob::query()->exists() ? FiltersLayout::AboveContent : FiltersLayout::Hidden)
+            ->filtersFormColumns(['sm' => 2])
+            ->deferFilters(false);
     }
 
+    /** What the job does, in words; a command without any keeps its name. */
+    public static function nameOf(string $command): string
+    {
+        return __('zimam.jobs.names')[$command] ?? $command;
+    }
+
+    /** What went wrong, then the log, then the details; the page's opening has the job's name and how it went. */
     public static function infolist(Schema $schema): Schema
     {
         return $schema->columns(1)->components([
-            Section::make()->columns(3)->schema([
+            Section::make(__('zimam.jobs.fields.error'))
+                ->visible(fn (AgentJob $record): bool => $record->status === AgentJob::FAILED && filled($record->error_message))
+                ->schema([
+                    Html::make(fn (AgentJob $record): HtmlString => new HtmlString('<p class="zimam-error">'.e($record->error_message).'</p>')),
+                ]),
+            Section::make(__('zimam.jobs.log.heading'))->schema([
+                Livewire::make(JobLog::class, fn (AgentJob $record): array => ['agentJob' => $record])->key('job-log'),
+            ]),
+            Section::make(__('zimam.jobs.details'))->columns(3)->schema([
                 TextEntry::make('command')
                     ->label(__('zimam.jobs.fields.command'))
                     ->fontFamily('mono'),
                 TextEntry::make('subject')
                     ->label(__('zimam.jobs.fields.subject'))
                     ->placeholder('—'),
-                TextEntry::make('status')
-                    ->label(__('zimam.jobs.fields.status'))
-                    ->badge()
-                    ->formatStateUsing(fn (string $state): string => __("zimam.jobs.status.{$state}"))
-                    ->color(fn (string $state): string => self::statusColor($state)),
                 TextEntry::make('related')
                     ->label(__('zimam.jobs.fields.related'))
                     ->state(fn (AgentJob $record): ?string => $record->related instanceof Site ? $record->related->name : null)
                     ->url(fn (AgentJob $record): ?string => $record->related instanceof Site ? SiteResource::getUrl('view', ['record' => $record->related]) : null)
                     ->placeholder('—'),
-                TextEntry::make('created_at')->label(__('zimam.jobs.fields.created_at'))->dateTime(),
-                TextEntry::make('started_at')->label(__('zimam.jobs.fields.started_at'))->dateTime()->placeholder('—'),
-                TextEntry::make('finished_at')->label(__('zimam.jobs.fields.finished_at'))->dateTime()->placeholder('—'),
+                TextEntry::make('created_at')->label(__('zimam.jobs.fields.created_at'))->dateTime('j M Y, H:i:s'),
+                TextEntry::make('started_at')->label(__('zimam.jobs.fields.started_at'))->dateTime('j M Y, H:i:s')->placeholder('—'),
+                TextEntry::make('finished_at')->label(__('zimam.jobs.fields.finished_at'))->dateTime('j M Y, H:i:s')->placeholder('—'),
                 TextEntry::make('agent_job_id')->label(__('zimam.jobs.fields.agent_job_id'))->fontFamily('mono')->placeholder('—')->copyable(),
-                TextEntry::make('error_message')
-                    ->label(__('zimam.jobs.fields.error'))
-                    ->visible(fn (AgentJob $record): bool => filled($record->error_message))
-                    ->color('danger')
-                    ->columnSpanFull(),
-            ]),
-            Section::make(__('zimam.jobs.log.heading'))->schema([
-                Livewire::make(JobLog::class, fn (AgentJob $record): array => ['agentJob' => $record])->key('job-log'),
             ]),
         ]);
     }
@@ -124,8 +143,7 @@ class AgentJobResource extends Resource
         return match ($status) {
             AgentJob::SUCCEEDED => 'success',
             AgentJob::FAILED => 'danger',
-            AgentJob::CANCELLED => 'gray',
-            default => 'warning',
+            default => 'gray',
         };
     }
 

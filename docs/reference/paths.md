@@ -50,7 +50,8 @@ These live in `/run`, so a reboot clears them.
 | `/var/lib/zimam/keyring-refresh.json` | Maintenance's last try at refreshing the PHP repository key. |
 | `/var/lib/zimam/node-keyring-refresh.json` | The same for the Node.js repository key. |
 | `/var/lib/zimam/downloads/` | Release files downloaded during an install or an upgrade (root only). |
-| `/var/lib/zimam/logrotate.state` | The state file for Zimam's logrotate run. |
+| `/var/lib/zimam/logrotate.state` | The logrotate state of the audit log and the panel's log. |
+| `/var/lib/zimam/logrotate-<name>.state` | The logrotate state of one site's logs. |
 | `/var/lib/zimam/backups/` | Backup state (root only): `destinations.json`, `plans.json`, and for each plan `<plan>/runs/<backup id>.json` (root only). |
 | `/var/lib/zimam/restore-spool/` | A backup part held while a restore checks its hash, before anything is written (root only). |
 | `/var/lib/zimam/panel-restore.json` | The last panel restore: its backup, time, outcome and the database it kept (root only). It says `pending` while the database is being swapped; if the agent finds it so when it starts or in maintenance, it puts the database from before back. |
@@ -94,6 +95,7 @@ These live in `/run`, so a reboot clears them.
 | `/etc/systemd/system/zimam-*` | Zimam's systemd units: `zimam-panel-queue.service`, `zimam-panel-scheduler.service` and `.timer`, `zimam-maintenance.service` and `.timer`, `zimam-agent.service`, each plan's `zimam-backup-<plan>.service` and `.timer`, and each site's worker units `zimam-worker-<name>_<id>@.service` and its group target `zimam-site-<name>.target` (with its `.target.wants` directory). |
 | `/etc/systemd/system/zimam-agent.socket` | The agent's socket unit, written by the installer. It listens on `/run/zimam/agent.sock`. |
 | `/etc/systemd/journald.conf.d/50-zimam.conf` | Zimam's journal limits. |
+| `/etc/systemd/system/<service>.service.d/50-zimam.conf` | Keeps a site's programs off MySQL's and Valkey's ports. `<service>` is `zimam-` (all of Zimam's own services), `cron`, `user@` and `php<version>-fpm`. |
 | `/etc/systemd/system/valkey-server.service.d/50-zimam.conf` | Zimam's drop-in for the Valkey unit. |
 | `/etc/mysql/mysql.conf.d/zz-zimam.cnf` | Zimam's MySQL drop-in. |
 | `/etc/ssh/sshd_config.d/10-zimam.conf` | Zimam's SSH settings. |

@@ -283,3 +283,74 @@ func TestRefreshRefusesOlderChannel(t *testing.T) {
 		t.Errorf("available %+v, want the newer channel kept", res.Available)
 	}
 }
+
+// offered is the versions zimam.updates offers, joined.
+func offered(res contract.ZimamUpdatesResult) string {
+	var vs []string
+	for _, r := range res.Available {
+		vs = append(vs, string(r.Version))
+	}
+	return strings.Join(vs, " ")
+}
+
+// R10-D9: a pre-release is offered only to a server that follows the
+// pre-release channel, and going back to stable hides it at once, although
+// the stable channel it then downloads is older than the one it has.
+func TestChannelChoice(t *testing.T) {
+	ctx := context.Background()
+	w, _, _ := autoWorld(t, contract.DefaultAutoPatch)
+	w.d.Now = func() time.Time { return testNow.Add(time.Hour) }
+	w.publish("0.8.0-rc.1", nil)
+	res, err := Refresh(ctx, w.d)
+	if err != nil || offered(res) != to || res.Channel != contract.ChannelStable {
+		t.Fatalf("a stable server is offered %q on %q, %v", offered(res), res.Channel, err)
+	}
+
+	res, err = SetChannel(ctx, w.d, contract.ChannelPreRelease)
+	if err != nil || offered(res) != to+" 0.8.0-rc.1" || res.Channel != contract.ChannelPreRelease {
+		t.Fatalf("a pre-release server is offered %q on %q, %v", offered(res), res.Channel, err)
+	}
+	if u := res.UpdateAvailable; u == nil || *u.Newest != "0.8.0-rc.1" || *u.NewestPatch != to {
+		t.Errorf("update_available %+v", u)
+	}
+	cfg, err := config.Load(w.p)
+	if err != nil || cfg.ReleaseChannel() != contract.ChannelPreRelease {
+		t.Fatalf("agent.json follows %q, %v", cfg.ReleaseChannel(), err)
+	}
+
+	w.d.Config = cfg
+	res, err = SetChannel(ctx, w.d, contract.ChannelStable)
+	if err != nil || offered(res) != to || res.RefreshError != "" || res.Channel != contract.ChannelStable {
+		t.Errorf("back on stable: offered %q on %q, refresh error %q, %v", offered(res), res.Channel, res.RefreshError, err)
+	}
+}
+
+// The choice stands when its first download fails; the failure is shown, and
+// a cached pre-release is hidden all the same.
+func TestChannelChoiceStandsWithoutADownload(t *testing.T) {
+	ctx := context.Background()
+	w, _, _ := autoWorld(t, contract.DefaultAutoPatch)
+	w.publish("0.8.0-rc.1", nil)
+	if _, err := SetChannel(ctx, w.d, contract.ChannelPreRelease); err != nil {
+		t.Fatal(err)
+	}
+	w.http.files = map[string][]byte{}
+	res, err := SetChannel(ctx, w.d, contract.ChannelStable)
+	if err != nil || res.Channel != contract.ChannelStable || res.RefreshError == "" || offered(res) != to {
+		t.Errorf("offered %q on %q, refresh error %q, %v", offered(res), res.Channel, res.RefreshError, err)
+	}
+}
+
+// zimam.upgrade goes by the same channel (R10-D9).
+func TestUpgradeToAPreRelease(t *testing.T) {
+	ctx := context.Background()
+	w, _, _ := autoWorld(t, contract.DefaultAutoPatch)
+	w.publish("0.8.0-rc.1", nil)
+	if _, err := Run(ctx, w.d, "0.8.0-rc.1"); err == nil || !strings.Contains(err.Error(), "pre-release channel") {
+		t.Fatalf("on stable: err = %v, want one that names the pre-release channel", err)
+	}
+	w.d.Config.Channel = contract.ChannelPreRelease
+	if res, err := Run(ctx, w.d, "0.8.0-rc.1"); err != nil || res.To != "0.8.0-rc.1" {
+		t.Errorf("on pre-release: %+v, %v", res, err)
+	}
+}

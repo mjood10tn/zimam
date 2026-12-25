@@ -10,7 +10,7 @@ Zimam can tell you when something needs your attention: a warning on the server,
 
 ## Panel steps
 
-Open **Notifications** in the panel menu. The page says either "Email goes through *host*." or "No email server is set, so email channels can't send yet."
+Open **Notifications** in the panel menu. **Channels** lists where messages go. **Email server** says either "Email goes through *host*." or "No email server is set, so email channels can't send yet."
 
 ### Set up the email server
 

@@ -13,6 +13,7 @@ use App\Agent\Exceptions\AgentException;
 use App\Agent\Exceptions\AgentValidationFailed;
 use App\Agent\ServerStatus;
 use App\Filament\Actions\ConfirmsPassword;
+use App\Filament\NavigationGroup;
 use App\Models\PhpVersion;
 use BackedEnum;
 use Carbon\CarbonImmutable;
@@ -22,6 +23,7 @@ use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\EmbeddedTable;
+use Filament\Schemas\Components\Group;
 use Filament\Schemas\Schema;
 use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
@@ -29,6 +31,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Table;
+use UnitEnum;
 
 /**
  * The installed PHP versions with their end dates, the default and the
@@ -41,7 +44,9 @@ class PhpVersions extends Page implements HasTable
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCodeBracket;
 
-    protected static ?int $navigationSort = 2;
+    protected static string|UnitEnum|null $navigationGroup = NavigationGroup::Server;
+
+    protected static ?int $navigationSort = 1;
 
     public static function getNavigationLabel(): string
     {
@@ -62,7 +67,10 @@ class PhpVersions extends Page implements HasTable
 
     public function content(Schema $schema): Schema
     {
-        return $schema->components([EmbeddedTable::make()]);
+        return $schema->components([
+            // Not the table's own poll(): that goes on while the uninstall dialog's password is being typed.
+            Group::make([EmbeddedTable::make()])->extraAttributes(['wire:poll.10s' => 'mountedActions.length || $refresh()']),
+        ]);
     }
 
     public function table(Table $table): Table
@@ -71,6 +79,7 @@ class PhpVersions extends Page implements HasTable
             ->query(PhpVersion::query())
             ->defaultSort('version', 'desc')
             ->paginated(false)
+            ->stackedOnMobile()
             ->emptyStateHeading(__('zimam.php.empty'))
             ->columns([
                 TextColumn::make('version')
@@ -82,7 +91,8 @@ class PhpVersions extends Page implements HasTable
                         $record->is_default ? __('zimam.php.badges.default') : null,
                         $record->is_panel ? __('zimam.php.badges.panel') : null,
                     ])))
-                    ->badge(),
+                    ->badge()
+                    ->placeholder('—'),
                 TextColumn::make('status')
                     ->label(__('zimam.php.columns.status'))
                     ->badge()
@@ -90,11 +100,12 @@ class PhpVersions extends Page implements HasTable
                     ->color(fn (string $state): string => match ($state) {
                         PhpVersion::FAILED => 'danger',
                         PhpVersion::INSTALLED => 'success',
-                        default => 'warning',
+                        default => 'gray',
                     }),
                 TextColumn::make('eol_date')
                     ->label(__('zimam.php.columns.eol'))
-                    ->date(timezone: 'UTC')
+                    ->date('j M Y', timezone: 'UTC')
+                    ->description(fn (PhpVersion $record): ?string => $record->eol_date?->isPast() ? __('zimam.php.ended') : null)
                     ->color(fn (PhpVersion $record): ?string => $record->eol_date?->isPast() ? 'danger' : null),
             ])
             ->recordActions([
@@ -166,7 +177,7 @@ class PhpVersions extends Page implements HasTable
             if ($available['supported'] && ! in_array($available['version'], $taken, true)) {
                 $versions[$available['version']] = __('zimam.php.install.option', [
                     'version' => $available['version'],
-                    'end' => CarbonImmutable::parse($available['security_end'])->translatedFormat('M j, Y'),
+                    'end' => CarbonImmutable::parse($available['security_end'])->translatedFormat('j M Y'),
                 ]);
             }
         }

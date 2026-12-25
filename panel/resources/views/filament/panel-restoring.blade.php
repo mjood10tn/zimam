@@ -1,23 +1,25 @@
 {{-- A panel restore's progress and restart (v0.9.0, D7). --}}
 @php($agentJob = $this->agentJob())
 <x-filament-panels::page>
-    <div wire:poll.3s class="grid gap-3" role="status">
+    <x-filament::section>
+    <div wire:poll.3s class="zimam-text" role="status">
         @if ($agentJob !== null)
             @if ($agentJob->status === \App\Models\AgentJob::FAILED || $agentJob->status === \App\Models\AgentJob::CANCELLED)
-                <p class="font-semibold">{{ __('zimam.backups.panel_restore.failed', ['error' => $agentJob->error_message]) }}</p>
-                <a href="{{ \App\Filament\Pages\Backups::getUrl() }}" class="text-sm underline">{{ __('zimam.backups.panel_restore.back') }}</a>
+                <p><strong>{{ __('zimam.backups.panel_restore.failed', ['error' => $agentJob->error_message]) }}</strong></p>
+                <p><a href="{{ \App\Filament\Pages\Backups::getUrl() }}" class="zimam-link">{{ __('zimam.backups.panel_restore.back') }}</a></p>
             @else
-                <p class="font-semibold">{{ __('zimam.backups.panel_restore.submitted') }}</p>
+                <p><strong>{{ __('zimam.backups.panel_restore.submitted') }}</strong></p>
             @endif
             @if ($agentJob->agent_job_id !== null)
                 <livewire:job-log :agent-job="$agentJob" :key="'panel-restore-log-'.$agentJob->id" />
             @endif
         @endif
         <div wire:ignore hidden data-restarting>
-            <p class="font-semibold">{{ __('zimam.backups.panel_restore.restarting') }}</p>
-            <p class="text-sm">{{ __('zimam.backups.panel_restore.'.(($agentJob?->params['undo'] ?? false) ? 'restarting_help_undo' : 'restarting_help')) }}</p>
+            <p><strong>{{ __('zimam.backups.panel_restore.restarting') }}</strong></p>
+            <p>{{ __('zimam.backups.panel_restore.'.(($agentJob?->params['undo'] ?? false) ? 'restarting_help_undo' : 'restarting_help')) }}</p>
         </div>
     </div>
+    </x-filament::section>
 
     @script
     <script>

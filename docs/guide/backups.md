@@ -95,7 +95,7 @@ Before you delete one, press **Show keys again** on it and store the keys somewh
    - **Name** and **Destination**.
    - **Sites' files**: each site's shared files and live release.
    - **Databases**: the MySQL databases to dump.
-   - **Also back up the panel's database**.
+   - **Also back up the panel's database**: settings and history. It is on in a new plan.
    - **How often**, with the **Time** and, for a week, the **Day**.
    - **Keep the last**, and the optional daily, weekly and monthly keeps.
 3. Press **Save plan**.

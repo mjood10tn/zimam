@@ -5,10 +5,12 @@ namespace App\Filament\Widgets;
 use App\Agent\MetricsReading;
 use Filament\Widgets\Widget;
 use Illuminate\Support\Facades\Lang;
+use Livewire\Attributes\Locked;
 
 /**
  * The monitored services' states (§7.5), read every 5 seconds from the
- * same system.metrics answer as LiveMetrics.
+ * same system.metrics answer as LiveMetrics. On the Dashboard they fold
+ * into one line, which opens by itself when a service isn't running.
  */
 class ServiceStates extends Widget
 {
@@ -17,6 +19,9 @@ class ServiceStates extends Widget
     protected static ?bool $isLazyLoaded = false;
 
     protected string $view = 'filament.widgets.service-states';
+
+    #[Locked]
+    public bool $folded = false;
 
     /** @return array<string, mixed> */
     protected function getViewData(): array

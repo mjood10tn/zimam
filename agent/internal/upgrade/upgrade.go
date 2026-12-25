@@ -161,7 +161,11 @@ func (u *run) verify(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if !channel.Lists(u.to) {
+	follows := u.Config.ReleaseChannel()
+	if !channel.For(follows).Lists(u.to) {
+		if follows == contract.ChannelStable && release.PreRelease(string(u.to)) {
+			return conflict("release %s is a pre-release, and this server follows stable releases; choose the pre-release channel on the Updates page first", u.to)
+		}
 		return conflict("release %s isn't in the signed channel", u.to)
 	}
 	m, sha, err := u.fetchManifest(ctx)

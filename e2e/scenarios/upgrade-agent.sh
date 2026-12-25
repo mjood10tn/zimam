@@ -134,6 +134,10 @@ stop_loop() {
 }
 trap stop_loop EXIT
 
+# This build's version is a pre-release, which a server from v1.0.0 on is
+# offered only on the pre-release channel (R10-D9); 0.9.x offers any version.
+[[ $old == 0.9.* ]] || run_job zimam.channel '{"channel":"pre-release"}'
+
 # 3. The panel's upgrade, across the key change.
 E2E_UPGRADE_FROM=$old E2E_UPGRADE_TO=$new bash "$E2E_ROOT/e2e/scripts/browser.sh" --project v07-upgrade || fail "upgrade: the v07-upgrade project failed"
 expect_new "panel upgrade"

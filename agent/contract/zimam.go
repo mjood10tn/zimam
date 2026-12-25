@@ -3,6 +3,7 @@ package contract
 import (
 	"errors"
 	"regexp"
+	"slices"
 	"time"
 )
 
@@ -46,6 +47,15 @@ func init() {
 		Audited: true,
 		Params:  func() Params { return &AutoPatch{} },
 		Result:  AutoPatch{},
+		Subject: func(Params) string { return "server" },
+	})
+	// The release channel this server follows (v1.0.0 plan, R10-D9).
+	Register(Descriptor{
+		Name:    "zimam.channel",
+		Kind:    KindJob,
+		Audited: true,
+		Params:  func() Params { return &ZimamChannelParams{} },
+		Result:  ZimamUpdatesResult{},
 		Subject: func(Params) string { return "server" },
 	})
 }
@@ -142,6 +152,39 @@ func (a *AutoPatch) Validate() error {
 	return f.Err()
 }
 
+// ReleaseChannel is which releases a server is offered (R10-D9): stable
+// ones, or pre-releases such as 1.0.0-rc.1 too. A server that never chose
+// one follows stable.
+type ReleaseChannel string
+
+const (
+	ChannelStable     ReleaseChannel = "stable"
+	ChannelPreRelease ReleaseChannel = "pre-release"
+)
+
+var releaseChannels = []ReleaseChannel{ChannelStable, ChannelPreRelease}
+
+func (c ReleaseChannel) Validate() error {
+	if !slices.Contains(releaseChannels, c) {
+		return errors.New("must be stable or pre-release")
+	}
+	return nil
+}
+
+func (ReleaseChannel) JSONSchema() Schema { return Schema{"type": "string", "enum": releaseChannels} }
+
+// ZimamChannelParams is the channel to follow from now on. zimam.channel
+// downloads it at once and answers as zimam.refresh_updates does.
+type ZimamChannelParams struct {
+	Channel ReleaseChannel `json:"channel"`
+}
+
+func (p *ZimamChannelParams) Validate() error {
+	f := FieldErrors{}
+	f.Check("channel", p.Channel)
+	return f.Err()
+}
+
 // AvailableRelease is a release newer than the installed one, from the
 // signed channel.
 type AvailableRelease struct {
@@ -162,7 +205,8 @@ type AutoPatchRun struct {
 
 // ZimamUpdatesResult is what the server runs and what it could run
 // (R07-D6): the installed release, the one kept for a rollback (offered
-// only within the installed minor, R07-D9), the releases the signed channel
+// only within the installed minor, R07-D9), the channel it follows (R10-D9),
+// the releases the signed channel
 // lists above the installed one, and the automatic patch setting with its
 // last run. CheckedAt is the last successful download of the channel;
 // RefreshError the last failed one's reason, if the last try failed.
@@ -171,6 +215,7 @@ type ZimamUpdatesResult struct {
 	Previous        *ReleaseVersion    `json:"previous"`
 	RollbackOffered bool               `json:"rollback_offered"`
 	Floor           ReleaseVersion     `json:"floor"`
+	Channel         ReleaseChannel     `json:"channel"`
 	Available       []AvailableRelease `json:"available"`
 	UpdateAvailable *UpdateAvailable   `json:"update_available"`
 	CheckedAt       *time.Time         `json:"checked_at"`

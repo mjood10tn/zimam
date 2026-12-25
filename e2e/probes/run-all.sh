@@ -16,6 +16,8 @@
 # restore will write them; and maintenance runs once, since its first run
 # refreshes the sury keyring in /etc/apt. maintenance.sh runs last: its
 # 1 KiB cap deletes the php84 archive archive-names.sh reads.
+# Last, inventory.py checks that the probes sent what inventory.json says of
+# them (R10-D5).
 # With E2E_PART set (scripts/common.sh), only that part's probes run, between
 # snapshots of their own: deploy.sh where the browser deployed the site
 # laravel; backups.sh where v05-backups.sh ran, since it searches the logs
@@ -37,8 +39,12 @@ in_c systemctl start zimam-maintenance.service
 
 in_c zimam-fs-hash >"$E2E_WORK/fs-before.txt"
 code=0
-ran=0
-for probe in callers protocol validation server-security archive-names log-symlink journal-paging oom destroy-symlink destroy-schedules deploy workers databases backups restore-dump panel-restore-archive maintenance; do
+probes=(callers protocol validation server-security archive-names log-symlink journal-paging oom destroy-symlink destroy-schedules home-links site-ports
+	deploy workers databases backups restore-dump panel-restore-archive maintenance)
+ran=()
+export E2E_PROBES_SENT=$E2E_WORK/probes-sent.txt
+: >"$E2E_PROBES_SENT"
+for probe in "${probes[@]}"; do
 	case $probe in
 	deploy) part=deploys ;;
 	backups) part=backups ;;
@@ -48,9 +54,9 @@ for probe in callers protocol validation server-security archive-names log-symli
 	in_part "$part" || continue
 	echo "== $probe.sh"
 	bash "$(dirname "$0")/$probe.sh" || code=1
-	ran=$((ran + 1))
+	ran+=("$probe.sh")
 done
-((ran)) || die "the part $E2E_PART has no probes"
+((${#ran[@]})) || die "the part $E2E_PART has no probes"
 in_c zimam-fs-hash >"$E2E_WORK/fs-after.txt"
 
 if diff -u "$E2E_WORK/fs-before.txt" "$E2E_WORK/fs-after.txt"; then
@@ -59,4 +65,5 @@ else
 	fail "the probes changed the files above"
 	code=1
 fi
+python3 -I "$(dirname "$0")/inventory.py" "$(dirname "$0")/inventory.json" "$E2E_PROBES_SENT" "${probes[*]/%/.sh}" "${ran[*]}" || code=1
 exit "$code"

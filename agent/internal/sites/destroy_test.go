@@ -45,6 +45,7 @@ func provisioned(t *testing.T) *env {
 // logs, log rules, user, group or state file (§9.8).
 func TestDestroySequence(t *testing.T) {
 	e := provisioned(t)
+	writeFile(t, e.p.SiteLogrotateState("shop"), "logrotate state -- version 2\n")
 	n := len(e.run.Calls())
 	res, err := e.destroy()
 	if err != nil {
@@ -59,7 +60,7 @@ func TestDestroySequence(t *testing.T) {
 	}
 	for _, path := range []string{
 		e.p.NginxSiteEnabled("shop"), e.p.NginxSiteAvailable("shop"), e.p.SiteNginxDir("shop"), e.p.PHPPool("8.4", "shop"),
-		e.p.SiteHome("shop"), e.p.SiteLogDir("shop"), e.p.SiteLogrotateConf("shop"), e.p.SiteState("shop"),
+		e.p.SiteHome("shop"), e.p.SiteLogDir("shop"), e.p.SiteLogrotateConf("shop"), e.p.SiteLogrotateState("shop"), e.p.SiteState("shop"),
 	} {
 		if exists(path) {
 			t.Errorf("%s is left", path)

@@ -28,7 +28,7 @@ To change the repository or branch, edit the fields, press **Save repository** a
 
 ### Deploy now
 
-Press **Deploy now**. It deploys the head of the branch with the saved settings. The **Deployments** list shows **Started**, **Trigger**, **Commit**, **Release** and **Status**. Press **Show log** to read a deploy's log.
+Press **Deploy now**. It deploys the head of the branch with the saved settings. The **Deployments** list, at the top of the tab, names what started each deploy, when, how it ended, and its commit and release. Press **Show log** to read a deploy's log.
 
 ### Deploy settings
 

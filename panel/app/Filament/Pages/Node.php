@@ -11,6 +11,7 @@ use App\Agent\Exceptions\AgentException;
 use App\Agent\Exceptions\AgentValidationFailed;
 use App\Agent\ServerStatus;
 use App\Filament\Actions\ConfirmsPassword;
+use App\Filament\NavigationGroup;
 use App\Models\AgentJob;
 use BackedEnum;
 use Carbon\CarbonImmutable;
@@ -18,10 +19,11 @@ use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
-use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
+use UnitEnum;
 
 /**
  * Node.js: install a major, update it, change the major or uninstall (R04-D6,
@@ -32,6 +34,8 @@ use Filament\Support\Icons\Heroicon;
 class Node extends Page
 {
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCommandLine;
+
+    protected static string|UnitEnum|null $navigationGroup = NavigationGroup::Server;
 
     protected static ?int $navigationSort = 4;
 
@@ -98,7 +102,7 @@ class Node extends Page
             if ($release['supported'] && $release['major'] !== $except) {
                 $majors[$release['major']] = __('zimam.node.install.option', [
                     'major' => $release['major'],
-                    'end' => CarbonImmutable::parse($release['end_of_life'])->translatedFormat('M j, Y'),
+                    'end' => CarbonImmutable::parse($release['end_of_life'])->translatedFormat('j M Y'),
                 ]);
             }
         }
@@ -120,35 +124,57 @@ class Node extends Page
     public function content(Schema $schema): Schema
     {
         return $schema->components([
-            Text::make(function (): string {
-                if ($this->node() === null) {
-                    return __('zimam.node.unknown');
-                }
-                $major = $this->installedMajor();
-                if ($major === null) {
-                    return __('zimam.node.not_installed');
-                }
-                $text = __('zimam.node.installed', ['version' => self::displayVersion($this->node()['version'] ?? $major), 'major' => $major]);
-                if ($release = $this->release($major)) {
-                    $date = CarbonImmutable::parse($release['end_of_life'])->translatedFormat('M j, Y');
-                    $text .= ' '.__($release['supported'] ? 'zimam.node.ends' : 'zimam.node.ended', ['major' => $major, 'date' => $date]);
-                }
-
-                return $text;
-            }),
-            Text::make(__('zimam.node.working'))->visible(fn (): bool => $this->working()),
+            View::make('filament.pages.service')->viewData(fn (): array => $this->state()),
+            View::make('filament.pages.node-rare')->visible(fn (): bool => $this->offersRemoval()),
         ]);
+    }
+
+    /** @return array{facts: list<array{0: string, 1: string, 2?: ?string}>, stale: bool, failed: bool, text: string} */
+    private function state(): array
+    {
+        $major = $this->installedMajor();
+        $release = $major === null ? null : $this->release($major);
+        $facts = $major === null ? [] : [
+            [__('zimam.service.version'), self::displayVersion($this->node()['version'] ?? $major)],
+            [__('zimam.node.major'), $major],
+        ];
+        if ($release !== null) {
+            $date = CarbonImmutable::parse($release['end_of_life'])->translatedFormat('j M Y');
+            $facts[] = [__('zimam.node.support'), __($release['supported'] ? 'zimam.node.ends' : 'zimam.node.ended', ['date' => $date]), $release['supported'] ? null : 'critical'];
+        }
+
+        return [
+            'facts' => $facts,
+            'stale' => ServerStatus::current()?->fresh === false,
+            'failed' => false,
+            'text' => __(match (true) {
+                $this->node() === null => 'zimam.node.unknown',
+                $this->working() => 'zimam.node.working',
+                $major === null => 'zimam.node.not_installed',
+                $release !== null && ! $release['supported'] => 'zimam.node.unsupported',
+                default => 'zimam.node.installed',
+            }),
+        ];
+    }
+
+    /** Nothing changes while a node.* job runs or while the agent says nothing of Node. */
+    private function idle(): bool
+    {
+        return $this->node() !== null && ! $this->working();
+    }
+
+    private function offersRemoval(): bool
+    {
+        return $this->idle() && $this->installedMajor() !== null;
     }
 
     protected function getHeaderActions(): array
     {
-        $idle = fn (): bool => $this->node() !== null && ! $this->working();
-
         return [
             AgentHealth::guard(
                 Action::make('install')
                     ->label(__('zimam.node.install.label'))
-                    ->visible(fn (): bool => $idle() && $this->installedMajor() === null)
+                    ->visible(fn (): bool => $this->idle() && $this->installedMajor() === null)
                     ->schema(fn (): array => [
                         Select::make('major')
                             ->label(__('zimam.node.install.major'))
@@ -164,46 +190,56 @@ class Node extends Page
                 Action::make('update')
                     ->label(__('zimam.node.update.label'))
                     ->color('gray')
-                    ->visible(fn (): bool => $idle() && $this->installedMajor() !== null && ($this->release($this->installedMajor())['supported'] ?? false))
+                    ->visible(fn (): bool => $this->offersRemoval() && ($this->release($this->installedMajor())['supported'] ?? false))
                     ->requiresConfirmation()
                     ->modalHeading(__('zimam.node.update.heading'))
                     ->modalDescription(fn (): string => __('zimam.node.update.description', ['major' => $this->installedMajor()]))
                     ->modalSubmitActionLabel(__('zimam.node.update.submit'))
                     ->action(fn () => $this->submit(new NodeInstall($this->installedMajor()), 'update', ['major' => $this->installedMajor()])),
             ),
-            // Another major purges the installed one first, so it is as destructive as uninstall.
-            AgentHealth::guard(
-                ConfirmsPassword::apply(
-                    Action::make('change')
-                        ->label(__('zimam.node.change.label'))
-                        ->color('danger')
-                        ->visible(fn (): bool => $idle() && $this->installedMajor() !== null && $this->offeredMajors($this->installedMajor()) !== [])
-                        ->modalHeading(__('zimam.node.change.heading'))
-                        ->modalDescription(__('zimam.node.change.description'))
-                        ->modalSubmitActionLabel(__('zimam.node.change.submit'))
-                        ->action(fn (array $data) => $this->submit(new NodeInstall($data['major']), 'change', ['major' => $data['major']])),
-                    [
-                        Select::make('major')
-                            ->label(__('zimam.node.change.major'))
-                            ->options(fn (): array => $this->offeredMajors($this->installedMajor()))
-                            ->default(fn (): ?string => $this->recommended($this->installedMajor()))
-                            ->required(),
-                    ],
-                ),
-            ),
-            AgentHealth::guard(
-                ConfirmsPassword::apply(
-                    Action::make('uninstall')
-                        ->label(__('zimam.node.uninstall.label'))
-                        ->color('danger')
-                        ->visible(fn (): bool => $idle() && $this->installedMajor() !== null)
-                        ->modalHeading(__('zimam.node.uninstall.heading'))
-                        ->modalDescription(__('zimam.node.uninstall.description'))
-                        ->modalSubmitActionLabel(__('zimam.node.uninstall.label'))
-                        ->action(fn () => $this->submit(new NodeUninstall, 'uninstall')),
-                ),
-            ),
         ];
+    }
+
+    /** Another major purges the installed one first, so it is as destructive as uninstall. */
+    public function changeAction(): Action
+    {
+        return AgentHealth::guard(
+            ConfirmsPassword::apply(
+                Action::make('change')
+                    ->label(__('zimam.node.change.label'))
+                    ->color('danger')
+                    ->outlined()
+                    ->visible(fn (): bool => $this->offersRemoval() && $this->offeredMajors($this->installedMajor()) !== [])
+                    ->modalHeading(__('zimam.node.change.heading'))
+                    ->modalDescription(__('zimam.node.change.description'))
+                    ->modalSubmitActionLabel(__('zimam.node.change.submit'))
+                    ->action(fn (array $data) => $this->submit(new NodeInstall($data['major']), 'change', ['major' => $data['major']])),
+                [
+                    Select::make('major')
+                        ->label(__('zimam.node.change.major'))
+                        ->options(fn (): array => $this->offeredMajors($this->installedMajor()))
+                        ->default(fn (): ?string => $this->recommended($this->installedMajor()))
+                        ->required(),
+                ],
+            ),
+        );
+    }
+
+    public function uninstallAction(): Action
+    {
+        return AgentHealth::guard(
+            ConfirmsPassword::apply(
+                Action::make('uninstall')
+                    ->label(__('zimam.node.uninstall.label'))
+                    ->color('danger')
+                    ->outlined()
+                    ->visible(fn (): bool => $this->offersRemoval())
+                    ->modalHeading(__('zimam.node.uninstall.heading'))
+                    ->modalDescription(__('zimam.node.uninstall.description'))
+                    ->modalSubmitActionLabel(__('zimam.node.uninstall.label'))
+                    ->action(fn () => $this->submit(new NodeUninstall, 'uninstall')),
+            ),
+        );
     }
 
     /**

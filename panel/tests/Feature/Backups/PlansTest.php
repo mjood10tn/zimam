@@ -14,13 +14,13 @@ use PHPUnit\Framework\Attributes\TestWith;
 /** Backup plans: create, edit, run now, delete; sites and databases that go leave them (R05-D13). */
 final class PlansTest extends BackupsTestCase
 {
-    public function testNewPlanLeavesPanelOff(): void
+    public function testNewPlanBacksUpThePanelToo(): void
     {
         $this->destination();
 
         Livewire::test(PlansTable::class)
             ->mountAction('create')
-            ->assertActionDataSet(['include_panel' => false, 'frequency' => 'daily', 'keep_last' => BackupPlan::DEFAULT_KEEP_LAST]);
+            ->assertActionDataSet(['include_panel' => true, 'frequency' => 'daily', 'keep_last' => BackupPlan::DEFAULT_KEEP_LAST]);
     }
 
     public function testCreatePlanSubmits(): void
@@ -67,9 +67,19 @@ final class PlansTest extends BackupsTestCase
         $destination = $this->destination();
 
         Livewire::test(PlansTable::class)
-            ->callAction('create', ['key' => 'empty', 'destination' => $destination->id, 'frequency' => 'hourly', 'keep_last' => 3])
+            ->callAction('create', ['key' => 'empty', 'destination' => $destination->id, 'include_panel' => false, 'frequency' => 'hourly', 'keep_last' => 3])
             ->assertHasActionErrors(['sites']);
         $this->assertSame([], $this->submitted('backup.plan'));
+    }
+
+    /** The new default is for new plans only: an edit opens with what the plan has. */
+    public function testEditKeepsThePanelOffWhenThePlanLeavesItOut(): void
+    {
+        $plan = $this->plan($this->destination(), sites: [$this->site()]);
+
+        Livewire::test(PlansTable::class)
+            ->mountTableAction('edit', $plan)
+            ->assertTableActionDataSet(['include_panel' => false]);
     }
 
     public function testRefusedPlanIsNotKept(): void

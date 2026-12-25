@@ -9,22 +9,28 @@ import (
 	"testing"
 )
 
-// The scripts and site.env.sh live in a site's home, not on a server's root
-// tree, so they are golden files of their own: configcheck never sees them.
+// The scripts, site.env.sh, a new site's placeholder and a laravel site's
+// first .env live in a site's home, not on a server's root tree, so they are
+// golden files of their own: configcheck never sees them.
 const scriptsGoldenDir = "testdata/site-scripts"
 
+var siteFiles = []struct {
+	file, tmpl string
+	data       any
+}{
+	{"worker-laravel-queue.sh", "site/worker.sh", WorkerScript{Argv: []string{"php", "artisan", "queue:work", "redis", "--queue=high,default", "--tries=3", "--timeout=0", "--memory=512"}}},
+	{"worker-custom.sh", "site/worker.sh", WorkerScript{Command: "node server.js | tee -a \"$HOME/logs/node.log\""}},
+	{"cron-job.sh", "site/cron.sh", CronScript{ID: "backup", Command: "php artisan backup:run && echo 'done'"}},
+	{"scheduler.sh", "site/cron.sh", CronScript{ID: "scheduler", Command: "php artisan schedule:run"}},
+	{"site.env.sh", "site/site.env.sh", SiteEnv{PHPVersion: "8.4"}},
+	{"site.env-static.sh", "site/site.env.sh", SiteEnv{}},
+	{"index.html", "site/index.html", SitePlaceholder{Name: "shop"}},
+	{"index.php", "site/index.php", SitePlaceholder{Name: "shop"}},
+	{"laravel.env", "site/laravel.env", LaravelEnv{Domain: "shop.example.com", AppKey: "base64:" + strings.Repeat("A", 42) + "E="}},
+}
+
 func TestSiteScriptsGolden(t *testing.T) {
-	for _, c := range []struct {
-		file, tmpl string
-		data       any
-	}{
-		{"worker-laravel-queue.sh", "site/worker.sh", WorkerScript{Argv: []string{"php", "artisan", "queue:work", "redis", "--queue=high,default", "--tries=3", "--timeout=0", "--memory=512"}}},
-		{"worker-custom.sh", "site/worker.sh", WorkerScript{Command: "node server.js | tee -a \"$HOME/logs/node.log\""}},
-		{"cron-job.sh", "site/cron.sh", CronScript{ID: "backup", Command: "php artisan backup:run && echo 'done'"}},
-		{"scheduler.sh", "site/cron.sh", CronScript{ID: "scheduler", Command: "php artisan schedule:run"}},
-		{"site.env.sh", "site/site.env.sh", SiteEnv{PHPVersion: "8.4"}},
-		{"site.env-static.sh", "site/site.env.sh", SiteEnv{}},
-	} {
+	for _, c := range siteFiles {
 		out := mustRender(t, c.tmpl, c.data)
 		golden := filepath.Join(scriptsGoldenDir, c.file)
 		if *update {

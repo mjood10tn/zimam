@@ -99,6 +99,8 @@ trait RotatesServicePassword
             ConfirmsPassword::apply(
                 Action::make('rotate')
                     ->label(fn (): string => $this->credential() === null ? __("zimam.{$this->lang()}.rotate.label_first") : __("zimam.{$this->lang()}.rotate.label"))
+                    // Rotating cuts the site off until its .env has the new password, so it is no primary button.
+                    ->color(fn (): string => $this->credential() === null ? 'primary' : 'gray')
                     ->modalHeading(fn (): string => __("zimam.{$this->lang()}.rotate.heading", ['user' => SiteCredential::usernameFor($this->site->name)]))
                     ->modalDescription(__("zimam.{$this->lang()}.rotate.description"))
                     ->modalSubmitActionLabel(__("zimam.{$this->lang()}.rotate.submit"))

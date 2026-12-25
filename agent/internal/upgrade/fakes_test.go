@@ -167,8 +167,13 @@ func (w *world) publish(v string, edit func(*release.Manifest)) {
 	}
 	cdata, _ := release.EncodeChannel(c)
 	csig := ed25519.Sign(w.signer, cdata)
-	// Each release publishes its channel as one of its own assets too.
-	for _, at := range []string{baseURL + "/latest/download/", dir} {
+	// Each release publishes its channel as one of its own assets too, and
+	// at the pre-release address; a pre-release is never the latest (R10-D9).
+	at := []string{dir, baseURL + "/download/pre-release/"}
+	if !strings.Contains(v, "-") {
+		at = append(at, baseURL+"/latest/download/")
+	}
+	for _, at := range at {
 		w.http.files[at+"channel.json"] = cdata
 		w.http.files[at+"channel.json.sig"] = csig
 	}

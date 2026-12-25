@@ -71,6 +71,7 @@ use App\Agent\Commands\UpdatesAuto;
 use App\Agent\Commands\UpdatesInstall;
 use App\Agent\Commands\ValkeyInstall;
 use App\Agent\Commands\ZimamAutoPatch;
+use App\Agent\Commands\ZimamChannel;
 use App\Agent\Commands\ZimamRefreshUpdates;
 use App\Agent\Commands\ZimamRollback;
 use App\Agent\Commands\ZimamUpdates;
@@ -193,6 +194,7 @@ final class SchemaTest extends TestCase
             new ZimamUpgrade('0.7.1'),
             new ZimamRollback,
             new ZimamAutoPatch(true, '03:00', 2),
+            new ZimamChannel('pre-release'),
         ];
 
         return array_combine(
@@ -630,7 +632,7 @@ final class SchemaTest extends TestCase
         $this->assertResult('zimam.updates', $fake->call(new ZimamUpdates)->data, 'fake zimam.updates');
         $fake->follow($fake->call(new ZimamUpdates)->data['last_auto_patch']['job'], 0, function (): void {});
         $this->assertResult('system.status', $fake->call(new SystemStatus)->data, 'system.status with an update');
-        foreach ([new ZimamRefreshUpdates, new ZimamAutoPatch(false, '23:30', 12), new ZimamUpgrade('0.7.1'), new ZimamRollback] as $command) {
+        foreach ([new ZimamRefreshUpdates, new ZimamAutoPatch(false, '23:30', 12), new ZimamChannel('pre-release'), new ZimamUpgrade('0.7.1'), new ZimamRollback] as $command) {
             $final = $fake->follow($fake->submit($command)->id, 0, function (): void {});
             $this->assertSame('succeeded', $final->status, $command->name());
             $this->assertResult($command->name(), $final->result, "fake {$command->name()} result");

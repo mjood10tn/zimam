@@ -14,7 +14,7 @@ The main settings you can change in the panel, with their ranges and defaults. T
 | Time zone | Any time zone the server's PHP knows | UTC | Changes only how the panel shows times. The panel keeps storing UTC. |
 | Allow the panel only from these addresses | Up to 100 addresses or CIDR ranges, one per line | Empty (every address may reach the panel) | Saving a change asks for your password. If the list leaves out your own address, the panel asks you to confirm. From 0.8.1, `GET /up` from the server itself always passes, so `zimam-agent panel setup-link` and the upgrade health check work with any list. Rolling back to 0.8.0 still needs `127.0.0.1` in the list. |
 
-The three log settings are one request to the agent. The time zone and the allowlist are kept in the panel only.
+Each section has its own save button and saves only itself. The three log settings are one request to the agent. The time zone and the allowlist are kept in the panel only.
 
 A [panel restore](../guide/backups.md#restore-the-panel) brings what the panel keeps back to the backup's day, the IP allowlist included, and leaves the server as it is. Each site's webhook secret, deploy URL and password users stay the ones from just before the restore, if Zimam can read that database. The log settings, Cloudflare mode and the fail2ban never-ban list can differ from what the server uses: check them and save them again. If the restored allowlist locks you out, see [Recovery](../guide/recovery.md#get-a-new-setup-link).
 
@@ -38,6 +38,7 @@ The SMTP server that email notifications use. It is empty until you set it.
 | Automatic patch updates | On or off | Off |
 | Window start | `HH:MM`, 24-hour, in the server's time zone | `03:00` |
 | Window length | 1 to 12 hours | 2 |
+| Release channel | Stable releases, or pre-releases too | Stable releases |
 
 ## Server settings
 

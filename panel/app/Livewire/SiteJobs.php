@@ -24,9 +24,12 @@ class SiteJobs extends Component implements HasActions, HasSchemas, HasTable
 
     public function table(Table $table): Table
     {
-        return AgentJobResource::table($table)
+        AgentJobResource::table($table)
             ->query($this->site->jobs()->getQuery())
             ->filters([]);
+        $table->getColumn('subject')?->hidden();
+
+        return $table;
     }
 
     public function render(): string

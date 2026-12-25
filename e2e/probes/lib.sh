@@ -16,6 +16,20 @@ fail() {
 	failed=1
 }
 
+# sent <command> [code] notes that this probe sends the command, and the error
+# code it expects, for run-all.sh's check against inventory.json.
+sent() {
+	if [[ -n ${E2E_PROBES_SENT:-} ]]; then echo "${0##*/} $*" >>"$E2E_PROBES_SENT"; fi
+}
+
+# skip <why> ends a probe that can't run on a VPS. In LXD every probe runs.
+skip() {
+	[[ $E2E_TARGET == vps ]] || die "${0##*/} didn't run: $*"
+	echo "SKIP  $*"
+	sent skipped
+	exit 0
+}
+
 audit_lines() {
 	in_c bash -c 'wc -l </var/log/zimam/audit.log'
 }
@@ -35,6 +49,7 @@ env_ok="\"v\":1,\"id\":\"$ULID\",\"actor\":\"probe\""
 
 # request <command> <params> sends one request as zimam and prints the reply.
 request() {
+	sent "$1"
 	printf '%s\n' "{$env_ok,\"command\":\"$1\",\"params\":$2}" | bash "$E2E_ROOT/e2e/scripts/as.sh" zimam "$PROBECLIENT" "$SOCKET"
 }
 
@@ -101,6 +116,7 @@ has_field() {
 # a field, the reply must name it (or a field under it) as the bad one.
 probe() {
 	local name=$1 code=$2 req=$3 want=${4:-} before reply entries
+	if [[ $req =~ \"command\":\"([a-z0-9._]+)\" ]]; then sent "${BASH_REMATCH[1]}" "$code"; fi
 	before=$(audit_lines)
 	reply=$(printf '%s\n' "$req" | bash "$E2E_ROOT/e2e/scripts/as.sh" zimam "$PROBECLIENT" "$SOCKET") || {
 		fail "$name: probeclient failed"

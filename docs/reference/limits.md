@@ -71,6 +71,7 @@ Each job runs in its own systemd unit with a memory limit and a run-time limit. 
 | `zimam.rollback` | 1G | 900, and up to 150 seconds to end when stopped (`TimeoutStopSec`) |
 | `zimam.refresh_updates` | 128M | 120 |
 | `zimam.auto_patch` | 64M | 60 |
+| `zimam.channel` | 128M | 120 |
 | `site.domains` | 512M | 300 |
 | `panel.restore` | 512M | 1800, and up to 240 seconds to end when stopped (`TimeoutStopSec`) |
 
@@ -127,6 +128,7 @@ A hook over a limit gets HTTP 429. The two limits for failed requests hold back 
 | Size of one site's logs | 1 to 100 GiB, 5 GiB by default | `minSiteCapBytes`, `maxSiteCapBytes`, `DefaultSiteLogCapBytes` |
 | Time maintenance may take to list and delete old logs in one site's home | 15 seconds | `siteCapBudget`, `agent/internal/maintenance/cap.go` |
 | Time for logrotate over one rules file | 3 minutes | `perFileBudget`, `agent/internal/maintenance/rotate.go` |
+| Size of one logrotate state file; a larger one starts again empty | 4 MiB | `maxRotationState`, `agent/internal/maintenance/rotate.go` |
 
 ## Backups
 
@@ -153,6 +155,7 @@ A hook over a limit gets HTTP 429. The two limits for failed requests hold back 
 | fail2ban retries | 1 to 50 | `Fail2banJail::MAX_RETRY`, `panel/app/Models/Fail2banJail.php` |
 | fail2ban find time | 60 to 86400 seconds | `Fail2banJail::FIND_TIME` |
 | fail2ban ban time | 60 to 2592000 seconds | `Fail2banJail::BAN_TIME` |
+| Ports a site's programs can't listen on | 3306 and 6379 (MySQL's and Valkey's) | `agent/internal/templates/files/systemd/site-ports.conf.tmpl` |
 | fail2ban bans listed | the newest 500 of each jail | `maxBans`, `agent/internal/fail2ban/fail2ban.go` |
 
 ## Sign-in

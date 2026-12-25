@@ -6,7 +6,15 @@ use App\Agent\AgentHealth;
 use App\Filament\Auth\LongSecretAppAuthentication;
 use App\Filament\AvatarProviders\InitialAvatarProvider;
 use App\Filament\Pages\Auth\Login;
+use App\Filament\Pages\Backups;
+use App\Filament\Pages\Dashboard;
+use App\Filament\Pages\Monitoring;
+use App\Filament\Pages\Security;
 use App\Filament\Palette;
+use App\Filament\Resources\AgentJobResource\Pages\ListAgentJobs;
+use App\Filament\Resources\AgentJobResource\Pages\ViewAgentJob;
+use App\Filament\Resources\SiteResource\Pages\ListSites;
+use App\Filament\Resources\SiteResource\Pages\ViewSite;
 use App\Http\Middleware\NoStorePanelPages;
 use App\Settings\PanelSettings;
 use Filament\Auth\MultiFactor\Http\Middleware\EnsureMultiFactorAuthenticationIsEnabled;
@@ -60,14 +68,16 @@ class AdminPanelProvider extends PanelProvider
             ->brandLogo(fn (): View => view('filament.logo'))
             ->brandLogoHeight('1.5rem')
             ->sidebarWidth('15rem')
+            ->collapsibleNavigationGroups(false)
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
             // App\Filament\Pages\Dashboard is found here and replaces Filament's.
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')
             ->discoverWidgets(in: app_path('Filament/Widgets'), for: 'App\Filament\Widgets')
             // The panel's domain beside the logo, so the admin knows which server this is.
             ->renderHook(PanelsRenderHook::TOPBAR_LOGO_AFTER, fn (): string => view('filament.topbar-host')->render())
-            // The blocking banner while the agent doesn't answer (D10).
-            ->renderHook(PanelsRenderHook::CONTENT_START, fn (): string => app(AgentHealth::class)->isReachable()
+            // The blocking banner while the agent doesn't answer (D10). A page
+            // that begins with an opening shows it there, under its headline.
+            ->renderHook(PanelsRenderHook::CONTENT_START, fn (array $scopes): string => app(AgentHealth::class)->isReachable() || array_intersect([Dashboard::class, Monitoring::class, Security::class, Backups::class, ListSites::class, ViewSite::class, ListAgentJobs::class, ViewAgentJob::class], $scopes) !== []
                 ? ''
                 : view('filament.agent-banner', ['since' => app(AgentHealth::class)->lastAnswer()])->render())
             // After a panel restore: what changed and Undo restore (v0.9.0, D7).

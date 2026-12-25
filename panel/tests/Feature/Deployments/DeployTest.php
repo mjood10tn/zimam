@@ -287,6 +287,48 @@ final class DeployTest extends DeploymentsTestCase
             ->assertSeeLivewire('job-log');
     }
 
+    /** What a visit is mostly for comes first; the repository's setup, done once, comes after it. */
+    public function testDeploymentsComeBeforeTheSetup(): void
+    {
+        $site = $this->site();
+        $this->connected($site);
+
+        preg_match_all('/fi-section-header-heading[^>]*>\s*([^<]*?)\s*</', Livewire::test(DeploymentsTab::class, ['site' => $site])->html(), $headings);
+        $this->assertSame(array_map(
+            fn (string $section): string => __("zimam.deployments.{$section}.heading"),
+            ['list', 'releases', 'repository', 'key', 'webhook', 'deploy_url', 'settings'],
+        ), $headings[1]);
+    }
+
+    /** One emerald button: Connect repository first, and Deploy now from then on. */
+    public function testOnePrimaryButton(): void
+    {
+        $primary = fn (Site $site): array => preg_match_all('/<button[^>]*\bfi-color-primary\b[^>]*fi-btn[^>]*>(.*?)<\/button>/s', Livewire::test(DeploymentsTab::class, ['site' => $site])->html(), $m)
+            ? array_map(fn (string $b): string => trim(strip_tags($b)), $m[1]) : [];
+
+        $site = $this->site();
+        $this->assertSame([__('zimam.deployments.repository.connect')], $primary($site));
+        $this->connected($site);
+        $this->assertSame([__('zimam.deployments.deploy.label')], $primary($site->fresh()));
+    }
+
+    /** A failed deploy says so in words and gives its reason; one that runs is dashed. */
+    public function testDeploymentsStateTheirOutcome(): void
+    {
+        $site = $this->site();
+        $this->connected($site);
+        foreach ([[Deployment::FAILED, 'composer install failed'], [Deployment::RUNNING, null]] as [$status, $error]) {
+            $job = AgentJob::forceCreate(['command' => 'site.deploy', 'status' => $status, 'params' => [], 'related_type' => $site->getMorphClass(), 'related_id' => $site->id]);
+            Deployment::create(['site_id' => $site->id, 'agent_job_id' => $job->id, 'trigger' => Deployment::WEBHOOK, 'status' => $status, 'error_message' => $error]);
+        }
+
+        $html = Livewire::test(DeploymentsTab::class, ['site' => $site])
+            ->assertSeeHtml('<span class="zimam-word zimam-word-critical">'.__('zimam.jobs.status.failed').'</span>')
+            ->assertSee('composer install failed')
+            ->html();
+        $this->assertSame(1, substr_count($html, 'zimam-pending'));
+    }
+
     /** A deploy the agent refuses on its params names each field in the notification. */
     public function testDeployNowShowsAgentFieldErrors(): void
     {

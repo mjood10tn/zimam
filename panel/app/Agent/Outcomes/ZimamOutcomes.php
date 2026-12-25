@@ -34,8 +34,10 @@ final class ZimamOutcomes
                 DB::afterCommit(fn () => ServerStatus::fresh());
             });
         }
-        $outcomes->register('zimam.refresh_updates', function (): void {
-            DB::afterCommit(fn () => ServerStatus::fresh());
-        });
+        foreach (['zimam.refresh_updates', 'zimam.channel'] as $command) {
+            $outcomes->register($command, function (): void {
+                DB::afterCommit(fn () => ServerStatus::fresh());
+            });
+        }
     }
 }

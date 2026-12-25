@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Agent\AgentJobStatus;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
+use Illuminate\Support\Str;
 
 /** One agent job as the panel tracks it (§7.4, §7.6). */
 class AgentJob extends Model
@@ -58,6 +59,26 @@ class AgentJob extends Model
         ];
     }
 
+    /**
+     * The job in words: what it does, then what it works on. Until the agent
+     * names the subject, the record the job is about stands in.
+     */
+    public function title(): string
+    {
+        $subject = str_contains((string) $this->subject, ':') ? Str::after($this->subject, ':') : null;
+        if ($this->subject === null) {
+            $subject = match (true) {
+                $this->related instanceof Site => $this->related->name,
+                $this->related instanceof Certificate => $this->related->site?->name,
+                $this->related instanceof BackupPlan => $this->related->key,
+                default => null,
+            };
+        }
+        $name = __('zimam.jobs.names')[$this->command] ?? $this->command;
+
+        return $subject === null ? $name : "{$name} · {$subject}";
+    }
+
     /** The site, PHP version or certificate the outcome updates (D16). */
     public function related(): MorphTo
     {
@@ -67,6 +88,12 @@ class AgentJob extends Model
     public function isFinished(): bool
     {
         return in_array($this->status, self::FINISHED, true);
+    }
+
+    /** How long it has run so far, in seconds, or null unless it runs. */
+    public function elapsed(): ?int
+    {
+        return $this->status === self::RUNNING && $this->started_at !== null ? (int) $this->started_at->diffInSeconds(now(), true) : null;
     }
 
     /** The agent accepted the job. */

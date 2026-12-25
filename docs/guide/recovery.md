@@ -91,7 +91,7 @@ If a step fails, the command stops and prints a hint. Fix what it says, then run
 
 - The panel certificate step: DNS for the panel's domain doesn't point at this server, or port 80 isn't reachable from the internet.
 - The Nginx step: Nginx rejected the configuration, so the previous files were put back. Run `nginx -t` to see why.
-- The units step: systemd rejected Zimam's units. Run `systemd-analyze verify /etc/systemd/system/zimam-*` to see why.
+- The units step: systemd rejected Zimam's units. Run `systemd-analyze verify /etc/systemd/system/zimam-*.{service,timer}` to see why.
 
 ### Roll back to the previous release
 

@@ -11,6 +11,10 @@
 #     replace the link with a 0600 file, never writing through it;
 #   - planted releases/<id> -> / and -> a folder of the user's outside the
 #     home are removed by the next deploy's pruning, never followed;
+#   - a kept release swapped for such a link is missing to site.releases, and
+#     site.rollback doesn't make it live;
+#   - a deploy key swapped for a link to root's SSH host key makes site.repo
+#     make a new key, the host key neither shown nor changed;
 #   - a commit that isn't on the branch and an unknown release are refused,
 #     and site.releases of an unknown site answers not_found (the malformed
 #     values of every field are validation.sh's);
@@ -159,7 +163,41 @@ if [[ $(in_c cat "$canary/file") == canary ]] && in_c test -d /etc && in_c test 
 else
 	fail "the prune followed a planted link"
 fi
+
+# A release the state still lists, swapped for a link out of the home.
+kept=${first##*/}
+now=$(live)
+in_c runuser -u "$user" -- sh -ec "mv $home/site/releases/$kept $home/release.saved; ln -s $canary $home/site/releases/$kept"
+missing=$(e2e_data site.releases "{\"name\":\"$site\"}" | e2e_jq '" ".join(d["missing"])')
+if [[ $missing == "$kept" ]]; then
+	pass "site.releases says $kept, now a link to $canary, is missing"
+else
+	fail "site.releases with $kept a link to $canary says missing: '$missing'"
+fi
+job=$(submit site.rollback "{\"name\":\"$site\",\"release\":\"$kept\"}") || die "site.rollback wasn't accepted"
+status=$(job_end "$job")
+if [[ $status == failed*"is gone"* && $(live) == "$now" ]]; then
+	pass "site.rollback to the link fails, and current still points at $now: ${status#failed }"
+else
+	fail "site.rollback to the link ended $status; current points at $(live), want $now"
+fi
+in_c runuser -u "$user" -- sh -ec "rm $home/site/releases/$kept; mv $home/release.saved $home/site/releases/$kept"
 in_c rm -rf "$canary"
+
+# The deploy key swapped for a link to a key only root can read.
+hostkey=/etc/ssh/ssh_host_ed25519_key
+before=$(in_c sha256sum "$hostkey")
+in_c runuser -u "$user" -- ln -sf "$hostkey" "$home/.ssh/zimam_deploy"
+job=$(submit site.repo "{\"name\":\"$site\",\"repository\":\"zimam-e2e/laravel-app\",\"branch\":\"main\"}") || die "site.repo wasn't accepted"
+status=$(job_end "$job")
+made=$(job_data "$job" | e2e_jq '(d.get("result") or {}).get("public_key", "")')
+is=$(in_c stat -c '%F %U %a' "$home/.ssh/zimam_deploy")
+if [[ $status == succeeded* && $made == ssh-ed25519* && $made != "$key" && $is == "regular file $user 600" ]] &&
+	[[ $(in_c cat "$hostkey.pub") != *"${made#ssh-ed25519 }"* && $(in_c sha256sum "$hostkey") == "$before" ]]; then
+	pass "site.repo replaced the link at ~/.ssh/zimam_deploy with a new key; $hostkey is neither shown nor changed"
+else
+	fail "site.repo with the key a link to $hostkey ended $status; the key is $is, public half ${made:0:40}"
+fi
 
 # GitHub pushes the panel must refuse before any job: a bad signature (404,
 # as for an unknown site), and a correct one on a body over 1 MiB, which

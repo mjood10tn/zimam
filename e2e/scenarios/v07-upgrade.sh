@@ -7,7 +7,9 @@
 # release server):
 #   1. install .1 with curl | bash, set it up in Chromium, provision
 #      up-static and up-php through the socket;
-#   2. with .2 the latest release, the refusal probes (probes/upgrade.sh
+#   2. with .2 the latest release, the server isn't offered it until
+#      zimam.channel puts it on the pre-release channel (R10-D9), since every
+#      e2e version is a pre-release; then the refusal probes (probes/upgrade.sh
 #      signed): bad and unknown-key signatures, trailing data, an expired
 #      manifest, a tampered tarball, a path for a version, a channel with a
 #      bad signature;
@@ -111,8 +113,26 @@ expect_installed "installed" "$v1" - "$v1"
 ((failed == 0)) || die "FAIL: $v1 isn't ready for the upgrades"
 first=$(audit_lines)
 
-# 2. The refusals, with .2 the latest.
+# 2. The release channel and the refusals, with .2 the latest.
 publish "$v2"
+# offered prints the versions zimam.updates offers.
+offered() {
+	request zimam.updates '{}' | python3 -I -c 'import json, sys; print(*(r["version"] for r in json.load(sys.stdin)["data"]["available"]))'
+}
+run_job zimam.refresh_updates '{}'
+got=$(offered) || got=unreadable
+if [[ -z $got ]]; then
+	pass "channel: a server on the stable channel isn't offered the pre-release $v2"
+else
+	fail "channel: a server on the stable channel is offered '$got'"
+fi
+run_job zimam.channel '{"channel":"pre-release"}'
+got=$(offered) || got=unreadable
+if [[ $got == "$v2" ]]; then
+	pass "channel: on the pre-release channel it is offered $v2"
+else
+	fail "channel: on the pre-release channel it is offered '$got', not $v2"
+fi
 bash "$E2E_ROOT/e2e/probes/upgrade.sh" signed || failed=1
 expect_installed "after the refusals" "$v1" - "$v1"
 
@@ -246,16 +266,22 @@ for line in sys.stdin:
         e = json.loads(line)
     except ValueError:
         continue
-    if e.get("command") in ("zimam.upgrade", "zimam.rollback") and e.get("outcome") == "ok":
+    if e.get("command", "").startswith("zimam.") and e.get("outcome") == "ok":
         seen.append("%s:%s" % (e["command"], e.get("actor")))
 print(" ".join(sorted(set(seen))))')
-want=("zimam.rollback:" "zimam.upgrade:cli:root")
+# Every audited zimam.* command (R10-D6), and the automatic patch as cli:root.
+mapfile -t want < <(python3 -I -c '
+import json, sys
+for command, d in json.load(open(sys.argv[1])).items():
+    if command.startswith("zimam.") and d["audited"]:
+        print(command + ":")' "$E2E_ROOT/e2e/probes/inventory.json")
+want+=("zimam.upgrade:cli:root")
 missing=()
 for w in "${want[@]}"; do
 	[[ " $entries" == *" $w"* ]] || missing+=("$w")
 done
 if ((${#missing[@]} == 0)); then
-	pass "audit: the upgrades and the rollback were audited: $entries"
+	pass "audit: every audited zimam command was audited: $entries"
 else
 	fail "audit: missing ${missing[*]} in: $entries"
 fi

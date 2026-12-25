@@ -1,8 +1,8 @@
-<div x-data="{ restarting: false }" @if ($upgrade->status === \App\Models\ZimamUpgrade::RUNNING) wire:poll.3s @endif class="grid gap-3" role="status">
-    <p class="font-semibold">
-        {{ __('zimam.upgrades.progress.'.$upgrade->status, ['version' => $upgrade->to_version]) }}
+<div x-data="{ restarting: false }" @if ($upgrade->status === \App\Models\ZimamUpgrade::RUNNING) wire:poll.3s @endif class="zimam-text" role="status">
+    <p>
+        <strong>{{ __('zimam.upgrades.progress.'.$upgrade->status, ['version' => $upgrade->to_version]) }}</strong>
     </p>
-    <p x-cloak x-show="restarting" class="text-sm">{{ __('zimam.upgrades.progress.restarting') }}</p>
+    <p x-cloak x-show="restarting">{{ __('zimam.upgrades.progress.restarting') }}</p>
     @if ($upgrade->agentJob?->agent_job_id !== null)
         <livewire:job-log :agent-job="$upgrade->agentJob" :key="'upgrade-log-'.$upgrade->agentJob->id" />
     @endif

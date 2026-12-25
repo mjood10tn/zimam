@@ -1,0 +1,10 @@
+{{- /* The denial covers every protocol, multipath TCP among them.
+systemd applies it to running services at a daemon-reload, and ignores it
+where the kernel lets it load no BPF program, as in a container. */ -}}
+# Managed by Zimam. Changes here are overwritten.
+# A site's program that takes MySQL's or Valkey's port while the server is
+# down would be sent the passwords meant for it. Nothing in this service may
+# listen on them.
+[Service]
+SocketBindDeny=3306
+SocketBindDeny=6379

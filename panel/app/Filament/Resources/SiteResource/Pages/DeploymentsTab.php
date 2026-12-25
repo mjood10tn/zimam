@@ -219,7 +219,7 @@ class DeploymentsTab extends Component implements HasActions, HasSchemas
             return new HtmlString($text.e(__('zimam.deployments.settings.script_node_installed', ['version' => Node::displayVersion($node['version'] ?? $node['major'] ?? '')])));
         }
 
-        return new HtmlString($text.e(__('zimam.deployments.settings.script_node_missing')).' <a href="'.e(Node::getUrl()).'" class="underline">'.e(__('zimam.deployments.settings.script_node_link')).'</a>');
+        return new HtmlString($text.e(__('zimam.deployments.settings.script_node_missing')).' <a href="'.e(Node::getUrl()).'" class="zimam-inline-link">'.e(__('zimam.deployments.settings.script_node_link')).'</a>');
     }
 
     private function repository(): ?SiteRepository
@@ -467,8 +467,7 @@ class DeploymentsTab extends Component implements HasActions, HasSchemas
             ConfirmsPassword::apply(
                 Action::make('rollback')
                     ->label(__('zimam.deployments.rollback.label'))
-                    ->color('warning')
-                    ->size('sm')
+                    ->color('gray')
                     ->modalHeading(fn (array $arguments): string => __('zimam.deployments.rollback.heading', ['release' => $arguments['release'] ?? '']))
                     ->modalDescription(__('zimam.deployments.rollback.description'))
                     ->modalSubmitActionLabel(__('zimam.deployments.rollback.label'))

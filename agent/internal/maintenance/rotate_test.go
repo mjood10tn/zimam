@@ -87,19 +87,49 @@ func TestRotateEachRunsOneLogrotatePerFile(t *testing.T) {
 	}
 }
 
-func TestRotateEachUsesTheSharedState(t *testing.T) {
+// A site's user chooses its logs' names, and logrotate keeps every name for a
+// year, so no site's names may stand in a file another run reads.
+func TestRotateEachGivesASiteItsOwnState(t *testing.T) {
 	r := &rotateRunner{}
 	d := rotateDeps(t, r)
 	if _, err := rotateEach(context.Background(), d, time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	if len(r.calls) != 3 {
-		t.Fatalf("%d runs, want 3", len(r.calls))
+	p := d.Paths
+	want := []string{p.LogrotateState(), p.SiteLogrotateState("a"), p.SiteLogrotateState("b")}
+	if len(r.calls) != len(want) {
+		t.Fatalf("%d runs, want %d", len(r.calls), len(want))
 	}
-	for _, c := range r.calls {
-		if len(c.Args) != 3 || c.Args[0] != "--state" || c.Args[1] != d.Paths.LogrotateState() {
-			t.Errorf("args %q, want --state %s <file>", c.Args, d.Paths.LogrotateState())
+	for i, c := range r.calls {
+		if len(c.Args) != 3 || c.Args[0] != "--state" || c.Args[1] != want[i] {
+			t.Errorf("args %q, want --state %s <file>", c.Args, want[i])
 		}
+	}
+}
+
+// A state file over the limit goes before its run, and one at the limit stays.
+func TestRotateEachDropsAnOversizedState(t *testing.T) {
+	d := rotateDeps(t, &rotateRunner{})
+	over, at := d.Paths.SiteLogrotateState("a"), d.Paths.SiteLogrotateState("b")
+	for file, size := range map[string]int64{over: maxRotationState + 1, at: maxRotationState} {
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, nil, 0o640); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Truncate(file, size); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := rotateEach(context.Background(), d, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(over); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the state over the limit is still there: %v", err)
+	}
+	if _, err := os.Stat(at); err != nil {
+		t.Errorf("the state at the limit is gone: %v", err)
 	}
 }
 
