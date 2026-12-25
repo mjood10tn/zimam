@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,8 +13,8 @@ import (
 // The §5.7 table.
 func TestLimitsMatchDesign(t *testing.T) {
 	want := map[string]Limits{
-		"php.install":    {MemoryMax: "1G", RuntimeMaxSec: 900},
-		"php.uninstall":  {MemoryMax: "1G", RuntimeMaxSec: 900},
+		"php.install":    {MemoryMax: "1G", RuntimeMaxSec: 900, Packages: true},
+		"php.uninstall":  {MemoryMax: "1G", RuntimeMaxSec: 900, Packages: true},
 		"site.provision": {MemoryMax: "512M", RuntimeMaxSec: 300},
 		"site.php":       {MemoryMax: "512M", RuntimeMaxSec: 300},
 		"site.security":  {MemoryMax: "512M", RuntimeMaxSec: 300},
@@ -28,18 +29,18 @@ func TestLimitsMatchDesign(t *testing.T) {
 		"site.rollback":  {MemoryMax: "512M", RuntimeMaxSec: 300},
 		"site.env.write": {MemoryMax: "256M", RuntimeMaxSec: 120},
 		// v0.3.0 database and cache commands.
-		"mysql.install":  {MemoryMax: "1G", RuntimeMaxSec: 900},
+		"mysql.install":  {MemoryMax: "1G", RuntimeMaxSec: 900, Packages: true},
 		"db.create":      {MemoryMax: "256M", RuntimeMaxSec: 120},
 		"db.drop":        {MemoryMax: "256M", RuntimeMaxSec: 300},
 		"db.user":        {MemoryMax: "256M", RuntimeMaxSec: 120},
-		"valkey.install": {MemoryMax: "512M", RuntimeMaxSec: 900},
+		"valkey.install": {MemoryMax: "512M", RuntimeMaxSec: 900, Packages: true},
 		"cache.user":     {MemoryMax: "256M", RuntimeMaxSec: 120},
 		// v0.4.0 worker, cron and Node commands (the plan's "New agent commands" table).
 		"site.workers":         {MemoryMax: "256M", RuntimeMaxSec: 300},
 		"site.workers.restart": {MemoryMax: "128M", RuntimeMaxSec: 300},
 		"site.cron":            {MemoryMax: "128M", RuntimeMaxSec: 120},
-		"node.install":         {MemoryMax: "1G", RuntimeMaxSec: 900},
-		"node.uninstall":       {MemoryMax: "512M", RuntimeMaxSec: 600},
+		"node.install":         {MemoryMax: "1G", RuntimeMaxSec: 900, Packages: true},
+		"node.uninstall":       {MemoryMax: "512M", RuntimeMaxSec: 600, Packages: true},
 		// v0.5.0 backup commands (the plan's "New agent commands" table; OQ5).
 		"backup.destination":        {MemoryMax: "256M", RuntimeMaxSec: 300},
 		"backup.destination.delete": {MemoryMax: "128M", RuntimeMaxSec: 120},
@@ -51,12 +52,12 @@ func TestLimitsMatchDesign(t *testing.T) {
 		// v0.6.0 server security commands (the plan's "New agent commands" table).
 		"firewall.rules":  {MemoryMax: "256M", RuntimeMaxSec: 120},
 		"ssh.settings":    {MemoryMax: "256M", RuntimeMaxSec: 120},
-		"fail2ban.config": {MemoryMax: "512M", RuntimeMaxSec: 600},
+		"fail2ban.config": {MemoryMax: "512M", RuntimeMaxSec: 600, Packages: true},
 		"fail2ban.unban":  {MemoryMax: "128M", RuntimeMaxSec: 60},
 		"cloudflare.mode": {MemoryMax: "256M", RuntimeMaxSec: 300},
 		// OS updates (R06-D12..D14).
-		"updates.auto":         {MemoryMax: "512M", RuntimeMaxSec: 600},
-		"updates.install":      {MemoryMax: "2G", RuntimeMaxSec: 3600},
+		"updates.auto":         {MemoryMax: "512M", RuntimeMaxSec: 600, Packages: true},
+		"updates.install":      {MemoryMax: "2G", RuntimeMaxSec: 3600, Packages: true},
 		"system.reboot":        {MemoryMax: "64M", RuntimeMaxSec: 60},
 		"system.reboot.cancel": {MemoryMax: "64M", RuntimeMaxSec: 60},
 		// v0.7.0 upgrade commands (the plan's "New agent commands" table).
@@ -98,6 +99,27 @@ func TestLimitsProperties(t *testing.T) {
 	l, _ = LimitsFor("backup.run")
 	if got := l.properties(); got[len(got)-1] != "OOMPolicy=continue" {
 		t.Errorf("backup.run's properties %q", got)
+	}
+}
+
+// A package's scripts may start its program inside the job: MySQL's do at
+// every update, with its port. The rule that keeps a site's programs off that
+// port (site-ports.conf) covers the jobs too, and would leave MySQL down. A
+// job that runs a site's code gets no such way around it.
+func TestPackageJobsMayUseMySQLsPort(t *testing.T) {
+	for name, l := range limits {
+		var allowed []string
+		for _, p := range l.properties() {
+			if strings.HasPrefix(p, "SocketBindAllow=") {
+				allowed = append(allowed, p)
+			}
+		}
+		switch {
+		case l.Packages && !slices.Equal(allowed, []string{"SocketBindAllow=3306"}):
+			t.Errorf("%s changes packages; it is allowed %q, want MySQL's port", name, allowed)
+		case !l.Packages && len(allowed) > 0:
+			t.Errorf("%s changes no packages, and is allowed %q", name, allowed)
+		}
 	}
 }
 

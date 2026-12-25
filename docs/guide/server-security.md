@@ -132,6 +132,8 @@ The site checks are dotfiles blocked, config matches Zimam's template, no world-
 
 - A site's programs can't listen on ports 3306 and 6379. Otherwise one could take a port while MySQL or Valkey is down, and receive the passwords meant for the server.
 - The drop-in `50-zimam.conf` sets this for PHP-FPM, workers, cron jobs, deploys and each user's own systemd services. It applies whether or not MySQL and Valkey are installed. To run your own server on one of these ports, start it as a system service of its own.
+- Jobs that install or update packages may use port 3306, because MySQL's package starts MySQL during an update. Port 6379 stays closed to them too.
+- Don't update packages from a cron job of your own. The rule covers all of cron, so an update of MySQL would fail there and leave MySQL stopped. Use **Install security updates automatically**, the **Updates** section above, or a systemd timer. See [Known issues](../known-issues.md#server-security-and-updates).
 
 ### SSH
 

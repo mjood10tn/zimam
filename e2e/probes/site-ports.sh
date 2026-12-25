@@ -7,7 +7,9 @@
 #   - each of them has both ports in its SocketBindDeny;
 #   - a program in each of them is refused both ports, over multipath TCP
 #     too, and gets another one. The refusal comes before the check whether
-#     the port is taken, so MySQL and Valkey stay up.
+#     the port is taken, so MySQL and Valkey stay up;
+#   - a job that changes packages is not refused MySQL's port: at an update
+#     MySQL's package starts mysqld inside the job. Valkey's stays refused.
 # The kernel enforces it with a BPF program, which systemd can't load in a
 # container: there a control sees that, and only the settings are checked.
 # shellcheck source=lib.sh
@@ -67,4 +69,11 @@ for unit in "${units[@]}"; do
 		fail "in $unit, $user got: $(paste -sd ';' <<<"$out")"
 	fi
 done
+# As the agent starts such a job (agent/internal/jobs/limits.go).
+out=$(in_c systemd-run --quiet --wait --pipe --unit=zimam-job-probe -p User=nobody -p SocketBindAllow=3306 python3 -I -c "$bind" 2>&1 || true)
+if grep -qxE '3306 0 (bound|Address already in use)' <<<"$out" && grep -qx '6379 0 Operation not permitted' <<<"$out"; then
+	pass "a job that changes packages may listen on 3306, and not on 6379"
+else
+	fail "a job that changes packages got: $(paste -sd ';' <<<"$out")"
+fi
 exit "$failed"

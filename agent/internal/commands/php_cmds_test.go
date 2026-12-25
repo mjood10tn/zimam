@@ -361,8 +361,8 @@ func TestPhpCommandsAuditedAndLimited(t *testing.T) {
 		subject string
 		limits  jobs.Limits
 	}{
-		"php.install":   {"php:8.4", jobs.Limits{MemoryMax: "1G", RuntimeMaxSec: 900}},
-		"php.uninstall": {"php:8.4", jobs.Limits{MemoryMax: "1G", RuntimeMaxSec: 900}},
+		"php.install":   {"php:8.4", jobs.Limits{MemoryMax: "1G", RuntimeMaxSec: 900, Packages: true}},
+		"php.uninstall": {"php:8.4", jobs.Limits{MemoryMax: "1G", RuntimeMaxSec: 900, Packages: true}},
 		"php.default":   {"server", jobs.Limits{MemoryMax: "256M", RuntimeMaxSec: 120}},
 	} {
 		d, ok := contract.Lookup(name)
