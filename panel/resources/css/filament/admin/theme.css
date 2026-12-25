@@ -781,10 +781,156 @@ input:is(.fi-radio-input, .fi-checkbox-input):not(:checked, :indeterminate, :foc
     }
 }
 
-/* The sign-in card: a white sheet with a hairline edge. */
+/*
+ * The sign-in card: a white sheet with a hairline edge. It starts with the
+ * lockup on a navy band, which on a phone is the top bar of the page.
+ */
 .fi-simple-main {
+    --z-inset: var(--z-gutter);
+    margin-block: 0;
+    padding: 0 var(--z-inset) 32px;
     background-color: var(--z-surface);
     --tw-ring-color: var(--z-rule);
+
+}
+
+/* Not the links in a dialog's text: a dialog of the page is beside this content. */
+.fi-simple-page-content {
+    & .fi-section {
+        border: 1px solid var(--z-rule);
+        background-color: transparent;
+        box-shadow: none;
+    }
+
+    & .fi-link {
+        min-height: 44px;
+        font-size: 0.9375rem;
+        text-decoration: underline;
+        text-decoration-thickness: 1px;
+        text-underline-offset: 3px;
+    }
+
+    & .fi-link > .fi-link-label {
+        align-self: center;
+    }
+}
+
+.fi-simple-main-ctn {
+    align-items: flex-start;
+}
+
+.fi-simple-header {
+    align-items: stretch;
+
+    & .fi-logo {
+        display: flex;
+        align-items: center;
+        box-sizing: content-box;
+        margin: 0 calc(-1 * var(--z-inset)) 28px;
+        padding: 16px var(--z-inset);
+        background-color: var(--z-topbar);
+    }
+
+    & .zimam-logo {
+        height: 100%;
+    }
+
+    & .zimam-logo-ink {
+        display: none;
+    }
+
+    & .zimam-logo-reversed {
+        display: block;
+    }
+}
+
+.fi-simple-header-heading {
+    color: var(--z-ink);
+    text-align: start;
+    text-wrap: balance;
+}
+
+.fi-simple-header-subheading {
+    color: var(--z-ink-2);
+    font-size: 0.9375rem;
+    text-align: start;
+}
+
+/* The account menu while two-factor authentication is still to be set up. */
+.fi-simple-layout-header {
+    --z-focus: var(--z-on-navy);
+    height: 56px;
+    padding-inline-end: 8px;
+
+    & .fi-user-menu-trigger {
+        display: grid;
+        place-items: center;
+        min-width: 44px;
+        min-height: 44px;
+        border-radius: 8px;
+    }
+
+    & .fi-dropdown-panel {
+        --z-focus: var(--z-ink);
+    }
+}
+
+/* Setting two-factor authentication up is all that page asks, so until it can be continued its link is the page's button. */
+.fi-simple-page-content:not(:has(.fi-btn)) .fi-sc-actions .fi-link {
+    justify-content: center;
+    width: 100%;
+    border-radius: 8px;
+    background-color: var(--z-brand);
+    color: var(--z-on-brand);
+    font-weight: 700;
+    text-decoration: none;
+
+    &:hover {
+        background-color: var(--z-brand-hover);
+    }
+
+    & > .fi-icon {
+        color: inherit;
+    }
+}
+
+@media (min-width: 640px) {
+    .fi-simple-main {
+        --z-inset: 40px;
+        margin-block: 64px;
+        padding-bottom: 40px;
+    }
+
+    .fi-simple-main-ctn {
+        align-items: center;
+    }
+
+    .fi-simple-header .fi-logo {
+        border-radius: 12px 12px 0 0;
+    }
+
+    .fi-simple-layout-header {
+        --z-focus: var(--z-ink);
+    }
+}
+
+/* The six boxes of a two-factor code: edged like every other field, and they share a narrow screen's width. */
+.fi-one-time-code-input-ctn {
+    width: 100%;
+    max-width: 304px;
+
+    & > .fi-one-time-code-input-digit {
+        flex: 1;
+        min-width: 0;
+        height: 46px;
+        border-color: var(--z-field);
+        color: var(--z-ink);
+
+        &:focus {
+            border-color: var(--z-ink);
+            --tw-ring-color: var(--z-ink);
+        }
+    }
 }
 
 /* A page that begins with an opening has it right under the top bar. */
