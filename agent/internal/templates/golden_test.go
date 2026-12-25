@@ -105,10 +105,18 @@ var goldenCases = map[string][]goldenFile{
 	// Zimam's own units (§7.1, §11.3).
 	"units": units(),
 	// rclone.conf (R05-D2): one S3 destination, one SFTP destination with a
-	// pinned key, and both together with an SFTP one not yet tested.
+	// pinned key, both together with an SFTP one not yet tested, an SFTP one
+	// that keeps its backups in the login folder, and what stays after the
+	// last destination is removed.
 	"rclone-s3":   rcloneConf(func() []RcloneRemote { return []RcloneRemote{goldenS3Remote()} }),
 	"rclone-sftp": rcloneConf(func() []RcloneRemote { return []RcloneRemote{goldenSFTPRemote("ssh-ed25519")} }),
 	"rclone-two":  rcloneConf(func() []RcloneRemote { return []RcloneRemote{goldenSFTPRemote(""), goldenS3Remote()} }),
+	"rclone-sftp-login-folder": rcloneConf(func() []RcloneRemote {
+		r := goldenSFTPRemote("ssh-ed25519")
+		r.Target, r.SFTP.Path = "", ""
+		return []RcloneRemote{r}
+	}),
+	"rclone-none": rcloneConf(func() []RcloneRemote { return nil }),
 	// A backup plan's service and timer (R05-D7), one plan per schedule shape.
 	"backup-plans": backupUnits(
 		BackupUnit{Plan: "nightly", Schedule: "daily 03:30"},
