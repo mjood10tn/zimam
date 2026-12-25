@@ -104,7 +104,7 @@ class PhpVersions extends Page implements HasTable
                     }),
                 TextColumn::make('eol_date')
                     ->label(__('zimam.php.columns.eol'))
-                    ->date(timezone: 'UTC')
+                    ->date('j M Y', timezone: 'UTC')
                     ->description(fn (PhpVersion $record): ?string => $record->eol_date?->isPast() ? __('zimam.php.ended') : null)
                     ->color(fn (PhpVersion $record): ?string => $record->eol_date?->isPast() ? 'danger' : null),
             ])
@@ -177,7 +177,7 @@ class PhpVersions extends Page implements HasTable
             if ($available['supported'] && ! in_array($available['version'], $taken, true)) {
                 $versions[$available['version']] = __('zimam.php.install.option', [
                     'version' => $available['version'],
-                    'end' => CarbonImmutable::parse($available['security_end'])->translatedFormat('M j, Y'),
+                    'end' => CarbonImmutable::parse($available['security_end'])->translatedFormat('j M Y'),
                 ]);
             }
         }

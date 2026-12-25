@@ -102,7 +102,7 @@ class Node extends Page
             if ($release['supported'] && $release['major'] !== $except) {
                 $majors[$release['major']] = __('zimam.node.install.option', [
                     'major' => $release['major'],
-                    'end' => CarbonImmutable::parse($release['end_of_life'])->translatedFormat('M j, Y'),
+                    'end' => CarbonImmutable::parse($release['end_of_life'])->translatedFormat('j M Y'),
                 ]);
             }
         }
@@ -139,7 +139,7 @@ class Node extends Page
             [__('zimam.node.major'), $major],
         ];
         if ($release !== null) {
-            $date = CarbonImmutable::parse($release['end_of_life'])->translatedFormat('M j, Y');
+            $date = CarbonImmutable::parse($release['end_of_life'])->translatedFormat('j M Y');
             $facts[] = [__('zimam.node.support'), __($release['supported'] ? 'zimam.node.ends' : 'zimam.node.ended', ['date' => $date]), $release['supported'] ? null : 'critical'];
         }
 

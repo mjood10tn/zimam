@@ -130,9 +130,9 @@ class AgentJobResource extends Resource
                     ->state(fn (AgentJob $record): ?string => $record->related instanceof Site ? $record->related->name : null)
                     ->url(fn (AgentJob $record): ?string => $record->related instanceof Site ? SiteResource::getUrl('view', ['record' => $record->related]) : null)
                     ->placeholder('—'),
-                TextEntry::make('created_at')->label(__('zimam.jobs.fields.created_at'))->dateTime(),
-                TextEntry::make('started_at')->label(__('zimam.jobs.fields.started_at'))->dateTime()->placeholder('—'),
-                TextEntry::make('finished_at')->label(__('zimam.jobs.fields.finished_at'))->dateTime()->placeholder('—'),
+                TextEntry::make('created_at')->label(__('zimam.jobs.fields.created_at'))->dateTime('j M Y, H:i:s'),
+                TextEntry::make('started_at')->label(__('zimam.jobs.fields.started_at'))->dateTime('j M Y, H:i:s')->placeholder('—'),
+                TextEntry::make('finished_at')->label(__('zimam.jobs.fields.finished_at'))->dateTime('j M Y, H:i:s')->placeholder('—'),
                 TextEntry::make('agent_job_id')->label(__('zimam.jobs.fields.agent_job_id'))->fontFamily('mono')->placeholder('—')->copyable(),
             ]),
         ]);
