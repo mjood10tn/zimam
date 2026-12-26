@@ -1,13 +1,22 @@
 <?php
 
+use App\Http\Controllers\Ai\ApproveController;
 use App\Http\Controllers\Ai\MetadataController;
 use App\Http\Controllers\Ai\RegisterController;
 use App\Http\Middleware\Ai\AllowTwoGrants;
 use App\Http\Middleware\Ai\EnsureAiAccessIsOn;
 use App\Http\Middleware\Ai\LimitAiBody;
+use App\Http\Middleware\Ai\PrepareAuthorizeRequest;
+use App\Http\Middleware\NoStorePanelPages;
+use Filament\Auth\MultiFactor\Http\Middleware\EnsureMultiFactorAuthenticationIsEnabled;
+use Filament\Http\Middleware\Authenticate;
+use Filament\Http\Middleware\AuthenticateSession;
+use Filament\Http\Middleware\DisableBladeIconComponents;
+use Filament\Http\Middleware\DispatchServingFilamentEvent;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\Route;
 use Laravel\Passport\Http\Controllers\AccessTokenController;
+use Laravel\Passport\Http\Controllers\AuthorizationController;
 
 /*
  * The addresses AI apps use (D3). Outside the web group, like the hooks: an
@@ -24,8 +33,18 @@ Route::middleware([EnsureAiAccessIsOn::class, LimitAiBody::class])->group(functi
     Route::post('oauth/register', RegisterController::class)->middleware('throttle:ai-register')->name('mcp.oauth.register');
     Route::post('oauth/token', [AccessTokenController::class, 'issueToken'])->middleware(AllowTwoGrants::class)->name('passport.token');
 
-    // The owner's browser, so it keeps the IP allowlist. The approval page takes this place.
-    Route::get('oauth/authorize', fn () => abort(501))->name('passport.authorizations.authorize');
+    // The approval page (D1). The owner's browser opens it, so it keeps the
+    // IP allowlist and has what guards every panel page: the session with its
+    // form check, the sign-in and two-factor authentication.
+    Route::middleware([
+        'web', 'panel:admin', NoStorePanelPages::class, AuthenticateSession::class, DisableBladeIconComponents::class,
+        DispatchServingFilamentEvent::class, Authenticate::class, EnsureMultiFactorAuthenticationIsEnabled::class,
+    ])->group(function (): void {
+        Route::get('oauth/authorize', [AuthorizationController::class, 'authorize'])
+            ->middleware(PrepareAuthorizeRequest::class)->name('passport.authorizations.authorize');
+        Route::post('oauth/authorize', [ApproveController::class, 'connect'])->name('passport.authorizations.approve');
+        Route::delete('oauth/authorize', [ApproveController::class, 'cancel'])->name('passport.authorizations.deny');
+    });
 
     // Any other method. The router's own 405 would show that the address exists while AI access is off.
     foreach ([
@@ -34,7 +53,7 @@ Route::middleware([EnsureAiAccessIsOn::class, LimitAiBody::class])->group(functi
         '.well-known/oauth-authorization-server' => ['GET', 'HEAD'],
         'oauth/register' => ['POST'],
         'oauth/token' => ['POST'],
-        'oauth/authorize' => ['GET', 'HEAD'],
+        'oauth/authorize' => ['GET', 'HEAD', 'POST', 'DELETE'],
     ] as $path => $methods) {
         Route::match(array_values(array_diff(Router::$verbs, $methods)), $path, fn () => abort(405, '', ['Allow' => implode(', ', $methods)]));
     }

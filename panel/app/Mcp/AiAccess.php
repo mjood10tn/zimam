@@ -14,6 +14,9 @@ use LogicException;
 /** AI access over MCP: the switch, off until the owner turns it on, and disconnecting tools (D1, D9). */
 class AiAccess
 {
+    /** Tools connected at once (D9). */
+    public const MAX_TOOLS = 20;
+
     public function __construct(private PanelSettings $settings) {}
 
     public function enabled(): bool
@@ -62,12 +65,30 @@ class AiAccess
             $c->update(['disconnected_at' => $c->disconnected_at ?? now()]);
 
             Passport::client()->newQuery()->whereKey($c->oauth_client_id)->update(['revoked' => true]);
-            $tokens = Passport::token()->newQuery()->where('client_id', $c->oauth_client_id);
-            Passport::refreshToken()->newQuery()->whereIn('access_token_id', (clone $tokens)->select('id'))->update(['revoked' => true]);
-            $tokens->update(['revoked' => true]);
+            $this->revokeTokens($c);
 
             $c->requests()->where('status', AiRequest::OPEN)->update(['status' => AiRequest::ENDED]);
             Site::where('ai_setup_connection_id', $c->id)->update(['ai_setup_connection_id' => null]);
+        });
+    }
+
+    /** Ends what the tool signed in with before: its access and refresh tokens, and a code it hasn't used yet. */
+    public function revokeTokens(AiConnection $c): void
+    {
+        $tokens = Passport::token()->newQuery()->where('client_id', $c->oauth_client_id);
+        Passport::refreshToken()->newQuery()->whereIn('access_token_id', (clone $tokens)->select('id'))->update(['revoked' => true]);
+        $tokens->update(['revoked' => true]);
+        Passport::authCode()->newQuery()->where('client_id', $c->oauth_client_id)->update(['revoked' => true]);
+    }
+
+    /** Sets the tool's boxes, and ends the open requests of every row that has no Write now (D6). */
+    public function setPermissions(AiConnection $c, Permissions $new): void
+    {
+        DB::transaction(function () use ($c, $new): void {
+            $c->update(['permissions' => $new->toArray()]);
+
+            $lost = array_filter(ToolCatalog::TOOLS, fn (array $tool): bool => ! $new->allows($tool[0], Access::Write));
+            $c->requests()->where('status', AiRequest::OPEN)->whereIn('tool', array_keys($lost))->update(['status' => AiRequest::ENDED]);
         });
     }
 

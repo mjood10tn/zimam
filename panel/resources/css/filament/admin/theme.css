@@ -972,6 +972,120 @@ a.fi-in-entry-content,
     }
 }
 
+/*
+ * The page where an AI tool asks to connect (v1.1.0, D1): the sign-in card,
+ * with a table of boxes that keeps its three columns on a phone.
+ */
+.zimam-connect {
+    & .fi-simple-header-heading,
+    & .zimam-connect-host {
+        overflow-wrap: anywhere;
+    }
+
+    & .zimam-connect-host,
+    & .zimam-text strong:not(.zimam-word-warning) {
+        color: var(--z-ink);
+    }
+
+    & form > .zimam-buttons {
+        padding-top: 20px;
+    }
+}
+
+.zimam-connect-warning {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px;
+
+    & > .zimam-icon {
+        margin: 1px 0 0;
+        color: var(--z-warn);
+    }
+}
+
+.zimam-connect-boxes {
+    width: 100%;
+    margin-block: 12px;
+    color: var(--z-ink);
+    font-size: 0.9375rem;
+
+    & th {
+        text-align: start;
+        font-weight: 400;
+    }
+
+    & thead th {
+        color: var(--z-ink-3);
+        font-size: 0.8125rem;
+    }
+
+    /* The Write column has room for its notes: beside the box, or under it on a phone. */
+    & tr > :nth-child(2) {
+        width: 60px;
+    }
+
+    & tr > :nth-child(3) {
+        width: 108px;
+    }
+
+    & thead th:not(:first-child) {
+        padding-inline-start: 4px;
+    }
+
+    @media (min-width: 640px) {
+        & tr > :nth-child(3) {
+            width: 224px;
+        }
+    }
+
+    & tbody > tr {
+        border-top: 1px solid var(--z-rule);
+    }
+
+    & tbody th {
+        padding-block: 8px;
+        padding-inline-end: 8px;
+        overflow-wrap: anywhere;
+    }
+
+    & td {
+        color: var(--z-ink-3);
+    }
+}
+
+.zimam-connect-note {
+    display: inline-block;
+    padding-block: 4px;
+    font-size: 0.8125rem;
+    vertical-align: middle;
+}
+
+/* A box and the 44px around it that ticks it too. */
+.zimam-connect-box {
+    display: inline-grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    vertical-align: middle;
+
+    &:is(label) {
+        cursor: pointer;
+    }
+}
+
+.zimam-connect-password {
+    max-width: 320px;
+    padding-top: 20px;
+
+    & > label {
+        display: block;
+        padding-bottom: 6px;
+        color: var(--z-ink);
+        font-size: 0.9375rem;
+        font-weight: 700;
+    }
+}
+
 /* The six boxes of a two-factor code: edged like every other field, and they share a narrow screen's width. */
 .fi-one-time-code-input-ctn {
     width: 100%;

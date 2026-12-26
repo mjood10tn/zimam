@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Http\Controllers\Ai\ApproveController;
 use App\Mcp\OAuth\LoopbackClientRepository;
 use App\Settings\PanelSettings;
 use App\Support\AddressKey;
@@ -18,6 +19,7 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Passport\Bridge\ClientRepository;
 use Laravel\Passport\Passport;
+use Symfony\Component\HttpFoundation\Response;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -51,6 +53,7 @@ class AppServiceProvider extends ServiceProvider
         Passport::refreshTokensExpireIn(new DateInterval('P90D'));
         Passport::statelessClientsExpireIn(new DateInterval('P1D'));
         RateLimiter::for('ai-register', fn (Request $request): Limit => Limit::perHour(10)->by(AddressKey::of($request)));
+        Passport::authorizationView(fn (array $parameters): Response => app(ApproveController::class)->show($parameters));
         Passport::tokensCan(['mcp:use' => __('zimam.ai.scope')]);
     }
 }

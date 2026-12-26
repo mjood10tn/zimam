@@ -39,17 +39,27 @@ final class ConfirmsPassword
             ->autocomplete('current-password')
             ->dehydrated(false)
             ->rule(fn (): Closure => function (string $attribute, #[SensitiveParameter] mixed $value, Closure $fail): void {
-                $key = 'confirm-password:'.auth()->id();
-                if (RateLimiter::tooManyAttempts($key, self::MAX_ATTEMPTS)) {
-                    $fail(__('zimam.confirm_password.throttled', ['seconds' => RateLimiter::availableIn($key)]));
-
-                    return;
-                }
-                $password = auth()->user()?->getAuthPassword();
-                if (! is_string($value) || ! is_string($password) || ! Hash::check($value, $password)) {
-                    RateLimiter::hit($key, 60);
-                    $fail(__('zimam.confirm_password.wrong'));
+                $error = self::error($value);
+                if ($error !== null) {
+                    $fail($error);
                 }
             });
+    }
+
+    /** Why $value isn't accepted as the user's password, or null: the same check for a page without a Filament form. */
+    public static function error(#[SensitiveParameter] mixed $value): ?string
+    {
+        $key = 'confirm-password:'.auth()->id();
+        if (RateLimiter::tooManyAttempts($key, self::MAX_ATTEMPTS)) {
+            return __('zimam.confirm_password.throttled', ['seconds' => RateLimiter::availableIn($key)]);
+        }
+        $password = auth()->user()?->getAuthPassword();
+        if (! is_string($value) || ! is_string($password) || ! Hash::check($value, $password)) {
+            RateLimiter::hit($key, 60);
+
+            return __('zimam.confirm_password.wrong');
+        }
+
+        return null;
     }
 }
