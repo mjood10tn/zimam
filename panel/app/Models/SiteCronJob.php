@@ -51,8 +51,9 @@ class SiteCronJob extends Model
 
     /**
      * Why a cron job of $site can't be saved from $data (the Schedule tab's
-     * fields), by field; $editing keeps its id. The form calls this too, so
-     * each rule has one copy.
+     * fields), by field; $editing keeps its id. The form calls this too; its
+     * fields keep their own required, length and range rules, and both must
+     * match.
      *
      * @param  array<string, mixed>  $data
      * @return array<string, string> field => message

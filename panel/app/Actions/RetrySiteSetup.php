@@ -14,17 +14,17 @@ final class RetrySiteSetup
 
     public function run(Site $site): AgentJob
     {
-        $lastError = $site->last_error;
+        [$status, $lastError] = [$site->status, $site->last_error];
         $site->update(['status' => Site::PROVISIONING, 'last_error' => null]);
         try {
             return $this->submit->run($site->provisionCommand(), $site);
         } catch (Halt $e) {
-            $site->update(['status' => Site::FAILED, 'last_error' => $lastError]);
+            $site->update(['status' => $status, 'last_error' => $lastError]);
 
             throw $e;
         } catch (AgentException $e) {
             // The refusal is the site's newest reason for being failed.
-            $site->update(['status' => Site::FAILED, 'last_error' => $e->getMessage()]);
+            $site->update(['status' => $status, 'last_error' => $e->getMessage()]);
 
             throw $e;
         }

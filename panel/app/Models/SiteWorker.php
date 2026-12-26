@@ -101,7 +101,8 @@ class SiteWorker extends Model
     /**
      * Why a worker of $site can't be saved from $data (the Workers tab's
      * fields), by field; $editing keeps its id. Fields of the other kind are
-     * not read. The form calls this too, so each rule has one copy.
+     * not read. The form calls this too; its fields keep their own required,
+     * length and range rules, and both must match.
      *
      * @param  array<string, mixed>  $data
      * @return array<string, string> field => message

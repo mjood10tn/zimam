@@ -60,8 +60,8 @@ class Site extends Model
 
     /**
      * Why a new site can't be made from $data (name, type, domain,
-     * php_version, www), by field. The create form calls this too, so each
-     * rule has one copy.
+     * php_version, www), by field. The create form calls this too; its fields
+     * keep their own required, length and range rules, and both must match.
      *
      * @param  array<string, mixed>  $data
      * @return array<string, string> field => message

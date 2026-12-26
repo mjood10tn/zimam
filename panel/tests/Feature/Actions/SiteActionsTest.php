@@ -130,6 +130,56 @@ final class SiteActionsTest extends TestCase
         $this->assertSame([Site::FAILED, 'No.'], [$site->fresh()->status, $site->fresh()->last_error]);
     }
 
+    public function testAnUnreachableAgentUndoesADelete(): void
+    {
+        $site = $this->site();
+        $before = $this->rows();
+        $this->agent->respond('site.destroy', new AgentUnavailable('down'));
+
+        $this->assertRethrows(Halt::class, fn () => app(DeleteSite::class)->run($site));
+        $this->assertEquals($before, $this->rows());
+    }
+
+    public function testAnUnreachableAgentUndoesACertificate(): void
+    {
+        $site = $this->site();
+        $before = $this->rows();
+        $this->agent->respond('cert.issue', new AgentUnavailable('down'));
+
+        $this->assertRethrows(Halt::class, fn () => app(IssueCertificate::class)->run($site));
+        $this->assertEquals($before, $this->rows());
+    }
+
+    public function testAnUnreachableAgentUndoesAConnect(): void
+    {
+        $site = $this->site();
+        $before = $this->rows();
+        $this->agent->respond('site.repo', new AgentUnavailable('down'));
+
+        $this->assertRethrows(Halt::class, fn () => app(ConnectRepository::class)->run($site, 'octo/shop', 'main'));
+        $this->assertEquals($before, $this->rows());
+    }
+
+    /** The page retries failed sites only; another caller's site goes back to what it was. */
+    public function testARefusedRetryKeepsTheSitesStatus(): void
+    {
+        $site = $this->site(['last_error' => 'old']);
+        $this->agent->respond('site.provision', new AgentUnavailable('down'));
+        $this->assertRethrows(Halt::class, fn () => app(RetrySiteSetup::class)->run($site));
+        $this->assertSame([Site::ACTIVE, 'old'], [$site->fresh()->status, $site->fresh()->last_error]);
+
+        $this->refuse('site.provision');
+        $this->assertRethrows(AgentConflict::class, fn () => app(RetrySiteSetup::class)->run($site));
+        $this->assertSame([Site::ACTIVE, 'No.'], [$site->fresh()->status, $site->fresh()->last_error]);
+    }
+
+    public function testDomainChangeNormalisesTheAliases(): void
+    {
+        app(ChangeDomains::class)->run($this->site(), [' New.Example.com ', 'new.example.com', '', '  ']);
+
+        $this->assertSame(['new.example.com'], $this->submitted('site.domains')[0]['aliases']);
+    }
+
     public function testARefusedPhpSwitchKeepsTheSite(): void
     {
         $site = $this->site(['last_error' => 'old']);
