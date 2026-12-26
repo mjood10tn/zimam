@@ -18,6 +18,8 @@ use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\HtmlString;
+use Livewire\Attributes\Locked;
 use UnitEnum;
 
 /**
@@ -44,6 +46,25 @@ class AiAccess extends Page
      */
     public array $boxes = [];
 
+    /**
+     * Which approval each tool's ticks belong to: tool id => approved_at. A
+     * tool that was approved again starts from its new boxes.
+     *
+     * @var array<int, int>
+     */
+    #[Locked]
+    public array $approved = [];
+
+    /**
+     * What the password window was opened for: the tool, its approval and
+     * stored boxes then, and the boxes the password saves. Locked, so the
+     * browser can't swap them for others than the window named.
+     *
+     * @var array{id: int, approved: int, stored: array<string, string>, proposed: array<string, string>}|null
+     */
+    #[Locked]
+    public ?array $asked = null;
+
     public static function getNavigationLabel(): string
     {
         return __('zimam.ai.page.title');
@@ -64,9 +85,14 @@ class AiAccess extends Page
     {
         $access = app(AiSwitch::class);
         $tools = AiConnection::connected()->orderBy('name')->orderBy('id')->get();
+        $connected = array_flip($tools->modelKeys());
+        $this->boxes = array_intersect_key($this->boxes, $connected);
+        $this->approved = array_intersect_key($this->approved, $connected);
         foreach ($tools as $tool) {
-            // Only for a tool new to the page: what the owner has ticked stays.
-            $this->boxes[$tool->id] ??= self::ticked($tool);
+            // Only for a tool or an approval new to the page: what the owner has ticked stays.
+            if (($this->approved[$tool->id] ?? null) !== self::stamp($tool)) {
+                $this->show($tool);
+            }
         }
 
         return [
@@ -106,27 +132,87 @@ class AiAccess extends Page
                 return trans_choice('zimam.ai.page.off_confirm', $count, ['count' => $count]);
             })
             ->modalSubmitActionLabel(__('zimam.ai.page.turn_off'))
-            ->action(function () use ($access): void {
-                $access->turnOff();
-                $this->boxes = [];
-            });
+            ->action(fn () => $access->turnOff());
     }
 
-    /** Saves a tool's boxes: at once when nothing is added, else after the password. */
+    /**
+     * Saves a tool's boxes: at once when nothing is added, else after the
+     * password. Whether it adds is decided here, against the boxes stored now
+     * and in the transaction that saves: never against what the page showed,
+     * which may be old.
+     */
     public function save(mixed $id): void
     {
-        if ($this->store($id, confirmed: false) === false) {
-            $this->mountAction('addAccess', ['connection' => (int) $id]);
+        $this->asked = null;
+        DB::transaction(function () use ($id): void {
+            $tool = self::tool($id);
+            if ($tool === null || ! is_array($this->boxes[$tool->id] ?? null)) {
+                $this->gone();
+
+                return;
+            }
+            if (($this->approved[$tool->id] ?? null) !== self::stamp($tool)) {
+                $this->changed($tool);
+
+                return;
+            }
+            $new = Permissions::fromForm($this->boxes[$tool->id]);
+            if ($new->adds(Permissions::fromArray($tool->permissions))) {
+                $this->asked = self::asking($tool, $new);
+
+                return;
+            }
+            $this->write($tool, $new);
+        });
+        if ($this->asked !== null) {
+            $this->mountAction('addAccess');
         }
     }
 
     public function addAccessAction(): Action
     {
         return ConfirmsPassword::apply(Action::make('addAccess'))
-            ->modalHeading(__('zimam.ai.page.add_access'))
-            ->modalDescription(fn (array $arguments): string => $this->added($arguments['connection'] ?? null))
+            ->modalHeading(fn (): HtmlString => self::naming('zimam.ai.page.add_access_heading', $this->asked['id'] ?? null))
+            ->modalDescription(fn (): string => $this->added())
             ->modalSubmitActionLabel(__('zimam.ai.page.add_access'))
-            ->action(fn (array $arguments) => $this->store($arguments['connection'] ?? null, confirmed: true));
+            ->action(fn (Action $action) => $this->confirm($action));
+    }
+
+    /**
+     * The password was right for what the window named, so that is all it
+     * saves, and only over the approval and the boxes it was compared with.
+     * The window takes no arguments: whatever a call brings is ignored.
+     */
+    private function confirm(Action $action): void
+    {
+        $asked = $this->asked;
+        if ($asked === null) {
+            return;
+        }
+        $this->asked = DB::transaction(function () use ($asked): ?array {
+            $tool = self::tool($asked['id']);
+            if ($tool === null) {
+                $this->gone();
+
+                return null;
+            }
+            $proposed = Permissions::fromArray($asked['proposed']);
+            if (self::stamp($tool) === $asked['approved'] && self::stored($tool) === $asked['stored']) {
+                $this->write($tool, $proposed);
+
+                return null;
+            }
+            $this->changed($tool);
+
+            return $proposed->adds(Permissions::fromArray($tool->permissions)) ? self::asking($tool, $proposed) : null;
+        });
+        if ($this->asked !== null) {
+            // A new window with the new list, and an empty password field.
+            $this->boxes[$this->asked['id']] = self::ticks(Permissions::fromArray($this->asked['proposed']));
+            $this->replaceMountedAction('addAccess');
+            // Without this, the call that is still running would close the new window.
+            $action->halt();
+        }
     }
 
     public function renameAction(): Action
@@ -134,7 +220,8 @@ class AiAccess extends Page
         return Action::make('rename')
             ->label(__('zimam.ai.page.rename'))
             ->color('gray')
-            ->modalHeading(__('zimam.ai.page.rename'))
+            ->extraAttributes(fn (array $arguments): array => self::label('zimam.ai.page.rename_heading', $arguments['connection'] ?? null))
+            ->modalHeading(fn (array $arguments): HtmlString => self::naming('zimam.ai.page.rename_heading', $arguments['connection'] ?? null))
             ->modalSubmitActionLabel(__('zimam.ai.page.save_name'))
             ->fillForm(fn (array $arguments): array => ['name' => self::tool($arguments['connection'] ?? null)?->name])
             ->schema([
@@ -167,6 +254,7 @@ class AiAccess extends Page
         return Action::make('disconnect')
             ->label(__('zimam.ai.page.disconnect'))
             ->color('danger')
+            ->extraAttributes(fn (array $arguments): array => self::label('zimam.ai.page.disconnect_label', $arguments['connection'] ?? null))
             ->action(function (array $arguments): void {
                 $tool = self::tool($arguments['connection'] ?? null);
                 if ($tool === null) {
@@ -175,46 +263,38 @@ class AiAccess extends Page
                     return;
                 }
                 app(AiSwitch::class)->disconnect($tool);
-                unset($this->boxes[$tool->id]);
                 Notification::make()->title(__('zimam.ai.page.disconnected'))->success()->send();
             });
     }
 
-    /**
-     * Whether the change adds access is decided here, against the boxes stored
-     * now and in the transaction that saves: never against what the page
-     * showed, which may be old. False means it needs the password first.
-     */
-    private function store(mixed $id, bool $confirmed): bool
+    private function write(AiConnection $tool, Permissions $new): void
     {
-        return DB::transaction(function () use ($id, $confirmed): bool {
-            $tool = self::tool($id);
-            if ($tool === null || ! is_array($this->boxes[$tool->id] ?? null)) {
-                $this->gone();
-
-                return true;
-            }
-            $new = Permissions::fromForm($this->boxes[$tool->id]);
-            if (! $confirmed && $new->adds(Permissions::fromArray($tool->permissions))) {
-                return false;
-            }
-            app(AiSwitch::class)->setPermissions($tool, $new);
-            $this->boxes[$tool->id] = self::ticked($tool);
-            Notification::make()->title(__('zimam.ai.page.saved'))->success()->send();
-
-            return true;
-        });
+        app(AiSwitch::class)->setPermissions($tool, $new);
+        $this->show($tool);
+        Notification::make()->title(__('zimam.ai.page.saved'))->success()->send();
     }
 
-    /** What the password is asked for: each box that the tool doesn't have now. */
-    private function added(mixed $id): string
+    /** Nothing was saved, and the page shows what the tool has now. */
+    private function changed(AiConnection $tool): void
     {
-        $tool = self::tool($id);
-        if ($tool === null) {
-            return __('zimam.ai.page.gone');
+        $this->show($tool);
+        Notification::make()->title(__('zimam.ai.page.changed'))->warning()->send();
+    }
+
+    private function show(AiConnection $tool): void
+    {
+        $this->boxes[$tool->id] = self::ticks(Permissions::fromArray($tool->permissions));
+        $this->approved[$tool->id] = self::stamp($tool);
+    }
+
+    /** What the password is asked for: each box the window's save gives that the tool didn't have. */
+    private function added(): string
+    {
+        if ($this->asked === null) {
+            return '';
         }
-        $new = Permissions::fromForm((array) ($this->boxes[$tool->id] ?? []));
-        $has = Permissions::fromArray($tool->permissions);
+        $new = Permissions::fromArray($this->asked['proposed']);
+        $has = Permissions::fromArray($this->asked['stored']);
         $added = [];
         foreach (Row::cases() as $row) {
             foreach (Access::cases() as $access) {
@@ -223,8 +303,9 @@ class AiAccess extends Page
                 }
             }
         }
+        $text = __('zimam.ai.page.adds', ['boxes' => implode('; ', $added)]);
 
-        return __('zimam.ai.page.adds', ['boxes' => implode('; ', $added)]);
+        return $has->adds($new) ? $text.' '.__('zimam.ai.page.nothing_yet') : $text;
     }
 
     private function gone(): void
@@ -238,10 +319,42 @@ class AiAccess extends Page
         return is_int($id) || (is_string($id) && ctype_digit($id)) ? AiConnection::connected()->find($id) : null;
     }
 
-    /** @return array<string, array<string, bool>> */
-    private static function ticked(AiConnection $tool): array
+    /** A window's heading with the tool's name, which the app chose, apart from the text around it. */
+    private static function naming(string $key, mixed $id): HtmlString
     {
-        $has = Permissions::fromArray($tool->permissions);
+        return new HtmlString(__($key, ['name' => '<bdi>'.e(self::tool($id)?->name).'</bdi>']));
+    }
+
+    /**
+     * A button's accessible name, with the tool's. Filament prints an action's extra attributes unescaped.
+     *
+     * @return array<string, string>
+     */
+    private static function label(string $key, mixed $id): array
+    {
+        return ['aria-label' => e(__($key, ['name' => self::tool($id)?->name ?? '']))];
+    }
+
+    /** @return array{id: int, approved: int, stored: array<string, string>, proposed: array<string, string>} */
+    private static function asking(AiConnection $tool, Permissions $proposed): array
+    {
+        return ['id' => $tool->id, 'approved' => self::stamp($tool), 'stored' => self::stored($tool), 'proposed' => $proposed->toArray()];
+    }
+
+    /** @return array<string, string> the tool's stored boxes, always in the same order */
+    private static function stored(AiConnection $tool): array
+    {
+        return Permissions::fromArray($tool->permissions)->toArray();
+    }
+
+    private static function stamp(AiConnection $tool): int
+    {
+        return (int) $tool->approved_at?->getTimestamp();
+    }
+
+    /** @return array<string, array<string, bool>> */
+    private static function ticks(Permissions $has): array
+    {
         $boxes = [];
         foreach (Row::cases() as $row) {
             foreach (Access::cases() as $access) {

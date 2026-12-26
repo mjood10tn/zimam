@@ -10,6 +10,7 @@ use App\Models\AiConnection;
 use App\Models\AiRequest;
 use App\Settings\PanelSettings;
 use Illuminate\Support\Facades\DB;
+use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 
@@ -126,12 +127,155 @@ final class AiAccessPageTest extends AiTestCase
 
         foreach ([$c->id, 999999, 'x', null] as $id) {
             $this->page()->call('save', $id)->assertNotified(__('zimam.ai.page.gone'));
-            foreach (['disconnect', 'rename', 'addAccess'] as $action) {
-                $this->page()->call('mountAction', $action, ['connection' => $id])->call('callMountedAction')->assertHasNoErrors('boxes');
+            foreach (['disconnect', 'rename'] as $action) {
+                $this->page()->call('mountAction', $action, ['connection' => $id])
+                    ->set('mountedActions.0.data.name', 'Mine now')
+                    ->call('callMountedAction')
+                    ->assertNotified(__('zimam.ai.page.gone'));
             }
+            $this->page()->call('mountAction', 'addAccess', ['connection' => $id])
+                ->setActionData(['current_password' => self::PASSWORD])->callMountedAction();
         }
         $this->assertSame('Claude', $c->refresh()->name);
         $this->assertSame(['sites' => 'read'], $c->permissions);
+    }
+
+    /** The window for Write on Sites, opened and waiting for the password. */
+    private function asking(AiConnection $c): Testable
+    {
+        return $this->page()->set("boxes.{$c->id}.sites.write", true)->call('save', $c->id)->assertActionMounted('addAccess');
+    }
+
+    private function confirm(Testable $page): Testable
+    {
+        return $page->setActionData(['current_password' => self::PASSWORD])->callMountedAction();
+    }
+
+    private static function adds(string $access, string $row): string
+    {
+        return __('zimam.ai.connect.box', ['access' => __("zimam.ai.connect.{$access}"), 'row' => __("zimam.ai.rows.{$row}")]);
+    }
+
+    public function testThePasswordNeverGivesBackWhatAnotherTabTookAway(): void
+    {
+        $c = $this->connection(['sites' => 'read', 'deploys' => 'write']);
+        $page = $this->asking($c);
+        $c->update(['permissions' => ['sites' => 'read', 'deploys' => 'read']]);
+
+        $this->confirm($page)->assertNotified(__('zimam.ai.page.changed'))->assertActionMounted('addAccess')
+            ->assertMountedActionModalSee(self::adds('write', 'deploys'));
+        $this->assertSame(['sites' => 'read', 'deploys' => 'read'], $c->refresh()->permissions);
+
+        // Named now, so the password covers it.
+        $this->confirm($page)->assertActionNotMounted();
+        $this->assertSame(['sites' => 'write', 'deploys' => 'write'], $c->refresh()->permissions);
+    }
+
+    public function testABoxTickedAfterTheWindowOpenedIsNotSaved(): void
+    {
+        $c = $this->connection(['sites' => 'read']);
+        $page = $this->asking($c)->set("boxes.{$c->id}.logs.read", true);
+
+        $this->confirm($page)->assertSet("boxes.{$c->id}.logs.read", false);
+        $this->assertSame(['sites' => 'write'], $c->refresh()->permissions);
+    }
+
+    public function testTheWindowIsForItsOwnToolOnly(): void
+    {
+        $c = $this->connection(['sites' => 'read']);
+        $d = $this->connection(['sites' => 'read']);
+        $page = $this->page()->set("boxes.{$d->id}.env.write", true)->set("boxes.{$c->id}.sites.write", true)->call('save', $c->id);
+
+        $page->setActionData(['current_password' => self::PASSWORD])->call('callMountedAction', ['connection' => $d->id]);
+
+        $this->assertSame(['sites' => 'read'], $d->refresh()->permissions);
+        $this->assertSame(['sites' => 'write'], $c->refresh()->permissions);
+    }
+
+    public function testAReconnectedToolIsNotOverwrittenByTheOpenWindow(): void
+    {
+        $c = $this->connection(['sites' => 'read']);
+        $page = $this->asking($c);
+        $c->update(['approved_at' => now()->addMinute(), 'permissions' => ['logs' => 'read']]);
+
+        $this->confirm($page)->assertNotified(__('zimam.ai.page.changed'))->assertActionMounted('addAccess');
+        $this->assertSame(['logs' => 'read'], $c->refresh()->permissions);
+    }
+
+    public function testAHandMadeWindowDoesNothing(): void
+    {
+        $c = $this->connection(['sites' => 'read']);
+
+        $this->confirm($this->page()->set("boxes.{$c->id}.sites.write", true)->call('mountAction', 'addAccess', ['connection' => $c->id]));
+
+        $this->assertSame(['sites' => 'read'], $c->refresh()->permissions);
+        $this->expectException(CannotUpdateLockedPropertyException::class);
+        $this->page()->set('asked', ['id' => $c->id]);
+    }
+
+    public function testTicksDoNotOutliveAnApproval(): void
+    {
+        $c = $this->connection(['sites' => 'read']);
+        $page = $this->page()->set("boxes.{$c->id}.env.write", true);
+
+        app(AiSwitch::class)->disconnect($c);
+        $page->call('$refresh');
+        $this->assertArrayNotHasKey($c->id, $page->get('boxes'));
+
+        $c->update(['disconnected_at' => null, 'approved_at' => now()->addMinute(), 'permissions' => ['logs' => 'read']]);
+        $page->call('$refresh')->assertSet("boxes.{$c->id}.logs.read", true)->assertSet("boxes.{$c->id}.env.write", false);
+
+        // Gone and back between two renders.
+        $c->update(['approved_at' => now()->addMinutes(2), 'permissions' => ['jobs' => 'write']]);
+        $page->call('$refresh')->assertSet("boxes.{$c->id}.jobs.write", true)->assertSet("boxes.{$c->id}.logs.read", false);
+
+        // Or before a save: the old ticks save nothing.
+        $c->update(['approved_at' => now()->addMinutes(3), 'permissions' => ['sites' => 'write']]);
+        $page->call('save', $c->id)->assertNotified(__('zimam.ai.page.changed'))->assertActionNotMounted()
+            ->assertSet("boxes.{$c->id}.sites.write", true);
+        $this->assertSame(['sites' => 'write'], $c->refresh()->permissions);
+    }
+
+    public function testTheWindowSaysThatRemovingWaitsToo(): void
+    {
+        $c = $this->connection(['sites' => 'read', 'jobs' => 'write']);
+        $note = __('zimam.ai.page.nothing_yet');
+
+        $this->asking($c)->assertMountedActionModalDontSee($note);
+        $this->page()->set("boxes.{$c->id}.sites.write", true)->set("boxes.{$c->id}.jobs.write", false)->call('save', $c->id)
+            ->assertMountedActionModalSee($note);
+    }
+
+    public function testWindowsAndButtonsNameTheTool(): void
+    {
+        $c = $this->connection(['sites' => 'read']);
+        $c->update(['name' => 'A" onclick="x <b>']);
+        $name = e($c->name);
+
+        $this->page()
+            ->assertSeeHtml('aria-label="'.e(__('zimam.ai.page.rename_heading', ['name' => ''])))
+            ->assertSeeHtml('aria-label="'.__('zimam.ai.page.rename_heading', ['name' => $name]).'"')
+            ->assertSeeHtml('aria-label="'.__('zimam.ai.page.disconnect_label', ['name' => $name]).'"')
+            ->assertSeeHtml('aria-label="'.__('zimam.ai.page.save_label', ['name' => $name]).'"')
+            ->assertDontSeeHtml('onclick="x');
+        $this->asking($c)->assertMountedActionModalSeeHtml(__('zimam.ai.page.add_access_heading', ['name' => "<bdi>{$name}</bdi>"]));
+        $this->page()->mountAction('rename', ['connection' => $c->id])
+            ->assertMountedActionModalSeeHtml(__('zimam.ai.page.rename_heading', ['name' => "<bdi>{$name}</bdi>"]));
+    }
+
+    public function testOverPlainHttpNoAddressIsOffered(): void
+    {
+        $c = $this->connection(['sites' => 'read']);
+        $this->requestOver('http');
+
+        $this->page()
+            ->assertSee(__('zimam.ai.blocker.https'))
+            ->assertDontSee('panel.test/mcp')
+            ->assertDontSee('claude mcp add')
+            ->assertSee(__('zimam.ai.page.tools'))
+            ->callAction('turnOff');
+
+        $this->assertNotNull($c->refresh()->disconnected_at);
     }
 
     public function testRename(): void

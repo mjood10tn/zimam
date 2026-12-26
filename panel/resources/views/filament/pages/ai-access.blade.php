@@ -25,7 +25,12 @@
         @endif
     </x-filament::section>
 
-    @if ($on)
+    {{-- AI apps refuse plain HTTP, so there is no address to give over it. --}}
+    @if ($on && $blocker !== null)
+        <x-filament::section wire:key="sheet-blocked" :heading="__('zimam.ai.page.address')">
+            <p class="zimam-note">{{ $blocker }}</p>
+        </x-filament::section>
+    @elseif ($on)
         <x-filament::section wire:key="sheet-address" :heading="__('zimam.ai.page.address')">
             <div class="zimam-text">
                 <p>{{ __('zimam.ai.page.address_hint') }}</p>
@@ -44,12 +49,12 @@
 
         <x-filament::section wire:key="sheet-steps" :heading="__('zimam.ai.page.steps')">
             <div class="zimam-text">
-                <h3 class="zimam-subhead">Claude</h3>
+                <h3 class="zimam-subhead">{{ __('zimam.ai.page.claude_title') }}</h3>
                 <p>{{ __('zimam.ai.page.claude') }}</p>
-                <h3 class="zimam-subhead">Claude Code</h3>
+                <h3 class="zimam-subhead">{{ __('zimam.ai.page.claude_code_title') }}</h3>
                 <p>{{ __('zimam.ai.page.claude_code') }}</p>
                 <pre class="zimam-code">claude mcp add --transport http zimam {{ $url }}</pre>
-                <h3 class="zimam-subhead">ChatGPT</h3>
+                <h3 class="zimam-subhead">{{ __('zimam.ai.page.chatgpt_title') }}</h3>
                 <p>{{ __('zimam.ai.page.chatgpt') }}</p>
             </div>
         </x-filament::section>
@@ -91,7 +96,7 @@
                                         'field' => fn (Row $row, Access $access): array => ['wire:model' => "boxes.{$tool->id}.{$row->value}.{$access->value}"],
                                     ])
                                     <div class="zimam-buttons">
-                                        <x-filament::button type="submit" color="gray">{{ __('zimam.ai.page.save') }}</x-filament::button>
+                                        <x-filament::button type="submit" color="gray" :aria-label="__('zimam.ai.page.save_label', ['name' => $tool->name])">{{ __('zimam.ai.page.save') }}</x-filament::button>
                                     </div>
                                 </form>
                             </details>
