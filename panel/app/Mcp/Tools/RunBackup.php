@@ -6,11 +6,9 @@ use App\Actions\SubmitAgentCommand;
 use App\Actions\SyncBackupRuns;
 use App\Agent\Commands\BackupRun as BackupRunCommand;
 use App\Agent\Exceptions\AgentBusy;
-use App\Agent\Exceptions\AgentUnavailable;
 use App\Models\AgentJob;
 use App\Models\AiConnection;
 use App\Models\BackupPlan;
-use Filament\Support\Exceptions\Halt;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -42,19 +40,15 @@ final class RunBackup extends ZimamTool
             if ($plan->hasUnfinishedJob()) {
                 $this->refuse('plan', 'backup_busy');
             }
-            try {
-                // As the Backups page does on load: a timer's run may not be a row yet.
-                app(SyncBackupRuns::class)->run();
-            } catch (AgentUnavailable) {
-                throw new Halt;
-            }
+            // As the Backups page does on load: a timer's run may not be a row yet.
+            app(SyncBackupRuns::class)->run();
             if ($this->ranWithinTheHour($plan)) {
                 $this->refuse('plan', 'backup_recent');
             }
             try {
                 return $this->started(app(SubmitAgentCommand::class)->run(new BackupRunCommand($plan->key), $plan, waitWhenBusy: false));
             } catch (AgentBusy) {
-                $this->refuse('plan', 'backup_busy');
+                $this->refuse('plan', 'server_busy');
             }
         });
     }

@@ -4,6 +4,7 @@ namespace App\Mcp\Tools;
 
 use App\Actions\SaveCronJobs;
 use App\Models\AiConnection;
+use App\Models\Site;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 
 /** The Schedule tab's scheduler switch: the site's cron jobs go with it, as stored. */
@@ -21,10 +22,7 @@ final class SetScheduler extends ZimamTool
 
     protected function run(array $input, AiConnection $connection): array
     {
-        $id = $this->site($input['site'])->id;
-
-        return $this->alone("site:{$id}", function () use ($input): array {
-            $site = $this->site($input['site']);
+        return $this->onSite($input['site'], function (Site $site) use ($input): array {
             if (! $site->runsPhp()) {
                 $this->refuse('site', 'no_php');
             }

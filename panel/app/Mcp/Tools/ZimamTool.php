@@ -6,6 +6,7 @@ use App\Agent\AgentClient;
 use App\Agent\AgentCommand;
 use App\Agent\AgentHealth;
 use App\Agent\Exceptions\AgentException;
+use App\Agent\Exceptions\AgentUnavailable;
 use App\Agent\Exceptions\AgentValidationFailed;
 use App\Mcp\Access;
 use App\Mcp\CurrentConnection;
@@ -198,6 +199,20 @@ abstract class ZimamTool extends Tool
     }
 
     /**
+     * alone() for a tool that acts on one site: two at once could both pass
+     * its checks. $work gets the site as it is once the call is alone with it.
+     *
+     * @param  Closure(Site): array<string, mixed>  $work
+     * @return array<string, mixed>
+     */
+    protected function onSite(string $name, Closure $work): array
+    {
+        $id = $this->site($name)->id;
+
+        return $this->alone("site:{$id}", fn (): array => $work($this->site($name)));
+    }
+
+    /**
      * For a tool whose check must still hold when it acts: of two calls at the
      * same moment, one is refused.
      *
@@ -281,7 +296,10 @@ abstract class ZimamTool extends Tool
             throw ValidationException::withMessages(array_fill_keys($blanks, __('zimam.ai.blank')));
         }
 
-        return Validator::validate($arguments, $this->rules());
+        // Laravel's integer takes JSON true for 1; numeric before it does not.
+        $rules = array_map(fn (array $rules): array => in_array('integer', $rules, true) ? ['bail', 'numeric', ...$rules] : $rules, $this->rules());
+
+        return Validator::validate($arguments, $rules);
     }
 
     /**
@@ -337,6 +355,10 @@ abstract class ZimamTool extends Tool
             }
 
             return implode("\n", $lines);
+        }
+        // Its own message names the socket, and tells the AI nothing it can act on.
+        if ($e instanceof AgentUnavailable) {
+            return __('zimam.agent.unavailable.body');
         }
         if ($e instanceof AgentException) {
             return $e->getMessage();

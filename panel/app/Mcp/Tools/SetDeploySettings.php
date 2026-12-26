@@ -36,7 +36,12 @@ final class SetDeploySettings extends ZimamTool
 
     protected function run(array $input, AiConnection $connection): array
     {
-        $repository = $this->site($input['site'])->repository ?? $this->refuse('site', 'needs_repository');
+        $site = $this->site($input['site']);
+        $repository = $site->repository ?? $this->refuse('site', 'needs_repository');
+        // SaveDeploySettings would store it as off.
+        if (($input['run_composer'] ?? false) && ! $site->runsPhp()) {
+            $this->refuse('run_composer', 'no_php');
+        }
         $changes = array_intersect_key($input, array_flip(self::SETTINGS));
         if ($changes === []) {
             $this->refuse('settings', 'no_setting');

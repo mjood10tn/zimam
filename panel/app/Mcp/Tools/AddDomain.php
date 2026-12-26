@@ -24,11 +24,8 @@ final class AddDomain extends ZimamTool
 
     protected function run(array $input, AiConnection $connection): array
     {
-        $id = $this->site($input['site'])->id;
-
         // The list is read and sent with nobody else in between.
-        return $this->alone("site:{$id}", function () use ($input): array {
-            $site = $this->site($input['site']);
+        return $this->onSite($input['site'], function (Site $site) use ($input): array {
             $this->needsIdle($site);
             $this->needsAgent();
             if ($site->aliases()->count() >= Site::MAX_ALIASES) {

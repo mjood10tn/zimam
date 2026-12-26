@@ -24,6 +24,9 @@ final class CreateBackupPlan extends ZimamTool
     /** A key has at most 24 characters, and the suffix takes 5. */
     private const MAX_NAME = 19;
 
+    /** Each plan fills the destination by itself: hourly plans without end would use it up. The owner's page adds more. */
+    private const MAX_PLANS = 20;
+
     private const KEEP = ['keep_daily' => 0, 'keep_weekly' => 0, 'keep_monthly' => 0];
 
     public function schema(JsonSchema $schema): array
@@ -71,6 +74,27 @@ final class CreateBackupPlan extends ZimamTool
 
     protected function run(array $input, AiConnection $connection): array
     {
+        $frequency = $input['frequency'];
+        if (isset($input['day']) && in_array($frequency, ['hourly', 'daily'], true)) {
+            $this->refuse('day', 'day_without_weekly');
+        }
+        if (isset($input['time']) && $frequency === 'hourly') {
+            $this->refuse('time', 'time_with_hourly');
+        }
+
+        // Counted and made with no other call in between.
+        return $this->alone('plans', fn (): array => $this->create($input));
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     * @return array<string, mixed>
+     */
+    private function create(array $input): array
+    {
+        if (BackupPlan::count() >= self::MAX_PLANS) {
+            $this->refuse('plans', 'too_many_plans', ['max' => self::MAX_PLANS]);
+        }
         $this->needsAgent();
         do {
             $key = $input['name'].'-';

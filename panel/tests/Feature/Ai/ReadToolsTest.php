@@ -278,7 +278,7 @@ final class ReadToolsTest extends AiTestCase
         $this->assertNull($content('get_fail2ban')['installed']);
         $this->assertNull($content('get_zimam_updates')['installed']);
         $this->agent->respond('site.releases', $down);
-        $this->assertSame('The agent does not answer.', $this->toolError($this->callTool('list_releases', ['site' => 'shop'])));
+        $this->assertSame(__('zimam.agent.unavailable.body'), $this->toolError($this->callTool('list_releases', ['site' => 'shop'])));
     }
 
     public function testAnEnvThatCantBeListedGivesTheLineOnly(): void

@@ -38,6 +38,18 @@ class Database extends Model
         return ['size_bytes' => 'integer'];
     }
 
+    /**
+     * Whether a job works on the databases or on MySQL: what the agent lists
+     * then may be older than what the job saves, so it isn't synced.
+     */
+    public static function changing(): bool
+    {
+        return AgentJob::where(fn ($query) => $query->where('command', 'like', 'db.%')->orWhere('command', 'like', 'mysql.%'))
+            ->whereNotIn('status', AgentJob::FINISHED)->exists()
+            || self::whereIn('status', [self::CREATING, self::DROPPING])->exists()
+            || ServerService::named(ServerService::MYSQL)?->status === ServerService::INSTALLING;
+    }
+
     public function site(): BelongsTo
     {
         return $this->belongsTo(Site::class);

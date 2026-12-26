@@ -15,6 +15,7 @@ use App\Models\Deployment;
 use App\Models\Site;
 use App\Models\SiteRepository;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\RateLimiter;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /** The tools that change something without the owner's approval: who may call them, and the pages' checks (D4, D9). */
@@ -71,10 +72,13 @@ final class WriteToolsTest extends AiTestCase
         return $job;
     }
 
-    /** @return iterable<string, array{string, string, array<string, mixed>, string, array<string, mixed>}> tool, its box, arguments, command, params that must be among those sent */
+    /** @return iterable<string, array{string, string, array<string, mixed>, ?string, array<string, mixed>}> tool, its box, arguments, command (null: none), params that must be among those sent */
     public static function writeTools(): iterable
     {
         yield 'run_security_checks' => ['run_security_checks', 'checks', [], 'security.check', []];
+        // Its job is the one arrange() makes.
+        yield 'cancel_job' => ['cancel_job', 'jobs', [], 'job.cancel', []];
+        yield 'set_deploy_settings' => ['set_deploy_settings', 'deploys', ['site' => 'shop', 'auto_deploy' => true], null, []];
         yield 'create_site' => ['create_site', 'sites', ['name' => 'blog', 'domain' => 'blog.example.com', 'type' => 'static'], 'site.provision', ['name' => 'blog', 'domain' => 'blog.example.com', 'type' => 'static']];
         yield 'retry_site_setup' => ['retry_site_setup', 'sites', ['site' => 'shop'], 'site.provision', ['name' => 'shop']];
         yield 'switch_php' => ['switch_php', 'sites', ['site' => 'shop', 'version' => '8.4'], 'site.php', ['name' => 'shop', 'php_version' => '8.4']];
@@ -88,8 +92,12 @@ final class WriteToolsTest extends AiTestCase
         yield 'create_backup_plan' => ['create_backup_plan', 'backups', ['name' => 'weekly', 'destination' => 'offsite', 'sites' => ['shop'], 'frequency' => 'daily', 'time' => '03:00', 'keep_last' => 3], 'backup.plan', ['destination' => 'offsite', 'sites' => ['shop']]];
     }
 
-    /** What the tool needs beyond server(). */
-    private function arrange(string $tool, Site $site): void
+    /**
+     * What the tool needs beyond server(), and the arguments that depend on it.
+     *
+     * @return array<string, mixed>
+     */
+    private function arrange(string $tool, Site $site): array
     {
         if ($tool === 'retry_site_setup') {
             $site->update(['status' => Site::FAILED]);
@@ -101,19 +109,38 @@ final class WriteToolsTest extends AiTestCase
                 return $status;
             });
         }
+
+        if ($tool !== 'cancel_job') {
+            return [];
+        }
+        // The fake never had this job, so it answers as told.
+        $this->agent->respond('job.cancel', []);
+
+        return ['job' => $this->job()->id];
     }
 
     /** @param array<string, mixed> $arguments @param array<string, mixed> $params */
     #[DataProvider('writeTools')]
-    public function testWithItsBoxTheToolSubmits(string $tool, string $row, array $arguments, string $command, array $params): void
+    public function testWithItsBoxTheToolSubmits(string $tool, string $row, array $arguments, ?string $command, array $params): void
     {
-        $this->arrange($tool, $this->server());
+        $arguments += $this->arrange($tool, $this->server());
         $connection = $this->connection([$row => 'write']);
 
         $response = $this->callTool($tool, $arguments, $connection)->assertOk();
         $this->assertFalse((bool) $response->json('result.isError'), (string) $response->json('result.content.0.text'));
         $answer = $response->json('result.structuredContent');
 
+        if ($command === null) {
+            $this->assertTrue(SiteRepository::sole()->auto_deploy);
+
+            return;
+        }
+        if ($command === 'job.cancel') {
+            $this->assertContains($command, array_column($this->agent->calls(), 'command'));
+            $this->assertSame($arguments['job'], $answer['job']);
+
+            return;
+        }
         $sent = $this->submitted($command);
         $this->assertNotEmpty($sent);
         $this->assertEquals($params, array_intersect_key($sent[0], $params));
@@ -126,12 +153,14 @@ final class WriteToolsTest extends AiTestCase
     #[DataProvider('writeTools')]
     public function testWithoutItsBoxNothingIsSubmitted(string $tool, string $row, array $arguments, mixed ...$unused): void
     {
-        $this->arrange($tool, $this->server());
+        $arguments += $this->arrange($tool, $this->server());
         $connection = $this->connection([$row => 'read']);
 
         $this->assertNotContains($tool, $this->toolNames($connection));
         $this->callTool($tool, $arguments, $connection)->assertJsonMissingPath('result.structuredContent');
         $this->assertNothingSubmitted();
+        $this->assertNotContains('job.cancel', array_column($this->agent->calls(), 'command'));
+        $this->assertFalse(SiteRepository::sole()->auto_deploy);
     }
 
     public function testWriteToolsAreNotMarkedReadOnly(): void
@@ -176,6 +205,7 @@ final class WriteToolsTest extends AiTestCase
     public function testDatabaseNamesAreChecked(): void
     {
         $this->server();
+        $this->agent->database('shop', 's_shop_main');
         Database::create(['site_id' => Site::sole()->id, 'name' => 's_shop_main', 'size_bytes' => 0, 'status' => Database::ACTIVE]);
 
         foreach (['_x', 'A', 'a-b', 'main', str_repeat('a', 70)] as $suffix) {
@@ -184,6 +214,37 @@ final class WriteToolsTest extends AiTestCase
         Site::sole()->update(['status' => Site::PROVISIONING]);
         $this->assertStringStartsWith('site: ', $this->refusal('create_database', ['site' => 'shop', 'suffix' => 'two']));
         $this->assertNothingSubmitted();
+    }
+
+    public function testADatabaseRemovedOutsideThePanelFreesItsName(): void
+    {
+        $this->server();
+        Database::create(['site_id' => Site::sole()->id, 'name' => 's_shop_main', 'size_bytes' => 0, 'status' => Database::ACTIVE]);
+
+        $this->answer('create_database', ['site' => 'shop', 'suffix' => 'main']);
+
+        $this->assertSame('s_shop_main', $this->submitted('db.create')[0]['database']);
+    }
+
+    public function testAStaleRowStaysWhileAJobWorksOnTheDatabases(): void
+    {
+        $this->server();
+        foreach (['s_shop_main' => Database::ACTIVE, 's_shop_two' => Database::CREATING] as $name => $status) {
+            Database::create(['site_id' => Site::sole()->id, 'name' => $name, 'size_bytes' => 0, 'status' => $status]);
+        }
+
+        $this->assertStringStartsWith('suffix: ', $this->refusal('create_database', ['site' => 'shop', 'suffix' => 'main']));
+        $this->assertNothingSubmitted();
+        $this->assertNotContains('db.list', array_column($this->agent->calls(), 'command'));
+    }
+
+    public function testANewNameAsksForNoList(): void
+    {
+        $this->server();
+
+        $this->answer('create_database', ['site' => 'shop', 'suffix' => 'main']);
+
+        $this->assertNotContains('db.list', array_column($this->agent->calls(), 'command'));
     }
 
     public function testSetDeploySettingsNeverTakesAScript(): void
@@ -292,15 +353,28 @@ final class WriteToolsTest extends AiTestCase
         $this->agent->respond('system.status', new AgentUnavailable('gone'));
 
         foreach (self::writeTools() as [$tool, , $arguments]) {
-            if ($tool === 'retry_site_setup') {
-                continue; // an active site refuses it first
+            // An active site refuses the retry first; the other two ask the agent nothing here.
+            if (in_array($tool, ['retry_site_setup', 'cancel_job', 'set_deploy_settings'], true)) {
+                continue;
             }
             $this->assertSame(__('zimam.agent.unavailable.body'), $this->refusal($tool, $arguments), $tool);
-            Cache::forget('ai:writes:'.$this->everything()->id);
-            $this->travel(61)->seconds();
+            RateLimiter::clear('ai:writes:'.$this->everything()->id);
         }
         $this->assertNothingSubmitted();
         $this->assertSame(0, AgentJob::count());
+    }
+
+    /** The agent has gone while it still counts as reachable: its socket path is no business of the AI's. */
+    public function testALostAgentIsNotToldInTransportWords(): void
+    {
+        $this->server();
+        $job = $this->job();
+        $down = new AgentUnavailable('Cannot reach the agent at /run/zimam/agent.sock: refused');
+        $this->agent->respond('job.cancel', $down);
+        $this->agent->respond('backup.runs', $down);
+
+        $this->assertSame(__('zimam.agent.unavailable.body'), $this->refusal('cancel_job', ['job' => $job->id]));
+        $this->assertSame(__('zimam.agent.unavailable.body'), $this->refusal('run_backup', ['plan' => 'nightly']));
     }
 
     public function testCreateSiteMarksItsSetup(): void
@@ -332,6 +406,29 @@ final class WriteToolsTest extends AiTestCase
         $this->answer('list_sites');
     }
 
+    public function testOneCheckRunAtATime(): void
+    {
+        $this->server();
+        $this->answer('run_security_checks');
+        $count = AgentJob::count();
+
+        $running = AgentJob::latest('id')->value('id');
+        $this->assertSame('job: '.__('zimam.ai.checks_running', ['job' => $running]), $this->refusal('run_security_checks'));
+        $this->assertSame($count, AgentJob::count());
+
+        $this->finishJobs();
+        $this->answer('run_security_checks');
+    }
+
+    public function testAPartlySentCheckRunIsFollowedNotRepeated(): void
+    {
+        $this->server();
+        $this->agent->respond('security.check', fn ($command) => $command->site === null ? null : new AgentConflict('No.'));
+
+        $this->assertSame('No.', $this->refusal('run_security_checks'));
+        $this->assertSame('job: '.__('zimam.ai.checks_running', ['job' => AgentJob::sole()->id]), $this->refusal('run_security_checks'));
+    }
+
     public function testCancelJob(): void
     {
         $this->server();
@@ -348,6 +445,16 @@ final class WriteToolsTest extends AiTestCase
         $answer = $this->answer('cancel_job', ['job' => $running->id]);
         $this->assertSame(__('zimam.ai.cancel_sent'), $answer['note']);
         $this->assertContains('job.cancel', array_column($this->agent->calls(), 'command'));
+    }
+
+    /** A second retry would wait behind the first, and giving up on it would mark a live site failed. */
+    public function testNoRetryWhileTheSiteHasAJob(): void
+    {
+        $this->server()->update(['status' => Site::FAILED]);
+        $this->job('site.provision', AgentJob::QUEUED);
+
+        $this->assertStringStartsWith('site: '.__('zimam.sites.busy'), $this->refusal('retry_site_setup', ['site' => 'shop']));
+        $this->assertNothingSubmitted();
     }
 
     public function testRetryOnlyAfterAFailedSetup(): void
@@ -370,6 +477,25 @@ final class WriteToolsTest extends AiTestCase
         $this->site(Site::STATIC, 'docs');
         $this->assertSame('site: '.__('zimam.ai.no_php'), $this->refusal('switch_php', ['site' => 'docs', 'version' => '8.5']));
         $this->assertNothingSubmitted();
+    }
+
+    public function testSwitchPhpSaysWhyAVersionWontDo(): void
+    {
+        $this->server();
+        $none = __('zimam.ai.php_no_other');
+
+        $this->assertSame('version: '.__('zimam.ai.php_not_installed', ['version' => '8.4']).' '.$none, $this->refusal('switch_php', ['site' => 'shop', 'version' => '8.4']));
+
+        $this->agent->changeServer(function (array $status): array {
+            $status['php']['installed'][] = ['version' => '8.1', 'full' => '8.1.1', 'fpm_active' => true, 'sites' => 0];
+            $status['php']['available'][] = ['version' => '8.1', 'security_end' => '2025-12-31', 'supported' => false];
+            $status['php']['installed'][] = ['version' => '8.4', 'full' => '8.4.1', 'fpm_active' => true, 'sites' => 0];
+
+            return $status;
+        });
+        $this->travel(11)->seconds();
+
+        $this->assertSame('version: '.__('zimam.ai.php_unsupported', ['version' => '8.1']).' '.__('zimam.ai.php_options', ['versions' => '8.4']), $this->refusal('switch_php', ['site' => 'shop', 'version' => '8.1']));
     }
 
     public function testAddDomainChecksTheName(): void
@@ -431,11 +557,14 @@ final class WriteToolsTest extends AiTestCase
     {
         $site = $this->server();
         $plan = BackupPlan::sole();
-        foreach (["site:{$site->id}", "backup:{$plan->id}"] as $key) {
+        foreach (["site:{$site->id}", "backup:{$plan->id}", 'checks', 'plans'] as $key) {
             Cache::lock("ai:{$key}", 60)->get();
         }
 
-        foreach ([['add_domain', ['site' => 'shop', 'domain' => 'a.example.com']], ['set_scheduler', ['site' => 'shop', 'enabled' => true]], ['deploy', ['site' => 'shop']], ['run_backup', ['plan' => 'nightly']]] as [$tool, $arguments]) {
+        $calls = array_filter(iterator_to_array(self::writeTools()), fn (array $case): bool => ! in_array($case[0], ['create_site', 'cancel_job', 'set_deploy_settings'], true));
+        foreach ($calls as [$tool, , $arguments]) {
+            // More calls than a minute allows.
+            RateLimiter::clear('ai:writes:'.$this->everything()->id);
             $this->assertSame('call: '.__('zimam.ai.same_time'), $this->refusal($tool, $arguments), $tool);
         }
         $this->assertNothingSubmitted();
@@ -492,7 +621,8 @@ final class WriteToolsTest extends AiTestCase
         $this->server();
         $this->agent->respond('backup.run', new AgentBusy('busy'));
 
-        $this->assertSame('plan: '.__('zimam.ai.backup_busy'), $this->refusal('run_backup', ['plan' => 'nightly']));
+        // Busy also means two other jobs, or a panel restore: not said of this plan.
+        $this->assertSame('plan: '.__('zimam.ai.server_busy'), $this->refusal('run_backup', ['plan' => 'nightly']));
         $this->assertSame(0, AgentJob::count());
         $this->assertStringStartsWith('plan: ', $this->refusal('run_backup', ['plan' => 'nope']));
         BackupPlan::sole()->update(['status' => BackupPlan::SAVING]);
@@ -514,6 +644,58 @@ final class WriteToolsTest extends AiTestCase
         $this->assertStringStartsWith('name: ', $this->refusal('create_backup_plan', ['name' => str_repeat('a', 20)] + $arguments));
         $this->assertStringStartsWith('name: ', $this->refusal('create_backup_plan', ['name' => 'Not ok'] + $arguments));
         $this->assertSame([0, 0, 0], array_values(array_intersect_key(BackupPlan::where('key', $first)->sole()->retention, ['keep_daily' => 0, 'keep_weekly' => 0, 'keep_monthly' => 0])));
+    }
+
+    public function testAToolAddsNoTwentyFirstPlan(): void
+    {
+        $this->server();
+        $destination = BackupDestination::sole()->id;
+        foreach (range(2, 20) as $i) {
+            BackupPlan::create(['key' => "plan-{$i}", 'backup_destination_id' => $destination, 'schedule' => 'hourly', 'retention' => ['keep_last' => 1], 'include_panel' => true, 'status' => BackupPlan::FAILED]);
+        }
+
+        $this->assertSame('plans: '.__('zimam.ai.too_many_plans', ['max' => 20]), $this->refusal('create_backup_plan', ['name' => 'two', 'destination' => 'offsite', 'include_panel' => true, 'frequency' => 'hourly', 'keep_last' => 3]));
+        $this->assertNothingSubmitted();
+    }
+
+    public function testTrueIsNoNumber(): void
+    {
+        $this->server();
+        $job = $this->job();
+
+        foreach ([
+            ['set_deploy_settings', 'keep_releases', ['site' => 'shop', 'keep_releases' => true]],
+            ['cancel_job', 'job', ['job' => true]],
+            ['get_job', 'job', ['job' => true]],
+            ['list_jobs', 'limit', ['limit' => true]],
+            ['get_metrics', 'hours', ['hours' => true]],
+            ['create_backup_plan', 'keep_last', ['name' => 'two', 'destination' => 'offsite', 'include_panel' => true, 'frequency' => 'hourly', 'keep_last' => true]],
+        ] as [$tool, $field, $arguments]) {
+            $this->assertStringStartsWith("{$field}: ", $this->refusal($tool, $arguments), $tool);
+        }
+        $this->assertSame(1, $job->id);
+        $this->assertSame(5, SiteRepository::sole()->keep_releases);
+        $this->assertNotContains('job.cancel', array_column($this->agent->calls(), 'command'));
+    }
+
+    public function testAnInputWithoutEffectIsRefused(): void
+    {
+        $this->server();
+        $plan = ['name' => 'two', 'destination' => 'offsite', 'include_panel' => true, 'keep_last' => 3];
+        $this->site(Site::STATIC, 'docs');
+
+        foreach ([
+            'day' => ['create_backup_plan', ['frequency' => 'daily', 'time' => '03:00', 'day' => 'mon'] + $plan],
+            'time' => ['create_backup_plan', ['frequency' => 'hourly', 'time' => '03:00'] + $plan],
+            'php_version' => ['create_site', ['name' => 'blog', 'domain' => 'blog.example.com', 'type' => 'static', 'php_version' => '8.5']],
+            'run_composer' => ['set_deploy_settings', ['site' => 'docs', 'run_composer' => true]],
+        ] as $field => [$tool, $arguments]) {
+            if ($tool === 'set_deploy_settings') {
+                $this->connected(Site::where('name', 'docs')->sole());
+            }
+            $this->assertStringStartsWith("{$field}: ", $this->refusal($tool, $arguments), $field);
+        }
+        $this->assertNothingSubmitted();
     }
 
     public function testABackupPlanFollowsTheForm(): void

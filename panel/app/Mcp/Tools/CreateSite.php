@@ -38,6 +38,9 @@ final class CreateSite extends ZimamTool
 
     protected function run(array $input, AiConnection $connection): array
     {
+        if ($input['type'] === Site::STATIC && isset($input['php_version'])) {
+            $this->refuse('php_version', 'php_for_static');
+        }
         $this->needsAgent();
         // The form starts on the server's default version.
         if ($input['type'] !== Site::STATIC && ! isset($input['php_version'])) {

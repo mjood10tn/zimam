@@ -128,9 +128,9 @@ final class ToolCatalog
         return 'App\\Mcp\\Tools\\'.Str::studly($tool);
     }
 
-    /** Whether it deletes or replaces something: MCP's destructive mark, for the AI app's own questions. */
+    /** Whether it deletes, replaces or stops something: MCP's destructive mark, for the AI app's own questions. */
     public static function destructive(string $tool): bool
     {
-        return $tool === 'restore_backup' || Str::startsWith($tool, ['delete_', 'drop_', 'remove_', 'uninstall_']);
+        return in_array($tool, ['cancel_job', 'restore_backup'], true) || Str::startsWith($tool, ['delete_', 'drop_', 'remove_', 'uninstall_']);
     }
 }

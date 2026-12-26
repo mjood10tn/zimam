@@ -7,6 +7,7 @@ use App\Http\Controllers\Hooks\HookGate;
 use App\Models\AgentJob;
 use App\Models\AiConnection;
 use App\Models\Deployment;
+use App\Models\Site;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 
 /** The Deployments tab's Deploy now, within the hooks' six deploys a minute per site (D9). */
@@ -24,10 +25,7 @@ final class Deploy extends ZimamTool
 
     protected function run(array $input, AiConnection $connection): array
     {
-        $id = $this->site($input['site'])->id;
-
-        return $this->alone("site:{$id}", function () use ($input): array {
-            $site = $this->site($input['site']);
+        return $this->onSite($input['site'], function (Site $site): array {
             $repository = $site->repository;
             if ($repository === null || ! $repository->isConnected()) {
                 $this->refuse('site', 'needs_repository');
