@@ -354,17 +354,18 @@ abstract class ZimamTool extends Tool
         // A field's name can be the AI's own text, such as "API_KEY=secret": only what a name can hold is repeated.
         return implode("\n", array_map(
             fn (array $reason): string => $reason[0] === null ? $reason[1] : Str::match('/^[\w.-]{0,64}/', $reason[0]).': '.$reason[1],
-            $this->reasons($e),
+            $this->reasons($e) ?? [[null, __('zimam.ai.error')]],
         ));
     }
 
     /**
      * Why it was refused or failed, each with its input's name, if it is
-     * about one. What nobody expected is reported, and not told.
+     * about one. What nobody expected is reported, and null: the caller says
+     * so in words for its own reader.
      *
-     * @return non-empty-list<array{0: string|null, 1: string}>
+     * @return non-empty-list<array{0: string|null, 1: string}>|null
      */
-    final public function reasons(Throwable $e): array
+    final public function reasons(Throwable $e): ?array
     {
         $fields = match (true) {
             $e instanceof ValidationException => $e->errors(),
@@ -394,6 +395,6 @@ abstract class ZimamTool extends Tool
         // Wrapped, because Laravel doesn't log some exceptions, such as a row that wasn't found.
         report(new RuntimeException("The AI tool {$this->name()} failed.", previous: $e));
 
-        return [[null, __('zimam.ai.error')]];
+        return null;
     }
 }

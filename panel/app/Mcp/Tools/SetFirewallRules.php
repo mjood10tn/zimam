@@ -5,6 +5,7 @@ namespace App\Mcp\Tools;
 use App\Actions\SubmitAgentCommand;
 use App\Agent\Commands\FirewallRules;
 use App\Mcp\Change;
+use App\Mcp\Words;
 use App\Models\AgentJob;
 use App\Models\FirewallRule;
 use App\Models\GuardedChange;
@@ -69,6 +70,10 @@ final class SetFirewallRules extends ApprovalTool
             } elseif (in_array($rule['id'], array_column($rules, 'id'), true)) {
                 $wrong['id'] = __('zimam.server_security.firewall.validation.key_taken');
             }
+            // An entry of nothing would leave a shorter list, and an empty one means anywhere.
+            if (count($given['from']) !== count($rule['from'])) {
+                $wrong['from'] ??= __('zimam.ai.firewall.source_each');
+            }
             if ($wrong === []) {
                 $rule['port_from'] = (int) $rule['port_from'];
                 $rule['port_to'] = (int) $rule['port_to'];
@@ -122,14 +127,21 @@ final class SetFirewallRules extends ApprovalTool
         $next = array_column($arguments['rules'], null, 'id');
 
         return array_map(
-            fn (string $id): Change => new Change($id, isset($now[$id]) ? self::text($now[$id]) : null, isset($next[$id]) ? self::text($next[$id]) : null),
+            fn (string $id): Change => new Change(new Words('zimam.ai.firewall.label'), isset($now[$id]) ? self::text($now[$id]) : null, isset($next[$id]) ? self::text($next[$id]) : null, $id),
             array_keys($next + $now),
         );
     }
 
     public function notes(array $arguments): array
     {
-        return [__('zimam.ai.tools.set_firewall_rules.notes.countdown'), __('zimam.ai.tools.set_firewall_rules.notes.locked')];
+        $keys = ['countdown', 'locked', ...(in_array('deny', array_column($arguments['rules'], 'action'), true) ? ['deny'] : [])];
+
+        return array_map(fn (string $key): string => __("zimam.ai.tools.set_firewall_rules.notes.{$key}"), $keys);
+    }
+
+    public function aboutServer(): bool
+    {
+        return true;
     }
 
     public function guarded(): bool

@@ -12,7 +12,9 @@ use App\Agent\Exceptions\AgentValidationFailed;
 use App\Agent\FakeAgentClient;
 use App\Jobs\SubmitAgentJob;
 use App\Jobs\TrackAgentJob;
+use App\Mcp\CurrentConnection;
 use App\Models\AgentJob;
+use App\Models\AiConnection;
 use App\Models\User;
 use Filament\Notifications\Notification;
 use Filament\Notifications\NotificationMailbox;
@@ -233,6 +235,22 @@ final class SubmitTest extends TestCase
         Notification::assertNotified(__('zimam.agent.unavailable.title'));
         $this->assertSame(0, AgentJob::count());
         Queue::assertNothingPushed();
+    }
+
+    /** An approved request's own page tells of it, and doesn't say that nothing was changed. */
+    public function testUnavailableIsNotNotifiedForAnAiTool(): void
+    {
+        $this->agent->respond('e2e.sleep', new AgentUnavailable('connect: no such file'));
+        request()->setLaravelSession($this->app['session.store']);
+        app(CurrentConnection::class)->set((new AiConnection)->forceFill(['id' => 1]));
+
+        try {
+            $this->submit(new E2eSleep(5, 'blog'));
+            $this->fail('the action went on');
+        } catch (Halt) {
+        }
+
+        Notification::assertNotNotified(__('zimam.agent.unavailable.title'));
     }
 
     /** A hook request or a console command has no session: it still halts, and nothing goes to Filament's mailbox. */

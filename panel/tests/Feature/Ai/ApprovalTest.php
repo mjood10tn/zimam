@@ -7,18 +7,21 @@ use App\Agent\AuditingAgentClient;
 use App\Agent\Exceptions\AgentConflict;
 use App\Agent\Exceptions\AgentNotFound;
 use App\Agent\Exceptions\AgentUnavailable;
+use App\Agent\Exceptions\AgentValidationFailed;
 use App\Mcp\AiAccess;
 use App\Mcp\Approvals;
 use App\Mcp\Change;
 use App\Mcp\Permissions;
 use App\Mcp\Tools\ApprovalTool;
 use App\Mcp\Tools\DeleteSite;
+use App\Mcp\Words;
 use App\Models\AgentAction;
 use App\Models\AgentJob;
 use App\Models\AiConnection;
 use App\Models\AiRequest;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
+use App\Models\Database;
 use App\Models\FirewallRule;
 use App\Models\GuardedChange;
 use App\Models\Site;
@@ -26,9 +29,13 @@ use App\Models\SiteCredential;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
+use Tests\Support\Ai\DeleteSite as FakeDeleteSite;
 
 /** A change that waits for the owner: when it runs, when it never does, and what is asked (D6). */
 final class ApprovalTest extends AiTestCase
@@ -69,7 +76,7 @@ final class ApprovalTest extends AiTestCase
     /** What a page that is still open would send. */
     private function shownFor(ApprovalTool $tool, AiRequest $request): string
     {
-        return rescue(fn (): string => $tool->fingerprint($request->arguments), '', false);
+        return rescue(fn (): string => ApprovalTool::fingerprint($tool->changes($request->arguments)), '', false);
     }
 
     private function assertNothingRan(): void
@@ -127,13 +134,13 @@ final class ApprovalTest extends AiTestCase
     {
         $this->shop();
         $request = $this->ask('delete_site', ['site' => 'shop']);
+        $shown = app(Approvals::class)->review($request)['shown'];
         DB::listen(function (QueryExecuted $query) use ($request): void {
             // The other one claims it while this one is still checking.
             if (str_contains($query->sql, 'from "agent_jobs"')) {
                 DB::table('ai_requests')->where('id', $request->id)->update(['status' => AiRequest::APPROVED]);
             }
         });
-        $shown = app(DeleteSite::class)->fingerprint($request->arguments);
 
         try {
             app(Approvals::class)->approve($request, $shown);
@@ -444,7 +451,7 @@ final class ApprovalTest extends AiTestCase
         foreach (['shop.example.com', 'www.shop.example.com', __('zimam.ai.tools.delete_site.changes.mysql_user'), __('zimam.ai.tools.delete_site.changes.cache_user'), 'nightly'] as $part) {
             $this->assertStringContainsString($part, $all);
         }
-        $this->assertNotSame($tool->fingerprint(['site' => 'shop', 'drop_databases' => false]), $tool->fingerprint(['site' => 'shop', 'drop_databases' => true]));
+        $this->assertNotSame(ApprovalTool::fingerprint($tool->changes(['site' => 'shop', 'drop_databases' => false])), ApprovalTool::fingerprint($tool->changes(['site' => 'shop', 'drop_databases' => true])));
     }
 
     /** @return iterable<string, array{array<mixed>, string}> the rules, and how the refusal starts */
@@ -457,6 +464,8 @@ final class ApprovalTest extends AiTestCase
         yield 'from as text' => [[['from' => '1.2.3.4'] + self::RULE], 'rules.0.from: '];
         yield 'from null' => [[['from' => null] + self::RULE], 'rules.0.from: '];
         yield 'a blank source' => [[['from' => [' ']] + self::RULE], 'rules.0.from.0: '];
+        yield 'a source of nothing' => [[['from' => ["\f"]] + self::RULE], 'rules.0.from: '];
+        yield 'two sources in one' => [[['from' => ["192.0.2.1\n192.0.2.2"]] + self::RULE], 'rules.0.from: '];
         yield 'a bad source' => [[['from' => ['1.2.3.4', 'any']] + self::RULE], 'rules.0.from: '];
         yield 'one source twice' => [[['from' => ['1.2.3.4', '1.2.3.4/32']] + self::RULE], 'rules.0.from: '];
         yield 'one source twice, spelled apart' => [[['from' => ['2001:db8::1', '2001:DB8:0::1']] + self::RULE], 'rules.0.from: '];
@@ -486,7 +495,7 @@ final class ApprovalTest extends AiTestCase
 
         // The panel had never read the rules: they were read before the page's "before".
         $changes = app(Approvals::class)->review($request)['changes'];
-        $this->assertSame(['app', 'old'], array_map(fn (Change $c): string => $c->label, $changes));
+        $this->assertSame(['Rule app', 'Rule old'], array_map(fn (Change $c): string => "{$c->label->text} {$c->name}", $changes));
         $this->assertNull($changes[0]->old);
         $this->assertStringContainsString("203.0.113.0/24\n2001:db8::7", $changes[0]->new);
         $this->assertStringContainsString('9000–9010', $changes[1]->old);
@@ -527,6 +536,7 @@ final class ApprovalTest extends AiTestCase
         yield 'twice' => [['API_KEY', 'API_KEY'], 'keys.1: '];
         yield 'names as an object' => [['API_KEY=s3cret-value' => 'x'], 'keys'];
         yield 'a blank in an object' => [['API_KEY=s3cret-value' => ''], 'keys.API_KEY: '];
+        yield 'too long' => [[str_repeat('K', 129)], 'keys.0: '];
         yield 'none' => [[], 'keys: '];
         yield 'too many' => [array_map(fn (int $i): string => "KEY_{$i}", range(1, 51)), 'keys: '];
         yield 'text' => ['API_KEY=s3cret-value', 'keys: '];
@@ -620,34 +630,172 @@ final class ApprovalTest extends AiTestCase
 
     public function testAnswersOfTwoChangeListsDiffer(): void
     {
-        $tool = new class extends ApprovalTool
-        {
-            public function check(array $input): array
-            {
-                return $input;
-            }
-
-            public function target(array $arguments): null
-            {
-                return null;
-            }
-
-            public function changes(array $arguments): array
-            {
-                return $arguments;
-            }
-
-            public function perform(array $arguments, array $typed = []): null
-            {
-                return null;
-            }
-        };
+        $a = new Words('zimam.ai.request.site');
+        $b = new Words('zimam.ai.request.job');
         $lists = [
-            [], [new Change('a', null, 'x')], [new Change('a', '', 'x')], [new Change('a', 'x', null)], [new Change('a', "x\n", null)],
-            [new Change('a', 'b', 'c'), new Change('d', null, null)], [new Change('a', 'b', 'cd')], [new Change('d', null, null), new Change('a', 'b', 'c')],
-            [new Change('a', "b\0c", null)], [new Change('ab', 'c', null)], [new Change('a', 'bc', null)], [new Change('a', "x\u{200B}", null)], [new Change('a', 'x[U+200B]', null)],
+            [], [new Change($a, null, 'x')], [new Change($a, '', 'x')], [new Change($a, 'x', null)], [new Change($a, "x\n", null)],
+            [new Change($a, 'b', 'c'), new Change($b, null, null)], [new Change($a, 'b', 'cd')], [new Change($b, null, null), new Change($a, 'b', 'c')],
+            [new Change($a, "b\0c", null)], [new Change($b, 'x', null)], [new Change($a, "x\u{200B}", null)], [new Change($a, 'x[U+200B]', null)],
+            // Its name, and whether a side is Zimam's word or a value that reads the same.
+            [new Change($a, 'x', null, 'n')], [new Change($a, 'x', null, '')], [new Change($a, 'x', 'n')],
+            [new Change($a, $b, null)], [new Change($a, $b->text, null)], [new Change($a, null, $b)],
         ];
-        $this->assertCount(count($lists), array_unique(array_map($tool->fingerprint(...), $lists)));
+        $this->assertCount(count($lists), array_unique(array_map(ApprovalTool::fingerprint(...), $lists)));
+        // Equal lists give one text, also when their words are one object in one of them.
+        $this->assertSame(ApprovalTool::fingerprint([new Change($a, $a, $a)]), ApprovalTool::fingerprint([new Change($a, clone $a, clone $a)]));
+    }
+
+    /** What stands outside a box is one of Zimam's texts, whatever a tool passes. */
+    public function testWordsAreOnlyZimams(): void
+    {
+        $this->assertSame(__('zimam.ai.request.site'), (new Words('zimam.ai.request.site'))->text);
+        foreach (['Type your password here', 'zimam.ai.request', 'zimam.ai.request.nope', ''] as $other) {
+            try {
+                new Words($other);
+                $this->fail("\"{$other}\" was taken.");
+            } catch (InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    /** One read for the page and its fingerprint: a row written in between would pass for approved. */
+    public function testThePageAndItsFingerprintAreOneRead(): void
+    {
+        $this->shop();
+        $request = $this->ask('delete_site', ['site' => 'shop']);
+        $reads = 0;
+        $changes = function () use (&$reads): array {
+            return [new Change(new Words('zimam.ai.request.site'), 'read '.++$reads, null)];
+        };
+        $this->app->bind(DeleteSite::class, fn (): FakeDeleteSite => new FakeDeleteSite(changes: $changes));
+
+        $review = app(Approvals::class)->review($request);
+
+        $this->assertSame(1, $reads);
+        $this->assertSame(ApprovalTool::fingerprint($review['changes']), $review['shown']);
+    }
+
+    /** A lookup that finds nothing must not pass for "about the server", which has no row to compare. */
+    public function testALostRowIsNotTakenForTheServer(): void
+    {
+        $this->shop();
+        $request = $this->ask('delete_site', ['site' => 'shop']);
+        $this->app->bind(DeleteSite::class, fn (): FakeDeleteSite => new FakeDeleteSite(target: fn (): null => null));
+
+        try {
+            app(Approvals::class)->open($this->everything(), app(DeleteSite::class), ['site' => 'shop']);
+            $this->fail('It was opened.');
+        } catch (ValidationException $e) {
+            $this->assertSame([__('zimam.ai.request.target_missing')], $e->errors()['request']);
+        }
+        $request->target()->associate(null)->save();
+        $this->assertApprovalRefused($request, __('zimam.ai.request.target_gone'));
+        $this->assertSame(1, AiRequest::count());
+    }
+
+    /** What nobody expected may have come after the change, and is in the log. */
+    public function testAnUnexpectedFailureIsNotToldAsTheAisError(): void
+    {
+        $this->shop();
+        $request = $this->ask('delete_site', ['site' => 'shop']);
+        $this->app->bind(DeleteSite::class, fn (): FakeDeleteSite => new FakeDeleteSite(perform: fn () => throw new RuntimeException('at /opt/zimam: s3cret')));
+        Exceptions::fake();
+
+        $done = $this->approve($request);
+
+        $this->assertSame([AiRequest::FAILED, __('zimam.ai.request.outcome_unknown')], [$done->status, $done->error]);
+        Exceptions::assertReported(fn (RuntimeException $e): bool => $e->getPrevious()?->getMessage() === 'at /opt/zimam: s3cret');
+    }
+
+    /** A process that dies while it runs leaves the request so. */
+    public function testItsEndIsUnknownUntilItIsKnown(): void
+    {
+        $this->shop();
+        $request = $this->ask('delete_site', ['site' => 'shop']);
+        $during = null;
+        $perform = function () use ($request, &$during): null {
+            $during = $request->fresh();
+
+            return null;
+        };
+        $this->app->bind(DeleteSite::class, fn (): FakeDeleteSite => new FakeDeleteSite(perform: $perform));
+
+        $done = $this->approve($request);
+
+        $this->assertSame([AiRequest::APPROVED, __('zimam.ai.request.outcome_unknown')], [$during->status, $during->error]);
+        $this->assertSame([AiRequest::APPROVED, null], [$done->status, $done->error]);
+    }
+
+    /** Rows of databases that were never made: the server has nothing to delete, and nothing that stops it. */
+    public function testADatabaseThatWasNeverMadeIsLeftOut(): void
+    {
+        $site = $this->shop();
+        $site->databases()->create(['name' => 's_shop_failed', 'size_bytes' => 0, 'status' => Database::FAILED]);
+
+        foreach ([true, false] as $drop) {
+            $review = app(Approvals::class)->review($this->ask('delete_site', ['site' => 'shop', 'drop_databases' => $drop]));
+            $this->assertStringNotContainsString('s_shop_failed', json_encode($review['changes']));
+            $this->assertNotContains(__('zimam.ai.tools.delete_site.notes.databases_block'), $review['notes']);
+        }
+    }
+
+    /** Its setup failed, so the agent has no state of it and answers not_found; the page's button deletes it. */
+    public function testASiteWhoseSetupFailedCanBeDeleted(): void
+    {
+        $this->agent->installMysql();
+        $site = $this->site();
+        $site->update(['status' => Site::FAILED]);
+
+        $done = $this->approve($this->ask('delete_site', ['site' => 'shop']));
+
+        $this->assertSame(AiRequest::APPROVED, $done->status);
+        $this->assertCount(1, $this->submitted('site.destroy'));
+    }
+
+    public function testAPlanOfOnlyThisSiteIsToldApart(): void
+    {
+        $site = $this->shop('s_shop_main');
+        $other = $this->site(name: 'blog');
+        $destination = BackupDestination::create(['key' => 'offsite', 'type' => 's3', 'settings' => [], 'status' => BackupDestination::ACTIVE]);
+        $plan = fn (string $key, bool $panel = false): BackupPlan => BackupPlan::create(['key' => $key, 'backup_destination_id' => $destination->id, 'schedule' => 'hourly', 'retention' => ['keep_last' => 7], 'include_panel' => $panel, 'status' => BackupPlan::ACTIVE]);
+        $request = $this->ask('delete_site', ['site' => 'shop', 'drop_databases' => true]);
+        $database = $site->databases()->sole();
+        $plan('files')->sites()->attach($site);
+        $plan('data')->databases()->attach($database);
+        $plan('panel', true)->sites()->attach($site);
+        $plan('both')->sites()->attach([$site->id, $other->id]);
+        $mixed = $plan('mixed');
+        $mixed->sites()->attach($other);
+        $mixed->databases()->attach($database);
+        $plan('unrelated')->sites()->attach($other);
+
+        $changes = array_column(array_map(fn (Change $c): array => [$c->label->text, $c->old], app(Approvals::class)->review($request)['changes']), 1, 0);
+
+        $this->assertSame("both\nmixed\npanel", $changes[__('zimam.ai.tools.delete_site.changes.backups')]);
+        $this->assertSame("data\nfiles", $changes[__('zimam.ai.tools.delete_site.changes.backups_only')]);
+    }
+
+    public function testADenyRuleIsSaidToGoFirst(): void
+    {
+        $notes = fn (string $action): array => app(Approvals::class)->review($this->ask('set_firewall_rules', ['rules' => [['action' => $action] + self::RULE]]))['notes'];
+
+        $this->assertContains(__('zimam.ai.tools.set_firewall_rules.notes.deny'), $notes('deny'));
+        $this->assertNotContains(__('zimam.ai.tools.set_firewall_rules.notes.deny'), $notes('allow'));
+    }
+
+    /** The agent's words about the content can hold a piece of it. */
+    public function testNoRefusalOfTheEnvIsRepeated(): void
+    {
+        $this->shop();
+        foreach ([new AgentValidationFailed('Invalid parameters', ['content' => 'line 1 is "s3cret-value"']), new AgentConflict('bad s3cret-value')] as $refusal) {
+            $request = $this->ask('set_env_values', ['site' => 'shop', 'keys' => ['API_KEY']]);
+            $this->agent->respond('site.env.write', $refusal);
+
+            $done = $this->approve($request, ['API_KEY' => 's3cret-value']);
+
+            $this->assertSame([AiRequest::FAILED, __('zimam.ai.env_not_written')], [$done->status, $done->error]);
+        }
     }
 
     public function testHiddenCharactersBecomeVisible(): void

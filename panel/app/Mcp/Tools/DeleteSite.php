@@ -5,11 +5,14 @@ namespace App\Mcp\Tools;
 use App\Actions\DeleteSite as Delete;
 use App\Actions\SyncMysql;
 use App\Mcp\Change;
+use App\Mcp\Words;
 use App\Models\AgentJob;
 use App\Models\BackupPlan;
+use App\Models\Database;
 use App\Models\Site;
 use App\Models\SiteCredential;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Validation\ValidationException;
 use SensitiveParameter;
 
@@ -53,8 +56,8 @@ final class DeleteSite extends ApprovalTool
     public function changes(array $arguments): array
     {
         $site = $this->site($arguments['site']);
-        $text = fn (string $key): string => __("zimam.ai.tools.delete_site.changes.{$key}");
-        $databases = $site->databases()->orderBy('name')->pluck('name');
+        $text = fn (string $key): Words => new Words("zimam.ai.tools.delete_site.changes.{$key}");
+        $databases = self::databases($site)->orderBy('name')->pluck('name');
         $changes = [
             new Change($text('site'), $site->name, null),
             new Change($text('domains'), $site->domains()->orderByDesc('is_primary')->orderBy('hostname')->pluck('hostname')->implode("\n"), null),
@@ -71,10 +74,15 @@ final class DeleteSite extends ApprovalTool
                 $changes[] = new Change($text($label), $user, null);
             }
         }
-        $plans = $site->backupPlans()->orderBy('key')->pluck('key')
-            ->merge(BackupPlan::whereHas('databases', fn ($query) => $query->where('site_id', $site->id))->pluck('key'))->unique()->sort();
-        if ($plans->isNotEmpty()) {
-            $changes[] = new Change($text('backups'), $plans->implode("\n"), $text('backups_after'));
+        $plans = BackupPlan::where(fn ($query) => $query->whereHas('sites', fn ($query) => $query->whereKey($site->id))->orWhereHas('databases', fn ($query) => $query->where('site_id', $site->id)))->orderBy('key')->get();
+        // The agent takes the site out of each plan, and a plan with nothing left fails at every run.
+        [$only, $others] = $plans->partition(fn (BackupPlan $plan): bool => ! $plan->include_panel
+            && $plan->sites()->whereKeyNot($site->id)->doesntExist()
+            && $plan->databases()->where('site_id', '!=', $site->id)->doesntExist());
+        foreach (['backups' => $others, 'backups_only' => $only] as $label => $plans) {
+            if ($plans->isNotEmpty()) {
+                $changes[] = new Change($text($label), $plans->pluck('key')->implode("\n"), $text("{$label}_after"));
+            }
         }
 
         return $changes;
@@ -85,7 +93,7 @@ final class DeleteSite extends ApprovalTool
         $site = $this->site($arguments['site']);
         $keys = array_keys(array_filter([
             'undone' => true,
-            'databases_block' => ! $arguments['drop_databases'] && $site->databases()->exists(),
+            'databases_block' => ! $arguments['drop_databases'] && self::databases($site)->exists(),
             'cache_stopped' => $site->credentials()->where('kind', SiteCredential::VALKEY)->exists(),
         ]));
 
@@ -95,5 +103,11 @@ final class DeleteSite extends ApprovalTool
     public function perform(array $arguments, #[SensitiveParameter] array $typed = []): ?AgentJob
     {
         return app(Delete::class)->run($this->site($arguments['site']), $arguments['drop_databases']);
+    }
+
+    /** Those on the server. After check() has synced them, a failed row is one that was never made. */
+    private static function databases(Site $site): HasMany
+    {
+        return $site->databases()->where('status', '!=', Database::FAILED);
     }
 }

@@ -5,9 +5,11 @@ namespace App\Mcp\Tools;
 use App\Actions\WriteCredentialsToEnv;
 use App\Agent\AgentClient;
 use App\Agent\Commands\SiteEnvRead;
-use App\Agent\Exceptions\AgentConflict;
+use App\Agent\Exceptions\AgentException;
 use App\Agent\Exceptions\AgentNotFound;
+use App\Agent\Exceptions\AgentUnavailable;
 use App\Mcp\Change;
+use App\Mcp\Words;
 use App\Models\AgentJob;
 use App\Models\Site;
 use App\Support\EnvFile;
@@ -23,7 +25,7 @@ final class SetEnvValues extends ApprovalTool
 {
     private const MAX_KEYS = 50;
 
-    private const KEY_PATTERN = '/^[A-Za-z_][A-Za-z0-9_]*\z/';
+    private const KEY_PATTERN = '/^[A-Za-z_][A-Za-z0-9_]{0,127}\z/';
 
     public function schema(JsonSchema $schema): array
     {
@@ -65,12 +67,10 @@ final class SetEnvValues extends ApprovalTool
 
     public function changes(array $arguments): array
     {
-        $changes = array_map(
-            fn (string $key): Change => new Change($key, __('zimam.ai.tools.set_env_values.changes.old'), __('zimam.ai.tools.set_env_values.changes.new')),
-            $arguments['keys'],
-        );
+        $words = fn (string $key): Words => new Words("zimam.ai.tools.set_env_values.changes.{$key}");
+        $changes = array_map(fn (string $key): Change => new Change($words('key'), $words('old'), $words('new'), $key), $arguments['keys']);
         if ($this->site($arguments['site'])->workers()->exists()) {
-            $changes[] = new Change(__('zimam.ai.tools.set_env_values.changes.workers'), __('zimam.ai.tools.set_env_values.changes.workers_now'), __('zimam.ai.tools.set_env_values.changes.workers_after'));
+            $changes[] = new Change($words('workers'), $words('workers_now'), $words('workers_after'));
         }
 
         return $changes;
@@ -90,7 +90,9 @@ final class SetEnvValues extends ApprovalTool
     {
         try {
             return app(WriteCredentialsToEnv::class)->run($this->site($arguments['site']), $typed);
-        } catch (AgentConflict) {
+        } catch (AgentUnavailable $e) {
+            throw $e;
+        } catch (AgentException) {
             // Its text can name the key of a broken line, which may be a piece of a value.
             $this->refuse('keys', 'env_not_written');
         }

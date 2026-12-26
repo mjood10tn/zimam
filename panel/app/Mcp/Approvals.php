@@ -53,7 +53,11 @@ final class Approvals
                 'status' => AiRequest::OPEN,
                 'expires_at' => now()->addHours(self::HOURS),
             ]);
-            $request->target()->associate($tool->target($arguments));
+            $target = $tool->target($arguments);
+            if ($target === null && ! $tool->aboutServer()) {
+                throw self::refusal('target_missing');
+            }
+            $request->target()->associate($target);
             $request->save();
 
             return $request;
@@ -70,32 +74,35 @@ final class Approvals
 
     /**
      * What the owner sees of an open request: what it would do now, and why
-     * it can't run now, if so. "shown" is null when it can't run at all.
+     * it can't run now, if so. "shown" is null when it can't run at all, as
+     * when the tool breaks on it: refusing it always works.
      *
      * @return array{changes: list<Change>, notes: list<string>, typed: list<string>, shown: string|null, reason: string|null}
      */
     public function review(AiRequest $request): array
     {
+        $tool = self::tool($request);
         try {
-            $tool = $this->ready($request);
+            $this->ready($request);
             $arguments = $request->arguments;
             $reason = null;
             try {
                 $arguments = $tool->check($arguments);
             } catch (Throwable $e) {
-                $reason = self::words($tool, $e);
+                $reason = self::words($tool, $e, 'unreadable');
             }
+            // Read once: what is hashed is what is shown.
+            $changes = $tool->changes($arguments);
 
             return [
-                'changes' => $tool->changes($arguments),
+                'changes' => $changes,
                 'notes' => $tool->notes($arguments),
                 'typed' => $tool->typed($arguments),
-                'shown' => $tool->fingerprint($arguments),
+                'shown' => ApprovalTool::fingerprint($changes),
                 'reason' => $reason,
             ];
-        } catch (ValidationException $e) {
-            // Also when its site goes while this reads it.
-            return ['changes' => [], 'notes' => [], 'typed' => [], 'shown' => null, 'reason' => $e->getMessage()];
+        } catch (Throwable $e) {
+            return ['changes' => [], 'notes' => [], 'typed' => [], 'shown' => null, 'reason' => $tool === null ? __('zimam.ai.request.no_access') : self::words($tool, $e, 'unreadable')];
         }
     }
 
@@ -121,7 +128,8 @@ final class Approvals
         try {
             $arguments = $this->confirmed($tool, $request, $shown, $typed);
             // The one place a request stops being open by approval: whoever's update finds it open runs it.
-            $claimed = AiRequest::whereKey($request->id)->waiting()->update(['status' => AiRequest::APPROVED, 'decided_at' => now()]);
+            // Until perform() returns its outcome isn't known, also when this process dies first.
+            $claimed = AiRequest::whereKey($request->id)->waiting()->update(['status' => AiRequest::APPROVED, 'decided_at' => now(), 'error' => __('zimam.ai.request.outcome_unknown')]);
             $request->refresh();
             if ($claimed !== 1) {
                 throw self::refusal('over');
@@ -153,15 +161,17 @@ final class Approvals
         $this->ready($request->refresh());
         try {
             $arguments = $tool->check($request->arguments);
+            $changes = $tool->changes($arguments);
+            $names = $tool->typed($arguments);
         } catch (Throwable $e) {
-            throw ValidationException::withMessages(['request' => self::words($tool, $e)]);
+            throw ValidationException::withMessages(['request' => self::words($tool, $e, 'unreadable')]);
         }
         // check() may have waited for the agent, and the owner isn't held by the lock.
         $this->ready($request->refresh());
-        if (! hash_equals($tool->fingerprint($arguments), $shown)) {
+        if (! hash_equals(ApprovalTool::fingerprint($changes), $shown)) {
             throw self::refusal('changed');
         }
-        self::checkTyped($tool->typed($arguments), $typed);
+        self::checkTyped($names, $typed);
 
         return $arguments;
     }
@@ -175,13 +185,13 @@ final class Approvals
         try {
             $job = $this->current->during($request->aiConnection, fn (): ?AgentJob => $tool->perform($arguments, $typed));
         } catch (Throwable $e) {
-            // The command may have arrived, only its answer didn't: "nothing was changed" could be false.
-            $error = $e instanceof Halt || $e instanceof AgentUnavailable ? __('zimam.ai.request.outcome_unknown') : self::words($tool, $e);
+            // A lost agent may have got the command, and what nobody expected may have come after it.
+            $error = $e instanceof Halt || $e instanceof AgentUnavailable ? __('zimam.ai.request.outcome_unknown') : self::words($tool, $e, 'outcome_unknown');
             $request->update(['status' => AiRequest::FAILED, 'error' => Str::limit($error, self::MAX_ERROR)]);
 
             return;
         }
-        $request->update(['agent_job_id' => $job?->id]);
+        $request->update(['agent_job_id' => $job?->id, 'error' => null]);
     }
 
     /** The request's tool, when the request is still open, its tool allowed and its row the one it was made for. */
@@ -195,7 +205,7 @@ final class Approvals
             throw self::refusal('no_access');
         }
         $target = $tool->target($request->arguments);
-        if ([$target?->getMorphClass(), $target?->getKey()] !== [$request->target_type, $request->target_id]) {
+        if ($target === null && ! $tool->aboutServer() || [$target?->getMorphClass(), $target?->getKey()] !== [$request->target_type, $request->target_id]) {
             throw self::refusal('target_gone');
         }
 
@@ -235,9 +245,12 @@ final class Approvals
         }
     }
 
-    private static function words(ApprovalTool $tool, Throwable $e): string
+    /** Why, for the owner; $unexpected is the text under zimam.ai.request for what nobody expected. */
+    private static function words(ApprovalTool $tool, Throwable $e, string $unexpected): string
     {
-        return implode("\n", array_column($tool->reasons($e), 1));
+        $reasons = $tool->reasons($e);
+
+        return $reasons === null ? __("zimam.ai.request.{$unexpected}") : implode("\n", array_column($reasons, 1));
     }
 
     /**

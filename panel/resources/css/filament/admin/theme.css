@@ -1157,6 +1157,14 @@ a.fi-in-entry-content,
     }
 }
 
+.zimam-ai-change-name {
+    margin-bottom: 12px;
+}
+
+.zimam-ai-same {
+    grid-template-columns: minmax(0, 1fr);
+}
+
 .zimam-ai-side-name {
     padding-bottom: 6px;
     color: var(--z-ink-3);
@@ -1175,13 +1183,11 @@ a.fi-in-entry-content,
     padding-top: 8px;
 }
 
+/* Zimam's own words, so no box: on this page a box holds what may be an AI's text. */
 .zimam-ai-blocked {
     margin-bottom: 16px;
-    padding: 12px;
-    border-radius: 8px;
-    background-color: var(--z-tint);
-    box-shadow: 0 0 0 1px var(--z-rule);
     color: var(--z-ink);
+    font-weight: 700;
     white-space: pre-line;
 }
 
@@ -1190,6 +1196,12 @@ a.fi-in-entry-content,
     gap: 16px;
     max-width: 28rem;
     padding-top: 16px;
+
+    /* The name of a value to type: boxed like all that may be an AI's text. */
+    & .zimam-code {
+        display: inline-block;
+        padding: 0 8px;
+    }
 }
 
 /* The app chose its name: whatever it draws stays on its own line. */

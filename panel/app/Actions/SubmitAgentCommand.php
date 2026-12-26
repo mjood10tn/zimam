@@ -43,8 +43,9 @@ final class SubmitAgentCommand
             return $job;
         } catch (AgentUnavailable) {
             // A hook request has no session, so no one to tell: its
-            // controller answers the caller itself.
-            if (request()->hasSession()) {
+            // controller answers the caller itself. For an AI tool's work the
+            // request's page tells, and it can't say that nothing was changed.
+            if (request()->hasSession() && app(CurrentConnection::class)->id() === null) {
                 Notification::make()
                     ->title(__('zimam.agent.unavailable.title'))
                     ->body(__('zimam.agent.unavailable.body'))

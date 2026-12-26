@@ -1,11 +1,13 @@
 {{--
     One request of an AI tool (v1.1.0, D6). Zimam writes all of it; the only
-    text that may be an AI's stands in the boxes of ai.partials.change. What
+    text that may be an AI's stands in a box: those of ai.partials.change, and
+    the name beside a field to type in. What
     the owner types is in no property and has no name or wire:model: it goes
     to the server only as approve()'s arguments.
 --}}
 @php
     use App\Mcp\Change;
+    use App\Mcp\ToolCatalog;
     use App\Support\DisplayTime;
 
     $at = fn ($time): string => DisplayTime::format($time, 'j M Y, H:i');
@@ -74,10 +76,12 @@
             {{-- Why the last press ran nothing, else why the next one couldn't. --}}
             @if ($errors->has('request'))
                 <p class="zimam-ai-blocked" role="alert">{{ Change::visible($errors->first('request')) }}</p>
-            @elseif ($changed)
-                <p class="zimam-ai-blocked" role="alert">{{ __('zimam.ai.request.changed') }}</p>
             @elseif ($reason !== null)
                 <p class="zimam-ai-blocked"><strong>{{ __('zimam.ai.request.cant_run') }}.</strong> {{ Change::visible($reason) }}</p>
+            @endif
+            {{-- Beside any other reason: the next press approves the list that is new here. --}}
+            @if ($changed && $errors->first('request') !== __('zimam.ai.request.changed'))
+                <p class="zimam-ai-blocked" role="alert">{{ __('zimam.ai.request.changed') }}</p>
             @endif
 
             @if ($shown === null)
@@ -113,7 +117,7 @@
                         <div wire:ignore class="zimam-ai-typed">
                             @foreach ($typed as $name)
                                 <div class="zimam-field">
-                                    <label for="typed-{{ $name }}">{{ $name }}</label>
+                                    <label for="typed-{{ $name }}">{{ __('zimam.ai.request.value_for') }} <code class="zimam-code" dir="ltr">{{ Change::visible($name) }}</code></label>
                                     <x-filament::input.wrapper>
                                         <x-filament::input type="text" id="typed-{{ $name }}" data-typed="{{ $name }}" required autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="typing-hint" />
                                     </x-filament::input.wrapper>
@@ -145,7 +149,7 @@
 
                     <div class="zimam-buttons">
                         <x-filament::button color="gray" wire:click="refuse">{{ __('zimam.ai.request.refuse') }}</x-filament::button>
-                        <x-filament::button type="submit" x-bind:disabled="sent">{{ __('zimam.ai.request.approve') }}</x-filament::button>
+                        <x-filament::button type="submit" :color="ToolCatalog::destructive($request->tool) ? 'danger' : 'primary'" x-bind:disabled="sent">{{ __('zimam.ai.request.approve') }}</x-filament::button>
                     </div>
                 </form>
             @endif

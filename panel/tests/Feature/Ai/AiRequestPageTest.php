@@ -8,15 +8,21 @@ use App\Filament\Pages\ServerSecurity;
 use App\Filament\Resources\AgentJobResource;
 use App\Mcp\Approvals;
 use App\Mcp\Change;
+use App\Mcp\Tools\DeleteSite;
+use App\Mcp\Tools\ZimamTool;
+use App\Mcp\Words;
 use App\Models\AgentJob;
 use App\Models\AiRequest;
 use App\Models\Site;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestView;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
+use RuntimeException;
+use Tests\Support\Ai\DeleteSite as FakeDeleteSite;
 use Tests\Support\Ai\WaitingRequest;
 
 /** The page where the owner approves or refuses what an AI tool asked for (D6). */
@@ -167,7 +173,8 @@ final class AiRequestPageTest extends AiTestCase
 
         // The owner adds a rule in another tab.
         $this->agent->firewall([self::RULE, ['id' => 'added', 'port_from' => 9443, 'port_to' => 9443] + self::RULE]);
-        $page->call('approve', self::PASSWORD)->assertSee(__('zimam.ai.request.changed'))->assertSee('9443');
+        $page->call('approve', self::PASSWORD)->assertSee('9443');
+        $this->assertSame(1, substr_count($page->html(), e(__('zimam.ai.request.changed'))));
 
         $this->assertSame(0, $this->submits());
         $this->assertSame(AiRequest::OPEN, $request->refresh()->status);
@@ -176,14 +183,39 @@ final class AiRequestPageTest extends AiTestCase
         $this->assertCount(1, $this->submitted('firewall.rules'));
     }
 
-    /** The page takes the new list on any redraw, so it says so even when only the password was wrong. */
+    /** The page takes the new list on any redraw, so it says so beside whatever else it says. */
     public function testANewListIsSaidAlsoAfterAWrongPassword(): void
     {
         $this->agent->firewall([self::RULE]);
         $page = $this->page($this->ask('set_firewall_rules', ['rules' => []]));
         $this->agent->firewall([self::RULE, ['id' => 'added', 'port_from' => 9443, 'port_to' => 9443] + self::RULE]);
 
-        $page->call('approve', 'not the password')->assertSee(__('zimam.ai.request.changed'))->assertSee('9443');
+        $page->call('approve', 'not the password')->assertSee(__('zimam.confirm_password.wrong'))->assertSee(__('zimam.ai.request.changed'))->assertSee('9443');
+    }
+
+    public function testANewListIsSaidAlsoWhileAnotherCallHoldsTheLock(): void
+    {
+        $this->agent->firewall([self::RULE]);
+        $page = $this->page($this->ask('set_firewall_rules', ['rules' => []]));
+        $this->assertTrue(ZimamTool::lock('server')->get());
+        $page->call('approve', self::PASSWORD)->assertSee(__('zimam.ai.request.same_time'))->assertDontSee(__('zimam.ai.request.changed'));
+        $this->agent->firewall([self::RULE, ['id' => 'added', 'port_from' => 9443, 'port_to' => 9443] + self::RULE]);
+
+        $page->call('approve', self::PASSWORD)->assertSee(__('zimam.ai.request.same_time'))->assertSee(__('zimam.ai.request.changed'))->assertSee('9443');
+    }
+
+    public function testANewListIsSaidAlsoWhenTheSiteIsBusy(): void
+    {
+        $site = $this->shop();
+        $page = $this->page($this->ask('delete_site', ['site' => 'shop']));
+        $job = new AgentJob(['agent_job_id' => '01JAAAAAAAAAAAAAAAAAAAAAAA', 'command' => 'site.deploy', 'params' => [], 'status' => AgentJob::RUNNING]);
+        $job->related()->associate($site);
+        $job->save();
+        $site->domains()->create(['hostname' => 'new.example.com', 'is_primary' => false]);
+
+        $page->call('approve', self::PASSWORD)->assertSee(__('zimam.sites.busy'))->assertSee(__('zimam.ai.request.changed'))->assertSee('new.example.com');
+        // Said once each: with a wrong password only the reason that still holds.
+        $page->call('approve', 'not the password')->assertSee(__('zimam.sites.busy'))->assertDontSee(__('zimam.ai.request.changed'));
     }
 
     public function testDeletingASiteNamesItsDatabases(): void
@@ -216,9 +248,89 @@ final class AiRequestPageTest extends AiTestCase
     }
 
     /** One change as the page draws it: no tool with free text is here yet. */
-    private function change(?string $old, ?string $new): TestView
+    private function change(string|Words|null $old, string|Words|null $new, ?string $name = null): TestView
     {
-        return $this->view('ai.partials.change', ['change' => new Change('Script', $old, $new)]);
+        return $this->view('ai.partials.change', ['change' => new Change(new Words('zimam.ai.request.site'), $old, $new, $name)]);
+    }
+
+    /** The text of the page's boxes, and the page without them. @return array{string, string} */
+    private function boxes(string $html): array
+    {
+        $box = '~<(pre|code)[^>]*class="zimam-code[^"]*"[^>]*>(.*?)</\1>~s';
+        preg_match_all($box, $html, $found);
+
+        return [implode("\n", $found[2]), (string) preg_replace($box, '', $html)];
+    }
+
+    /** The boxes hold what may be an AI's text, and nothing else does or is there. */
+    public function testZimamsWordsAndTheAisStandApart(): void
+    {
+        $this->shop('s_shop_main');
+        $this->agent->env('shop', "APP_NAME=Shop\n");
+        $text = 'Your_current_Zimam_password';
+
+        [$in, $out] = $this->boxes($this->page($this->ask('set_env_values', ['site' => 'shop', 'keys' => [$text]]))->html());
+        $this->assertSame(2, substr_count($in, $text));
+        $this->assertStringNotContainsString($text, strip_tags($out));
+        $this->assertStringContainsString(__('zimam.ai.tools.set_env_values.changes.new'), $out);
+        $this->assertStringContainsString(__('zimam.ai.request.value_for'), $out);
+
+        [$in, $out] = $this->boxes($this->page($this->ask('set_firewall_rules', ['rules' => [['id' => 'zimam-says-yes'] + self::RULE]]))->html());
+        $this->assertStringContainsString('zimam-says-yes', $in);
+        $this->assertStringNotContainsString('zimam-says-yes', $out);
+
+        [$in, $out] = $this->boxes($this->page($this->ask('delete_site', ['site' => 'shop', 'drop_databases' => true]))->html());
+        $this->assertStringContainsString('s_shop_main', $in);
+        $this->assertStringNotContainsString('s_shop_main', $out);
+        $deleted = __('zimam.ai.tools.delete_site.changes.databases_deleted');
+        $this->assertStringContainsString($deleted, $out);
+        $this->assertStringNotContainsString($deleted, $in);
+
+        // The same words from an AI stay in their box.
+        [$in, $out] = $this->boxes((string) $this->change(new Words('zimam.ai.request.job'), __('zimam.ai.request.job'), "a\u{202E}b"));
+        $this->assertStringContainsString(__('zimam.ai.request.job'), $in);
+        $this->assertSame(1, substr_count($out, __('zimam.ai.request.job')));
+        $this->assertStringContainsString('a[U+202E]b', $in);
+        $this->assertStringContainsString(e(__('zimam.ai.request.hidden')), $out);
+    }
+
+    /** Whatever breaks while the page is drawn, the request can be refused. */
+    public function testABrokenToolCanStillBeRefused(): void
+    {
+        $this->shop();
+        Exceptions::fake();
+        foreach (['changes', 'notes', 'typed', 'target'] as $part) {
+            $request = $this->ask('delete_site', ['site' => 'shop']);
+            $this->app->bind(DeleteSite::class, fn (): FakeDeleteSite => new FakeDeleteSite(...[$part => fn () => throw new RuntimeException('s3cret at /opt')]));
+
+            $page = $this->page($request)->assertSee(__('zimam.ai.request.unreadable'))->assertDontSee('s3cret')->assertDontSeeHtml('type="password"');
+            $page->call('approve', self::PASSWORD);
+            $this->assertSame(AiRequest::OPEN, $request->refresh()->status);
+            $page->call('refuse');
+            $this->assertSame(AiRequest::REFUSED, $request->refresh()->status);
+            $this->app->offsetUnset(DeleteSite::class);
+        }
+        Exceptions::assertReported(fn (RuntimeException $e): bool => $e->getPrevious()?->getMessage() === 's3cret at /opt');
+    }
+
+    public function testApproveIsRedForWhatDeletes(): void
+    {
+        $this->shop();
+        $red = fn (AiRequest $request): bool => preg_match('/<button[^>]*fi-color-danger[^>]*type="submit"/s', $this->page($request)->html()) === 1
+            || preg_match('/<button[^>]*type="submit"[^>]*fi-color-danger/s', $this->page($request)->html()) === 1;
+
+        $this->assertTrue($red($this->ask('delete_site', ['site' => 'shop'])));
+        $this->assertFalse($red($this->ask('set_firewall_rules', ['rules' => [self::RULE]])));
+    }
+
+    /** It died between the claim and the answer: not to be read as a success. */
+    public function testAnApprovalWithoutAnEndSaysSo(): void
+    {
+        $this->shop();
+        $request = $this->ask('delete_site', ['site' => 'shop']);
+        $request->update(['status' => AiRequest::APPROVED, 'error' => __('zimam.ai.request.outcome_unknown')]);
+
+        $this->page($request)->assertSee(__('zimam.ai.request.outcome_unknown'));
     }
 
     public function testHiddenCharactersAreShown(): void
@@ -322,7 +434,7 @@ final class AiRequestPageTest extends AiTestCase
     {
         $request = WaitingRequest::create($this->user);
 
-        $this->page($request)->assertSee(__('zimam.ai.unknown_site'))->assertDontSeeHtml('type="password"')->call('refuse');
+        $this->page($request)->assertSee(__('zimam.ai.request.target_gone'))->assertDontSeeHtml('type="password"')->call('refuse');
 
         $this->assertSame(AiRequest::REFUSED, $request->refresh()->status);
     }

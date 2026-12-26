@@ -33,17 +33,19 @@ abstract class ApprovalTool extends ZimamTool
     abstract public function check(array $input): array;
 
     /**
-     * The row the request is about: the site, database, plan or worker. Null
-     * for the server itself, and for a row that isn't there.
+     * The row the request is about: the site, database, plan or worker, looked
+     * up by what the arguments say. Null when it isn't there, which ends the
+     * request; a tool that has no row says so in aboutServer().
      *
      * @param  array<string, mixed>  $arguments
      */
     abstract public function target(array $arguments): ?Model;
 
     /**
-     * Every argument of the request, and everything it would do. Zimam writes
-     * the labels. No size and no time that passes: the owner's approval holds
-     * for exactly this list.
+     * Every argument of the request, and everything it would do. The label is
+     * Zimam's; what comes from the arguments or a row is a name or a side (see
+     * Change). No size and no time that passes: the owner's approval holds for
+     * exactly this list.
      *
      * @param  array<string, mixed>  $arguments
      * @return list<Change>
@@ -52,7 +54,8 @@ abstract class ApprovalTool extends ZimamTool
 
     /**
      * Warnings, and facts that change by themselves, such as a size: not in
-     * the fingerprint.
+     * the fingerprint. They stand outside the boxes, so like a label they hold
+     * no text from the arguments or a row.
      *
      * @param  array<string, mixed>  $arguments
      * @return list<string>
@@ -64,7 +67,9 @@ abstract class ApprovalTool extends ZimamTool
 
     /**
      * The names of the values the owner types on the page. perform() gets
-     * exactly these, each one line of text that isn't empty.
+     * exactly these, each one line of text that isn't empty. They follow from
+     * the arguments alone: they aren't in the fingerprint, so names that came
+     * from a row could change unseen under what the owner has typed.
      *
      * @param  array<string, mixed>  $arguments
      * @return list<string>
@@ -77,10 +82,25 @@ abstract class ApprovalTool extends ZimamTool
     /**
      * Runs once, after the approval.
      *
+     * What it throws ends the request as failed. A refusal (AgentException,
+     * ValidationException) gives its own text, which is stored with the
+     * request, shown to the owner and given to the AI; anything else is logged
+     * with its message. So a tool with typed values must catch whatever could
+     * repeat one, an agent's refusal included, and refuse() in its own words.
+     * An agent that doesn't answer needs nothing: the owner is told that the
+     * outcome isn't known.
+     *
      * @param  array<string, mixed>  $arguments
      * @param  array<string, string>  $typed  values the owner typed on the page
+     * @return AgentJob|null the job that does it, whose end is then its own; null when it is done already
      */
     abstract public function perform(array $arguments, #[SensitiveParameter] array $typed = []): ?AgentJob;
+
+    /** Whether it is about the server itself, so that target() is null and there is no row to compare. */
+    public function aboutServer(): bool
+    {
+        return false;
+    }
 
     /** A change with a countdown: the owner goes to Server security next. */
     public function guarded(): bool
@@ -89,14 +109,15 @@ abstract class ApprovalTool extends ZimamTool
     }
 
     /**
-     * A hash of changes(). The page keeps the one of what it showed.
+     * A hash of a list that changes() gave. The page keeps the one of what it
+     * showed, so it hashes that same list and doesn't read another.
      *
-     * @param  array<string, mixed>  $arguments
+     * @param  list<Change>  $changes
      */
-    final public function fingerprint(array $arguments): string
+    final public static function fingerprint(array $changes): string
     {
         // serialize() writes each text with its length, and null apart from '', so no two lists read the same.
-        return hash('sha256', serialize(array_map(fn (Change $change): array => [$change->label, $change->old, $change->new], $this->changes($arguments))));
+        return hash('sha256', serialize(array_map(fn (Change $change): array => $change->parts(), $changes)));
     }
 
     /** What the request must hold alone while it runs: the same lock as the tools that act on that row at once. */
