@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Ai;
 
+use App\Http\Middleware\Ai\LimitAiBody;
+use App\Mcp\OAuth\BadTokens;
 use App\Settings\PanelSettings;
 use Illuminate\Routing\Router;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -36,6 +38,20 @@ final class AddressesTest extends AiTestCase
         $this->call($method, str_replace('o', '%6F', $path))->assertNotFound();
     }
 
+    /** The 404 itself is the one any made-up path gets, in both forms. */
+    #[DataProvider('addresses')]
+    public function testOffLooksLikeNoAddress(string $method, string $path): void
+    {
+        app(PanelSettings::class)->setAiAccess(false);
+
+        $this->assertSame($this->call($method, '/nothing')->headers->get('Content-Type'), $this->call($method, $path)->headers->get('Content-Type'));
+        $json = ['HTTP_ACCEPT' => 'application/json'];
+        $this->assertSame(
+            str_replace('nothing', ltrim($path, '/'), $this->call($method, '/nothing', server: $json)->json('message')),
+            $this->call($method, $path, server: $json)->json('message'),
+        );
+    }
+
     public function testOffHidesAllOfMcp(): void
     {
         app(PanelSettings::class)->setAiAccess(false);
@@ -60,6 +76,20 @@ final class AddressesTest extends AiTestCase
         $this->get('/oauth/token')->assertMethodNotAllowed()->assertHeader('Allow', 'POST');
         $this->get('/oauth/register')->assertMethodNotAllowed();
         $this->post('/.well-known/oauth-authorization-server')->assertMethodNotAllowed();
+    }
+
+    /** An AI app reads JSON, whatever it said it accepts. The approval page is for a browser. */
+    public function testErrorsAreJson(): void
+    {
+        $this->get('/oauth/token')->assertMethodNotAllowed()->assertHeader('Content-Type', 'application/json');
+        $this->call('POST', '/oauth/token', server: ['CONTENT_LENGTH' => LimitAiBody::MAX_BYTES + 1])
+            ->assertStatus(413)->assertHeader('Content-Type', 'application/json');
+        for ($i = 0; $i <= BadTokens::PER_MINUTE; $i++) {
+            $last = $this->post('/oauth/token');
+        }
+        $last->assertTooManyRequests()->assertHeader('Content-Type', 'application/json');
+
+        $this->put('/oauth/authorize')->assertMethodNotAllowed()->assertHeader('Content-Type', 'text/html; charset=utf-8');
     }
 
     public function testMetadata(): void

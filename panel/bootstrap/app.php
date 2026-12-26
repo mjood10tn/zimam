@@ -9,6 +9,7 @@ use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use League\OAuth2\Server\Exception\OAuthServerException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -38,7 +39,10 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
-            fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
+            // An AI app reads JSON, whatever it said it accepts. Not a 404:
+            // while AI access is off, that must look like any other.
+            fn (Request $request, Throwable $e) => $request->is('api/*') || $request->expectsJson()
+                || (in_array($request->path(), EnforcePanelIpAllowlist::AI_PATHS, true) && ! $e instanceof NotFoundHttpException),
         );
         // Passport reports one for each bad token, so a stranger could fill the log.
         $exceptions->dontReport(OAuthServerException::class);

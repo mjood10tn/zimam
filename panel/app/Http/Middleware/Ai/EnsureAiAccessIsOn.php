@@ -14,7 +14,8 @@ final class EnsureAiAccessIsOn
 
     public function handle(Request $request, Closure $next): Response
     {
-        abort_unless($request->isSecure() && $this->access->enabled(), 404);
+        // The router's own words, so the answer is the one a made-up path gets.
+        abort_unless($request->isSecure() && $this->access->enabled(), 404, "The route {$request->path()} could not be found.");
 
         return $next($request);
     }

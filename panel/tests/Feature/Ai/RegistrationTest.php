@@ -3,6 +3,7 @@
 namespace Tests\Feature\Ai;
 
 use App\Http\Middleware\Ai\LimitAiBody;
+use App\Mcp\AiAccess;
 use App\Mcp\OAuth\ReturnAddress;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
@@ -108,10 +109,10 @@ final class RegistrationTest extends AiTestCase
 
     public function testTheNameIsShortPlainText(): void
     {
-        $name = " Cl\u{202E}aude\n\u{0007}".str_repeat('é', 5000);
+        $name = " Cl\u{202E}a\u{3164}\u{2800}ude\n\u{0007}".str_repeat('é', 5000);
         $id = $this->register([self::CLAUDE], $name)->assertCreated()->json('client_id');
 
-        $this->assertSame('Cl aude '.str_repeat('é', 56), app(Clients::class)->findActive($id)->name);
+        $this->assertSame('Cl a ude '.str_repeat('é', 55), app(Clients::class)->findActive($id)->name);
     }
 
     #[DataProvider('namesThatSayNothing')]
@@ -123,7 +124,16 @@ final class RegistrationTest extends AiTestCase
     /** @return list<array{mixed}> */
     public static function namesThatSayNothing(): array
     {
-        return [[null], [''], ["\u{202E}\u{200B} "], [['Claude']], [5]];
+        return [
+            [null], [''], ["\u{202E}\u{200B} "], [['Claude']], [5],
+            // Letters, symbols and marks that draw nothing.
+            ["\u{3164}"], ["\u{2800}\u{115F}\u{1160}\u{FFA0}"], ["\u{034F}\u{17B4}\u{180B}\u{FE0F}\u{1D159}\u{E0100}"],
+        ];
+    }
+
+    public function testANameMayBeZero(): void
+    {
+        $this->register([self::CLAUDE], '0')->assertCreated()->assertJsonPath('client_name', '0');
     }
 
     /** The id goes into the authorize link, and Nginx takes at most 8 KB for a request line. */
@@ -185,6 +195,36 @@ final class RegistrationTest extends AiTestCase
 
         $this->post('/oauth/token', $refresh)->assertOk()->assertJsonStructure(['access_token', 'refresh_token']);
         $this->post('/oauth/token', $refresh)->assertBadRequest()->assertJsonPath('error', 'invalid_grant');
+    }
+
+    /** The same with the id that registering gave, which the owner's approval stored. */
+    public function testAnApprovedRegistrationGetsTokens(): void
+    {
+        $id = $this->register([self::CLAUDE])->json('client_id');
+        $clients = app(ClientRepository::class);
+        $clients->persistClientEntity($clients->getClientEntity($id));
+
+        $refresh = $this->post('/oauth/token', $this->codeRequest($id))->assertOk()->json('refresh_token');
+        $this->post('/oauth/token', ['grant_type' => 'refresh_token', 'client_id' => $id, 'refresh_token' => $refresh])->assertOk();
+    }
+
+    /**
+     * Reading a code or a refresh token takes 100,000 rounds of key
+     * derivation, so only a client the owner approved gets that far.
+     */
+    public function testAClientTheOwnerDidNotApproveIsRefusedBeforeItsCodeIsRead(): void
+    {
+        $revoked = $this->connection();
+        app(AiAccess::class)->disconnect($revoked);
+        $code = 'def50200'.str_repeat('ab', 200);
+
+        foreach ([$this->register([self::CLAUDE])->json('client_id'), $revoked->oauth_client_id, 'nobody'] as $id) {
+            foreach (['authorization_code' => 'code', 'refresh_token' => 'refresh_token'] as $grant => $field) {
+                $body = ['grant_type' => $grant, $field => $code];
+                $this->post('/oauth/token', ['client_id' => $id] + $body)->assertUnauthorized()->assertJsonPath('error', 'invalid_client');
+                $this->post('/oauth/token', $body, ['Authorization' => 'Basic '.base64_encode($id.':x')])->assertUnauthorized()->assertJsonPath('error', 'invalid_client');
+            }
+        }
     }
 
     public function testSixtyBadTokensAMinutePerAddress(): void
@@ -352,9 +392,9 @@ final class RegistrationTest extends AiTestCase
     private string $clientId;
 
     /** What a tool sends for its first tokens, after an approval made straight on the OAuth server. */
-    private function codeRequest(): array
+    private function codeRequest(?string $clientId = null): array
     {
-        $this->clientId = $this->connection()->oauth_client_id;
+        $this->clientId = $clientId ?? $this->connection()->oauth_client_id;
         $verifier = Str::random(64);
         $this->app->instance('request', Request::create('https://panel.test/oauth/authorize', 'GET', [
             'response_type' => 'code',
