@@ -20,7 +20,7 @@ final class RegisterController
     public const MAX_NAME_LENGTH = 64;
 
     /** Control, invisible and direction-changing characters, spaces, and the letters, marks and symbols that draw nothing. */
-    private const BLANK = '\p{C}\p{Z}\x{034F}\x{115F}\x{1160}\x{17B4}\x{17B5}\x{180B}-\x{180F}\x{2800}\x{3164}\x{FE00}-\x{FE0F}\x{FFA0}\x{1D159}\x{E0100}-\x{E01EF}';
+    public const BLANK = '\p{C}\p{Z}\x{034F}\x{115F}\x{1160}\x{17B4}\x{17B5}\x{180B}-\x{180F}\x{2800}\x{3164}\x{FE00}-\x{FE0F}\x{FFA0}\x{1D159}\x{E0100}-\x{E01EF}';
 
     public function __invoke(Request $request, ClientRepository $clients): JsonResponse
     {

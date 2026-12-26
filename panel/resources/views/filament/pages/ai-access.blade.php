@@ -4,6 +4,7 @@
     and the host it returns to, so both stand apart from the text around them.
 --}}
 @php
+    use App\Filament\Pages\AiRequestPage;
     use App\Mcp\Access;
     use App\Mcp\Row;
     use App\Support\DisplayTime;
@@ -12,6 +13,19 @@
     $at = fn ($time): string => DisplayTime::format($time, 'j M Y, H:i');
 @endphp
 <x-filament-panels::page>
+    @if ($waiting->isNotEmpty())
+        <x-filament::section wire:key="sheet-waiting" :heading="__('zimam.ai.page.waiting')">
+            <ul class="zimam-list">
+                @foreach ($waiting as $request)
+                    <li wire:key="waiting-{{ $request->id }}" class="zimam-list-action">
+                        <a class="zimam-link" href="{{ AiRequestPage::getUrl(['request' => $request->public_id]) }}">{{ $request->title() }}{{ ($site = $request->siteName()) === null ? '' : ": {$site}" }}</a>
+                        <span class="zimam-ai-name"><bdi>{{ $request->aiConnection->name }}</bdi>, {{ __('zimam.ai.page.waiting_until', ['time' => DisplayTime::format($request->expires_at, 'H:i')]) }}</span>
+                    </li>
+                @endforeach
+            </ul>
+        </x-filament::section>
+    @endif
+
     <x-filament::section wire:key="sheet-switch" :heading="__('zimam.ai.page.switch')">
         <div class="zimam-text">
             <p>{{ __($on ? 'zimam.ai.page.is_on' : 'zimam.ai.page.is_off') }}</p>

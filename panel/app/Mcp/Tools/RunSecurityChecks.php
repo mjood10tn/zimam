@@ -11,11 +11,13 @@ final class RunSecurityChecks extends ZimamTool
 {
     protected function run(array $input, AiConnection $connection): array
     {
-        return $this->alone('checks', function (): array {
+        return $this->alone('checks', function () use ($connection): array {
             // Each run is a job per site, and a site with one takes no other work.
-            $running = AgentJob::where('command', 'security.check')->whereNotIn('status', AgentJob::FINISHED)->latest('id')->value('id');
+            $running = AgentJob::where('command', 'security.check')->whereNotIn('status', AgentJob::FINISHED)->latest('id')->first();
             if ($running !== null) {
-                $this->refuse('job', 'checks_running', ['job' => $running]);
+                GetJob::allows($connection, $running)
+                    ? $this->refuse('job', 'checks_running', ['job' => $running->id])
+                    : $this->refuse('job', 'checks_running_wait');
             }
             $this->needsAgent();
 

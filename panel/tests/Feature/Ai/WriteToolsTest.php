@@ -373,7 +373,8 @@ final class WriteToolsTest extends AiTestCase
         $this->agent->respond('job.cancel', $down);
         $this->agent->respond('backup.runs', $down);
 
-        $this->assertSame(__('zimam.agent.unavailable.body'), $this->refusal('cancel_job', ['job' => $job->id]));
+        // The cancel may have arrived, so this one doesn't say that nothing was changed.
+        $this->assertSame('job: '.__('zimam.ai.cancel_unknown'), $this->refusal('cancel_job', ['job' => $job->id]));
         $this->assertSame(__('zimam.agent.unavailable.body'), $this->refusal('run_backup', ['plan' => 'nightly']));
     }
 
@@ -418,6 +419,17 @@ final class WriteToolsTest extends AiTestCase
 
         $this->finishJobs();
         $this->answer('run_security_checks');
+    }
+
+    /** Without the Jobs box a tool follows only the jobs it started. */
+    public function testARunningCheckIsNamedOnlyToAToolThatCanReadIt(): void
+    {
+        $this->server();
+        $this->answer('run_security_checks');
+        $refused = fn (array $boxes): string => $this->toolError($this->callTool('run_security_checks', [], $this->connection($boxes)));
+
+        $this->assertSame('job: '.__('zimam.ai.checks_running_wait'), $refused(['checks' => 'write']));
+        $this->assertSame('job: '.__('zimam.ai.checks_running', ['job' => AgentJob::latest('id')->value('id')]), $refused(['checks' => 'write', 'jobs' => 'read']));
     }
 
     public function testAPartlySentCheckRunIsFollowedNotRepeated(): void

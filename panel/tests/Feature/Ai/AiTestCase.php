@@ -6,6 +6,7 @@ use App\Mcp\Access;
 use App\Mcp\OAuth\SigningKeys;
 use App\Mcp\Row;
 use App\Models\AiConnection;
+use App\Models\AiRequest;
 use App\Settings\PanelSettings;
 use DateTimeImmutable;
 use Illuminate\Http\Request;
@@ -148,6 +149,20 @@ abstract class AiTestCase extends DeploymentsTestCase
     protected function toolNames(AiConnection $c): array
     {
         return array_column($this->rpc('tools/list', [], $this->token($c))->assertOk()->json('result.tools'), 'name');
+    }
+
+    /**
+     * Calls a tool that needs approval, and gives the request it opened.
+     *
+     * @param  array<string, mixed>  $arguments
+     */
+    protected function ask(string $tool, array $arguments = [], ?AiConnection $as = null): AiRequest
+    {
+        $answer = $this->callTool($tool, $arguments, $as)->assertOk();
+        $this->assertFalse((bool) $answer->json('result.isError'), (string) $answer->json('result.content.0.text'));
+        $this->assertSame('waiting_for_approval', $answer->json('result.structuredContent.status'));
+
+        return AiRequest::where('public_id', $answer->json('result.structuredContent.request'))->sole();
     }
 
     /** A call the tool itself refused: its text, for the AI to read. */

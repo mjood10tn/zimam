@@ -3,7 +3,6 @@
 namespace App\Mcp\Tools;
 
 use App\Models\AiConnection;
-use App\Models\AiRequest;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Validation\ValidationException;
 
@@ -26,8 +25,7 @@ final class GetRequest extends ZimamTool
             ?? throw ValidationException::withMessages(['request' => __('zimam.ai.unknown_request')]);
 
         return [
-            // Nothing marks it when its hour ends.
-            'status' => $request->status === AiRequest::OPEN && $request->expires_at->isPast() ? AiRequest::EXPIRED : $request->status,
+            'status' => $request->state(),
             'error' => $request->error,
             'job' => $request->agent_job_id,
         ];

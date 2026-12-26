@@ -28,9 +28,8 @@ final class GetJob extends ZimamTool
     protected function run(array $input, AiConnection $connection): array
     {
         $job = AgentJob::query()->withSubject()->with('aiConnection')->find((int) $input['job']);
-        $mayReadAll = Permissions::fromArray($connection->permissions)->allows(Row::Jobs, Access::Read);
         // Another's job is told as one that doesn't exist.
-        if ($job === null || (! $mayReadAll && $job->ai_connection_id !== $connection->id)) {
+        if ($job === null || ! self::allows($connection, $job)) {
             throw ValidationException::withMessages(['job' => __('zimam.ai.unknown_job')]);
         }
 
@@ -38,6 +37,12 @@ final class GetJob extends ZimamTool
             'error' => $job->error_message === null ? null : implode("\n", LogText::tail(explode("\n", $job->error_message))['lines']),
             'log' => self::log($job),
         ];
+    }
+
+    /** Whether the tool may read this job: with the Jobs box any, else its own. */
+    public static function allows(AiConnection $connection, AgentJob $job): bool
+    {
+        return $job->ai_connection_id === $connection->id || Permissions::fromArray($connection->permissions)->allows(Row::Jobs, Access::Read);
     }
 
     /** @return array{note: string, lines: list<string>, cut: bool} the log's end */

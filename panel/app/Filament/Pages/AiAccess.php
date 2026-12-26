@@ -10,6 +10,7 @@ use App\Mcp\AiAccess as AiSwitch;
 use App\Mcp\Permissions;
 use App\Mcp\Row;
 use App\Models\AiConnection;
+use App\Models\AiRequest;
 use BackedEnum;
 use Closure;
 use Filament\Actions\Action;
@@ -17,6 +18,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\HtmlString;
 use Livewire\Attributes\Locked;
@@ -70,6 +72,14 @@ class AiAccess extends Page
         return __('zimam.ai.page.title');
     }
 
+    /** How many requests wait for the owner, on every page's menu. */
+    public static function getNavigationBadge(): ?string
+    {
+        $count = self::waiting()->count();
+
+        return $count === 0 ? null : (string) $count;
+    }
+
     public function getTitle(): string
     {
         return __('zimam.ai.page.title');
@@ -100,6 +110,7 @@ class AiAccess extends Page
             'blocker' => $access->blocker(),
             'url' => $access->url(),
             'tools' => $tools,
+            'waiting' => self::waiting()->with(['aiConnection', 'target'])->orderBy('expires_at')->orderBy('id')->get(),
         ];
     }
 
@@ -204,7 +215,8 @@ class AiAccess extends Page
             }
             $this->changed($tool);
 
-            return $proposed->adds(Permissions::fromArray($tool->permissions)) ? self::asking($tool, $proposed) : null;
+            // Approved anew meanwhile: the ticks were for the approval before, so they aren't proposed again.
+            return self::stamp($tool) === $asked['approved'] && $proposed->adds(Permissions::fromArray($tool->permissions)) ? self::asking($tool, $proposed) : null;
         });
         if ($this->asked !== null) {
             // A new window with the new list, and an empty password field.
@@ -265,6 +277,12 @@ class AiAccess extends Page
                 app(AiSwitch::class)->disconnect($tool);
                 Notification::make()->title(__('zimam.ai.page.disconnected'))->success()->send();
             });
+    }
+
+    /** @return Builder<AiRequest> what the owner can still approve; a tool that is gone can't have it run */
+    private static function waiting(): Builder
+    {
+        return AiRequest::query()->waiting()->whereHas('aiConnection', fn (Builder $tool) => $tool->connected());
     }
 
     private function write(AiConnection $tool, Permissions $new): void

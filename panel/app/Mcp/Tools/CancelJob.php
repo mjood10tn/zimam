@@ -4,6 +4,7 @@ namespace App\Mcp\Tools;
 
 use App\Agent\AgentClient;
 use App\Agent\Commands\JobCancel;
+use App\Agent\Exceptions\AgentUnavailable;
 use App\Agent\JobOutcomes;
 use App\Models\AgentJob;
 use App\Models\AiConnection;
@@ -37,7 +38,12 @@ final class CancelJob extends ZimamTool
             $this->refuse('job', 'job_ended');
         }
         $this->needsAgent();
-        app(AgentClient::class)->call(new JobCancel($job->agent_job_id));
+        try {
+            app(AgentClient::class)->call(new JobCancel($job->agent_job_id));
+        } catch (AgentUnavailable) {
+            // It may have arrived, only its answer didn't.
+            $this->refuse('job', 'cancel_unknown');
+        }
 
         // TrackAgentJob records the outcome on its next poll.
         return $this->started($job) + ['note' => __('zimam.ai.cancel_sent')];

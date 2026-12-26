@@ -5,10 +5,12 @@ namespace Tests\Feature\Ai;
 use App\Filament\Pages\AiAccess;
 use App\Filament\Resources\AgentJobResource\Pages\ListAgentJobs;
 use App\Mcp\AiAccess as AiSwitch;
+use App\Mcp\Approvals;
 use App\Models\AgentJob;
 use App\Models\AiConnection;
 use App\Models\AiRequest;
 use App\Settings\PanelSettings;
+use App\Support\DisplayTime;
 use Illuminate\Support\Facades\DB;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Features\SupportTesting\Testable;
@@ -198,7 +200,9 @@ final class AiAccessPageTest extends AiTestCase
         $page = $this->asking($c);
         $c->update(['approved_at' => now()->addMinute(), 'permissions' => ['logs' => 'read']]);
 
-        $this->confirm($page)->assertNotified(__('zimam.ai.page.changed'))->assertActionMounted('addAccess');
+        // Nothing of the old ticks is proposed for the new approval: the page shows its boxes.
+        $this->confirm($page)->assertNotified(__('zimam.ai.page.changed'))->assertActionNotMounted()
+            ->assertSet('asked', null)->assertSet("boxes.{$c->id}.logs.read", true)->assertSet("boxes.{$c->id}.sites.write", false);
         $this->assertSame(['logs' => 'read'], $c->refresh()->permissions);
     }
 
@@ -367,5 +371,35 @@ final class AiAccessPageTest extends AiTestCase
 
         $this->get(AiAccess::getUrl())->assertRedirect();
         $this->assertGuest();
+    }
+
+    public function testShowsWaitingRequests(): void
+    {
+        $this->site();
+        $request = $this->ask('delete_site', ['site' => 'shop']);
+        $expired = $this->ask('delete_site', ['site' => 'shop']);
+        $expired->update(['expires_at' => now()->subMinute()]);
+
+        $this->page()->assertSee(__('zimam.ai.page.waiting'))
+            ->assertSeeHtml('href="https://panel.test/admin/ai-requests/'.$request->public_id.'"')
+            ->assertSee(__('zimam.ai.tools.delete_site.title'))->assertSee('shop')
+            ->assertSee(DisplayTime::format($request->expires_at, 'H:i'))
+            ->assertDontSee($expired->public_id);
+
+        app(Approvals::class)->refuse($request);
+        $this->page()->assertDontSee(__('zimam.ai.page.waiting'));
+    }
+
+    public function testTheMenuCountsThem(): void
+    {
+        $this->assertNull(AiAccess::getNavigationBadge());
+        $c = $this->connection(['sites' => 'write']);
+        $this->request($c, 'delete_site');
+        $this->request($c, 'delete_site');
+        $this->request($c, 'delete_site')->update(['expires_at' => now()->subSecond()]);
+        $this->assertSame('2', AiAccess::getNavigationBadge());
+
+        app(AiSwitch::class)->disconnect($c);
+        $this->assertNull(AiAccess::getNavigationBadge());
     }
 }

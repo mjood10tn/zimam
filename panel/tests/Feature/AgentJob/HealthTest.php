@@ -6,6 +6,7 @@ use App\Agent\AgentClient;
 use App\Agent\AgentHealth;
 use App\Agent\Exceptions\AgentUnavailable;
 use App\Agent\FakeAgentClient;
+use App\Filament\Pages\AiRequestPage;
 use App\Filament\Pages\PanelRestoring;
 use App\Filament\Resources\AgentJobResource;
 use App\Filament\Resources\SiteResource;
@@ -16,6 +17,7 @@ use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Livewire\Livewire;
+use Tests\Support\Ai\WaitingRequest;
 use Tests\Support\GuardedActionComponent;
 use Tests\TestCase;
 
@@ -60,10 +62,11 @@ final class HealthTest extends TestCase
     {
         $site = Site::create(['name' => 'shop', 'type' => Site::PHP, 'php_version' => '8.4', 'status' => Site::ACTIVE]);
         $job = AgentJob::create(['command' => 'php.install', 'params' => ['version' => '8.4'], 'status' => AgentJob::SUCCEEDED]);
-        // The progress page of a panel restore goes to the Dashboard while none runs.
-        $pages = array_diff(Filament::getPanel('admin')->getPages(), [PanelRestoring::class]);
+        // The progress page of a panel restore goes to the Dashboard while none runs; a request's page needs its id.
+        $pages = array_diff(Filament::getPanel('admin')->getPages(), [PanelRestoring::class, AiRequestPage::class]);
         $urls = [
             ...array_map(fn (string $page): string => $page::getUrl(), array_values($pages)),
+            AiRequestPage::getUrl(['request' => WaitingRequest::create(User::sole(), $site)->public_id]),
             SiteResource::getUrl(), SiteResource::getUrl('create'), SiteResource::getUrl('view', ['record' => $site]),
             AgentJobResource::getUrl(), AgentJobResource::getUrl('view', ['record' => $job]),
         ];

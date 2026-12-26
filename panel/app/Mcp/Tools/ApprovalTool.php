@@ -1,0 +1,140 @@
+<?php
+
+namespace App\Mcp\Tools;
+
+use App\Filament\Pages\AiRequestPage;
+use App\Mcp\Approvals;
+use App\Mcp\Change;
+use App\Models\AgentJob;
+use App\Models\AiConnection;
+use App\Models\BackupPlan;
+use App\Models\Site;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Validation\ValidationException;
+use SensitiveParameter;
+
+/**
+ * A tool whose call only asks (D6): the owner approves the request on a page
+ * in the panel, and Approvals runs it then. The owner decides from changes()
+ * and notes() alone, so whatever a request would do has to be there.
+ */
+abstract class ApprovalTool extends ZimamTool
+{
+    /**
+     * The arguments as they will run. Runs when the tool is called, when the
+     * page is drawn and again at approval, each time on its own answer, so it
+     * must take that and give the same.
+     *
+     * @param  array<string, mixed>  $input
+     * @return array<string, mixed> stored with the request: never a secret
+     *
+     * @throws ValidationException
+     */
+    abstract public function check(array $input): array;
+
+    /**
+     * The row the request is about: the site, database, plan or worker. Null
+     * for the server itself, and for a row that isn't there.
+     *
+     * @param  array<string, mixed>  $arguments
+     */
+    abstract public function target(array $arguments): ?Model;
+
+    /**
+     * Every argument of the request, and everything it would do. Zimam writes
+     * the labels. No size and no time that passes: the owner's approval holds
+     * for exactly this list.
+     *
+     * @param  array<string, mixed>  $arguments
+     * @return list<Change>
+     */
+    abstract public function changes(array $arguments): array;
+
+    /**
+     * Warnings, and facts that change by themselves, such as a size: not in
+     * the fingerprint.
+     *
+     * @param  array<string, mixed>  $arguments
+     * @return list<string>
+     */
+    public function notes(array $arguments): array
+    {
+        return [];
+    }
+
+    /**
+     * The names of the values the owner types on the page. perform() gets
+     * exactly these, each one line of text that isn't empty.
+     *
+     * @param  array<string, mixed>  $arguments
+     * @return list<string>
+     */
+    public function typed(array $arguments): array
+    {
+        return [];
+    }
+
+    /**
+     * Runs once, after the approval.
+     *
+     * @param  array<string, mixed>  $arguments
+     * @param  array<string, string>  $typed  values the owner typed on the page
+     */
+    abstract public function perform(array $arguments, #[SensitiveParameter] array $typed = []): ?AgentJob;
+
+    /** A change with a countdown: the owner goes to Server security next. */
+    public function guarded(): bool
+    {
+        return false;
+    }
+
+    /**
+     * A hash of changes(). The page keeps the one of what it showed.
+     *
+     * @param  array<string, mixed>  $arguments
+     */
+    final public function fingerprint(array $arguments): string
+    {
+        // serialize() writes each text with its length, and null apart from '', so no two lists read the same.
+        return hash('sha256', serialize(array_map(fn (Change $change): array => [$change->label, $change->old, $change->new], $this->changes($arguments))));
+    }
+
+    /** What the request must hold alone while it runs: the same lock as the tools that act on that row at once. */
+    final public static function lockKey(?Model $target): string
+    {
+        $site = $target instanceof Site ? $target->id : ($target->site_id ?? null);
+
+        return match (true) {
+            $site !== null => "site:{$site}",
+            $target instanceof BackupPlan => "backup:{$target->id}",
+            $target !== null => $target->getMorphClass().":{$target->getKey()}",
+            default => 'server',
+        };
+    }
+
+    /** What the tool does, then the same for all: that its call only asks. */
+    public function description(): string
+    {
+        return parent::description().' '.__('zimam.ai.needs_approval');
+    }
+
+    /** The pages' own words: the owner reads them too, on the request's page. */
+    protected function needsIdle(Site $site): void
+    {
+        if (($blocker = $site->jobBlocker()) !== null) {
+            throw ValidationException::withMessages(['site' => $blocker]);
+        }
+    }
+
+    final protected function run(array $input, AiConnection $connection): array
+    {
+        $request = app(Approvals::class)->open($connection, $this, $this->check($input));
+
+        return [
+            'status' => 'waiting_for_approval',
+            'request' => $request->public_id,
+            'url' => AiRequestPage::getUrl(['request' => $request->public_id]),
+            'expires_at' => self::time($request->expires_at),
+        ];
+    }
+}

@@ -47,6 +47,20 @@ class FirewallRule extends Model
     }
 
     /**
+     * Why a rule can't have this key, or null: its shape, and the keys the
+     * agent keeps. Whether another rule has it depends on the list it joins,
+     * so that isn't checked here.
+     */
+    public static function keyError(mixed $key): ?string
+    {
+        return match (true) {
+            ! is_string($key) || preg_match(self::KEY_PATTERN, $key) !== 1 => __('zimam.server_security.firewall.validation.key'),
+            self::isLockedKey($key) => __('zimam.server_security.firewall.validation.key_locked'),
+            default => null,
+        };
+    }
+
+    /**
      * Why a rule can't be saved from $data (the firewall form's fields), by
      * field; $editing keeps its key. The form calls this for the key, the last
      * port and the sources; the required, range and option rules are also the
@@ -60,11 +74,11 @@ class FirewallRule extends Model
     {
         $rules = [];
         if ($editing === null) {
-            $rules['key'] = ['bail', 'required', 'string', 'regex:'.self::KEY_PATTERN, Rule::unique(self::class, 'key'), function (string $attribute, mixed $value, Closure $fail): void {
-                if (self::isLockedKey($value)) {
-                    $fail(__('zimam.server_security.firewall.validation.key_locked'));
+            $rules['key'] = ['bail', 'required', 'string', function (string $attribute, mixed $value, Closure $fail): void {
+                if (($error = self::keyError($value)) !== null) {
+                    $fail($error);
                 }
-            }];
+            }, Rule::unique(self::class, 'key')];
         }
         $rules += [
             'action' => ['bail', 'required', 'string', Rule::in(self::ACTIONS)],
@@ -94,7 +108,6 @@ class FirewallRule extends Model
             }],
         ];
         $validator = Validator::make($data, $rules, [
-            'key.regex' => __('zimam.server_security.firewall.validation.key'),
             'key.unique' => __('zimam.server_security.firewall.validation.key_taken'),
         ], array_map(fn (string $field): string => Str::lcfirst(__("zimam.server_security.firewall.fields.{$field}")), array_combine(array_keys($rules), array_keys($rules))));
 

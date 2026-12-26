@@ -20,6 +20,7 @@ use Carbon\CarbonImmutable;
 use Closure;
 use DateTimeInterface;
 use Filament\Support\Exceptions\Halt;
+use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -221,8 +222,7 @@ abstract class ZimamTool extends Tool
      */
     protected function alone(string $key, Closure $work): array
     {
-        // Longer than a call can take: a hung agent is three answers of 37 seconds.
-        $lock = Cache::lock("ai:{$key}", 120);
+        $lock = self::lock($key);
         if (! $lock->get()) {
             throw ValidationException::withMessages(['call' => __('zimam.ai.same_time')]);
         }
@@ -231,6 +231,16 @@ abstract class ZimamTool extends Tool
         } finally {
             $lock->release();
         }
+    }
+
+    /**
+     * The lock alone() takes; an approval takes the same one. It lasts longer
+     * than a call can: create_database may wait for a hung agent four times,
+     * 37 seconds each.
+     */
+    final public static function lock(string $key): Lock
+    {
+        return Cache::lock("ai:{$key}", 180);
     }
 
     /**
@@ -338,8 +348,23 @@ abstract class ZimamTool extends Tool
         return false;
     }
 
-    /** What the AI is told, so it can correct itself. What nobody expected is reported, and not told. */
+    /** What the AI is told, so it can correct itself. */
     private function explain(Throwable $e): string
+    {
+        // A field's name can be the AI's own text, such as "API_KEY=secret": only what a name can hold is repeated.
+        return implode("\n", array_map(
+            fn (array $reason): string => $reason[0] === null ? $reason[1] : Str::match('/^[\w.-]{0,64}/', $reason[0]).': '.$reason[1],
+            $this->reasons($e),
+        ));
+    }
+
+    /**
+     * Why it was refused or failed, each with its input's name, if it is
+     * about one. What nobody expected is reported, and not told.
+     *
+     * @return non-empty-list<array{0: string|null, 1: string}>
+     */
+    final public function reasons(Throwable $e): array
     {
         $fields = match (true) {
             $e instanceof ValidationException => $e->errors(),
@@ -350,28 +375,25 @@ abstract class ZimamTool extends Tool
             $lines = [];
             foreach ($fields as $field => $messages) {
                 foreach ((array) $messages as $message) {
-                    $lines[] = "{$field}: {$message}";
+                    $lines[] = [(string) $field, $message];
                 }
             }
 
-            return implode("\n", $lines);
+            return $lines;
         }
         // Its own message names the socket, and tells the AI nothing it can act on.
-        if ($e instanceof AgentUnavailable) {
-            return __('zimam.agent.unavailable.body');
+        if ($e instanceof AgentUnavailable || $e instanceof Halt) {
+            return [[null, __('zimam.agent.unavailable.body')]];
         }
         if ($e instanceof AgentException) {
-            return $e->getMessage();
-        }
-        if ($e instanceof Halt) {
-            return __('zimam.agent.unavailable.body');
+            return [[null, $e->getMessage()]];
         }
         if ($e instanceof HttpExceptionInterface && $e->getStatusCode() === 429) {
-            return __('zimam.ai.limits.later');
+            return [[null, __('zimam.ai.limits.later')]];
         }
         // Wrapped, because Laravel doesn't log some exceptions, such as a row that wasn't found.
         report(new RuntimeException("The AI tool {$this->name()} failed.", previous: $e));
 
-        return __('zimam.ai.error');
+        return [[null, __('zimam.ai.error')]];
     }
 }

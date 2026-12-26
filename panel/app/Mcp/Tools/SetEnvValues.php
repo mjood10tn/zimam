@@ -1,0 +1,109 @@
+<?php
+
+namespace App\Mcp\Tools;
+
+use App\Actions\WriteCredentialsToEnv;
+use App\Agent\AgentClient;
+use App\Agent\Commands\SiteEnvRead;
+use App\Agent\Exceptions\AgentConflict;
+use App\Agent\Exceptions\AgentNotFound;
+use App\Mcp\Change;
+use App\Models\AgentJob;
+use App\Models\Site;
+use App\Support\EnvFile;
+use App\Support\MalformedEnvFile;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use SensitiveParameter;
+
+/**
+ * Keys of a site's .env, by name only: the owner types the values on the
+ * request's page, so none passes through the AI or is stored (D6).
+ */
+final class SetEnvValues extends ApprovalTool
+{
+    private const MAX_KEYS = 50;
+
+    private const KEY_PATTERN = '/^[A-Za-z_][A-Za-z0-9_]*\z/';
+
+    public function schema(JsonSchema $schema): array
+    {
+        return [
+            ...$this->siteSchema($schema),
+            'keys' => $schema->array()->items($schema->string())->min(1)->max(self::MAX_KEYS)->required()->description(__('zimam.ai.tools.set_env_values.keys')),
+        ];
+    }
+
+    protected function rules(): array
+    {
+        return [...$this->siteRules(), 'keys' => ['bail', 'required', 'array', 'list', 'min:1', 'max:'.self::MAX_KEYS]];
+    }
+
+    public function check(array $input): array
+    {
+        $keys = $input['keys'];
+        foreach ($keys as $i => $key) {
+            // Told by its place only: an AI may have put a value beside the name, or in its stead.
+            if (! is_string($key) || preg_match(self::KEY_PATTERN, $key) !== 1) {
+                $this->refuse("keys.{$i}", 'env_key');
+            }
+            if (in_array($key, array_slice($keys, 0, $i), true)) {
+                $this->refuse("keys.{$i}", 'env_key_twice');
+            }
+        }
+        $site = $this->site($input['site']);
+        $this->needsIdle($site);
+        $this->needsAgent();
+        $this->mustBeWritable($site);
+
+        return ['site' => $site->name, 'keys' => $keys];
+    }
+
+    public function target(array $arguments): ?Site
+    {
+        return Site::where('name', $arguments['site'])->first();
+    }
+
+    public function changes(array $arguments): array
+    {
+        $changes = array_map(
+            fn (string $key): Change => new Change($key, __('zimam.ai.tools.set_env_values.changes.old'), __('zimam.ai.tools.set_env_values.changes.new')),
+            $arguments['keys'],
+        );
+        if ($this->site($arguments['site'])->workers()->exists()) {
+            $changes[] = new Change(__('zimam.ai.tools.set_env_values.changes.workers'), __('zimam.ai.tools.set_env_values.changes.workers_now'), __('zimam.ai.tools.set_env_values.changes.workers_after'));
+        }
+
+        return $changes;
+    }
+
+    public function notes(array $arguments): array
+    {
+        return [__('zimam.ai.tools.set_env_values.notes.applies'), __('zimam.ai.tools.set_env_values.notes.code')];
+    }
+
+    public function typed(array $arguments): array
+    {
+        return $arguments['keys'];
+    }
+
+    public function perform(array $arguments, #[SensitiveParameter] array $typed = []): ?AgentJob
+    {
+        try {
+            return app(WriteCredentialsToEnv::class)->run($this->site($arguments['site']), $typed);
+        } catch (AgentConflict) {
+            // Its text can name the key of a broken line, which may be a piece of a value.
+            $this->refuse('keys', 'env_not_written');
+        }
+    }
+
+    /** What WriteCredentialsToEnv would refuse, before the owner has typed anything. A site without a .env gets one. */
+    private function mustBeWritable(Site $site): void
+    {
+        try {
+            EnvFile::parse(app(AgentClient::class)->call(new SiteEnvRead($site->name))->data['content'])->toString();
+        } catch (AgentNotFound) {
+        } catch (MalformedEnvFile $e) {
+            $this->refuse('site', 'env_malformed', ['line' => $e->envLine]);
+        }
+    }
+}
