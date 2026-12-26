@@ -90,13 +90,15 @@ final class SubmitAgentJob implements ShouldBeEncrypted, ShouldQueue
     /**
      * A deploy that the agent may have after all can run and go live without
      * the panel hearing of it (v1.1.0, D7). The time stays on the job, however
-     * the panel ends it, so SiteCode counts its code as run.
+     * the panel ends it, so SiteCode counts its code as run. Only the time is
+     * written, without an event: this copy may be older than the job's end, and
+     * its status would go to the deployment's row.
      */
     private function mayHaveArrived(AgentException $e): void
     {
         if ($e->outcomeUnknown() && $this->command instanceof SiteDeploy && $this->agentJob->related instanceof Site) {
             SiteSetup::end($this->agentJob->related);
-            $this->agentJob->update(['started_at' => now()]);
+            AgentJob::whereKey($this->agentJob->id)->whereNull('started_at')->update(['started_at' => now()]);
         }
     }
 

@@ -53,8 +53,10 @@ final readonly class SiteCode
         $deploys = $site->jobs()->where('command', 'site.deploy')
             ->where(fn ($query) => $query->whereNotNull('started_at')->orWhere('status', AgentJob::SUCCEEDED)->orWhere('status', AgentJob::FAILED));
         foreach ($deploys->lazyByIdDesc(100) as $job) {
-            if ($job->started_at === null && $job->status === AgentJob::FAILED && ! $job->unheard()) {
-                continue; // refused, or it never started
+            // Refused, or it never started, or the agent found no such branch or commit, which it looks for before the script.
+            $early = $job->started_at === null || $job->agent_job_id !== null && in_array($job->error_code, ['not_found', 'validation_failed'], true);
+            if ($early && $job->status === AgentJob::FAILED && ! $job->unheard()) {
+                continue;
             }
             while (end($states)['id'] > $job->id) {
                 array_pop($states);

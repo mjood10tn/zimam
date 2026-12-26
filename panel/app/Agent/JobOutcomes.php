@@ -49,10 +49,12 @@ final class JobOutcomes
      * The panel gave up on the job (busy for too long, or no longer
      * tracked), or the agent refused it while it waited. It ends failed,
      * and the related records hear so as from a failed outcome, so a site
-     * never stays provisioning.
+     * never stays provisioning. One that the agent had is `untracked` whatever
+     * the reason: nobody heard how it ended.
      */
     public function fail(AgentJob $job, string $errorCode, string $message): void
     {
+        $errorCode = $job->agent_job_id === null ? $errorCode : 'untracked';
         $ended = DB::transaction(function () use ($job, $errorCode, $message): bool {
             if (! $this->end($job, AgentJob::FAILED)) {
                 return false;

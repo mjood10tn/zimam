@@ -3,12 +3,14 @@
 namespace Tests\Feature\Ai;
 
 use App\Actions\ConnectRepository;
+use App\Actions\StartDeployment;
 use App\Agent\Commands\SiteDeploy;
 use App\Agent\Commands\SiteRepo;
 use App\Agent\Exceptions\AgentBusy;
 use App\Agent\Exceptions\AgentConflict;
 use App\Agent\Exceptions\AgentException;
 use App\Agent\Exceptions\AgentInternal;
+use App\Agent\Exceptions\AgentNotFound;
 use App\Agent\Exceptions\AgentUnavailable;
 use App\Agent\JobOutcomes;
 use App\Console\Commands\PruneHistory;
@@ -185,6 +187,7 @@ final class SiteCodeTest extends AiTestCase
     {
         yield 'its process died' => [fn (self $t, string $command) => $t->agent->scriptJob($command, ['failed'], errorCode: 'internal', message: 'unit gone')];
         yield 'the agent could not read it' => [fn (self $t) => $t->agent->respond('job.status', new AgentInternal('reading state: input/output error'))];
+        yield 'the agent does not know it' => [fn (self $t) => $t->agent->respond('job.status', new AgentNotFound('No job 01JAAAAAAAAAAAAAAAAAAAAAAA'))];
         yield 'an answer cut short' => [fn (self $t) => $t->agent->respond('job.status', new AgentException('The reply broke off'))];
     }
 
@@ -224,6 +227,60 @@ final class SiteCodeTest extends AiTestCase
 
         $this->tab()->assertDontSee('evil/code');
         $this->assertNotNull($this->shop->fresh()->ai_setup_connection_id);
+    }
+
+    /** @return iterable<string, array{string, string}> what the agent finds before it builds anything */
+    public static function notBuilt(): iterable
+    {
+        yield 'no such branch' => ['not_found', "Branch main isn't in octo/shop."];
+        yield 'a commit of another branch' => ['validation_failed', "Commit aaaaaaa isn't on the branch main."];
+    }
+
+    /** The tool can put the branch right by itself, and no code has run. */
+    #[DataProvider('notBuilt')]
+    public function testADeployThatNeverGotToItsScriptIsNotShownAsRun(string $code, string $message): void
+    {
+        $this->tool('set_deploy_script', ['script' => 'plant-it']);
+        $this->agent->scriptJob('site.deploy', ['running', 'failed'], errorCode: $code, message: $message);
+        $this->tool('deploy');
+        $this->settle();
+
+        $this->assertSame($code, AgentJob::sole()->error_code);
+        $this->tab()->assertSee('plant-it')->assertDontSee(__('zimam.ai.script_check.ran'));
+        $this->tool('connect_repository', ['repository' => 'octo/shop', 'branch' => 'master']);
+    }
+
+    /** A worker died after the agent took the deploy, so it was sent again. */
+    public function testADeployThatTheAgentHadIsShownAsRunHoweverThePanelEndsIt(): void
+    {
+        $this->agent->respond('site.deploy', new AgentBusy('busy'));
+        $job = app(StartDeployment::class)->run($this->shop->fresh(), Deployment::MANUAL)->agentJob;
+        $job->markQueued('01JAAAAAAAAAAAAAAAAAAAAAAA');
+
+        (new SubmitAgentJob($job->fresh(), new SiteDeploy('shop', Deployment::MANUAL, true, 5)))->failed(null);
+
+        $this->assertSame(AgentJob::FAILED, $job->refresh()->status);
+        $this->assertNull($this->shop->fresh()->ai_setup_connection_id);
+        $this->assertTrue(SiteCode::of($this->shop)->ran);
+    }
+
+    /** The owner cancels a waiting deploy while a retry waits for an answer that never comes. */
+    public function testADeployCancelledDuringARetryStaysCancelled(): void
+    {
+        $this->agent->respond('site.deploy', new AgentBusy('busy'));
+        $deployment = app(StartDeployment::class)->run($this->shop->fresh(), Deployment::MANUAL);
+        $job = $deployment->agentJob;
+        $this->agent->respond('site.deploy', function () use ($job): AgentUnavailable {
+            app(JobOutcomes::class)->cancelWaiting($job->fresh(), 'cancelled', 'x');
+
+            return new AgentUnavailable('gone');
+        });
+
+        app()->call([(new SubmitAgentJob($job->fresh(), new SiteDeploy('shop', Deployment::MANUAL, true, 5)))->withFakeQueueInteractions(), 'handle']);
+
+        $this->assertSame([AgentJob::CANCELLED, AgentJob::CANCELLED], [$job->fresh()->status, $deployment->fresh()->status]);
+        // The agent may have it all the same.
+        $this->assertTrue(SiteCode::of($this->shop)->ran);
     }
 
     /** @return iterable<string, array{Closure(AgentJob, SubmitAgentJob): mixed}> */

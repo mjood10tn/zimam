@@ -48,9 +48,9 @@ final class TrackAgentJob implements ShouldQueue
 
                 return;
             }
-            // not_found: the agent no longer knows the job. Any other code is
-            // about this question, not the job's own end, which nobody heard.
-            $outcomes->fail($this->agentJob, $e->agentCode() === 'not_found' ? 'not_found' : 'untracked', $e->getMessage());
+            // Whatever its code, not_found for a job it no longer knows included,
+            // it answers this question and isn't the job's own end.
+            $outcomes->fail($this->agentJob, 'untracked', $e->getMessage());
 
             return;
         }

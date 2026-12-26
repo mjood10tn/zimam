@@ -33,10 +33,12 @@ class AgentJob extends Model
 
     /**
      * Error codes that a job gets when nobody heard how it really ended, so it
-     * may have done all of its work: no answer to its submit, or, from
-     * TrackAgentJob, the panel stopped asking or the agent couldn't say.
+     * may have done all of its work: no answer to its submit, or the panel gave
+     * up on it after the agent had it. `not_found` is a job's own answer, such
+     * as a deploy's for a branch that isn't there. Before v1.1.0 the panel gave
+     * it too, but only sites that an AI tool made since then ask this.
      */
-    public const UNHEARD = [self::LOST, 'untracked', 'not_found'];
+    public const UNHEARD = [self::LOST, 'untracked'];
 
     /**
      * What the agent says of a job whose process it lost (reconcile.go):

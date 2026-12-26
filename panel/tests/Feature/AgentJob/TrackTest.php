@@ -154,7 +154,49 @@ final class TrackTest extends TestCase
         $this->track($job)->assertNotReleased();
 
         $this->assertSame(AgentJob::FAILED, $job->refresh()->status);
-        $this->assertSame('not_found', $job->error_code);
+        // `not_found` is a job's own answer, such as a deploy's for a branch that isn't there.
+        $this->assertSame('untracked', $job->error_code);
+    }
+
+    /**
+     * Each way in which the agent ends a site.repo or site.deploy job as
+     * failed (internal/jobs/reconcile.go, run.go and submit.go,
+     * internal/deploy/), and the codes that the panel gives.
+     *
+     * @return iterable<string, array{string, string, bool, 3?: array<string, string>}> code, message, whether nobody heard its end, result
+     */
+    public static function failures(): iterable
+    {
+        yield 'its unit is gone' => ['internal', 'unit gone', true];
+        yield 'its unit failed' => ['internal', 'failed', true];
+        yield 'the runner could not store the end' => ['internal', 'exit-code', true];
+        yield 'killed at its time limit' => ['internal', 'timeout', true];
+        yield 'killed for its memory' => ['internal', 'oom-kill', true];
+        yield 'its unit never came' => ['internal', 'never started', false];
+        yield 'its unit was refused' => ['internal', 'starting zimam-job-01JAAAAAAAAAAAAAAAAAAAAAAA: exit status 1', false];
+        yield 'a program failed' => ['internal', '/usr/bin/bash exited with code 1', false];
+        yield 'a program was killed' => ['internal', '/usr/bin/bash was killed by a signal', false];
+        yield 'a step ran out of time' => ['internal', 'context deadline exceeded', false];
+        yield 'a panic' => ['internal', 'panic: runtime error', false];
+        yield 'after its release went live' => ['internal', 'release 20261201020000-aaaaaaa is live, but pruning old releases failed', false, ['release' => '20261201020000-aaaaaaa']];
+        yield 'no such branch' => ['not_found', "Branch main isn't in octo/shop.", false];
+        yield 'no such site' => ['not_found', "Site shop doesn't exist.", false];
+        yield 'a commit of another branch' => ['validation_failed', "Commit aaaaaaa isn't on the branch main.", false];
+        yield 'no repository' => ['conflict', 'Site shop has no repository to deploy from; connect one first.', false];
+        yield 'an older commit' => ['conflict', "Commit aaaaaaa is older than the live release's commit bbbbbbb", false];
+        yield 'the same release twice' => ['conflict', 'Release 20261201020000-aaaaaaa already exists', false];
+        yield 'no public folder' => ['conflict', 'The release has no public/ folder.', false];
+        yield 'the panel: no answer to the submit' => [AgentJob::LOST, 'x', true];
+        yield 'the panel: no longer followed' => ['untracked', 'x', true];
+    }
+
+    /** @param  array<string, string>|null  $result */
+    #[DataProvider('failures')]
+    public function testWhichFailuresNobodyHeard(string $code, string $message, bool $unheard, ?array $result = null): void
+    {
+        $job = new AgentJob(['command' => 'site.deploy', 'status' => AgentJob::FAILED, 'error_code' => $code, 'error_message' => $message, 'result' => $result]);
+
+        $this->assertSame($unheard, $job->unheard());
     }
 
     /** A failing outcome handler leaves the row unfinished, so the next try applies the whole outcome. */
