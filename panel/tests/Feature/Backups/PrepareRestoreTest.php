@@ -61,6 +61,8 @@ final class PrepareRestoreTest extends TestCase
             [__('zimam.panel_restore.lost_job'), __('zimam.panel_restore.lost_job'), null],
             $this->fromCopy($path, 'SELECT error_message FROM agent_jobs ORDER BY id'),
         );
+        // Nobody will hear how they ended, and a sent one may have run (SiteCode reads this).
+        $this->assertSame([AgentJob::LOST, AgentJob::LOST, null], $this->fromCopy($path, 'SELECT error_code FROM agent_jobs ORDER BY id'));
         $this->assertSame([str_repeat('b', 64)], $this->fromCopy($path, 'SELECT token_hash FROM setup_tokens'));
     }
 

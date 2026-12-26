@@ -59,9 +59,13 @@ final readonly class SiteCode
             && in_array($job->error_code, ['not_found', 'validation_failed'], true) && ! $job->unheard();
         // A script that ran may have planted a git hook, which the fetch of a later deploy runs and which can make it
         // end that way. So such a deploy is left out only while no other has run.
-        $anyRan = $deploys->clone()->lazyById(100)->contains(fn (AgentJob $job): bool => ! $unstarted($job) && ! $notFound($job));
+        // Asked only when there is such a deploy: it reads the jobs once more.
+        $anyRan = null;
+        $ran = function () use (&$anyRan, $deploys, $unstarted, $notFound): bool {
+            return $anyRan ??= $deploys->clone()->lazyById(100)->contains(fn (AgentJob $job): bool => ! $unstarted($job) && ! $notFound($job));
+        };
         foreach ($deploys->lazyByIdDesc(100) as $job) {
-            if ($unstarted($job) || ! $anyRan && $notFound($job)) {
+            if ($unstarted($job) || $notFound($job) && ! $ran()) {
                 continue;
             }
             while (end($states)['id'] > $job->id) {

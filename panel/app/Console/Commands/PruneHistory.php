@@ -62,7 +62,6 @@ final class PruneHistory extends Command
         $actionsBefore = now()->subDays($settings->auditRetentionDays());
         $actions = AgentAction::query()->where('created_at', '<', $actionsBefore)->delete();
         $deliveries = WebhookDelivery::query()->where('received_at', '<', now()->subHours(WebhookDelivery::KEEP_HOURS))->delete();
-        $this->pruneAiAccess($actionsBefore);
         // Only backup runs that left nothing: any other goes with its backup,
         // in zimam:sync-backup-lists. An event's debounce row once it can't
         // repeat: cleared, or one that only notifies once (R05-D12).
@@ -72,6 +71,8 @@ final class PruneHistory extends Command
             ->delete();
 
         $this->line("Deleted {$jobs} jobs from before {$before->toDateTimeString()}, {$actions} agent actions from before {$actionsBefore->toDateTimeString()} and {$deliveries} webhook deliveries.");
+        // Last, so that one which fails stops nothing else.
+        $this->pruneAiAccess($actionsBefore);
 
         return self::SUCCESS;
     }

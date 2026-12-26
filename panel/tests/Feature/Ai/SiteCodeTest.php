@@ -24,6 +24,8 @@ use App\Models\AgentJob;
 use App\Models\Deployment;
 use App\Models\Site;
 use Closure;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Support\Facades\DB;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -259,6 +261,20 @@ final class SiteCodeTest extends AiTestCase
         $this->tool('set_deploy_script', ['script' => 'npm ci']);
 
         $this->tab()->assertSee('harmless')->assertSee('not-reached');
+    }
+
+    /** It is asked for on each read of the note, and each row holds a whole script. */
+    public function testTheJobsAreReadOnceWhileNoDeployFoundNothing(): void
+    {
+        $this->ran('harmless');
+        $reads = 0;
+        DB::listen(function (QueryExecuted $query) use (&$reads): void {
+            $reads += str_contains($query->sql, 'agent_jobs') && in_array('site.deploy', $query->bindings, true) ? 1 : 0;
+        });
+
+        SiteCode::of($this->shop);
+
+        $this->assertSame(1, $reads);
     }
 
     /** A worker died after the agent took the deploy, so it was sent again. */

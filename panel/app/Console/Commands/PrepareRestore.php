@@ -78,11 +78,13 @@ final class PrepareRestore extends Command
                     $connection->table($table)->delete();
                 }
             }
-            // A job that was waiting for the agent never was sent, and now never will be.
+            // A job that was waiting for the agent never was sent, and now never will be. Nobody will hear how
+            // the others ended: they may have run after the backup, which the lost code says (AgentJob::unheard()).
             $connection->table((new AgentJob)->getTable())
                 ->whereIn('status', [AgentJob::WAITING, AgentJob::QUEUED, AgentJob::RUNNING])
                 ->update([
                     'status' => AgentJob::FAILED,
+                    'error_code' => AgentJob::LOST,
                     'error_message' => __('zimam.panel_restore.lost_job'),
                     'finished_at' => now(),
                 ]);

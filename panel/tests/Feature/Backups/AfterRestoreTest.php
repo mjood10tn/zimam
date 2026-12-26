@@ -440,6 +440,113 @@ final class AfterRestoreTest extends BackupsTestCase
         $this->assertSame($contents !== null, is_file($this->kept()));
     }
 
+    /** The note that a site's code came from an AI tool and was never read (D7), as the database from before had it. */
+    private function unread(string $name): bool
+    {
+        return Site::where('name', $name)->sole()->repository()->sole()->ai_changed_at !== null;
+    }
+
+    public function testAnUndoKeepsTheUnreadMark(): void
+    {
+        $shop = $this->site();
+        $this->onServer('shop');
+        $this->secrets($shop, []);
+        $shop->repository()->update(['ai_changed_at' => now()]);
+        $this->keep();
+        // The database put back has neither.
+        $shop->delete();
+
+        $this->afterRestore(null)->assertSuccessful();
+
+        $this->assertTrue($this->unread('shop'));
+    }
+
+    public function testASiteMadeAgainUnderItsNameTakesTheUnreadMark(): void
+    {
+        $shop = $this->site();
+        $this->onServer('shop');
+        $this->secrets($shop, []);
+        $shop->repository()->update(['ai_changed_at' => now()]);
+        $this->keep();
+        $shop->repository()->update(['ai_changed_at' => null]);
+
+        $this->afterRestore()->assertSuccessful();
+
+        $this->assertTrue($this->unread('shop'));
+    }
+
+    public function testASiteInSetupBeforeTheRestoreIsMarked(): void
+    {
+        $shop = $this->site();
+        $this->onServer('shop');
+        $shop->update(['ai_setup_connection_id' => 7]);
+        $this->keep();
+        $shop->update(['ai_setup_connection_id' => null]);
+
+        $this->afterRestore()->assertSuccessful();
+
+        $this->assertTrue($this->unread('shop'));
+    }
+
+    /** As after a connect nobody heard the end of: the server has what no database names. */
+    public function testARepositoryOtherThanTheKeptOneIsMarked(): void
+    {
+        $shop = $this->site();
+        $this->onServer('shop');
+        $this->secrets($shop, [], 'octo/other');
+        $this->keep();
+        $shop->repository()->delete();
+
+        $this->afterRestore()->assertSuccessful();
+
+        $this->assertTrue($this->unread('shop'));
+    }
+
+    public function testAnUnreadableKeptDatabaseMarksTheRepositoriesMadeNew(): void
+    {
+        $shop = $this->site();
+        $this->onServer('shop');
+        $blog = $this->site(name: 'blog');
+        $this->onServer('blog');
+        $this->secrets($blog, []);
+        file_put_contents($this->kept(), str_repeat('not a database ', 100));
+
+        $this->afterRestore()->assertSuccessful();
+
+        $this->assertTrue($this->unread('shop'));
+        $this->assertFalse($this->unread('blog'));
+    }
+
+    /** As v1.0.0 keeps one. */
+    public function testAKeptDatabaseWithoutTheColumnsMarksNothing(): void
+    {
+        $shop = $this->site();
+        $this->onServer('shop');
+        $this->secrets($shop, [], 'octo/other');
+        $this->keep();
+        $pdo = new PDO('sqlite:'.$this->kept());
+        $pdo->exec('ALTER TABLE sites DROP COLUMN ai_setup_connection_id');
+        $pdo->exec('ALTER TABLE site_repositories DROP COLUMN ai_changed_at');
+        unset($pdo);
+        $shop->repository()->delete();
+
+        $this->afterRestore()->assertSuccessful();
+
+        $this->assertFalse($this->unread('shop'));
+    }
+
+    public function testASiteWithoutAiHistoryGetsNoMark(): void
+    {
+        $shop = $this->site();
+        $this->onServer('shop');
+        $this->secrets($shop, []);
+        $this->keep();
+
+        $this->afterRestore()->assertSuccessful();
+
+        $this->assertFalse($this->unread('shop'));
+    }
+
     /** An undo puts a whole database back, with its own secrets. */
     public function testUndoComparesWithNothing(): void
     {
@@ -594,11 +701,12 @@ final class AfterRestoreTest extends BackupsTestCase
     /** The row of the restore being undone is still running in the file the undo puts back. */
     public function testUndoFinishesTheEarlierRestoresRow(): void
     {
-        AgentJob::forceCreate(['agent_job_id' => '01JBX7Q3A1B2C3D4E5F6G7H8JA', 'command' => 'panel.restore', 'subject' => 'panel', 'status' => AgentJob::FAILED, 'error_message' => __('zimam.panel_restore.lost_job'), 'params' => []]);
+        AgentJob::forceCreate(['agent_job_id' => '01JBX7Q3A1B2C3D4E5F6G7H8JA', 'command' => 'panel.restore', 'subject' => 'panel', 'status' => AgentJob::FAILED, 'error_message' => __('zimam.panel_restore.lost_job'), 'error_code' => AgentJob::LOST, 'params' => []]);
 
         $this->afterRestore(backup: null)->assertSuccessful();
 
         $this->assertSame(AgentJob::SUCCEEDED, AgentJob::where('agent_job_id', '01JBX7Q3A1B2C3D4E5F6G7H8JA')->value('status'));
+        $this->assertNull(AgentJob::where('agent_job_id', '01JBX7Q3A1B2C3D4E5F6G7H8JA')->value('error_code'));
     }
 
     /** Only the newest restore row is the one being undone; an older lost one stays failed. */

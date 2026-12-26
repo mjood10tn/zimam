@@ -3420,6 +3420,7 @@ return [
             'service_added' => ':service installed on the server',
             'service_removed' => ':service removed: it isn’t on the server',
             'backup_runs' => 'Backup runs taken from the server: :count',
+            'ai_keys' => 'AI tools can’t connect until you turn AI access off and on again: its keys could not be made.',
             'backup_destination_added' => 'Backup destination :destination added from the server. Its keys stay on the server: “Show keys again” reads them from there.',
             'backup_destination_removed' => 'Backup destination :destination removed: it isn’t on the server',
             'backup_destination_updated' => 'Backup destination :destination updated from the server',

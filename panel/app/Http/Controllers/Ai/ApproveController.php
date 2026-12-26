@@ -7,6 +7,7 @@ use App\Mcp\AiAccess;
 use App\Mcp\OAuth\ReturnAddress;
 use App\Mcp\Permissions;
 use App\Models\AiConnection;
+use App\Models\User as Owner;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
@@ -72,6 +73,10 @@ final class ApproveController
         return DB::transaction(function () use ($request, $access, $clients, $bridge, $passport, $response, $asked): Response {
             // Asked again: turned off since the middleware asked, it would leave this tool connected.
             abort_unless($access->enabled(), 404);
+            // So too after an account recovery: the password above was checked against the one read before it.
+            if (Owner::whereKey($request->user()->getKey())->value('password') !== $request->user()->getAuthPassword()) {
+                return self::refuse('out_of_date', 409);
+            }
             // Looked up again: it may have expired or been disconnected while the page was open.
             $client = $clients->findActive($asked->getClient()->getIdentifier());
             if ($client === null) {

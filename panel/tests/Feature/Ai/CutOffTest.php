@@ -11,8 +11,16 @@ use App\Models\AgentAction;
 use App\Models\AgentJob;
 use App\Models\AiConnection;
 use App\Models\AiRequest;
+use App\Models\NotificationState;
 use App\Models\User;
 use App\Settings\PanelSettings;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\Events\TransactionBeginning;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Testing\PendingCommand;
 use Laravel\Passport\Passport;
@@ -112,21 +120,69 @@ final class CutOffTest extends AiTestCase
         unlink(storage_path('oauth-private.key'));
         mkdir(storage_path('oauth-private.key'));
 
-        $this->afterRestore()->expectsOutputToContain('AI signing keys')->assertSuccessful();
+        Exceptions::fake();
 
-        $this->assertNotNull(app(PanelSettings::class)->panelRestore());
+        $this->afterRestore()->assertSuccessful();
+
+        // Exit 0 drops the output, so the banner and the log say it.
+        $this->assertContains(__('zimam.panel_restore.change.ai_keys'), app(PanelSettings::class)->panelRestore()['changes']);
+        Exceptions::assertReportedCount(1);
     }
 
     /** Undone by the agent, the database from before comes back: better than a tool that does. */
     public function testARestoreThatCannotCutOffRunsTheSyncsAndFails(): void
     {
-        $access = Mockery::mock(AiAccess::class, [app(PanelSettings::class)])->makePartial();
-        $access->shouldReceive('cutOffAll')->andThrow(new RuntimeException('disk full'));
-        $this->app->instance(AiAccess::class, $access);
+        $this->cannotCutOff();
 
         $this->afterRestore()->expectsOutputToContain('disk full')->assertFailed();
 
         $this->assertContains('site.list', array_column($this->agent->calls(), 'command'));
+    }
+
+    /** The agent shows the first line only. */
+    public function testASiteFailureIsToldBeforeAFailedCutOff(): void
+    {
+        $this->cannotCutOff();
+        $this->agent->respond('site.list', new AgentUnavailable('gone'));
+
+        $this->assertSame(1, Artisan::call('zimam:after-restore', ['job' => '01JBX7Q3A1B2C3D4E5F6G7H8J9', '--kept' => 'before-20261222T100100Z.sqlite']));
+
+        [$first, $second] = explode("\n", trim(Artisan::output()));
+        $this->assertStringContainsString('The sites could not be taken', $first);
+        $this->assertStringContainsString('disk full', $second);
+    }
+
+    /** A recovery takes the write lock while a Connect with the old password waits for it. */
+    public function testAConnectInFlightDuringARecoveryConnectsNothing(): void
+    {
+        $this->user->forceFill(['app_authentication_secret' => 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP'])->save();
+        $this->openConnect();
+        Event::listen(TransactionBeginning::class, fn () => DB::table('users')->update(['password' => Hash::make('the recovered one')]));
+
+        $this->post('/oauth/authorize', ['auth_token' => session('authToken'), 'password' => self::PASSWORD, 'permissions' => []])->assertStatus(409);
+
+        $this->assertDatabaseEmpty('ai_connections');
+        $this->assertDatabaseEmpty('oauth_clients');
+        $this->assertDatabaseEmpty('oauth_auth_codes');
+    }
+
+    public function testAnAiCleanUpThatFailsStopsNothingElse(): void
+    {
+        NotificationState::query()->create(['event_key' => 'job-failed:1', 'started_at' => now()->subYears(2), 'last_sent_at' => now()->subYears(2)]);
+        DB::listen(function (QueryExecuted $query): void {
+            if (str_contains($query->sql, 'ai_requests')) {
+                throw new RuntimeException('locked');
+            }
+        });
+
+        try {
+            Artisan::call('zimam:prune-history');
+            $this->fail('It did not fail.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('locked', $e->getMessage());
+        }
+
+        $this->assertDatabaseEmpty('notification_states');
     }
 
     public function testARestoreMakesMissingSigningKeys(): void
@@ -195,12 +251,7 @@ final class CutOffTest extends AiTestCase
     public function testPruneKeepsAnIdleToolConnected(): void
     {
         $this->user->forceFill(['app_authentication_secret' => 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP'])->save();
-        $verifier = Str::random(64);
-        $id = $this->postJson('/oauth/register', ['client_name' => 'Claude', 'redirect_uris' => [self::CLAUDE]])->assertCreated()->json('client_id');
-        $this->get('/oauth/authorize?'.http_build_query([
-            'response_type' => 'code', 'client_id' => $id, 'redirect_uri' => self::CLAUDE, 'scope' => 'mcp:use', 'state' => 's',
-            'code_challenge' => rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '='), 'code_challenge_method' => 'S256',
-        ]))->assertOk();
+        [$id, $verifier] = $this->openConnect();
         $back = $this->post('/oauth/authorize', ['auth_token' => session('authToken'), 'password' => self::PASSWORD, 'permissions' => []])->assertRedirect();
         parse_str((string) parse_url((string) $back->headers->get('Location'), PHP_URL_QUERY), $answer);
         $refresh = $this->post('/oauth/token', ['grant_type' => 'authorization_code', 'client_id' => $id, 'redirect_uri' => self::CLAUDE, 'code' => $answer['code'], 'code_verifier' => $verifier])
@@ -228,6 +279,26 @@ final class CutOffTest extends AiTestCase
 
         $this->assertSame(AiRequest::EXPIRED, $due->fresh()->status);
         $this->assertSame(AiRequest::OPEN, $later->fresh()->status);
+    }
+
+    private function cannotCutOff(): void
+    {
+        $access = Mockery::mock(AiAccess::class, [app(PanelSettings::class)])->makePartial();
+        $access->shouldReceive('cutOffAll')->andThrow(new RuntimeException('disk full'));
+        $this->app->instance(AiAccess::class, $access);
+    }
+
+    /** @return array{string, string} a registered app with its page open, and what proves the code is its own */
+    private function openConnect(): array
+    {
+        $verifier = Str::random(64);
+        $id = $this->postJson('/oauth/register', ['client_name' => 'Claude', 'redirect_uris' => [self::CLAUDE]])->assertCreated()->json('client_id');
+        $this->get('/oauth/authorize?'.http_build_query([
+            'response_type' => 'code', 'client_id' => $id, 'redirect_uri' => self::CLAUDE, 'scope' => 'mcp:use', 'state' => 's',
+            'code_challenge' => rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '='), 'code_challenge_method' => 'S256',
+        ]))->assertOk();
+
+        return [$id, $verifier];
     }
 
     private function assertCutOffByRestore(?string $backup): void
