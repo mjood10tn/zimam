@@ -30,7 +30,7 @@ class AgentJob extends Model
 
     protected $fillable = [
         'agent_job_id', 'command', 'subject', 'status', 'error_code', 'error_message', 'created_by',
-        'runtime_max_seconds', 'queued_at', 'started_at', 'finished_at', 'params', 'result',
+        'runtime_max_seconds', 'queued_at', 'started_at', 'finished_at', 'params', 'result', 'ai_connection_id',
     ];
 
     /**
@@ -50,6 +50,7 @@ class AgentJob extends Model
     {
         return [
             'created_by' => 'integer',
+            'ai_connection_id' => 'integer',
             'runtime_max_seconds' => 'integer',
             'queued_at' => 'immutable_datetime',
             'started_at' => 'immutable_datetime',

@@ -7,6 +7,14 @@
 return [
     'brand' => 'Zimam',
 
+    // AI access over MCP (v1.1.0).
+    'ai' => [
+        'scope' => 'Use the Zimam tools you allow',
+        'blocker' => [
+            'https' => 'AI access needs HTTPS. Give the panel a domain with a certificate, then open it over https.',
+        ],
+    ],
+
     // The footer on every page: Zimam is a public beta (R08-D9).
     'beta' => [
         'label' => 'Beta',

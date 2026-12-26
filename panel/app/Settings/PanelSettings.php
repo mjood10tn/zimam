@@ -182,6 +182,17 @@ class PanelSettings
         $this->set('panel_restore', $restore);
     }
 
+    /** AI access over MCP, off until the owner turns it on (D1). */
+    public function aiAccess(): bool
+    {
+        return (bool) $this->get('ai_access', false);
+    }
+
+    public function setAiAccess(bool $on): void
+    {
+        $this->set('ai_access', $on);
+    }
+
     private function get(string $key, mixed $default): mixed
     {
         $setting = Setting::query()->where('key', $key)->first();

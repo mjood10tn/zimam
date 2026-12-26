@@ -44,11 +44,11 @@ class Site extends Model
     /** The column's default, so a site created in this request already has it. */
     protected $attributes = ['redirect_aliases' => true];
 
-    protected $fillable = ['name', 'type', 'php_version', 'status', 'web_directory', 'template_version', 'last_error', 'scheduler_enabled', 'redirect_aliases'];
+    protected $fillable = ['name', 'type', 'php_version', 'status', 'web_directory', 'template_version', 'last_error', 'scheduler_enabled', 'redirect_aliases', 'ai_setup_connection_id'];
 
     protected function casts(): array
     {
-        return ['template_version' => 'integer', 'scheduler_enabled' => 'boolean', 'redirect_aliases' => 'boolean'];
+        return ['template_version' => 'integer', 'scheduler_enabled' => 'boolean', 'redirect_aliases' => 'boolean', 'ai_setup_connection_id' => 'integer'];
     }
 
     public function domains(): HasMany

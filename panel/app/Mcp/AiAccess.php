@@ -1,0 +1,78 @@
+<?php
+
+namespace App\Mcp;
+
+use App\Mcp\OAuth\SigningKeys;
+use App\Models\AiConnection;
+use App\Models\AiRequest;
+use App\Models\Site;
+use App\Settings\PanelSettings;
+use Illuminate\Support\Facades\DB;
+use Laravel\Passport\Passport;
+use LogicException;
+
+/** AI access over MCP: the switch, off until the owner turns it on, and disconnecting tools (D1, D9). */
+class AiAccess
+{
+    public function __construct(private PanelSettings $settings) {}
+
+    public function enabled(): bool
+    {
+        return $this->settings->aiAccess();
+    }
+
+    /**
+     * Why it can't be turned on, or null. The request says whether the panel
+     * has HTTPS, not APP_URL: the installer writes an https APP_URL before
+     * any certificate exists.
+     */
+    public function blocker(): ?string
+    {
+        return request()->isSecure() ? null : __('zimam.ai.blocker.https');
+    }
+
+    /** The address the owner gives an AI tool. */
+    public function url(): string
+    {
+        return url('mcp');
+    }
+
+    public function turnOn(): void
+    {
+        if (($blocker = $this->blocker()) !== null) {
+            throw new LogicException($blocker);
+        }
+        SigningKeys::ensure();
+        $this->settings->setAiAccess(true);
+    }
+
+    /** Off disconnects every tool, so turning it on again brings none back. */
+    public function turnOff(): void
+    {
+        DB::transaction(function (): void {
+            $this->settings->setAiAccess(false);
+            $this->disconnectAll();
+        });
+    }
+
+    /** Cuts the tool off at once: its client, its tokens, its open requests and its sites' setup. */
+    public function disconnect(AiConnection $c): void
+    {
+        DB::transaction(function () use ($c): void {
+            $c->update(['disconnected_at' => $c->disconnected_at ?? now()]);
+
+            Passport::client()->newQuery()->whereKey($c->oauth_client_id)->update(['revoked' => true]);
+            $tokens = Passport::token()->newQuery()->where('client_id', $c->oauth_client_id);
+            Passport::refreshToken()->newQuery()->whereIn('access_token_id', (clone $tokens)->select('id'))->update(['revoked' => true]);
+            $tokens->update(['revoked' => true]);
+
+            $c->requests()->where('status', AiRequest::OPEN)->update(['status' => AiRequest::ENDED]);
+            Site::where('ai_setup_connection_id', $c->id)->update(['ai_setup_connection_id' => null]);
+        });
+    }
+
+    public function disconnectAll(): void
+    {
+        AiConnection::connected()->get()->each($this->disconnect(...));
+    }
+}

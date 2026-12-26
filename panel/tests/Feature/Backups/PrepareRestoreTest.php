@@ -120,8 +120,8 @@ final class PrepareRestoreTest extends TestCase
         $this->artisan('zimam:prepare-restore', ['path' => $path])->assertSuccessful();
 
         $this->assertSame(
-            DB::table('migrations')->orderBy('id')->pluck('migration')->all(),
-            $this->fromCopy($path, 'SELECT migration FROM migrations ORDER BY id'),
+            DB::table('migrations')->orderBy('migration')->pluck('migration')->all(), // by name: the one run again gets the last id
+            $this->fromCopy($path, 'SELECT migration FROM migrations ORDER BY migration'),
         );
         $this->assertContains('redirect_aliases', $this->fromCopy($path, "SELECT name FROM pragma_table_info('sites')"));
     }

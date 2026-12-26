@@ -5,11 +5,13 @@ namespace App\Providers;
 use App\Settings\PanelSettings;
 use App\Support\AuthFailureLog;
 use App\Support\DisplayTime;
+use DateInterval;
 use Filament\Support\Facades\FilamentTimezone;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Mail\Markdown;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Passport\Passport;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -20,6 +22,9 @@ class AppServiceProvider extends ServiceProvider
     {
         // One instance per request, so the display zone is read once.
         $this->app->scoped(PanelSettings::class);
+        // Passport only issues tokens to AI tools: its own pages and routes stay off (D9).
+        Passport::ignoreRoutes();
+        Passport::$deviceCodeGrantEnabled = false;
     }
 
     /**
@@ -33,5 +38,11 @@ class AppServiceProvider extends ServiceProvider
         FilamentTimezone::set(fn (): string => DisplayTime::zone());
         // Mail templates are Markdown: text from the agent or a site must not become a link or an image.
         Markdown::withSecuredEncoding();
+        // What an AI tool gets (D9): short access, refreshed while in use; an
+        // unapproved registration stops working after a day.
+        Passport::tokensExpireIn(new DateInterval('PT1H'));
+        Passport::refreshTokensExpireIn(new DateInterval('P90D'));
+        Passport::statelessClientsExpireIn(new DateInterval('P1D'));
+        Passport::tokensCan(['mcp:use' => __('zimam.ai.scope')]);
     }
 }

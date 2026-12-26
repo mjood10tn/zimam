@@ -46,7 +46,7 @@ class SiteRepository extends Model
 
     protected $fillable = [
         'repository', 'branch', 'deploy_key_public', 'deploy_key_fingerprint',
-        'auto_deploy', 'deploy_script', 'run_composer', 'keep_releases',
+        'auto_deploy', 'deploy_script', 'run_composer', 'keep_releases', 'ai_changed_at',
     ];
 
     protected $hidden = ['webhook_secret', 'deploy_token_hash'];
@@ -66,6 +66,7 @@ class SiteRepository extends Model
             'auto_deploy' => 'boolean',
             'run_composer' => 'boolean',
             'keep_releases' => 'integer',
+            'ai_changed_at' => 'immutable_datetime',
         ];
     }
 

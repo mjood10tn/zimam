@@ -3,6 +3,10 @@
 namespace Tests\Feature\Platform;
 
 use App\Support\AdditiveMigrations;
+use Illuminate\Database\Events\MigrationStarted;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Tests\TestCase;
 
 /**
@@ -16,6 +20,9 @@ final class MigrationsAreAdditiveTest extends TestCase
 {
     /** Migrations allowed to drop or rename: for a minor release only, reviewed by the owner. */
     private const MINOR_ONLY = [];
+
+    /** v1.0.0's newest migration: what sorts after it runs while the old panel still writes. */
+    private const V1_0_0_LAST = '2026_12_21_000001_add_redirect_aliases_to_sites';
 
     public function testMigrationsCheckRefusesDropColumn(): void
     {
@@ -63,5 +70,34 @@ final class MigrationsAreAdditiveTest extends TestCase
             }
         }
         $this->assertSame([], $refused, "Migrations since {$tag} must only add (R07-D8)");
+    }
+
+    /**
+     * In SQLite, Laravel adds a foreign key or changes a column by copying
+     * the table to __temp__, dropping it and renaming the copy, outside a
+     * transaction. An upgrade migrates while the old panel still writes, so
+     * no new migration may do that to a table in use.
+     */
+    public function testNoTableInUseIsRebuilt(): void
+    {
+        config(['database.connections.additive' => ['driver' => 'sqlite', 'database' => ':memory:', 'foreign_key_constraints' => true]]);
+        $new = false;
+        $ran = 0;
+        $rebuilt = [];
+        Event::listen(MigrationStarted::class, function (MigrationStarted $event) use (&$new, &$ran): void {
+            $name = basename((string) (new \ReflectionClass($event->migration))->getFileName(), '.php');
+            $new = strcmp($name, self::V1_0_0_LAST) > 0;
+            $ran += (int) $new;
+        });
+        DB::connection('additive')->listen(function ($query) use (&$new, &$rebuilt): void {
+            if ($new && str_contains($query->sql, '__temp__')) {
+                $rebuilt[] = $query->sql;
+            }
+        });
+
+        $this->assertSame(0, Artisan::call('migrate', ['--database' => 'additive', '--force' => true]));
+
+        $this->assertGreaterThan(0, $ran);
+        $this->assertSame([], $rebuilt);
     }
 }
