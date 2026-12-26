@@ -2,13 +2,13 @@
 
 namespace App\Filament\Resources\SiteResource\Pages;
 
+use App\Actions\ConnectRepository;
+use App\Actions\RollbackSite;
+use App\Actions\SaveDeploySettings;
 use App\Actions\StartDeployment;
-use App\Actions\SubmitAgentCommand;
 use App\Agent\AgentClient;
 use App\Agent\AgentHealth;
 use App\Agent\Commands\SiteReleases;
-use App\Agent\Commands\SiteRepo;
-use App\Agent\Commands\SiteRollback;
 use App\Agent\Exceptions\AgentException;
 use App\Agent\Exceptions\AgentValidationFailed;
 use App\Agent\ServerStatus;
@@ -274,10 +274,8 @@ class DeploymentsTab extends Component implements HasActions, HasSchemas
     }
 
     /**
-     * Submits site.repo. A first connect also makes the repository row with
-     * its webhook secret and deploy token, shown now and never again; a
-     * refusal removes that row. The repository, branch and key are stored by
-     * the outcome.
+     * Connects or changes the repository. A first connect shows its webhook
+     * secret and deploy token now and never again.
      *
      * @param  array<string, mixed>  $state
      */
@@ -286,43 +284,27 @@ class DeploymentsTab extends Component implements HasActions, HasSchemas
         if (! $this->canSubmit()) {
             return;
         }
-        $repository = $this->repository();
-        $new = $repository === null;
-        $command = new SiteRepo($this->site->name, $state['repository'], $state['branch'], ! $new && (bool) ($state['rotate_key'] ?? false));
-        if ($new) {
-            $repository = SiteRepository::createFor($this->site, $state['repository'], $state['branch']);
-        }
-        $undo = function () use ($new, $repository): void {
-            if ($new) {
-                $repository->delete();
-                $this->site->unsetRelation('repository');
-            }
-        };
         try {
-            app(SubmitAgentCommand::class)->run($command, $this->site);
+            $result = app(ConnectRepository::class)->run($this->site, $state['repository'], $state['branch'], (bool) ($state['rotate_key'] ?? false));
         } catch (Halt) {
-            $undo();
-
             return;
         } catch (AgentValidationFailed $e) {
-            $undo();
             foreach ($e->fields() as $field => $message) {
                 $this->addError('repositoryData.'.(in_array($field, ['repository', 'branch'], true) ? $field : 'repository'), $message);
             }
 
             return;
         } catch (AgentException $e) {
-            $undo();
             Notification::make()->title($e->getMessage())->danger()->send();
 
             return;
         }
-        if ($new) {
+        if ($result['new']) {
+            $repository = $result['repository'];
             $this->reveal($repository->webhook_secret, $repository->revealedDeployToken);
             $this->site->setRelation('repository', $repository);
             $this->fillSettings($repository);
         }
-        $this->site->update(['last_error' => null]);
         $this->repositoryData['rotate_key'] = false;
         Notification::make()->title(__('zimam.deployments.repository.submitted', ['name' => $this->site->name]))->body(__('zimam.php.submitted_body'))->success()->send();
     }
@@ -375,11 +357,12 @@ class DeploymentsTab extends Component implements HasActions, HasSchemas
     /** @param array<string, mixed> $state */
     private function storeSettings(SiteRepository $repository, array $state): void
     {
-        $repository->update([
-            'auto_deploy' => (bool) ($state['auto_deploy'] ?? false),
+        // Every setting: a field the form leaves out is off or empty.
+        app(SaveDeploySettings::class)->run($repository, [
+            'auto_deploy' => $state['auto_deploy'] ?? false,
             'deploy_script' => self::scriptOf($state),
-            'run_composer' => $this->site->runsPhp() && (bool) ($state['run_composer'] ?? false),
-            'keep_releases' => (int) $state['keep_releases'],
+            'run_composer' => $state['run_composer'] ?? false,
+            'keep_releases' => $state['keep_releases'],
         ]);
         Notification::make()->title(__('zimam.deployments.settings.saved'))->success()->send();
     }
@@ -491,7 +474,7 @@ class DeploymentsTab extends Component implements HasActions, HasSchemas
             return;
         }
         try {
-            app(SubmitAgentCommand::class)->run(new SiteRollback($this->site->name, $release), $this->site);
+            app(RollbackSite::class)->submit($this->site, $release);
         } catch (Halt) {
             return;
         } catch (AgentException $e) {
@@ -499,7 +482,6 @@ class DeploymentsTab extends Component implements HasActions, HasSchemas
 
             return;
         }
-        $this->site->update(['last_error' => null]);
         Notification::make()->title(__('zimam.deployments.rollback.submitted', ['name' => $this->site->name, 'release' => $release]))->body(__('zimam.php.submitted_body'))->success()->send();
     }
 
@@ -542,14 +524,7 @@ class DeploymentsTab extends Component implements HasActions, HasSchemas
     /** @return list<string> the kept releases that aren't live: the only ones Roll back takes */
     private function rollbackTargets(bool $fresh = false): array
     {
-        $ids = [];
-        foreach ($this->releases($fresh)['releases'] ?? [] as $release) {
-            if (! ($release['active'] ?? false)) {
-                $ids[] = (string) $release['id'];
-            }
-        }
-
-        return $ids;
+        return RollbackSite::targets($this->releases($fresh));
     }
 
     /** @return Collection<int, Deployment> */

@@ -2,13 +2,12 @@
 
 namespace App\Filament\Resources\SiteResource\Pages;
 
-use App\Actions\SubmitAgentCommand;
+use App\Actions\DeleteSite;
+use App\Actions\IssueCertificate;
+use App\Actions\RetrySiteSetup;
+use App\Actions\SwitchSitePhp;
 use App\Agent\AgentHealth;
-use App\Agent\Commands\CertIssue;
-use App\Agent\Commands\SiteDestroy;
-use App\Agent\Commands\SitePhp;
 use App\Agent\Exceptions\AgentException;
-use App\Agent\Exceptions\AgentNotFound;
 use App\Agent\ServerStatus;
 use App\Filament\Actions\ConfirmsPassword;
 use App\Filament\Resources\SiteResource;
@@ -23,7 +22,6 @@ use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
-use Filament\Support\Exceptions\Halt;
 use Illuminate\Contracts\View\View;
 
 /** A site's page: Overview, Jobs, Security, Deployments and Logs tabs; Issue certificate for an active site (§10); Switch PHP version for an active PHP site (§9.5); Retry for a site that failed to set up (§9.2); Delete for an active or failed one (§9.8). */
@@ -147,60 +145,29 @@ class ViewSite extends ViewRecord
         ];
     }
 
-    /**
-     * Submits cert.issue for the site's certificate row, marked issuing
-     * until the outcome; a refusal puts the row back as it was.
-     */
     private function issueCertificate(Site $site): void
     {
-        $certificate = $site->certificate ?? $site->certificate()->make();
-        $previous = $certificate->exists ? $certificate->only(['status', 'last_error']) : null;
-        $certificate->fill(['status' => Certificate::ISSUING, 'last_error' => null])->save();
-        $undo = fn () => $previous === null ? $certificate->delete() : $certificate->update($previous);
         try {
-            app(SubmitAgentCommand::class)->run(new CertIssue($site->name), $certificate);
-        } catch (Halt $e) {
-            $undo();
-
-            throw $e;
+            app(IssueCertificate::class)->run($site);
         } catch (AgentException $e) {
-            $undo();
             Notification::make()->title($e->getMessage())->danger()->send();
 
             return;
         }
-        $site->unsetRelation('certificate');
         Notification::make()->title(__('zimam.sites.certificate.submitted', ['name' => $site->name]))->success()->send();
     }
 
-    /**
-     * Submits site.destroy and marks the site deleting; its outcome removes
-     * the rows. A site with nothing left on the server (not_found) loses its
-     * rows at once. Any other refusal puts the status back.
-     */
+    /** A site with nothing left on the server is gone at once; any other waits for its job. */
     private function delete(Site $site, bool $dropDatabases = false): void
     {
-        $status = $site->status;
-        $site->update(['status' => Site::DELETING]);
         try {
-            app(SubmitAgentCommand::class)->run(new SiteDestroy($site->name, $dropDatabases), $site);
-        } catch (AgentNotFound) {
-            $site->delete();
-            Notification::make()->title(__('zimam.sites.delete.done', ['name' => $site->name]))->success()->send();
-            $this->redirect(SiteResource::getUrl('index'));
-
-            return;
-        } catch (Halt $e) {
-            $site->update(['status' => $status]);
-
-            throw $e;
+            $job = app(DeleteSite::class)->run($site, $dropDatabases);
         } catch (AgentException $e) {
-            $site->update(['status' => $status]);
             Notification::make()->title($e->getMessage())->danger()->send();
 
             return;
         }
-        Notification::make()->title(__('zimam.sites.delete.submitted', ['name' => $site->name]))->success()->send();
+        Notification::make()->title(__($job === null ? 'zimam.sites.delete.done' : 'zimam.sites.delete.submitted', ['name' => $site->name]))->success()->send();
         $this->redirect(SiteResource::getUrl('index'));
     }
 
@@ -218,36 +185,24 @@ class ViewSite extends ViewRecord
         return $options;
     }
 
-    /**
-     * Submits site.php. The site stays active on its version until the
-     * outcome moves it; a refusal is shown as the agent worded it.
-     */
+    /** A refusal is shown as the agent worded it. */
     private function switchPhp(Site $site, string $version): void
     {
         try {
-            app(SubmitAgentCommand::class)->run(new SitePhp($site->name, $version), $site);
+            app(SwitchSitePhp::class)->run($site, $version);
         } catch (AgentException $e) {
             Notification::make()->title($e->getMessage())->danger()->send();
 
             return;
         }
-        $site->update(['last_error' => null]);
         Notification::make()->title(__('zimam.sites.switch.submitted', ['name' => $site->name, 'version' => $version]))->success()->send();
     }
 
-    /** Submits site.provision again; the agent continues where the last attempt stopped. */
     private function retry(Site $site): void
     {
-        $lastError = $site->last_error;
-        $site->update(['status' => Site::PROVISIONING, 'last_error' => null]);
         try {
-            app(SubmitAgentCommand::class)->run($site->provisionCommand(), $site);
-        } catch (Halt $e) {
-            $site->update(['status' => Site::FAILED, 'last_error' => $lastError]);
-
-            throw $e;
+            app(RetrySiteSetup::class)->run($site);
         } catch (AgentException $e) {
-            $site->update(['status' => Site::FAILED, 'last_error' => $e->getMessage()]);
             Notification::make()->title($e->getMessage())->danger()->send();
 
             return;

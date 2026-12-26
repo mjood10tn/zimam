@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Agent\ServerStatus;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -48,6 +49,24 @@ class Domain extends Model
         return strlen($hostname) <= $max
             ? $hostname
             : substr($hostname, 0, intdiv($max, 2) - 1).'…'.substr($hostname, -intdiv($max, 2));
+    }
+
+    /**
+     * Why $hostname can't be added to $site as an extra name, or null: a
+     * valid name that no site uses yet, and not the panel's.
+     */
+    public static function newNameError(string $hostname, ?Site $site): ?string
+    {
+        $hostname = trim($hostname) === '' ? '' : self::normalize(trim($hostname));
+        $panel = (string) (ServerStatus::current()?->data['panel_domain'] ?? '');
+
+        return match (true) {
+            ! self::isValid($hostname) => __('zimam.domains.validation.invalid'),
+            $hostname === (string) $site?->primaryDomain?->hostname => __('zimam.domains.validation.main'),
+            $panel !== '' && $hostname === $panel => __('zimam.domains.validation.panel'),
+            self::where('hostname', $hostname)->exists() => __('zimam.domains.validation.taken'),
+            default => null,
+        };
     }
 
     public static function isValid(string $hostname): bool

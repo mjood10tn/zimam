@@ -3,9 +3,12 @@
 namespace App\Models;
 
 use App\Support\CronSchedule;
+use Closure;
 use DateTimeInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use SensitiveParameter;
 
 /**
@@ -44,6 +47,46 @@ class SiteCronJob extends Model
     public function site(): BelongsTo
     {
         return $this->belongsTo(Site::class);
+    }
+
+    /**
+     * Why a cron job of $site can't be saved from $data (the Schedule tab's
+     * fields), by field; $editing keeps its id. The form calls this too, so
+     * each rule has one copy.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, string> field => message
+     */
+    public static function errors(#[SensitiveParameter] array $data, Site $site, ?self $editing): array
+    {
+        $rules = [];
+        if ($editing === null) {
+            $rules['job_id'] = ['bail', 'required', 'string', 'max:16', 'regex:'.self::ID_PATTERN, function (string $attribute, mixed $value, Closure $fail) use ($site): void {
+                if ($value === self::RESERVED_ID) {
+                    $fail(__('zimam.schedule.validation.job_id_reserved'));
+                } elseif ($site->cronJobs()->where('job_id', $value)->exists()) {
+                    $fail(__('zimam.schedule.validation.job_id_taken'));
+                }
+            }];
+        }
+        $rules += [
+            'schedule' => ['bail', 'required', 'string', function (string $attribute, mixed $value, Closure $fail): void {
+                if (($error = CronSchedule::error($value)) !== null) {
+                    $fail($error);
+                }
+            }],
+            'command' => ['bail', 'required', 'string', function (string $attribute, #[SensitiveParameter] mixed $value, Closure $fail): void {
+                if (($error = self::commandError($value)) !== null) {
+                    $fail($error);
+                }
+            }],
+            'enabled' => ['sometimes', 'boolean'],
+        ];
+        $validator = Validator::make($data, $rules, [
+            'job_id.regex' => __('zimam.schedule.validation.job_id'),
+        ], array_map(fn (string $field): string => Str::lcfirst(__("zimam.schedule.fields.{$field}")), array_combine(array_keys($rules), array_keys($rules))));
+
+        return array_map(fn (array $messages): string => $messages[0], $validator->errors()->toArray());
     }
 
     /** The agent's OwnerCommand checks: null when $command can be saved. */

@@ -2,13 +2,12 @@
 
 namespace App\Filament\Resources\SiteResource\Pages;
 
-use App\Agent\Commands\SiteCron;
+use App\Actions\SaveCronJobs;
 use App\Agent\ServerStatus;
 use App\Filament\Actions\ConfirmsPassword;
 use App\Filament\Concerns\SubmitsSiteJobs;
 use App\Models\Site;
 use App\Models\SiteCronJob;
-use App\Support\CronSchedule;
 use Closure;
 use DateTimeImmutable;
 use Filament\Actions\Action;
@@ -139,35 +138,19 @@ class ScheduleTab extends Component implements HasActions, HasSchemas, HasTable
                 ->helperText(__('zimam.schedule.fields.job_id_help'))
                 ->required()
                 ->maxLength(16)
-                ->regex(SiteCronJob::ID_PATTERN)
-                ->validationMessages(['regex' => __('zimam.schedule.validation.job_id')])
                 ->disabled($editing !== null)
-                ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail) use ($editing): void {
-                    if ($value === SiteCronJob::RESERVED_ID) {
-                        $fail(__('zimam.schedule.validation.job_id_reserved'));
-                    } elseif ($editing === null && $this->site->cronJobs()->where('job_id', $value)->exists()) {
-                        $fail(__('zimam.schedule.validation.job_id_taken'));
-                    }
-                }),
+                ->rule($this->jobRule('job_id', $editing)),
             TextInput::make('schedule')
                 ->label(__('zimam.schedule.fields.schedule'))
                 ->helperText(__('zimam.schedule.fields.schedule_help'))
                 ->required()
                 ->trim()
-                ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
-                    if (($error = CronSchedule::error(is_string($value) ? $value : '')) !== null) {
-                        $fail($error);
-                    }
-                }),
+                ->rule($this->jobRule('schedule', $editing)),
             TextInput::make('command')
                 ->label(__('zimam.schedule.fields.command'))
                 ->helperText(__('zimam.schedule.fields.command_help'))
                 ->required()
-                ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
-                    if (($error = SiteCronJob::commandError(is_string($value) ? $value : '')) !== null) {
-                        $fail($error);
-                    }
-                }),
+                ->rule($this->jobRule('command', $editing)),
             Toggle::make('enabled')
                 ->label(__('zimam.schedule.fields.enabled'))
                 ->default(true),
@@ -175,6 +158,16 @@ class ScheduleTab extends Component implements HasActions, HasSchemas, HasTable
             // who can read the site's .env.
             ConfirmsPassword::field()->required(),
         ];
+    }
+
+    /** One field's rule from SiteCronJob::errors(). */
+    private function jobRule(string $field, ?SiteCronJob $editing): Closure
+    {
+        return fn (): Closure => function (string $attribute, mixed $value, Closure $fail) use ($field, $editing): void {
+            if (($error = SiteCronJob::errors([$field => $value], $this->site, $editing)[$field] ?? null) !== null) {
+                $fail($error);
+            }
+        };
     }
 
     /**
@@ -203,22 +196,12 @@ class ScheduleTab extends Component implements HasActions, HasSchemas, HasTable
         return $this->site->cronJobs()->orderBy('id')->get();
     }
 
-    /**
-     * Submits $list as the site's whole list. Once the agent has it, the
-     * rows become $list, each marked applying, and a job left out is marked
-     * removing: its row goes only when the job succeeds, so a failed removal
-     * leaves the still-scheduled job on the tab to remove again. The scheduler
-     * keeps the state the site has unless $scheduler says otherwise.
-     *
-     * @param  Collection<int, SiteCronJob>  $list
-     */
+    /** @param Collection<int, SiteCronJob> $list the site's whole new list */
     private function submitList(Collection $list, ?bool $scheduler = null, ?string $title = null): void
     {
-        $command = new SiteCron($this->site->name, $scheduler ?? $this->site->scheduler_enabled, $list->map(fn (SiteCronJob $j): array => $j->spec())->values()->all());
-        if (! $this->submit($command, __('zimam.schedule.refused'))) {
+        if (! $this->submit(fn () => app(SaveCronJobs::class)->run($this->site, $list, $scheduler), __('zimam.schedule.refused'))) {
             return;
         }
-        $this->storeSubmittedList('cronJobs', 'job_id', $list, SiteCronJob::APPLYING, SiteCronJob::REMOVING);
         Notification::make()->title($title ?? __('zimam.schedule.submitted', ['name' => $this->site->name]))->body(__('zimam.php.submitted_body'))->success()->send();
     }
 

@@ -3,11 +3,18 @@
 namespace App\Models;
 
 use App\Agent\Commands\SiteProvision;
+use App\Agent\ServerStatus;
+use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 /** A site (§7.6, §9). Its files and config live on the server; the agent keeps its own state file (D15). */
 class Site extends Model
@@ -49,6 +56,77 @@ class Site extends Model
     protected function casts(): array
     {
         return ['template_version' => 'integer', 'scheduler_enabled' => 'boolean', 'redirect_aliases' => 'boolean', 'ai_setup_connection_id' => 'integer'];
+    }
+
+    /**
+     * Why a new site can't be made from $data (name, type, domain,
+     * php_version, www), by field. The create form calls this too, so each
+     * rule has one copy.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, string> field => message
+     */
+    public static function errors(array $data): array
+    {
+        $domain = $data['domain'] ?? null;
+        $hostname = is_string($domain) && trim($domain) !== '' ? Domain::normalize($domain) : '';
+        $rules = [
+            'name' => ['bail', 'required', 'string', 'max:24', 'regex:'.self::NAME_PATTERN, Rule::notIn(self::RESERVED_NAMES), Rule::unique(self::class, 'name')],
+            'domain' => ['bail', 'required', 'string', 'max:253', function (string $attribute, mixed $value, Closure $fail) use ($hostname): void {
+                if (! Domain::isValid($hostname)) {
+                    $fail(__('zimam.sites.validation.domain'));
+                } elseif (Domain::where('hostname', $hostname)->exists()) {
+                    $fail(__('zimam.sites.validation.domain_taken'));
+                }
+            }],
+            'type' => ['bail', 'required', 'string', Rule::in(self::TYPES)],
+            'www' => ['bail', 'nullable', 'boolean', function (string $attribute, mixed $value, Closure $fail) use ($hostname): void {
+                if (! $value || ! Domain::isValid($hostname)) {
+                    return; // the domain field says what is wrong
+                }
+                if (! Domain::isValid(Domain::wwwOf($hostname))) {
+                    $fail(__('zimam.sites.validation.domain'));
+                } elseif (Domain::where('hostname', Domain::wwwOf($hostname))->exists()) {
+                    $fail(__('zimam.sites.validation.www_taken', ['domain' => $hostname]));
+                }
+            }],
+        ];
+        if (in_array($data['type'] ?? null, [self::PHP, self::LARAVEL], true)) {
+            $rules['php_version'] = ['bail', 'required', 'string', Rule::in(array_keys(ServerStatus::current()?->sitePhpOptions() ?? []))];
+        }
+        $validator = Validator::make($data, $rules, [
+            'name.regex' => __('zimam.sites.validation.name'),
+            'name.not_in' => __('zimam.sites.validation.reserved'),
+            'name.unique' => __('zimam.sites.validation.name_taken'),
+        ], array_map(fn (string $key): string => Str::lcfirst(__($key)), [
+            'name' => 'zimam.sites.fields.name',
+            'domain' => 'zimam.sites.fields.domain',
+            'type' => 'zimam.sites.fields.type',
+            'php_version' => 'zimam.sites.fields.php_version',
+        ]));
+
+        return array_map(fn (array $messages): string => $messages[0], $validator->errors()->toArray());
+    }
+
+    /**
+     * Stores a list the agent has just been sent (R04-D3): the rows named by
+     * $relation become $list, each marked $applying, and a row left out is
+     * marked $removing, so it goes only when the job succeeds. Rows keep their
+     * ids, so an open row action still finds its model.
+     *
+     * @param  Collection<int, Model>  $list
+     */
+    public function storeSubmittedList(string $relation, string $key, Collection $list, string $applying, string $removing): void
+    {
+        DB::transaction(function () use ($relation, $key, $list, $applying, $removing): void {
+            $this->{$relation}()->whereNotIn($key, $list->pluck($key))->update(['status' => $removing]);
+            foreach ($list as $row) {
+                $this->{$relation}()->updateOrCreate(
+                    [$key => $row->{$key}],
+                    [...$row->only($row->getFillable()), 'status' => $applying],
+                );
+            }
+        });
     }
 
     public function domains(): HasMany

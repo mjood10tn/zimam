@@ -2,9 +2,10 @@
 
 namespace App\Filament\Resources\SiteResource\Pages;
 
+use App\Actions\SaveWorkers;
+use App\Actions\SubmitAgentCommand;
 use App\Agent\AgentClient;
 use App\Agent\AgentHealth;
-use App\Agent\Commands\SiteWorkers;
 use App\Agent\Commands\SiteWorkersRestart;
 use App\Agent\Commands\SiteWorkersStatus;
 use App\Agent\Exceptions\AgentException;
@@ -175,14 +176,8 @@ class WorkersTab extends Component implements HasActions, HasSchemas, HasTable
                 ->helperText(__('zimam.workers.fields.worker_id_help'))
                 ->required()
                 ->maxLength(16)
-                ->regex(SiteWorker::ID_PATTERN)
-                ->validationMessages(['regex' => __('zimam.workers.validation.worker_id')])
                 ->disabled($editing !== null)
-                ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail) use ($editing): void {
-                    if ($editing === null && $this->site->workers()->where('worker_id', $value)->exists()) {
-                        $fail(__('zimam.workers.validation.worker_id_taken'));
-                    }
-                }),
+                ->rule($this->workerRule('worker_id', $editing)),
             ToggleButtons::make('kind')
                 ->label(__('zimam.workers.fields.kind'))
                 ->options(array_combine(SiteWorker::KINDS, array_map(fn (string $k): string => __("zimam.workers.fields.kinds.{$k}"), SiteWorker::KINDS)))
@@ -211,38 +206,19 @@ class WorkersTab extends Component implements HasActions, HasSchemas, HasTable
                 TextInput::make('connection')
                     ->label(__('zimam.workers.fields.connection'))
                     ->helperText(__('zimam.workers.fields.connection_help'))
-                    ->regex(SiteWorker::CONNECTION_PATTERN)
-                    ->validationMessages(['regex' => __('zimam.workers.validation.connection')])
+                    ->rule($this->workerRule('connection', $editing))
                     ->visible($queue),
                 TextInput::make('queues')
                     ->label(__('zimam.workers.fields.queues'))
                     ->helperText(__('zimam.workers.fields.queues_help'))
                     ->visible($queue)
-                    ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
-                        $queues = SiteWorker::queueList(is_string($value) ? $value : '');
-                        if (count($queues) > SiteWorker::MAX_QUEUES) {
-                            $fail(__('zimam.workers.validation.queues_max', ['max' => SiteWorker::MAX_QUEUES]));
-
-                            return;
-                        }
-                        foreach ($queues as $q) {
-                            if (! preg_match(SiteWorker::QUEUE_PATTERN, $q)) {
-                                $fail(__('zimam.workers.validation.queue', ['queue' => $q]));
-
-                                return;
-                            }
-                        }
-                    }),
+                    ->rule($this->workerRule('queues', $editing)),
                 $option('tries', 'zimam.workers.fields.tries'),
                 $option('timeout', 'zimam.workers.fields.timeout')->helperText(__('zimam.workers.fields.timeout_help')),
                 $option('sleep', 'zimam.workers.fields.sleep'),
                 $option('max_time', 'zimam.workers.fields.max_time')
                     ->helperText(__('zimam.workers.fields.max_time_help'))
-                    ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
-                        if (is_numeric($value) && (int) $value >= 1 && (int) $value < SiteWorker::MIN_MAX_TIME) {
-                            $fail(__('zimam.workers.validation.max_time'));
-                        }
-                    }),
+                    ->rule($this->workerRule('max_time', $editing)),
                 $option('backoff', 'zimam.workers.fields.backoff'),
             ]),
             TextInput::make('command')
@@ -250,15 +226,21 @@ class WorkersTab extends Component implements HasActions, HasSchemas, HasTable
                 ->helperText(__('zimam.workers.fields.command_help'))
                 ->required()
                 ->visible(fn (Get $get): bool => $get('kind') === SiteWorker::CUSTOM)
-                ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
-                    if (($error = SiteWorker::commandError(is_string($value) ? $value : '')) !== null) {
-                        $fail($error);
-                    }
-                }),
+                ->rule($this->workerRule('command', $editing)),
             // Asked on every add and edit: the command runs as the site user,
             // who can read the site's .env.
             ConfirmsPassword::field()->required(),
         ];
+    }
+
+    /** One field's rule from SiteWorker::errors(), which needs the kind too. */
+    private function workerRule(string $field, ?SiteWorker $editing): Closure
+    {
+        return fn (Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get, $field, $editing): void {
+            if (($error = SiteWorker::errors(['kind' => $get('kind'), $field => $value], $this->site, $editing)[$field] ?? null) !== null) {
+                $fail($error);
+            }
+        };
     }
 
     /**
@@ -308,21 +290,12 @@ class WorkersTab extends Component implements HasActions, HasSchemas, HasTable
         return $this->site->workers()->orderBy('id')->get();
     }
 
-    /**
-     * Submits $list as the site's whole list. Once the agent has it, the
-     * rows become $list, each marked applying, and a worker left out is
-     * marked removing: its row goes only when the job succeeds, so a failed
-     * removal leaves the still-running worker on the tab to remove again.
-     *
-     * @param  Collection<int, SiteWorker>  $list
-     */
+    /** @param Collection<int, SiteWorker> $list the site's whole new list */
     private function submitList(Collection $list): void
     {
-        $command = new SiteWorkers($this->site->name, $list->map(fn (SiteWorker $w): array => $w->spec())->values()->all());
-        if (! $this->submit($command, __('zimam.workers.refused'))) {
+        if (! $this->submit(fn () => app(SaveWorkers::class)->run($this->site, $list), __('zimam.workers.refused'))) {
             return;
         }
-        $this->storeSubmittedList('workers', 'worker_id', $list, SiteWorker::APPLYING, SiteWorker::REMOVING);
         Notification::make()->title(__('zimam.workers.submitted', ['name' => $this->site->name]))->body(__('zimam.php.submitted_body'))->success()->send();
         if (($warning = $this->memoryWarning()) !== null) {
             Notification::make()->title($warning)->warning()->send();
@@ -331,7 +304,7 @@ class WorkersTab extends Component implements HasActions, HasSchemas, HasTable
 
     private function restart(?string $worker): void
     {
-        if ($this->submit(new SiteWorkersRestart($this->site->name, $worker), __('zimam.workers.restart.refused'))) {
+        if ($this->submit(fn () => app(SubmitAgentCommand::class)->run(new SiteWorkersRestart($this->site->name, $worker), $this->site), __('zimam.workers.restart.refused'))) {
             Notification::make()
                 ->title($worker === null ? __('zimam.workers.restart.submitted_all') : __('zimam.workers.restart.submitted', ['worker' => $worker]))
                 ->body(__('zimam.php.submitted_body'))

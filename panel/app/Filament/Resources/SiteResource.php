@@ -78,27 +78,13 @@ class SiteResource extends Resource
                     ->helperText(__('zimam.sites.fields.name_help'))
                     ->required()
                     ->maxLength(24)
-                    ->regex(Site::NAME_PATTERN)
-                    ->notIn(Site::RESERVED_NAMES)
-                    ->unique(Site::class, 'name')
-                    ->validationMessages([
-                        'regex' => __('zimam.sites.validation.name'),
-                        'not_in' => __('zimam.sites.validation.reserved'),
-                        'unique' => __('zimam.sites.validation.name_taken'),
-                    ]),
+                    ->rule(fn (): Closure => self::siteRule('name')),
                 TextInput::make('domain')
                     ->label(__('zimam.sites.fields.domain'))
                     ->helperText(__('zimam.sites.fields.domain_help'))
                     ->required()
                     ->maxLength(253)
-                    ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
-                        $hostname = Domain::normalize((string) $value);
-                        if (! Domain::isValid($hostname)) {
-                            $fail(__('zimam.sites.validation.domain'));
-                        } elseif (Domain::where('hostname', $hostname)->exists()) {
-                            $fail(__('zimam.sites.validation.domain_taken'));
-                        }
-                    })
+                    ->rule(fn (): Closure => self::siteRule('domain'))
                     ->dehydrateStateUsing(fn (?string $state): string => Domain::normalize((string) $state))
                     ->live(onBlur: true)
                     // Offered by default for a name like shop.com, not for blog.shop.com.
@@ -107,17 +93,7 @@ class SiteResource extends Resource
                     ->label(fn (Get $get): string => __('zimam.sites.fields.www', ['domain' => filled($get('domain')) ? Domain::normalize((string) $get('domain')) : __('zimam.sites.fields.www_blank')]))
                     ->helperText(__('zimam.sites.fields.www_help'))
                     ->default(false)
-                    ->rule(fn (Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get): void {
-                        $hostname = Domain::normalize((string) $get('domain'));
-                        if (! $value || ! Domain::isValid($hostname)) {
-                            return; // the domain field says what is wrong
-                        }
-                        if (! Domain::isValid(Domain::wwwOf($hostname))) {
-                            $fail(__('zimam.sites.validation.domain'));
-                        } elseif (Domain::where('hostname', Domain::wwwOf($hostname))->exists()) {
-                            $fail(__('zimam.sites.validation.www_taken', ['domain' => $hostname]));
-                        }
-                    }),
+                    ->rule(fn (Get $get): Closure => self::siteRule('www', ['domain' => $get('domain')])),
                 ToggleButtons::make('type')
                     ->label(__('zimam.sites.fields.type'))
                     ->options([Site::PHP => __('zimam.sites.types.php'), Site::LARAVEL => __('zimam.sites.types.laravel'), Site::STATIC => __('zimam.sites.types.static')])
@@ -136,6 +112,20 @@ class SiteResource extends Resource
                     ->selectablePlaceholder(false),
             ]),
         ]);
+    }
+
+    /**
+     * One field's rule from Site::errors(), with the other values it reads.
+     *
+     * @param  array<string, mixed>  $with
+     */
+    private static function siteRule(string $field, array $with = []): Closure
+    {
+        return function (string $attribute, mixed $value, Closure $fail) use ($field, $with): void {
+            if (($error = Site::errors([$field => $value] + $with)[$field] ?? null) !== null) {
+                $fail($error);
+            }
+        };
     }
 
     /**

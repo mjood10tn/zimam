@@ -2,8 +2,7 @@
 
 namespace App\Filament\Resources\SiteResource\Pages;
 
-use App\Agent\Commands\SiteDomains;
-use App\Agent\ServerStatus;
+use App\Actions\ChangeDomains;
 use App\Filament\Actions\ConfirmsPassword;
 use App\Filament\Concerns\SubmitsSiteJobs;
 use App\Models\Certificate;
@@ -106,21 +105,12 @@ class DomainsTab extends Component implements HasActions, HasSchemas
         $this->change($this->site->aliasNames(), $redirect);
     }
 
-    /**
-     * Submits $aliases as the site's whole list. Nothing is stored yet: the
-     * outcome writes what the agent says the site now answers on.
-     *
-     * @param  list<string>  $aliases
-     */
+    /** @param list<string> $aliases the site's whole new list */
     private function change(array $aliases, ?bool $redirect): void
     {
-        $aliases = array_values(array_unique($aliases));
-        sort($aliases, SORT_STRING);
-        $command = new SiteDomains($this->site->name, $aliases, $redirect ?? $this->site->redirect_aliases);
-        if (! $this->submit($command, __('zimam.domains.refused'))) {
+        if (! $this->submit(fn () => app(ChangeDomains::class)->run($this->site, $aliases, $redirect), __('zimam.domains.refused'))) {
             return;
         }
-        $this->site->update(['last_error' => null]);
         Notification::make()->title(__('zimam.domains.submitted', ['name' => $this->site->name]))->body(__('zimam.domains.submitted_body'))->success()->send();
     }
 
@@ -134,15 +124,9 @@ class DomainsTab extends Component implements HasActions, HasSchemas
     private function domainRule(): Closure
     {
         return function (string $attribute, mixed $value, Closure $fail): void {
-            $hostname = Domain::normalize(trim((string) $value));
-            $panel = (string) (ServerStatus::current()?->data['panel_domain'] ?? '');
-            match (true) {
-                ! Domain::isValid($hostname) => $fail(__('zimam.domains.validation.invalid')),
-                $hostname === $this->main() => $fail(__('zimam.domains.validation.main')),
-                $panel !== '' && $hostname === $panel => $fail(__('zimam.domains.validation.panel')),
-                Domain::where('hostname', $hostname)->exists() => $fail(__('zimam.domains.validation.taken')),
-                default => null,
-            };
+            if (($error = Domain::newNameError((string) $value, $this->site)) !== null) {
+                $fail($error);
+            }
         };
     }
 
