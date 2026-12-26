@@ -99,6 +99,14 @@ final class InstallSoftware extends ApprovalTool
         };
     }
 
+    /** Only a switch of the Node.js major replaces something. */
+    public function danger(array $arguments): bool
+    {
+        $node = ServerStatus::current()?->data['node'] ?? [];
+
+        return $arguments['name'] === 'node' && ($node['installed'] ?? false) && $node['major'] !== $arguments['version'];
+    }
+
     public function aboutServer(): bool
     {
         return true;
@@ -149,7 +157,7 @@ final class InstallSoftware extends ApprovalTool
         if ($node === null) {
             throw ValidationException::withMessages(['name' => __('zimam.node.unknown')]);
         }
-        if (AgentJob::whereIn('command', ['node.install', 'node.uninstall'])->whereNotIn('status', AgentJob::FINISHED)->exists()) {
+        if (AgentJob::nodeWorking()) {
             throw ValidationException::withMessages(['name' => __('zimam.node.working')]);
         }
         $majors = array_column(array_filter($node['available'] ?? [], fn (array $release): bool => $release['supported']), 'major');

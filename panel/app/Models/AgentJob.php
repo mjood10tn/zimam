@@ -126,6 +126,12 @@ class AgentJob extends Model
         };
     }
 
+    /** Whether a Node.js install or uninstall is under way. */
+    public static function nodeWorking(): bool
+    {
+        return self::whereIn('command', ['node.install', 'node.uninstall'])->whereNotIn('status', self::FINISHED)->exists();
+    }
+
     public function isFinished(): bool
     {
         return in_array($this->status, self::FINISHED, true);

@@ -74,9 +74,19 @@ final class RestoreBackup extends ApprovalTool
         if ($database === null) {
             $this->refuse('database', 'restore.database_needed');
         }
-        $overwrite ? $this->checkExisting($site, $database) : $this->checkNew($site, $database);
+        $arguments += ['database' => $database, 'overwrite' => $overwrite];
+        if (! $overwrite) {
+            $this->checkNew($site, $database);
 
-        return $arguments + ['database' => $database, 'overwrite' => $overwrite];
+            return $arguments;
+        }
+        // The site is the request's target, so the database's own row is kept: one made again under the name isn't it.
+        $id = $this->checkExisting($site, $database);
+        if (($input['database_id'] ?? $id) !== $id) {
+            $this->refuse('database', 'restore.made_again');
+        }
+
+        return $arguments + ['database_id' => $id];
     }
 
     public function target(array $arguments): ?Site
@@ -88,12 +98,11 @@ final class RestoreBackup extends ApprovalTool
     {
         $run = BackupRun::findOrFail($arguments['run']);
         $site = $this->target($arguments)?->name ?? $arguments['site'];
-        $same = fn (string $key, string $value): Change => new Change($this->text("changes.{$key}"), $value, $value);
-        $destination = $run->plan->destination->key;
+        $same = fn (string $key, string $value): Change => Change::fact($this->text("changes.{$key}"), $value);
         $changes = [
             $this->siteChange($site),
             $same('plan', $run->plan->key),
-            new Change(new Words('zimam.backups.plans.fields.destination'), $destination, $destination),
+            $same('destination', $run->plan->destination->key),
             $same('backup', "{$run->backup_id}\n".DisplayTime::format($run->started_at, 'j M Y, H:i')),
             $same('part', $arguments['part']),
         ];
@@ -117,6 +126,11 @@ final class RestoreBackup extends ApprovalTool
         return array_map(fn (string $key): Words => $this->text("notes.{$key}"), $keys);
     }
 
+    public function danger(array $arguments): bool
+    {
+        return $arguments['overwrite'] ?? false;
+    }
+
     public function perform(array $arguments, #[SensitiveParameter] array $typed = []): ?AgentJob
     {
         $run = BackupRun::findOrFail($arguments['run']);
@@ -126,14 +140,15 @@ final class RestoreBackup extends ApprovalTool
         return app(SubmitAgentCommand::class)->run(new BackupRestore($run->plan->key, $run->backup_id, $arguments['part'], $site->name, $arguments['database'] ?? null, $arguments['overwrite'] ?? false), $site);
     }
 
-    private function checkExisting(Site $site, string $database): void
+    /** @return int the database's row */
+    private function checkExisting(Site $site, string $database): int
     {
         if (! Database::changing() && ! app(SyncMysql::class)->runForSite($site)) {
             $this->refuse('database', 'databases_unread');
         }
-        if ($site->databases()->where('name', $database)->where('status', Database::ACTIVE)->doesntExist()) {
-            $this->refuse('database', 'restore.not_active');
-        }
+
+        return $site->databases()->where('name', $database)->where('status', Database::ACTIVE)->first()->id
+            ?? $this->refuse('database', 'restore.not_active');
     }
 
     /** The form's rules for a new name. */

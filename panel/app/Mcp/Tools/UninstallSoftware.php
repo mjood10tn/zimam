@@ -114,7 +114,7 @@ final class UninstallSoftware extends ApprovalTool
         if (! $node['installed']) {
             $this->refuse('name', 'software.not_installed');
         }
-        if (AgentJob::whereIn('command', ['node.install', 'node.uninstall'])->whereNotIn('status', AgentJob::FINISHED)->exists()) {
+        if (AgentJob::nodeWorking()) {
             throw ValidationException::withMessages(['name' => __('zimam.node.working')]);
         }
     }

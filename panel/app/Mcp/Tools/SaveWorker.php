@@ -105,7 +105,8 @@ final class SaveWorker extends ApprovalTool
 
         return [
             $this->siteChange($site->name),
-            new Change($this->text('changes.worker'), $old === null ? null : $id, $id),
+            $old === null ? new Change($this->text('changes.worker'), null, $id) : Change::fact($this->text('changes.worker'), $id),
+            ...$this->lastSave($old),
             ...$this->workerChanges($old, self::worker($arguments)),
             new Change($processes, $old === null ? null : new Words('zimam.ai.workers.processes_now'), new Words('zimam.ai.workers.processes_after')),
             ...$this->sentAgain($site->workers()->where('worker_id', '!=', $id)->orderBy('id')->get(), 'worker_id'),

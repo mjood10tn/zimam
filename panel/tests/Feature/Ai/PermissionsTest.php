@@ -121,7 +121,8 @@ final class PermissionsTest extends AiTestCase
         $destructive = array_values(array_filter(array_keys(ToolCatalog::TOOLS), ToolCatalog::destructive(...)));
         $this->assertSame([
             'cancel_job', 'delete_site', 'remove_domain', 'drop_database', 'delete_worker', 'delete_cron_job',
-            'uninstall_software', 'delete_backup_plan', 'restore_backup',
+            'install_software', 'uninstall_software', 'edit_backup_plan', 'delete_backup_plan', 'restore_backup',
+            'set_firewall_rules', 'reboot', 'rollback_zimam',
         ], $destructive);
     }
 

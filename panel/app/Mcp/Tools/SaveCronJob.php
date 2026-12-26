@@ -77,7 +77,8 @@ final class SaveCronJob extends ApprovalTool
 
         return [
             $this->siteChange($site->name),
-            new Change($this->text('changes.job'), $old === null ? null : $id, $id),
+            $old === null ? new Change($this->text('changes.job'), null, $id) : Change::fact($this->text('changes.job'), $id),
+            ...$this->lastSave($old),
             new Change($field('schedule'), $old?->schedule, $arguments['schedule']),
             new Change($field('command'), $old?->command, $arguments['command']),
             new Change($field('enabled'), $old === null ? null : $enabled($old->enabled), $enabled($arguments['enabled'])),

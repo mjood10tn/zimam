@@ -61,7 +61,7 @@ final class InstallOsUpdates extends ApprovalTool
         };
 
         return [
-            new Change($this->text('changes.scope'), $scope, $scope),
+            Change::fact($this->text('changes.scope'), $scope),
             new Change(
                 $this->text($all ? 'changes.all_waiting' : 'changes.security_waiting'),
                 $waiting === null ? new Words('zimam.server_security.updates.counts_unknown') : (string) $waiting,

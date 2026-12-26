@@ -24,23 +24,20 @@
     <pre class="zimam-code zimam-ai-change-name" dir="ltr">
 {{ Change::visible($change->name) }}</pre>
 @endif
-<dl @class(['zimam-ai-sides', 'zimam-ai-same' => count($sides) === 1])>
-    @foreach ($sides as [$name, $value, $none])
-        <div>
-            <dt class="zimam-ai-side-name">{{ __($name) }}</dt>
-            <dd>
-                @if ($value instanceof Words)
-                    <p>{{ $value->text }}</p>
-                @elseif ($value === null || $value === '')
-                    <p>{{ __($value === null ? $none : 'zimam.ai.request.empty') }}</p>
-                @else
-                    <pre class="zimam-code" dir="ltr">
-{{ Change::visible($value) }}</pre>
-                @endif
-            </dd>
-        </div>
-    @endforeach
-</dl>
+@if ($change->fact)
+    <div class="zimam-ai-sides zimam-ai-same">
+        <div>@include('ai.partials.value', ['value' => $change->new, 'none' => ''])</div>
+    </div>
+@else
+    <dl @class(['zimam-ai-sides', 'zimam-ai-same' => count($sides) === 1])>
+        @foreach ($sides as [$name, $value, $none])
+            <div>
+                <dt class="zimam-ai-side-name">{{ __($name) }}</dt>
+                <dd>@include('ai.partials.value')</dd>
+            </div>
+        @endforeach
+    </dl>
+@endif
 @if ($hidden)
     <p class="zimam-ai-warning"><strong class="zimam-word-warning">{{ __('zimam.dashboard.severity.warning') }}</strong> {{ __('zimam.ai.request.hidden') }}</p>
 @endif

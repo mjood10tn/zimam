@@ -24,6 +24,7 @@ use App\Models\Database;
 use App\Models\Domain;
 use App\Models\GuardedChange;
 use App\Models\NotificationChannel;
+use App\Models\ServerService;
 use App\Models\Site;
 use App\Models\SiteCronJob;
 use App\Models\SiteWorker;
@@ -174,7 +175,8 @@ final class ApprovalToolsTest extends AiTestCase
                 'other' => [
                     'site' => ['site' => 'blog'],
                     'worker_id' => ['worker_id' => 'fresh'],
-                    'kind' => ['kind' => 'custom', 'queues' => null, 'tries' => null, 'command' => 'php artisan horizon'],
+                    // A command worker needs a command, so the two can't differ one at a time.
+                    'kind' => ['_from' => ['queues' => null, 'tries' => null], 'kind' => 'custom', 'command' => 'php artisan horizon'],
                     'processes' => ['processes' => 3],
                     'memory_mb' => ['memory_mb' => 300],
                     'connection' => ['connection' => 'redis'],
@@ -265,7 +267,9 @@ final class ApprovalToolsTest extends AiTestCase
             ],
             'install_software' => [
                 'input' => ['name' => 'php', 'version' => '8.4'],
-                'other' => ['name' => ['name' => 'node', 'version' => '24'], 'version' => ['version' => '8.2']],
+                // MySQL off the server, so that the name alone can differ.
+                'other' => ['name' => ['_from' => ['name' => 'mysql', 'version' => null], 'name' => 'valkey'], 'version' => ['version' => '8.2']],
+                'setup' => fn (self $test) => $test->withoutMysql(),
                 'invalid' => [['version' => '8.5'], 'version'],
                 'changes' => [
                     [$t('install_software', 'php'), null, "8.3\n8.5", "8.3\n8.4\n8.5"],
@@ -346,7 +350,7 @@ final class ApprovalToolsTest extends AiTestCase
                 'changes' => [
                     $site,
                     [$t('restore_backup', 'plan'), null, 'nightly', 'nightly'],
-                    ['zimam.backups.plans.fields.destination', null, 'offsite', 'offsite'],
+                    [$t('restore_backup', 'destination'), null, 'offsite', 'offsite'],
                     [$t('restore_backup', 'backup'), null, "20261201T030000Z\n1 Dec 2026, 03:00", "20261201T030000Z\n1 Dec 2026, 03:00"],
                     [$t('restore_backup', 'part'), null, 'db-s_shop_main', 'db-s_shop_main'],
                     [$t('restore_backup', 'replaced'), 's_shop_old', self::w($t('restore_backup', 'data_now')), self::w($t('restore_backup', 'data_after'))],
@@ -593,7 +597,7 @@ final class ApprovalToolsTest extends AiTestCase
             if ($key === 'nightly') {
                 $plan->databases()->attach(Database::where('name', 's_shop_main')->value('id'));
             }
-            $this->agent->backupPlan($key);
+            $this->agent->backupPlan($key, ['destination' => 'offsite', 'sites' => ['shop'], 'databases' => $key === 'nightly' ? ['s_shop_main'] : [], 'panel' => true, 'schedule' => $schedule, 'retention' => ['keep_last' => 7]]);
         }
         foreach (['20261201T030000Z', '20261130T030000Z'] as $id) {
             $parts = array_map(fn (string $part): array => ['part' => $part, 'bytes' => 1, 'sha256' => 'x'], ['db-s_shop_main', 'db-s_shop_old', 'files-shop', 'panel']);
@@ -679,7 +683,7 @@ final class ApprovalToolsTest extends AiTestCase
         // Outside the boxes stand only Zimam's words.
         $zimams = implode("\n", [...array_map(fn (Change $change): string => $change->label->text, $review['changes']), ...array_map(fn ($note): string => $note->text, $review['notes'])]);
         // One of a schema's fixed values can't be an AI's own text, and is a common word such as "all".
-        $fixed = ['now'];
+        $fixed = $name === 'reboot' ? ['now'] : [];
         foreach ($tool->schema(new JsonSchemaTypeFactory) as $input) {
             $shape = $input->toArray();
             $shapes = [$shape, $shape['items'] ?? [], ...array_values($shape['items']['properties'] ?? [])];
@@ -1046,6 +1050,206 @@ final class ApprovalToolsTest extends AiTestCase
 
         $last = app(Approvals::class)->review($request)['changes'];
         $this->assertSame(__('zimam.ai.tools.restore_backup.changes.data_after'), end($last)->new->text);
+    }
+
+    private function withoutMysql(): void
+    {
+        ServerService::query()->delete();
+        $this->agent->changeServer(function (array $status): array {
+            $status['services']['mysql']['installed'] = false;
+
+            return $status;
+        });
+    }
+
+    /** @return array<string, array{mixed, mixed}> each change by its label */
+    private function sides(AiRequest $request): array
+    {
+        $sides = [];
+        foreach (app(Approvals::class)->review($request)['changes'] as $change) {
+            $sides[$change->label->text] = array_slice($change->parts(), 2);
+        }
+
+        return $sides;
+    }
+
+    /** @return list<string> */
+    private function notes(AiRequest $request): array
+    {
+        return array_map(fn (Words $note): string => $note->text, app(Approvals::class)->review($request)['notes']);
+    }
+
+    /** A save that failed leaves its values in the row: the page compares with the server, not with them. */
+    public function testAPlanIsComparedWithWhatTheServerHas(): void
+    {
+        $plan = BackupPlan::where('key', 'nightly')->sole();
+        $plan->update(['backup_destination_id' => BackupDestination::where('key', 'mirror')->value('id'), 'retention' => ['keep_last' => 3], 'status' => BackupPlan::FAILED]);
+
+        $sides = $this->sides($this->ask('edit_backup_plan', ['plan' => 'nightly', 'time' => '05:00']));
+
+        $this->assertSame(['offsite', 'mirror'], $sides[__('zimam.backups.plans.fields.destination')]);
+        $this->assertSame(['7', '3'], $sides[__('zimam.backups.plans.fields.keep_last')]);
+        $this->assertArrayHasKey(__('zimam.ai.tools.edit_backup_plan.changes.older'), $sides);
+        $this->assertArrayHasKey(__('zimam.ai.tools.edit_backup_plan.changes.old_destination'), $sides);
+        $this->assertArrayNotHasKey(__('zimam.backups.plans.fields.sites'), $sides);
+    }
+
+    public function testAPlanTheServerDoesNotHaveShowsAllThatIsSent(): void
+    {
+        $this->agent->respond('backup.plans', ['destinations' => [], 'plans' => []]);
+
+        $request = $this->ask('edit_backup_plan', ['plan' => 'nightly']);
+        $sides = $this->sides($request);
+
+        foreach (['destination', 'sites', 'databases', 'include_panel', 'keep_last', 'keep_daily', 'keep_weekly', 'keep_monthly'] as $field) {
+            $this->assertNull($sides[__("zimam.backups.plans.fields.{$field}")][0], $field);
+        }
+        $this->assertNull($sides[__('zimam.ai.tools.edit_backup_plan.changes.schedule')][0]);
+        $this->assertSame('shop', $sides[__('zimam.backups.plans.fields.sites')][1]);
+        $this->assertArrayHasKey(__('zimam.ai.tools.edit_backup_plan.changes.older'), $sides);
+    }
+
+    public function testAPlanIsNotChangedWhenTheServersPlanIsUnknown(): void
+    {
+        $request = $this->ask('edit_backup_plan', ['plan' => 'nightly', 'keep_last' => 3]);
+        $shown = app(Approvals::class)->review($request)['shown'];
+        $this->agent->respond('backup.plans', new AgentBusy('busy'));
+
+        $this->assertNotNull(app(Approvals::class)->review($request)['reason']);
+        $this->refusedApproval($request, $shown);
+        $this->assertSame([], $this->submitted('backup.plan'));
+        $this->assertStringContainsString('busy', $this->toolError($this->callTool('edit_backup_plan', ['plan' => 'nightly', 'keep_last' => 4])));
+    }
+
+    /** @return iterable<string, array{array<string, mixed>, bool}> */
+    public static function planEdits(): iterable
+    {
+        yield 'a site left out' => [['sites' => ['blog']], true];
+        yield 'a database left out' => [['databases' => []], true];
+        yield 'the panel left out' => [['include_panel' => false], true];
+        yield 'fewer kept' => [['keep_last' => 3], true];
+        yield 'more often' => [['frequency' => 'hourly'], true];
+        yield 'a site more' => [['sites' => ['shop', 'blog']], false];
+        yield 'another time' => [['time' => '05:00'], false];
+        yield 'more kept' => [['keep_last' => 9], false];
+    }
+
+    /** @param array<string, mixed> $edit */
+    #[DataProvider('planEdits')]
+    public function testTheOlderBackupsLine(array $edit, bool $older): void
+    {
+        $request = $this->ask('edit_backup_plan', ['plan' => 'nightly'] + $edit);
+
+        $this->assertSame($older, array_key_exists(__('zimam.ai.tools.edit_backup_plan.changes.older'), $this->sides($request)));
+        $this->assertSame($older, app(Approvals::class)->review($request)['danger']);
+    }
+
+    public function testANewDestinationSaysThatWhatIsThereIsPrunedToo(): void
+    {
+        $note = __('zimam.ai.tools.edit_backup_plan.notes.new_destination');
+
+        $this->assertContains($note, $this->notes($this->ask('edit_backup_plan', ['plan' => 'nightly', 'destination' => 'mirror'])));
+        $this->assertNotContains($note, $this->notes($this->ask('edit_backup_plan', ['plan' => 'nightly', 'keep_last' => 3])));
+    }
+
+    public function testARestoreShowsItsFactsAsFacts(): void
+    {
+        $request = $this->ask('restore_backup', ['run' => 1, 'part' => 'db-s_shop_main', 'database' => 's_shop_main', 'overwrite' => true]);
+
+        $changes = app(Approvals::class)->review($request)['changes'];
+        $this->assertSame([true, true, true, true, true, false], array_map(fn (Change $change): bool => $change->fact, $changes));
+        Livewire::test(AiRequestPage::class, ['request' => $request->public_id])
+            ->assertSee('offsite')->assertSee('Tables made since the backup stay')->assertDontSee(__('zimam.ai.request.same'));
+    }
+
+    public function testADatabaseMadeAgainIsNotRestoredOver(): void
+    {
+        $request = $this->ask('restore_backup', ['run' => 1, 'part' => 'db-s_shop_main', 'database' => 's_shop_main', 'overwrite' => true]);
+        $shown = app(Approvals::class)->review($request)['shown'];
+        $row = Database::where('name', 's_shop_main')->sole();
+        $copy = $row->replicate();
+        $row->delete();
+        $copy->save();
+
+        $this->assertStringContainsString(__('zimam.ai.restore.made_again'), $this->refusedApproval($request, $shown));
+        $this->assertSame([], $this->submitted('backup.restore'));
+    }
+
+    public function testTheHstsNoteNamesTheSubdomains(): void
+    {
+        $subdomains = __('zimam.ai.tools.set_site_security.notes.hsts_subdomains');
+        Site::where('name', 'shop')->sole()->securitySettings->update(['hsts_max_age' => 86400]);
+
+        $this->assertContains($subdomains, $this->notes($this->ask('set_site_security', ['site' => 'shop', 'hsts_include_subdomains' => true])));
+        $this->assertNotContains($subdomains, $this->notes($this->ask('set_site_security', ['site' => 'shop', 'hsts_max_age' => 2592000])));
+    }
+
+    /** The certificate is gone, so this save turns a stored setting off. */
+    public function testASettingThatTheSaveTurnsOffIsShown(): void
+    {
+        Site::where('name', 'shop')->sole()->securitySettings->update(['force_https' => true]);
+
+        $sides = $this->sides($this->ask('set_site_security', ['site' => 'shop', 'headers_preset' => false]));
+
+        $this->assertSame([[__('zimam.ai.on')], [__('zimam.ai.off')]], $sides[__('zimam.security.fields.force_https')]);
+    }
+
+    /** @return iterable<string, array{string, array<string, mixed>, bool, 3?: Closure(self): mixed}> */
+    public static function dangers(): iterable
+    {
+        yield 'a restart now' => ['reboot', ['at' => 'now'], true];
+        yield 'a booked restart' => ['reboot', ['at' => '04:15'], false];
+        yield 'a rollback' => ['rollback_zimam', [], true, fn (self $test) => $test->releases()];
+        yield 'PHP' => ['install_software', ['name' => 'php', 'version' => '8.4'], false];
+        yield 'another Node.js major' => ['install_software', ['name' => 'node', 'version' => '24'], true, fn (self $test) => $test->withNode('26')];
+        yield 'a first Node.js' => ['install_software', ['name' => 'node', 'version' => '24'], false];
+        yield 'a restore over' => ['restore_backup', ['run' => 1, 'part' => 'db-s_shop_main', 'database' => 's_shop_main', 'overwrite' => true], true];
+        yield 'a restore beside' => ['restore_backup', ['run' => 1, 'part' => 'files-shop'], false];
+        yield 'a new firewall rule' => ['set_firewall_rules', ['rules' => [['id' => 'web', 'action' => 'allow', 'proto' => 'tcp', 'port_from' => 8080, 'from' => []]]], false];
+        yield 'a firewall rule taken off' => ['set_firewall_rules', ['rules' => []], true, fn (self $test) => $test->agent->respond('firewall.status', ['enabled' => true, 'rules' => [['id' => 'web', 'action' => 'allow', 'proto' => 'tcp', 'port_from' => 8080, 'port_to' => 8080, 'from' => [], 'locked' => false]]])];
+        yield 'a site' => ['delete_site', ['site' => 'shop'], true];
+    }
+
+    /** @param array<string, mixed> $input */
+    #[DataProvider('dangers')]
+    public function testApproveIsMarkedByWhatTheRequestDoes(string $tool, array $input, bool $danger, ?Closure $setup = null): void
+    {
+        $setup && $setup($this);
+
+        $this->assertSame($danger, app(Approvals::class)->review($this->ask($tool, $input))['danger']);
+        // What can be dangerous carries the AI app's mark, whatever this request does.
+        if ($danger) {
+            $this->assertTrue(ToolCatalog::destructive($tool));
+        }
+    }
+
+    public function testANodeJobUnderWayIsSeen(): void
+    {
+        $this->assertFalse(AgentJob::nodeWorking());
+        $job = AgentJob::forceCreate(['command' => 'node.uninstall', 'status' => AgentJob::RUNNING, 'params' => []]);
+        $this->assertTrue(AgentJob::nodeWorking());
+        $job->update(['status' => AgentJob::FAILED]);
+        $this->assertFalse(AgentJob::nodeWorking());
+    }
+
+    /** @return iterable<string, array{string, array<string, mixed>, string}> */
+    public static function rowsWithAState(): iterable
+    {
+        yield 'a worker' => ['save_worker', ['site' => 'shop', 'worker_id' => 'mail', 'processes' => 2], 'workers'];
+        yield 'a cron job' => ['save_cron_job', ['site' => 'shop', 'job_id' => 'report', 'schedule' => '@daily', 'command' => 'true'], 'cronJobs'];
+    }
+
+    /** @param array<string, mixed> $input */
+    #[DataProvider('rowsWithAState')]
+    public function testARowWhoseSaveFailedSaysSo(string $tool, array $input, string $relation): void
+    {
+        $label = __('zimam.ai.row_state');
+        $this->assertArrayNotHasKey($label, $this->sides($this->ask($tool, $input)));
+        Site::where('name', 'shop')->sole()->{$relation}()->update(['status' => 'failed']);
+
+        $sides = $this->sides($this->ask($tool, $input));
+
+        $this->assertSame([[__('zimam.ai.sent_again_was.failed')], [__('zimam.ai.saved_again')]], $sides[$label]);
     }
 
     /** @return list<array<string, mixed>> the params of every $command asked, not submitted */

@@ -93,7 +93,7 @@ final class SetSiteSecurity extends ApprovalTool
         if (($given['password_protection'] ?? false) && $site->basicAuthUsers()->doesntExist()) {
             $this->refuse('password_protection', 'no_users');
         }
-        if (self::sent($site, $given) === self::sent($site, [])) {
+        if ($given === [] || self::sent($site, $given) === self::stored($site)) {
             $this->refuse('site', 'nothing_changes');
         }
 
@@ -108,7 +108,7 @@ final class SetSiteSecurity extends ApprovalTool
     public function changes(array $arguments): array
     {
         $site = $this->site($arguments['site']);
-        $now = self::sent($site, []);
+        $now = self::stored($site);
         $after = self::sent($site, $arguments);
         $changes = [$this->siteChange($site->name)];
         foreach (self::SETTINGS as $setting) {
@@ -127,10 +127,14 @@ final class SetSiteSecurity extends ApprovalTool
 
     public function notes(array $arguments): array
     {
+        $hsts = array_key_exists('hsts_max_age', $arguments) || array_key_exists('hsts_include_subdomains', $arguments);
+        $site = $this->site($arguments['site']);
+        $subdomains = self::stored($site)['hsts_include_subdomains'] || self::sent($site, $arguments)['hsts_include_subdomains'];
         $keys = array_keys(array_filter([
             'reload' => true,
             'allow' => ($arguments['ip_allow'] ?? []) !== [],
-            'hsts' => array_key_exists('hsts_max_age', $arguments),
+            'hsts' => $hsts && ! $subdomains,
+            'hsts_subdomains' => $hsts && $subdomains,
         ]));
 
         return array_map(fn (string $key): Words => $this->text("notes.{$key}"), $keys);
@@ -146,6 +150,26 @@ final class SetSiteSecurity extends ApprovalTool
 
         // No users: the action sends those the site has.
         return app(SaveSiteSecurity::class)->run($site, $state);
+    }
+
+    /**
+     * The settings as they are stored, also one that needs what the site
+     * doesn't have now: the next save turns it off, and the page says so.
+     *
+     * @return array<string, mixed>
+     */
+    private static function stored(Site $site): array
+    {
+        $state = [];
+        foreach (self::SETTINGS as $setting) {
+            $state[$setting] = $site->securitySettings->{$setting};
+        }
+        $state['hsts_max_age'] = (int) $state['hsts_max_age'] ?: null;
+        foreach (self::LISTS as $list) {
+            $state[$list] = IpEntry::lines(implode("\n", $state[$list] ?? []));
+        }
+
+        return $state;
     }
 
     /**

@@ -15,6 +15,19 @@ use Illuminate\Support\Collection;
 trait SendsWholeLists
 {
     /**
+     * A row the server didn't take shows stored values as "now", though it may
+     * not have them: the line says so.
+     *
+     * @return list<Change> none for a new row, or one that was saved
+     */
+    private function lastSave(SiteWorker|SiteCronJob|null $old): array
+    {
+        return $old === null || $old->status === 'active' ? [] : [
+            new Change(new Words('zimam.ai.row_state'), new Words("zimam.ai.sent_again_was.{$old->status}"), new Words('zimam.ai.saved_again')),
+        ];
+    }
+
+    /**
      * @param  Collection<int, SiteWorker|SiteCronJob>  $others  the rows that go with the one being saved or deleted
      * @param  string  $id  the column that names a row
      * @return list<Change>

@@ -78,7 +78,7 @@ final class Approvals
      * it can't run now, if so. "shown" is null when it can't run at all, as
      * when the tool breaks on it: refusing it always works.
      *
-     * @return array{changes: list<Change>, notes: list<Words>, typed: list<string>, shown: string|null, reason: string|null}
+     * @return array{changes: list<Change>, notes: list<Words>, typed: list<string>, shown: string|null, reason: string|null, danger: bool}
      */
     public function review(AiRequest $request): array
     {
@@ -101,9 +101,10 @@ final class Approvals
                 'typed' => $tool->typed($arguments),
                 'shown' => ApprovalTool::fingerprint($changes),
                 'reason' => $reason,
+                'danger' => $tool->danger($arguments),
             ];
         } catch (Throwable $e) {
-            return ['changes' => [], 'notes' => [], 'typed' => [], 'shown' => null, 'reason' => $tool === null ? __('zimam.ai.request.no_access') : self::words($tool, $e, 'unreadable')];
+            return ['changes' => [], 'notes' => [], 'typed' => [], 'danger' => false, 'shown' => null, 'reason' => $tool === null ? __('zimam.ai.request.no_access') : self::words($tool, $e, 'unreadable')];
         }
     }
 

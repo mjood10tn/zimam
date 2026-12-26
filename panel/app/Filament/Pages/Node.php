@@ -80,7 +80,7 @@ class Node extends Page
 
     private function working(): bool
     {
-        return AgentJob::whereIn('command', ['node.install', 'node.uninstall'])->whereNotIn('status', AgentJob::FINISHED)->exists();
+        return AgentJob::nodeWorking();
     }
 
     /** @return array{major: string, end_of_life: string, supported: bool, recommended: bool}|null */

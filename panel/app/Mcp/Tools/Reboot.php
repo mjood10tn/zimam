@@ -62,6 +62,12 @@ final class Reboot extends ApprovalTool
         return [new Words('zimam.server_security.updates.reboot.now_description'), $this->text('notes.jobs')];
     }
 
+    /** A booked time leaves the owner a way out, as on Server security. */
+    public function danger(array $arguments): bool
+    {
+        return $arguments['at'] === 'now';
+    }
+
     public function aboutServer(): bool
     {
         return true;

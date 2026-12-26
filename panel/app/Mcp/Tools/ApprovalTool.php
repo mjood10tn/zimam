@@ -5,6 +5,7 @@ namespace App\Mcp\Tools;
 use App\Filament\Pages\AiRequestPage;
 use App\Mcp\Approvals;
 use App\Mcp\Change;
+use App\Mcp\ToolCatalog;
 use App\Mcp\Words;
 use App\Models\AgentJob;
 use App\Models\AiConnection;
@@ -97,6 +98,18 @@ abstract class ApprovalTool extends ZimamTool
      */
     abstract public function perform(array $arguments, #[SensitiveParameter] array $typed = []): ?AgentJob;
 
+    /**
+     * Whether this request deletes, replaces or stops something, as the owner's
+     * own page marks it with a red button. ToolCatalog::destructive() says
+     * whether the tool can; a tool that only sometimes does says when.
+     *
+     * @param  array<string, mixed>  $arguments  as check() gave them
+     */
+    public function danger(array $arguments): bool
+    {
+        return ToolCatalog::destructive($this->name());
+    }
+
     /** Whether it is about the server itself, so that target() is null and there is no row to compare. */
     public function aboutServer(): bool
     {
@@ -153,7 +166,7 @@ abstract class ApprovalTool extends ZimamTool
     /** The first line of a change to a site, so that the list, not only the page's heading, says which. */
     final protected function siteChange(string $site): Change
     {
-        return new Change(new Words('zimam.ai.request.site'), $site, $site);
+        return Change::fact(new Words('zimam.ai.request.site'), $site);
     }
 
     /** The pages' own words: the owner reads them too, on the request's page. */

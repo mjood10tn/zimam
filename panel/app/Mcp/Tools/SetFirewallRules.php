@@ -139,6 +139,12 @@ final class SetFirewallRules extends ApprovalTool
         return array_map(fn (string $key): Words => $this->text("notes.{$key}"), $keys);
     }
 
+    /** Only a rule taken off the list is a delete. */
+    public function danger(array $arguments): bool
+    {
+        return array_diff(array_column($this->now(), 'id'), array_column($arguments['rules'], 'id')) !== [];
+    }
+
     public function aboutServer(): bool
     {
         return true;

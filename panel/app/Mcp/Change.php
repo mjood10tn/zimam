@@ -21,7 +21,14 @@ final readonly class Change
         public string|Words|null $old,
         public string|Words|null $new,
         public ?string $name = null,
+        public bool $fact = false,
     ) {}
+
+    /** What the request works with and leaves as it is, so the page shows it once, under its label alone. */
+    public static function fact(Words $label, string|Words $value): self
+    {
+        return new self($label, $value, $value, fact: true);
+    }
 
     /** All of it, as an approval's fingerprint takes it. @return list<string|list<string>|null> */
     public function parts(): array

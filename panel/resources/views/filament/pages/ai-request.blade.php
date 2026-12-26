@@ -7,7 +7,6 @@
 --}}
 @php
     use App\Mcp\Change;
-    use App\Mcp\ToolCatalog;
     use App\Support\DisplayTime;
 
     $at = fn ($time): string => DisplayTime::format($time, 'j M Y, H:i');
@@ -149,7 +148,7 @@
 
                     <div class="zimam-buttons">
                         <x-filament::button color="gray" wire:click="refuse">{{ __('zimam.ai.request.refuse') }}</x-filament::button>
-                        <x-filament::button type="submit" :color="ToolCatalog::destructive($request->tool) ? 'danger' : 'primary'" x-bind:disabled="sent">{{ __('zimam.ai.request.approve') }}</x-filament::button>
+                        <x-filament::button type="submit" :color="$danger ? 'danger' : 'primary'" x-bind:disabled="sent">{{ __('zimam.ai.request.approve') }}</x-filament::button>
                     </div>
                 </form>
             @endif
