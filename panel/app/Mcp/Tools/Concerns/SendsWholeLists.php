@@ -6,6 +6,7 @@ use App\Mcp\Change;
 use App\Mcp\Words;
 use App\Models\SiteCronJob;
 use App\Models\SiteWorker;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
 
 /**
@@ -14,6 +15,20 @@ use Illuminate\Support\Collection;
  */
 trait SendsWholeLists
 {
+    /** @var Collection<int, SiteWorker|SiteCronJob>|null */
+    private ?Collection $rows = null;
+
+    /**
+     * The site's rows, read once: check() empties $rows first, and what is
+     * shown is then what is sent.
+     *
+     * @return Collection<int, SiteWorker|SiteCronJob>
+     */
+    private function rows(HasMany $relation): Collection
+    {
+        return $this->rows ??= $relation->orderBy('id')->get();
+    }
+
     /**
      * A row the server didn't take shows stored values as "now", though it may
      * not have them: the line says so.

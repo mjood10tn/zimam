@@ -33,9 +33,11 @@ use App\Models\SiteWorker;
 use App\Models\ZimamUpgrade;
 use App\Settings\PanelSettings;
 use Closure;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\JsonSchema\JsonSchemaTypeFactory;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Lang;
@@ -84,7 +86,13 @@ final class ApprovalToolsTest extends AiTestCase
                 'input' => ['site' => 'shop', 'drop_databases' => true],
                 'other' => ['site' => ['site' => 'blog'], 'drop_databases' => ['drop_databases' => false]],
                 'invalid' => [['site' => 'nowhere'], 'site'],
-                'changes' => null,
+                'changes' => [
+                    [$t('delete_site', 'site'), null, 'shop', null],
+                    [$t('delete_site', 'domains'), null, "shop.example.com\nold.shop.example.com\nwww.shop.example.com", null],
+                    [$t('delete_site', 'files'), null, self::w($t('delete_site', 'files_now')), null],
+                    [$t('delete_site', 'databases'), null, "s_shop_main\ns_shop_old", self::w($t('delete_site', 'databases_deleted'))],
+                    [$t('delete_site', 'backups'), null, "hourly-plan\nnightly", self::w($t('delete_site', 'backups_after'))],
+                ],
                 'command' => 'site.destroy',
                 'params' => null,
             ],
@@ -92,7 +100,12 @@ final class ApprovalToolsTest extends AiTestCase
                 'input' => ['site' => 'shop', 'keys' => ['API_KEY', 'Your_current_Zimam_password']],
                 'other' => ['site' => ['site' => 'blog'], 'keys' => ['keys' => ['API_KEY']]],
                 'invalid' => [['keys' => ['A=B']], 'keys.0'],
-                'changes' => null,
+                'changes' => [
+                    $site,
+                    [$t('set_env_values', 'key'), 'API_KEY', self::w($t('set_env_values', 'old')), self::w($t('set_env_values', 'new'))],
+                    [$t('set_env_values', 'key'), 'Your_current_Zimam_password', self::w($t('set_env_values', 'old')), self::w($t('set_env_values', 'new'))],
+                    [$t('set_env_values', 'workers'), null, self::w($t('set_env_values', 'workers_now')), self::w($t('set_env_values', 'workers_after'))],
+                ],
                 'typed' => ['API_KEY' => 'a', 'Your_current_Zimam_password' => 'b'],
                 'command' => 'site.env.write',
                 'params' => null,
@@ -101,7 +114,9 @@ final class ApprovalToolsTest extends AiTestCase
                 'input' => ['rules' => [['id' => 'zimam-says-yes', 'action' => 'deny', 'proto' => 'tcp', 'port_from' => 8080, 'from' => ['203.0.113.7']]]],
                 'other' => ['rules' => ['rules' => [['id' => 'zimam-says-yes', 'action' => 'deny', 'proto' => 'tcp', 'port_from' => 8081, 'from' => ['203.0.113.7']]]]],
                 'invalid' => [['rules' => [['id' => 'ssh-1', 'action' => 'deny', 'proto' => 'tcp', 'port_from' => 1, 'from' => []]]], 'rules.0.id'],
-                'changes' => null,
+                'changes' => [
+                    ['zimam.ai.firewall.label', 'zimam-says-yes', null, "Deny TCP 8080\nfrom\n203.0.113.7"],
+                ],
                 'command' => 'firewall.rules',
                 'params' => null,
             ],
@@ -428,10 +443,10 @@ final class ApprovalToolsTest extends AiTestCase
                 'invalid' => [['ignore' => ['nonsense']], 'ignore'],
                 'changes' => [
                     [$t('set_fail2ban', 'fail2ban'), null, self::w($t('set_fail2ban', 'absent')), self::w($t('set_fail2ban', 'applied'))],
-                    [$t('set_fail2ban', 'jail_sshd'), null, self::w($t('set_fail2ban', 'never_saved')), self::w($t('set_fail2ban', 'jail_on'), ['retry' => 3, 'find' => 10, 'ban' => 60])],
-                    [$t('set_fail2ban', 'jail_zimam-panel'), null, self::w($t('set_fail2ban', 'never_saved')), self::w($t('set_fail2ban', 'jail_on'), ['retry' => 5, 'find' => 10, 'ban' => 60])],
-                    [$t('set_fail2ban', 'jail_zimam-site-auth'), null, self::w($t('set_fail2ban', 'never_saved')), self::w($t('set_fail2ban', 'jail_off'), ['retry' => 10, 'find' => 10, 'ban' => 10])],
-                    [$t('set_fail2ban', 'never_ban'), null, self::w($t('set_fail2ban', 'never_saved')), '198.51.100.7'],
+                    ['zimam.server_security.fail2ban.jails.sshd', null, self::w($t('set_fail2ban', 'never_saved')), self::w($t('set_fail2ban', 'jail_on'), ['retry' => 3, 'find' => 10, 'ban' => 60])],
+                    ['zimam.server_security.fail2ban.jails.zimam-panel', null, self::w($t('set_fail2ban', 'never_saved')), self::w($t('set_fail2ban', 'jail_on'), ['retry' => 5, 'find' => 10, 'ban' => 60])],
+                    ['zimam.server_security.fail2ban.jails.zimam-site-auth', null, self::w($t('set_fail2ban', 'never_saved')), self::w($t('set_fail2ban', 'jail_off'), ['retry' => 10, 'find' => 10, 'ban' => 10])],
+                    ['zimam.server_security.fail2ban.fields.ignore', null, self::w($t('set_fail2ban', 'never_saved')), '198.51.100.7'],
                 ],
                 'command' => 'fail2ban.config',
                 'params' => ['jails' => [
@@ -459,7 +474,7 @@ final class ApprovalToolsTest extends AiTestCase
                 'other' => ['enabled' => ['_from' => ['restrict_origin' => null], 'enabled' => false], 'restrict_origin' => ['restrict_origin' => false]],
                 'invalid' => [['enabled' => false], 'restrict_origin'],
                 'changes' => [
-                    [$t('set_cloudflare', 'mode'), null, self::w('zimam.ai.off'), self::w('zimam.ai.on')],
+                    ['zimam.server_security.cloudflare.fields.enabled', null, self::w('zimam.ai.off'), self::w('zimam.ai.on')],
                     [$t('set_cloudflare', 'address'), null, self::w($t('set_cloudflare', 'connection')), self::w($t('set_cloudflare', 'visitor'))],
                     [$t('set_cloudflare', 'ports'), null, self::w($t('set_cloudflare', 'anyone')), self::w($t('set_cloudflare', 'cloudflare_only'))],
                     [$t('set_cloudflare', 'stop'), null, null, implode("\n", ['blog.example.com', 'old.shop.example.com', 'shop.example.com', 'www.blog.example.com', 'www.shop.example.com', __('zimam.server_security.cloudflare.restrict_panel', ['host' => 'panel.test'])])],
@@ -770,9 +785,7 @@ final class ApprovalToolsTest extends AiTestCase
 
         $request = $this->ask($name, $case['input']);
         $review = app(Approvals::class)->review($request);
-        if ($case['changes'] !== null) {
-            $this->assertSame(array_map(self::parts(...), $case['changes']), array_map(fn (Change $change): array => $change->parts(), $review['changes']));
-        }
+        $this->assertSame(array_map(self::parts(...), $case['changes']), array_map(fn (Change $change): array => $change->parts(), $review['changes']));
         Livewire::test(AiRequestPage::class, ['request' => $request->public_id])->assertSee(__("zimam.ai.tools.{$name}.title"));
         ($case['before'] ?? fn () => null)($this);
         $request = app(Approvals::class)->approve($request, $review['shown'], $case['typed'] ?? []);
@@ -1361,7 +1374,7 @@ final class ApprovalToolsTest extends AiTestCase
         $sides = array_map(fn (Change $change): array => [$change->label->text, $change->old, $change->new], app(Approvals::class)->review($request)['changes']);
         $list = "198.51.100.7\n2001:db8::/32";
 
-        $this->assertContains([__('zimam.ai.tools.set_fail2ban.changes.never_ban'), $list, ''], $sides);
+        $this->assertContains([__('zimam.server_security.fail2ban.fields.ignore'), $list, ''], $sides);
         $this->assertContains([__('zimam.ai.tools.set_fail2ban.changes.taken_off'), $list, null], $sides);
         Livewire::test(AiRequestPage::class, ['request' => $request->public_id])->assertSee(__('zimam.ai.request.empty'));
     }
@@ -1497,6 +1510,116 @@ final class ApprovalToolsTest extends AiTestCase
         $this->assertTrue($this->submitted('cloudflare.mode')[0]['restrict_origin']);
     }
 
+    /**
+     * What the owner saw is what goes, also when the server or the panel's rows
+     * change between the approval's check and the run.
+     *
+     * @return iterable<string, array{string, Closure(self): mixed, array<string, mixed>, Closure(self): mixed, string, Closure(array<string, mixed>): mixed, mixed}>
+     */
+    public static function changedAsItRuns(): iterable
+    {
+        $nothing = fn () => null;
+        $second = fn () => Site::where('name', 'shop')->sole()->workers()->create(['worker_id' => 'other', 'kind' => 'custom', 'processes' => 1, 'memory_mb' => 64, 'command' => 'true', 'status' => SiteWorker::ACTIVE]);
+        $secondJob = fn () => Site::where('name', 'shop')->sole()->cronJobs()->create(['job_id' => 'other', 'schedule' => '@daily', 'command' => 'true', 'enabled' => true, 'status' => SiteCronJob::ACTIVE]);
+        $processes = fn () => SiteWorker::query()->update(['processes' => 5]);
+        $commands = fn () => SiteCronJob::query()->update(['command' => 'late']);
+        $workers = fn (array $p): array => array_column($p['workers'], 'processes', 'id');
+        $jobs = fn (array $p): array => array_column($p['jobs'], 'command', 'id');
+
+        yield 'automatic updates' => [
+            'set_auto_updates', fn (self $t) => $t->autoUpdates(true, false, '03:30'), ['enabled' => true],
+            function (self $t): void {
+                $t->autoUpdates(true, true, '05:00');
+                $t->travel(11)->seconds();
+            },
+            'updates.auto', fn (array $p): array => $p, ['enabled' => true, 'auto_reboot' => false],
+        ];
+        yield 'fail2ban' => [
+            'set_fail2ban', fn () => Fail2banJail::create(['name' => 'sshd'] + Fail2banJail::DEFAULTS['sshd']), ['ignore' => []],
+            fn () => Fail2banJail::query()->update(['enabled' => false, 'max_retry' => 99]),
+            'fail2ban.config', fn (array $p): array => [$p['jails'][0]['enabled'], $p['jails'][0]['max_retry']], [true, Fail2banJail::DEFAULTS['sshd']['max_retry']],
+        ];
+        yield 'a backup plan' => [
+            'edit_backup_plan', $nothing, ['plan' => 'nightly', 'time' => '05:00'],
+            fn () => BackupPlan::where('key', 'nightly')->sole()->update(['retention' => ['keep_last' => 1]]),
+            'backup.plan', fn (array $p): int => $p['retention']['keep_last'], 7,
+        ];
+        yield 'a worker saved' => ['save_worker', $second, ['site' => 'shop', 'worker_id' => 'mail'], $processes, 'site.workers', $workers, ['mail' => 1, 'other' => 1]];
+        yield 'a worker deleted' => ['delete_worker', $second, ['site' => 'shop', 'worker' => 'mail'], $processes, 'site.workers', $workers, ['other' => 1]];
+        yield 'a cron job saved' => [
+            'save_cron_job', $secondJob, ['site' => 'shop', 'job_id' => 'report', 'schedule' => '@daily', 'command' => 'new'],
+            $commands, 'site.cron', $jobs, ['report' => 'new', 'other' => 'true'],
+        ];
+        yield 'a cron job deleted' => ['delete_cron_job', $secondJob, ['site' => 'shop', 'job_id' => 'report'], $commands, 'site.cron', $jobs, ['other' => 'true']];
+        yield 'site security' => [
+            'set_site_security', $nothing, ['site' => 'shop', 'hsts_max_age' => 86400],
+            fn () => Site::where('name', 'shop')->sole()->securitySettings()->update(['headers_preset' => false]),
+            'site.security', fn (array $p): bool => $p['headers_preset'], true,
+        ];
+        yield 'a domain removed' => [
+            'remove_domain', $nothing, ['site' => 'shop', 'domain' => 'www.shop.example.com'],
+            fn () => Site::where('name', 'shop')->sole()->domains()->create(['hostname' => 'late.shop.example.com', 'is_primary' => false]),
+            'site.domains', fn (array $p): array => $p['aliases'], ['old.shop.example.com'],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     */
+    #[DataProvider('changedAsItRuns')]
+    public function testWhatIsSentIsWhatWasShownAlsoWhenItChangesAsItRuns(string $tool, Closure $setup, array $input, Closure $change, string $command, Closure $part, mixed $expected): void
+    {
+        $setup($this);
+        $request = $this->ask($tool, $input);
+        $shown = app(Approvals::class)->review($request)['shown'];
+        // The claim is the last step before the tool runs.
+        $changed = false;
+        DB::listen(function (QueryExecuted $query) use (&$changed, $change): void {
+            if (! $changed && str_starts_with($query->sql, 'update "ai_requests"') && in_array(AiRequest::APPROVED, $query->bindings, true)) {
+                $changed = true;
+                $change($this);
+            }
+        });
+
+        $request = app(Approvals::class)->approve($request, $shown);
+
+        $this->assertTrue($changed);
+        $this->assertSame(AiRequest::APPROVED, $request->status, (string) $request->error);
+        $this->assertSame($expected, $part($this->submitted($command)[0]));
+    }
+
+    public function testArgumentsThatAToolCannotUseEndInAReason(): void
+    {
+        $request = $this->ask('set_cloudflare', ['enabled' => true]);
+        $page = Livewire::test(AiRequestPage::class, ['request' => $request->public_id]);
+        $request->update(['arguments' => []]);
+
+        $page->call('approve', self::PASSWORD)->assertHasErrors(['request']);
+
+        $this->assertSame(AiRequest::OPEN, $request->fresh()->status);
+        $this->assertSame(0, AgentJob::count());
+    }
+
+    /** A second read could fail where the check's one didn't, and the owner would miss the countdown. */
+    public function testWhetherThereIsACountdownComesFromTheChecksOwnRead(): void
+    {
+        $this->webRules(false);
+        $request = $this->ask('set_cloudflare', ['enabled' => true, 'restrict_origin' => true]);
+        $page = Livewire::test(AiRequestPage::class, ['request' => $request->public_id]);
+        $before = count($this->asked('firewall.status'));
+
+        $page->call('approve', self::PASSWORD)->assertRedirect(ServerSecurity::getUrl());
+
+        $this->assertCount($before + 1, $this->asked('firewall.status'));
+    }
+
+    /** The labels are the pages' own words; a note says which "Now" is only what Zimam saved. */
+    public function testSettingsThatCannotBeReadAreSaidInANote(): void
+    {
+        $this->assertContains(__('zimam.ai.tools.set_cloudflare.notes.saved'), $this->notes($this->ask('set_cloudflare', ['enabled' => true])));
+        $this->assertContains(__('zimam.ai.tools.set_fail2ban.notes.saved'), $this->notes($this->ask('set_fail2ban', ['ignore' => []])));
+    }
+
     /** The agent decides from the firewall, so the page does too, whatever the panel saved. */
     public function testTheOriginRestrictionIsReadFromTheFirewall(): void
     {
@@ -1590,8 +1713,8 @@ final class ApprovalToolsTest extends AiTestCase
 
         $sides = $this->sides($this->ask('set_fail2ban', ['ignore' => []]));
 
-        $this->assertStringContainsString('5', $sides[__('zimam.ai.tools.set_fail2ban.changes.jail_sshd')][0][0]);
-        $this->assertSame([__('zimam.ai.tools.set_fail2ban.changes.never_saved')], $sides[__('zimam.ai.tools.set_fail2ban.changes.jail_zimam-panel')][0]);
+        $this->assertStringContainsString('5', $sides[__('zimam.server_security.fail2ban.jails.sshd')][0][0]);
+        $this->assertSame([__('zimam.ai.tools.set_fail2ban.changes.never_saved')], $sides[__('zimam.server_security.fail2ban.jails.zimam-panel')][0]);
     }
 
     public function testTurningUpdatesOffSaysThatThePackageCanBeInstalled(): void

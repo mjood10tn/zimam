@@ -115,10 +115,11 @@ final class Approvals
      *
      * @param  string  $shown  the fingerprint of the page the owner approved
      * @param  array<array-key, mixed>  $typed  what the owner typed, as the browser sent it
+     * @param  bool|null  $guarded  set to whether what runs is a guarded change
      *
      * @throws ValidationException
      */
-    public function approve(AiRequest $request, string $shown, #[SensitiveParameter] array $typed = []): AiRequest
+    public function approve(AiRequest $request, string $shown, #[SensitiveParameter] array $typed = [], ?bool &$guarded = null): AiRequest
     {
         AiRequest::whereKey($request->id)->where('status', AiRequest::OPEN)->where('expires_at', '<=', now())->update(['status' => AiRequest::EXPIRED]);
         $tool = $this->ready($request->refresh());
@@ -128,7 +129,7 @@ final class Approvals
             throw self::refusal('same_time');
         }
         try {
-            $arguments = $this->confirmed($tool, $request, $shown, $typed);
+            [$arguments, $guarded] = $this->confirmed($tool, $request, $shown, $typed);
             // The one place a request stops being open by approval: whoever's update finds it open runs it.
             // Until perform() returns its outcome isn't known, also when this process dies first.
             $claimed = AiRequest::whereKey($request->id)->waiting()->update(['status' => AiRequest::APPROVED, 'decided_at' => now(), 'error' => __('zimam.ai.request.outcome_unknown')]);
@@ -156,7 +157,7 @@ final class Approvals
      * target, check(), what the page showed, what the owner typed.
      *
      * @param  array<array-key, mixed>  $typed
-     * @return array<string, mixed> the arguments as they will run
+     * @return array{array<string, mixed>, bool} the arguments as they will run, and whether as a guarded change
      */
     private function confirmed(ApprovalTool $tool, AiRequest $request, string $shown, #[SensitiveParameter] array $typed): array
     {
@@ -165,6 +166,8 @@ final class Approvals
             $arguments = $tool->check($request->arguments);
             $changes = $tool->changes($arguments);
             $names = $tool->typed($arguments);
+            // Asked before it runs: afterwards the server may already have what was asked for.
+            $guarded = $tool->guarded($arguments);
         } catch (Throwable $e) {
             throw ValidationException::withMessages(['request' => self::words($tool, $e, 'unreadable')]);
         }
@@ -175,7 +178,7 @@ final class Approvals
         }
         self::checkTyped($names, $typed);
 
-        return $arguments;
+        return [$arguments, $guarded];
     }
 
     /**

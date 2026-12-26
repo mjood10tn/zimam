@@ -118,6 +118,7 @@ abstract class ApprovalTool extends ZimamTool
 
     /**
      * A change with a countdown: the owner goes to Server security next.
+     * Asked on the instance whose check() passed, before it runs.
      *
      * @param  array<string, mixed>  $arguments  the request's
      */

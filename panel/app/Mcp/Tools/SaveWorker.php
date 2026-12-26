@@ -60,8 +60,10 @@ final class SaveWorker extends ApprovalTool
         }
         $this->needsIdle($site);
         $this->needsAgent();
-        $editing = $site->workers()->where('worker_id', $input['worker_id'])->first();
-        if ($editing === null && $site->workers()->count() >= SiteWorker::MAX_WORKERS) {
+        $this->rows = null;
+        $rows = $this->rows($site->workers());
+        $editing = $rows->firstWhere('worker_id', '===', $input['worker_id']);
+        if ($editing === null && $rows->count() >= SiteWorker::MAX_WORKERS) {
             throw ValidationException::withMessages(['worker_id' => __('zimam.workers.validation.too_many', ['max' => SiteWorker::MAX_WORKERS])]);
         }
         unset($input['site']);
@@ -100,7 +102,8 @@ final class SaveWorker extends ApprovalTool
     {
         $site = $this->site($arguments['site']);
         $id = $arguments['worker_id'];
-        $old = $site->workers()->where('worker_id', $id)->first();
+        $rows = $this->rows($site->workers());
+        $old = $rows->firstWhere('worker_id', '===', $id);
         $processes = new Words('zimam.ai.workers.processes');
 
         return [
@@ -109,7 +112,7 @@ final class SaveWorker extends ApprovalTool
             ...$this->lastSave($old),
             ...$this->workerChanges($old, self::worker($arguments)),
             new Change($processes, $old === null ? null : new Words('zimam.ai.workers.processes_now'), new Words('zimam.ai.workers.processes_after')),
-            ...$this->sentAgain($site->workers()->where('worker_id', '!=', $id)->orderBy('id')->get(), 'worker_id'),
+            ...$this->sentAgain($rows->where('worker_id', '!==', $id), 'worker_id'),
         ];
     }
 
@@ -122,7 +125,7 @@ final class SaveWorker extends ApprovalTool
     {
         $site = $this->site($arguments['site']);
         $worker = self::worker($arguments);
-        $list = $site->workers()->orderBy('id')->get()->map(fn (SiteWorker $row): SiteWorker => $row->worker_id === $worker->worker_id ? $worker : $row);
+        $list = $this->rows($site->workers())->map(fn (SiteWorker $row): SiteWorker => $row->worker_id === $worker->worker_id ? $worker : $row);
         if (! $list->contains($worker)) {
             $list->push($worker);
         }

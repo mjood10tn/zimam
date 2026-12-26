@@ -27,6 +27,9 @@ final class EditBackupPlan extends ApprovalTool
     /** How often each runs: a higher one makes backups faster. */
     private const RANK = ['weekly' => 0, 'daily' => 1, 'hourly' => 2];
 
+    /** @var array<string, mixed>|null the form's fields, read once: what is shown is what is sent */
+    private ?array $fields = null;
+
     public function schema(JsonSchema $schema): array
     {
         $text = fn (string $input): string => __("zimam.ai.tools.edit_backup_plan.{$input}");
@@ -82,7 +85,7 @@ final class EditBackupPlan extends ApprovalTool
                 $input[$keep] = (int) $input[$keep];
             }
         }
-        $data = $this->data($plan, $input);
+        $data = $this->fields = $this->data($plan, $input);
         if (($errors = BackupPlan::errors($data, $plan)) !== []) {
             throw ValidationException::withMessages($errors);
         }
@@ -100,7 +103,7 @@ final class EditBackupPlan extends ApprovalTool
     {
         $plan = $this->target($arguments) ?? $this->refuse('plan', 'unknown_plan');
         $server = $arguments['server'];
-        $sent = self::sending($this->data($plan, $arguments));
+        $sent = self::sending($this->fields($plan, $arguments));
         // Each one given, and each that differs. A plan the server doesn't have is new to it in every field.
         $changed = fn (string $field): bool => array_key_exists($field, $arguments) || $server === null || $server[$field] !== $sent[$field];
         $field = fn (string $name): Words => new Words("zimam.backups.plans.fields.{$name}");
@@ -145,21 +148,30 @@ final class EditBackupPlan extends ApprovalTool
         $plan = $this->target($arguments) ?? $this->refuse('plan', 'unknown_plan');
         $now = $arguments['server']['destination'] ?? null;
 
-        return $now === self::sending($this->data($plan, $arguments))['destination'] ? [] : [$this->text('notes.new_destination')];
+        return $now === self::sending($this->fields($plan, $arguments))['destination'] ? [] : [$this->text('notes.new_destination')];
     }
 
     public function danger(array $arguments): bool
     {
         $plan = $this->target($arguments) ?? $this->refuse('plan', 'unknown_plan');
 
-        return self::older($arguments['server'], self::sending($this->data($plan, $arguments)));
+        return self::older($arguments['server'], self::sending($this->fields($plan, $arguments)));
     }
 
     public function perform(array $arguments, #[SensitiveParameter] array $typed = []): ?AgentJob
     {
         $plan = $this->target($arguments) ?? $this->refuse('plan', 'unknown_plan');
 
-        return app(SaveBackupPlan::class)->run($plan, $this->data($plan, $arguments));
+        return app(SaveBackupPlan::class)->run($plan, $this->fields($plan, $arguments));
+    }
+
+    /**
+     * @param  array<string, mixed>  $arguments
+     * @return array<string, mixed> what check() read, else read now
+     */
+    private function fields(BackupPlan $plan, array $arguments): array
+    {
+        return $this->fields ??= $this->data($plan, $arguments);
     }
 
     /**

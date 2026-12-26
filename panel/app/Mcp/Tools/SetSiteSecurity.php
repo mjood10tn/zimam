@@ -31,6 +31,8 @@ final class SetSiteSecurity extends ApprovalTool
     /** The form's options, 0 for off. */
     private const HSTS = [0 => 'off', 86400 => 'day', 2592000 => 'month', 31536000 => 'year'];
 
+    private ?Site $read = null;
+
     public function schema(JsonSchema $schema): array
     {
         $text = fn (string $input): string => __("zimam.ai.tools.set_site_security.{$input}");
@@ -64,7 +66,7 @@ final class SetSiteSecurity extends ApprovalTool
 
     public function check(array $input): array
     {
-        $site = $this->site($input['site']);
+        $site = $this->read = $this->site($input['site']);
         $this->needsIdle($site);
         $this->needsAgent();
         $given = array_intersect_key($input, array_flip(self::SETTINGS));
@@ -107,7 +109,7 @@ final class SetSiteSecurity extends ApprovalTool
 
     public function changes(array $arguments): array
     {
-        $site = $this->site($arguments['site']);
+        $site = $this->read($arguments['site']);
         $now = self::stored($site);
         $after = self::sent($site, $arguments);
         $changes = [$this->siteChange($site->name)];
@@ -128,7 +130,7 @@ final class SetSiteSecurity extends ApprovalTool
     public function notes(array $arguments): array
     {
         $hsts = array_key_exists('hsts_max_age', $arguments) || array_key_exists('hsts_include_subdomains', $arguments);
-        $site = $this->site($arguments['site']);
+        $site = $this->read($arguments['site']);
         $subdomains = self::stored($site)['hsts_include_subdomains'] || self::sent($site, $arguments)['hsts_include_subdomains'];
         $keys = array_keys(array_filter([
             'reload' => true,
@@ -142,7 +144,7 @@ final class SetSiteSecurity extends ApprovalTool
 
     public function perform(array $arguments, #[SensitiveParameter] array $typed = []): ?AgentJob
     {
-        $site = $this->site($arguments['site']);
+        $site = $this->read($arguments['site']);
         $state = self::sent($site, $arguments);
         foreach (self::LISTS as $list) {
             $state[$list] = implode("\n", $state[$list]);
@@ -150,6 +152,12 @@ final class SetSiteSecurity extends ApprovalTool
 
         // No users: the action sends those the site has.
         return app(SaveSiteSecurity::class)->run($site, $state);
+    }
+
+    /** The site as check() read it: its settings and certificate load once, so what is shown is what is sent. */
+    private function read(string $name): Site
+    {
+        return $this->read ??= $this->site($name);
     }
 
     /**

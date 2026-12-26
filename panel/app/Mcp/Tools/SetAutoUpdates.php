@@ -19,6 +19,9 @@ final class SetAutoUpdates extends ApprovalTool
 {
     use ReadsServer;
 
+    /** @var array{auto: array<string, mixed>|null}|null the server's settings, read once: what is shown is what is sent */
+    private ?array $read = null;
+
     public function schema(JsonSchema $schema): array
     {
         $text = fn (string $key): string => __("zimam.ai.tools.set_auto_updates.{$key}");
@@ -47,7 +50,7 @@ final class SetAutoUpdates extends ApprovalTool
         if (! $enabled && ($input['auto_reboot'] ?? false)) {
             $this->refuse('auto_reboot', 'updates.reboot_needs_updates');
         }
-        $this->freshStatus();
+        $this->read = ['auto' => $this->freshStatus()->data['auto_updates'] ?? null];
         // Only what was given: the rest is what the server has when it runs.
         $arguments = ['enabled' => $enabled] + array_intersect_key($input, ['auto_reboot' => true, 'reboot_time' => true]);
         if ($time !== null && ! $this->filled($arguments)['auto_reboot']) {
@@ -64,7 +67,7 @@ final class SetAutoUpdates extends ApprovalTool
 
     public function changes(array $arguments): array
     {
-        $now = ServerStatus::current()?->data['auto_updates'] ?? null;
+        $now = $this->now();
         $unknown = $this->text('changes.unknown');
         $filled = $this->filled($arguments);
         $time = fn (?string $at): string|Words => $at === null ? $this->text('changes.no_time') : "{$at} ({$this->zone()})";
@@ -103,12 +106,24 @@ final class SetAutoUpdates extends ApprovalTool
     }
 
     /**
+     * What check() read, else what the panel holds now.
+     *
+     * @return array<string, mixed>|null null when the server reports none
+     */
+    private function now(): ?array
+    {
+        $this->read ??= ['auto' => ServerStatus::current()?->data['auto_updates'] ?? null];
+
+        return $this->read['auto'];
+    }
+
+    /**
      * @param  array<string, mixed>  $arguments
      * @return array{enabled: bool, auto_reboot: bool, reboot_time?: string} what is sent
      */
     private function filled(array $arguments): array
     {
-        $now = ServerStatus::current()?->data['auto_updates'] ?? null;
+        $now = $this->now();
         $reboot = $arguments['enabled'] && ($arguments['auto_reboot'] ?? (bool) ($now['auto_reboot'] ?? false));
 
         // The form's own default for a server that has no time yet.

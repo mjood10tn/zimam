@@ -30,7 +30,8 @@ final class DeleteWorker extends ApprovalTool
         $site = $this->site($input['site']);
         $this->needsIdle($site);
         $this->needsAgent();
-        if ($site->workers()->where('worker_id', $input['worker'])->doesntExist()) {
+        $this->rows = null;
+        if ($this->rows($site->workers())->doesntContain('worker_id', '===', $input['worker'])) {
             $this->refuse('worker', 'unknown_worker');
         }
 
@@ -45,14 +46,15 @@ final class DeleteWorker extends ApprovalTool
     public function changes(array $arguments): array
     {
         $site = $this->site($arguments['site']);
-        $row = $site->workers()->where('worker_id', $arguments['worker'])->firstOrFail();
+        $rows = $this->rows($site->workers());
+        $row = $rows->firstOrFail('worker_id', '===', $arguments['worker']);
 
         return [
             $this->siteChange($site->name),
             new Change($this->text('changes.worker'), $row->worker_id, null),
             ...$this->workerChanges($row, null),
             new Change($this->text('changes.processes'), $this->text('changes.processes_now'), $this->text('changes.processes_after')),
-            ...$this->sentAgain($site->workers()->whereKeyNot($row->id)->orderBy('id')->get(), 'worker_id'),
+            ...$this->sentAgain($rows->where('worker_id', '!==', $row->worker_id), 'worker_id'),
         ];
     }
 
@@ -65,6 +67,6 @@ final class DeleteWorker extends ApprovalTool
     {
         $site = $this->site($arguments['site']);
 
-        return app(SaveWorkers::class)->run($site, $site->workers()->where('worker_id', '!=', $arguments['worker'])->orderBy('id')->get());
+        return app(SaveWorkers::class)->run($site, $this->rows($site->workers())->where('worker_id', '!==', $arguments['worker']));
     }
 }

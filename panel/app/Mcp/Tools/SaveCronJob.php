@@ -45,8 +45,10 @@ final class SaveCronJob extends ApprovalTool
         $site = $this->site($input['site']);
         $this->needsIdle($site);
         $this->needsAgent();
-        $editing = $site->cronJobs()->where('job_id', $input['job_id'])->first();
-        if ($editing === null && $site->cronJobs()->count() >= SiteCronJob::MAX_JOBS) {
+        $this->rows = null;
+        $rows = $this->rows($site->cronJobs());
+        $editing = $rows->firstWhere('job_id', '===', $input['job_id']);
+        if ($editing === null && $rows->count() >= SiteCronJob::MAX_JOBS) {
             throw ValidationException::withMessages(['job_id' => __('zimam.schedule.validation.too_many', ['max' => SiteCronJob::MAX_JOBS])]);
         }
         $data = [
@@ -71,7 +73,8 @@ final class SaveCronJob extends ApprovalTool
     {
         $site = $this->site($arguments['site']);
         $id = $arguments['job_id'];
-        $old = $site->cronJobs()->where('job_id', $id)->first();
+        $rows = $this->rows($site->cronJobs());
+        $old = $rows->firstWhere('job_id', '===', $id);
         $field = fn (string $name): Words => new Words("zimam.schedule.fields.{$name}");
         $enabled = fn (bool $on): Words => new Words($on ? 'zimam.ai.on' : 'zimam.ai.off');
 
@@ -82,7 +85,7 @@ final class SaveCronJob extends ApprovalTool
             new Change($field('schedule'), $old?->schedule, $arguments['schedule']),
             new Change($field('command'), $old?->command, $arguments['command']),
             new Change($field('enabled'), $old === null ? null : $enabled($old->enabled), $enabled($arguments['enabled'])),
-            ...$this->sentAgain($site->cronJobs()->where('job_id', '!=', $id)->orderBy('id')->get(), 'job_id'),
+            ...$this->sentAgain($rows->where('job_id', '!==', $id), 'job_id'),
         ];
     }
 
@@ -95,7 +98,7 @@ final class SaveCronJob extends ApprovalTool
     {
         $site = $this->site($arguments['site']);
         $job = new SiteCronJob(array_intersect_key($arguments, array_flip(['job_id', 'schedule', 'command', 'enabled'])));
-        $list = $site->cronJobs()->orderBy('id')->get()->map(fn (SiteCronJob $row): SiteCronJob => $row->job_id === $job->job_id ? $job : $row);
+        $list = $this->rows($site->cronJobs())->map(fn (SiteCronJob $row): SiteCronJob => $row->job_id === $job->job_id ? $job : $row);
         if (! $list->contains($job)) {
             $list->push($job);
         }

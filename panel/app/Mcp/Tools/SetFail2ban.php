@@ -17,7 +17,7 @@ use SensitiveParameter;
 
 /**
  * Server security's fail2ban form (R06-D5). A jail or a setting left out stays
- * as saved, as of when it runs; the never-ban list is always given whole, and nothing is suggested
+ * as saved, as the owner is shown it; the never-ban list is always given whole, and nothing is suggested
  * for it: the caller's own address here would be the AI provider's.
  */
 final class SetFail2ban extends ApprovalTool
@@ -26,6 +26,9 @@ final class SetFail2ban extends ApprovalTool
 
     /** @var array<string, mixed>|null fail2ban.status, asked once by check() */
     private ?array $now = null;
+
+    /** @var array{jails: array<string, array<string, mixed>>, stored: list<string>, ignore: list<string>|null}|null the panel's copy, read once: what is shown is what is sent */
+    private ?array $copy = null;
 
     public function schema(JsonSchema $schema): array
     {
@@ -77,7 +80,9 @@ final class SetFail2ban extends ApprovalTool
         }
         $this->now = $this->ask(new Fail2banStatus) ?? throw new Halt;
 
-        // Only what was given: the rest is what is saved when it runs.
+        $this->copy = self::read();
+
+        // Only what was given: the rest is taken from what is saved, as shown.
         $jails = [];
         foreach (array_keys(Fail2banJail::DEFAULTS) as $name) {
             if (isset($given[$name])) {
@@ -103,18 +108,16 @@ final class SetFail2ban extends ApprovalTool
         $state = $status['installed'] ? ($status['running'] ? 'running' : 'stopped') : 'absent';
         $changes = [new Change($this->text('changes.fail2ban'), $this->text("changes.{$state}"), $this->text('changes.applied'))];
         // fail2ban.status names no settings, so "now" is the panel's copy, and the labels say so.
-        $saved = self::saved();
-        $stored = Fail2banJail::query()->pluck('name')->all();
-        foreach (self::filled($arguments) as $jail) {
+        ['jails' => $saved, 'stored' => $stored, 'ignore' => $before] = $this->copy();
+        foreach ($this->filled($arguments) as $jail) {
             $changes[] = new Change(
-                $this->text("changes.jail_{$jail['name']}"),
+                new Words("zimam.server_security.fail2ban.jails.{$jail['name']}"),
                 in_array($jail['name'], $stored, true) ? $this->jail($saved[$jail['name']]) : $this->text('changes.never_saved'),
                 $this->jail($jail),
             );
         }
-        $before = app(PanelSettings::class)->fail2banIgnore();
         $changes[] = new Change(
-            $this->text('changes.never_ban'),
+            new Words('zimam.server_security.fail2ban.fields.ignore'),
             $before === null ? $this->text('changes.never_saved') : implode("\n", $before),
             implode("\n", $arguments['ignore']),
         );
@@ -129,6 +132,7 @@ final class SetFail2ban extends ApprovalTool
     public function notes(array $arguments): array
     {
         return [
+            $this->text('notes.saved'),
             new Words('zimam.server_security.fail2ban.save.description'),
             $this->text('notes.bans'),
             $this->text('notes.always'),
@@ -146,29 +150,39 @@ final class SetFail2ban extends ApprovalTool
         $jails = array_map(fn (array $jail): array => [
             'name' => $jail['name'], 'enabled' => $jail['enabled'], 'max_retry' => $jail['max_retry'],
             'find_time' => 60 * $jail['find_minutes'], 'ban_time' => 60 * $jail['ban_minutes'],
-        ], self::filled($arguments));
+        ], $this->filled($arguments));
 
         return app(SubmitAgentCommand::class)->run(new Fail2banConfig($jails, $arguments['ignore']));
     }
 
-    /** @return array<string, array{enabled: bool, max_retry: int, find_minutes: int, ban_minutes: int}> the jails as the form shows them */
-    private static function saved(): array
+    /** @return array{jails: array<string, array<string, mixed>>, stored: list<string>, ignore: list<string>|null} the jails as the form shows them, those saved, and the never-ban list */
+    private static function read(): array
     {
-        return array_map(fn (array $jail): array => [
-            'enabled' => $jail['enabled'], 'max_retry' => $jail['max_retry'],
-            'find_minutes' => intdiv($jail['find_time'], 60), 'ban_minutes' => intdiv($jail['ban_time'], 60),
-        ], Fail2banJail::settings());
+        return [
+            'jails' => array_map(fn (array $jail): array => [
+                'enabled' => $jail['enabled'], 'max_retry' => $jail['max_retry'],
+                'find_minutes' => intdiv($jail['find_time'], 60), 'ban_minutes' => intdiv($jail['ban_time'], 60),
+            ], Fail2banJail::settings()),
+            'stored' => Fail2banJail::query()->pluck('name')->all(),
+            'ignore' => app(PanelSettings::class)->fail2banIgnore(),
+        ];
+    }
+
+    /** @return array{jails: array<string, array<string, mixed>>, stored: list<string>, ignore: list<string>|null} what check() read, else read now */
+    private function copy(): array
+    {
+        return $this->copy ??= self::read();
     }
 
     /**
      * @param  array<string, mixed>  $arguments
      * @return list<array<string, mixed>> every jail as it will be applied
      */
-    private static function filled(array $arguments): array
+    private function filled(array $arguments): array
     {
         $given = array_column($arguments['jails'], null, 'name');
         $jails = [];
-        foreach (self::saved() as $name => $saved) {
+        foreach ($this->copy()['jails'] as $name => $saved) {
             $jails[] = ['name' => $name] + ($given[$name] ?? []) + $saved;
         }
 

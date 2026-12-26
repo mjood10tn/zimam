@@ -70,7 +70,7 @@ final class SetCloudflare extends ApprovalTool
         $open = fn (bool $restricted): Words => $this->text($restricted ? 'changes.cloudflare_only' : 'changes.anyone');
         $seen = fn (bool $on): Words => $this->text($on ? 'changes.visitor' : 'changes.connection');
         $changes = [
-            new Change($this->text('changes.mode'), $this->onOff($enabled), $this->onOff($arguments['enabled'])),
+            new Change(new Words('zimam.server_security.cloudflare.fields.enabled'), $this->onOff($enabled), $this->onOff($arguments['enabled'])),
             new Change($this->text('changes.address'), $seen($enabled), $seen($arguments['enabled'])),
             new Change($this->text('changes.ports'), $open($restricted), $open($restrict)),
         ];
@@ -86,6 +86,7 @@ final class SetCloudflare extends ApprovalTool
         $enabled = app(PanelSettings::class)->cloudflare()['enabled'];
         $restricted = $this->restricted();
         $keys = array_keys(array_filter([
+            'saved' => true,
             'reload' => true,
             'site_lists' => $arguments['enabled'] !== $enabled,
             'off' => $enabled && ! $arguments['enabled'],
@@ -103,10 +104,10 @@ final class SetCloudflare extends ApprovalTool
     /** Only a change of the origin restriction has a countdown, as in the agent. */
     public function guarded(array $arguments): bool
     {
-        // Asked before approval runs it. No answer: check() refuses the approval then.
-        $restricted = $this->webRestricted();
+        // From check()'s own read: a second one could fail, and the countdown would be missed.
+        $restricted = $this->restricted();
 
-        return $restricted !== null && $this->restrict($arguments, $restricted) !== $restricted;
+        return $this->restrict($arguments, $restricted) !== $restricted;
     }
 
     public function perform(array $arguments, #[SensitiveParameter] array $typed = []): ?AgentJob

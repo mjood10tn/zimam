@@ -32,7 +32,8 @@ final class DeleteCronJob extends ApprovalTool
         $site = $this->site($input['site']);
         $this->needsIdle($site);
         $this->needsAgent();
-        if ($site->cronJobs()->where('job_id', $input['job_id'])->doesntExist()) {
+        $this->rows = null;
+        if ($this->rows($site->cronJobs())->doesntContain('job_id', '===', $input['job_id'])) {
             throw ValidationException::withMessages(['job_id' => __('zimam.ai.unknown_cron_job')]);
         }
 
@@ -47,7 +48,8 @@ final class DeleteCronJob extends ApprovalTool
     public function changes(array $arguments): array
     {
         $site = $this->site($arguments['site']);
-        $row = $site->cronJobs()->where('job_id', $arguments['job_id'])->firstOrFail();
+        $rows = $this->rows($site->cronJobs());
+        $row = $rows->firstOrFail('job_id', '===', $arguments['job_id']);
         $field = fn (string $name): Words => new Words("zimam.schedule.fields.{$name}");
 
         return [
@@ -56,7 +58,7 @@ final class DeleteCronJob extends ApprovalTool
             new Change($field('schedule'), $row->schedule, null),
             new Change($field('command'), $row->command, null),
             new Change($field('enabled'), new Words($row->enabled ? 'zimam.ai.on' : 'zimam.ai.off'), null),
-            ...$this->sentAgain($site->cronJobs()->whereKeyNot($row->id)->orderBy('id')->get(), 'job_id'),
+            ...$this->sentAgain($rows->where('job_id', '!==', $row->job_id), 'job_id'),
         ];
     }
 
@@ -69,6 +71,6 @@ final class DeleteCronJob extends ApprovalTool
     {
         $site = $this->site($arguments['site']);
 
-        return app(SaveCronJobs::class)->run($site, $site->cronJobs()->where('job_id', '!=', $arguments['job_id'])->orderBy('id')->get());
+        return app(SaveCronJobs::class)->run($site, $this->rows($site->cronJobs())->where('job_id', '!==', $arguments['job_id']));
     }
 }
