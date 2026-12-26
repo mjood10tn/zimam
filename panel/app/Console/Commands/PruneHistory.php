@@ -6,6 +6,8 @@ use App\Models\AgentAction;
 use App\Models\AgentJob;
 use App\Models\BackupRun;
 use App\Models\NotificationState;
+use App\Models\Site;
+use App\Models\SiteRepository;
 use App\Models\WebhookDelivery;
 use App\Settings\PanelSettings;
 use Illuminate\Console\Command;
@@ -27,8 +29,13 @@ final class PruneHistory extends Command
         $before = now()->subDays($settings->logRetentionDays());
 
         // A job still waiting or tracked stays, however old. Its deployment
-        // row, if it has one, goes with it (cascade).
-        $jobs = AgentJob::query()->whereIn('status', AgentJob::FINISHED)->where('created_at', '<', $before)->delete();
+        // row, if it has one, goes with it (cascade). So does the code that an
+        // AI tool ran on a site, until the owner has read it: only these jobs
+        // know it (App\Mcp\SiteCode).
+        $unread = SiteRepository::query()->whereNotNull('ai_changed_at')->select('site_id');
+        $jobs = AgentJob::query()->whereIn('status', AgentJob::FINISHED)->where('created_at', '<', $before)
+            ->whereNot(fn ($q) => $q->whereIn('command', ['site.repo', 'site.deploy'])->where('related_type', (new Site)->getMorphClass())->whereIn('related_id', $unread))
+            ->delete();
         $actionsBefore = now()->subDays($settings->auditRetentionDays());
         $actions = AgentAction::query()->where('created_at', '<', $actionsBefore)->delete();
         $deliveries = WebhookDelivery::query()->where('received_at', '<', now()->subHours(WebhookDelivery::KEEP_HOURS))->delete();

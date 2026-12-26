@@ -6,6 +6,7 @@ use App\Agent\AgentClient;
 use App\Agent\AgentDeadline;
 use App\Agent\AgentHealth;
 use App\Agent\AuditingAgentClient;
+use App\Agent\AuditRepeats;
 use App\Agent\FakeAgentClient;
 use App\Agent\FakeJobLogReader;
 use App\Agent\FileJobLogReader;
@@ -68,5 +69,6 @@ class AgentServiceProvider extends ServiceProvider
         // One answer per request or queued job, so a worker never keeps a stale one.
         $this->app->scoped(AgentHealth::class);
         $this->app->scoped(AgentDeadline::class);
+        $this->app->scoped(AuditRepeats::class);
     }
 }

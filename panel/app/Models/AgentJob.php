@@ -28,6 +28,15 @@ class AgentJob extends Model
     /** The error code of a waiting deploy that a newer one took the place of. */
     public const SUPERSEDED = 'superseded';
 
+    /** The error code of a job that was sent and never answered. */
+    public const LOST = 'unavailable';
+
+    /**
+     * The error codes of a failed job whose real end nobody heard: it may have
+     * done all of its work. TrackAgentJob gives the last two.
+     */
+    public const UNHEARD = [self::LOST, 'untracked', 'not_found'];
+
     public const FINISHED = [self::SUCCEEDED, self::FAILED, self::CANCELLED];
 
     protected $fillable = [

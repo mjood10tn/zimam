@@ -8,6 +8,7 @@ use App\Agent\AgentHealth;
 use App\Agent\Exceptions\AgentException;
 use App\Agent\Exceptions\AgentUnavailable;
 use App\Agent\Exceptions\AgentValidationFailed;
+use App\Agent\Exceptions\NoAnswer;
 use App\Mcp\Access;
 use App\Mcp\CurrentConnection;
 use App\Mcp\Permissions;
@@ -381,6 +382,9 @@ abstract class ZimamTool extends Tool
             }
 
             return $lines;
+        }
+        if ($e instanceof NoAnswer) {
+            return [[null, __('zimam.ai.no_answer')]];
         }
         // Its own message names the socket, and tells the AI nothing it can act on.
         if ($e instanceof AgentUnavailable || $e instanceof Halt) {

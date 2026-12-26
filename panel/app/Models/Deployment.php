@@ -33,6 +33,14 @@ class Deployment extends Model
 
     public const CANCELLED = AgentJob::CANCELLED;
 
+    /**
+     * What the agent says of a job whose process it lost (reconcile.go):
+     * "unit gone", or systemd's one word for it, such as timeout or oom-kill.
+     * Its release may have gone live first. "never started" isn't one of them,
+     * and neither is a script's own failure, which has a sentence.
+     */
+    private const PROCESS_LOST = '/^(unit gone|[a-z]+(-[a-z]+)*)\z/';
+
     protected $fillable = [
         'site_id', 'agent_job_id', 'trigger', 'commit', 'release', 'status', 'error_message',
         'created_by', 'started_at', 'finished_at',
@@ -89,8 +97,9 @@ class Deployment extends Model
                 'release' => is_string($result['release'] ?? null) ? $result['release'] : $deployment->release,
                 'commit' => is_string($result['commit'] ?? null) ? $result['commit'] : $deployment->commit,
             ]);
-            if (filled($deployment->release)) {
-                // Live, whoever started it and however the job ended: no AI tool sets the site up any more (v1.1.0, D7).
+            $lost = $job->status === AgentJob::FAILED && $job->error_code === 'internal' && $result === [] && preg_match(self::PROCESS_LOST, (string) $job->error_message) === 1;
+            if (filled($deployment->release) || $lost) {
+                // Live, or nobody can tell, whoever started it and however the job ended: no AI tool sets the site up any more (v1.1.0, D7).
                 SiteSetup::end($deployment->site);
             }
             if ($job->status === AgentJob::FAILED && $job->agent_job_id === null) {

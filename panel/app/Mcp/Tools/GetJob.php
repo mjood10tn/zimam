@@ -2,6 +2,7 @@
 
 namespace App\Mcp\Tools;
 
+use App\Actions\ConnectService;
 use App\Agent\JobLogReader;
 use App\Mcp\Access;
 use App\Mcp\LogText;
@@ -9,6 +10,7 @@ use App\Mcp\Permissions;
 use App\Mcp\Row;
 use App\Models\AgentJob;
 use App\Models\AiConnection;
+use App\Models\AiRequest;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Validation\ValidationException;
 
@@ -36,7 +38,18 @@ final class GetJob extends ZimamTool
         return ListJobs::summary($job) + [
             'error' => $job->error_message === null ? null : implode("\n", LogText::tail(explode("\n", $job->error_message))['lines']),
             'log' => self::log($job),
-        ];
+        ] + (self::cutOff($job) ? ['note' => ConnectService::afterwards($job)] : []);
+    }
+
+    /**
+     * Whether the job was to give a site the new password that its service has
+     * by now, and didn't (D7). Besides connect_database and connect_cache only
+     * set_env_values writes a .env for an AI tool, always as a request.
+     */
+    private static function cutOff(AgentJob $job): bool
+    {
+        return $job->command === 'site.env.write' && $job->ai_connection_id !== null && in_array($job->status, [AgentJob::FAILED, AgentJob::CANCELLED], true)
+            && ! AiRequest::where('agent_job_id', $job->id)->where('tool', 'set_env_values')->exists();
     }
 
     /** Whether the tool may read this job: with the Jobs box any, else its own. */

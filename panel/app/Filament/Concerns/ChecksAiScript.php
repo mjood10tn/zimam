@@ -2,10 +2,12 @@
 
 namespace App\Filament\Concerns;
 
+use App\Filament\Resources\SiteResource;
 use App\Mcp\Change;
+use App\Mcp\SiteCode;
+use App\Mcp\SiteSetup;
 use App\Mcp\Words;
 use App\Models\Site;
-use App\Models\SiteRepository;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Locked;
 
@@ -13,7 +15,9 @@ use Livewire\Attributes\Locked;
  * Says beside a site's .env that an AI tool chose the code that runs next to
  * it, until the owner has read that code (v1.1.0, D7): it stays after the
  * site's setup, runs at each deploy, and can read what the .env holds. For a
- * Livewire component; its view includes ai.partials.script-note.
+ * Livewire component; its view includes ai.partials.script-note. It also
+ * shows what that tool's deploys ran before, which may have left something in
+ * the site's folders.
  */
 trait ChecksAiScript
 {
@@ -37,36 +41,57 @@ trait ChecksAiScript
         }
         // The transaction holds SQLite's write lock from its start, so an AI tool can't change it in between.
         $this->aiScriptOutcome = DB::transaction(function () use ($site): string {
-            $repository = $site->repository()->first();
-            if ($repository?->codeFingerprint() !== $this->aiScriptShown) {
+            if (SiteCode::of($site)->fingerprint() !== $this->aiScriptShown) {
                 return 'changed';
             }
-            $repository->update(['ai_changed_at' => null]);
+            $site->repository()->update(['ai_changed_at' => null]);
+            // The owner relies on this code from here on, so the tool asks before it changes any.
+            SiteSetup::end($site);
 
             return 'done';
         });
     }
 
-    /** @return array{outcome: string|null, code: list<Change>, busy: bool} for the partial; without code there is nothing to check */
+    /** Whether there is code of an AI tool's that the owner hasn't read and that isn't what is on screen. */
+    protected function aiScriptUnseen(): bool
+    {
+        $site = $this->aiScriptSite();
+        $code = $site === null ? null : SiteCode::of($site);
+
+        return $code !== null && $code->unread && $code->fingerprint() !== $this->aiScriptShown;
+    }
+
+    /** @return array{outcome: string|null, code: list<Change>, ran: bool, earlier: list<list<Change>>, more: int, jobs: string|null, busy: bool} for the partial; without code there is nothing to check */
     protected function aiScriptNote(): array
     {
         $site = $this->aiScriptSite();
-        $repository = $site?->repository()->whereNotNull('ai_changed_at')->first();
-        $this->aiScriptShown = $repository?->codeFingerprint();
+        $code = $site === null ? null : SiteCode::of($site);
+        $code = $code?->unread ? $code : null;
+        $this->aiScriptShown = $code?->fingerprint();
 
         return [
             'outcome' => $this->aiScriptOutcome,
-            'busy' => $repository !== null && $site->hasUnfinishedJob(),
-            'code' => $repository === null ? [] : self::aiScriptCode($repository),
+            'busy' => $code !== null && $site->hasUnfinishedJob(),
+            'code' => $code === null ? [] : [
+                ...self::aiScriptCode($code->current),
+                ...array_map(fn (array $coming): Change => Change::fact(new Words('zimam.ai.script_check.'.($coming[2] ? 'unheard' : 'coming')), "{$coming[0]}\n{$coming[1]}"), $code->coming),
+            ],
+            'ran' => $code !== null && $code->ran,
+            'earlier' => $code === null ? [] : array_map(self::aiScriptCode(...), $code->earlier),
+            'more' => $code === null ? 0 : $code->more,
+            'jobs' => $code === null ? null : SiteResource::getUrl('view', ['record' => $site, 'tab' => 'jobs']),
         ];
     }
 
-    /** @return list<Change> */
-    private static function aiScriptCode(SiteRepository $repository): array
+    /**
+     * @param  array{string|null, string|null, string}  $code
+     * @return list<Change>
+     */
+    private static function aiScriptCode(array $code): array
     {
         return [
-            Change::fact(new Words('zimam.ai.script_check.repository'), "{$repository->repository}\n{$repository->branch}"),
-            Change::fact(new Words('zimam.ai.script_check.script'), (string) $repository->deploy_script),
+            Change::fact(new Words('zimam.ai.script_check.repository'), $code[0] === null ? new Words('zimam.ai.script_check.repository_gone') : "{$code[0]}\n{$code[1]}"),
+            Change::fact(new Words('zimam.ai.script_check.script'), $code[2]),
         ];
     }
 }

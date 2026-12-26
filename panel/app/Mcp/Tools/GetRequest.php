@@ -2,6 +2,7 @@
 
 namespace App\Mcp\Tools;
 
+use App\Mcp\Approvals;
 use App\Models\AiConnection;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Validation\ValidationException;
@@ -24,10 +25,12 @@ final class GetRequest extends ZimamTool
         $request = $connection->requests()->where('public_id', $input['request'])->first()
             ?? throw ValidationException::withMessages(['request' => __('zimam.ai.unknown_request')]);
 
+        $note = Approvals::afterwards($request);
+
         return [
             'status' => $request->state(),
             'error' => $request->error,
             'job' => $request->agent_job_id,
-        ];
+        ] + ($note === null ? [] : ['note' => $note]);
     }
 }

@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use InvalidArgumentException;
+use SensitiveParameter;
 
 /**
  * A .env file as a list of entries, so a key can be set without touching
@@ -23,7 +24,7 @@ final class EnvFile
         private readonly ?MalformedEnvFile $malformed = null,
     ) {}
 
-    public static function parse(string $text): self
+    public static function parse(#[SensitiveParameter] string $text): self
     {
         $eol = str_contains($text, "\r\n") ? "\r\n" : "\n";
         $lines = preg_split('/\r\n|\n/', $text);
@@ -70,7 +71,7 @@ final class EnvFile
      *                                  .env can hold safely
      * @throws MalformedEnvFile when the file has an unterminated double quote
      */
-    public function set(string $key, string $value): self
+    public function set(string $key, #[SensitiveParameter] string $value): self
     {
         if ($this->malformed !== null) {
             throw $this->malformed;
@@ -201,7 +202,7 @@ final class EnvFile
      * quote and dollar sign escaped: phpdotenv takes \$ as a literal dollar
      * sign, so ${VAR} in a value is not replaced by another variable.
      */
-    private static function quote(string $value): string
+    private static function quote(#[SensitiveParameter] string $value): string
     {
         if ($value === '' || ! preg_match('/[\s#"\'$=\\\\]/', $value)) {
             return $value;

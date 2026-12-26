@@ -230,6 +230,44 @@ final class TrackTest extends TestCase
         $this->assertSame(1, $applied);
     }
 
+    /** The outcome is stored first, so the try that finds the job ended is the one that still can tell. */
+    public function testANoticeThatFailedIsSentByTheNextTry(): void
+    {
+        Notification::fake();
+        $channel = NotificationChannel::create(['type' => NotificationChannel::SLACK, 'name' => 'ops', 'enabled' => true, 'settings' => ['webhook_url' => 'https://hooks.slack.com/x'], 'events' => ['job_failed']]);
+        $this->agent->scriptJob('e2e.sleep', ['failed'], errorCode: 'internal', message: 'no luck');
+        $job = $this->submit();
+        $locked = true;
+        NotificationState::saving(function () use (&$locked): void {
+            if ($locked) {
+                $locked = false;
+                throw new RuntimeException('database is locked');
+            }
+        });
+
+        rescue(fn () => $this->track($job), report: false);
+        $this->assertSame(AgentJob::FAILED, $job->refresh()->status);
+        Notification::assertNothingSent();
+
+        $this->track($job);
+        $this->track($job);
+
+        Notification::assertSentToTimes($channel, PanelEvent::class, 1);
+    }
+
+    /** The notice and the note of it are one: what is sent is never sent again, and what isn't noted isn't sent. */
+    public function testANoticeThatCannotBeSentIsNotNotedAsSent(): void
+    {
+        $this->agent->scriptJob('e2e.sleep', ['failed'], errorCode: 'internal', message: 'no luck');
+        $job = $this->submit();
+        NotificationChannel::retrieved(fn () => throw new RuntimeException('database is locked'));
+        NotificationChannel::create(['type' => NotificationChannel::SLACK, 'name' => 'ops', 'enabled' => true, 'settings' => ['webhook_url' => 'https://hooks.slack.com/x'], 'events' => ['job_failed']]);
+
+        rescue(fn () => $this->track($job), report: false);
+
+        $this->assertSame(0, NotificationState::count());
+    }
+
     public function testALateFailureDoesNotEither(): void
     {
         Notification::fake();

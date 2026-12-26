@@ -6,6 +6,7 @@ use App\Actions\ConnectService;
 use App\Agent\AgentClient;
 use App\Agent\AgentDeadline;
 use App\Agent\AgentJobStatus;
+use App\Agent\AgentTransport;
 use App\Agent\AuditingAgentClient;
 use App\Agent\Commands\SystemStatus;
 use App\Agent\Exceptions\AgentBusy;
@@ -15,18 +16,25 @@ use App\Agent\Exceptions\AgentInternal;
 use App\Agent\Exceptions\AgentUnavailable;
 use App\Agent\JobOutcomes;
 use App\Agent\SocketAgentClient;
+use App\Agent\UnixSocketTransport;
+use App\Models\AgentAction;
 use App\Models\AgentJob;
 use App\Models\Database;
 use App\Models\Site;
 use App\Models\SiteCredential;
+use App\Support\EnvFile;
 use Closure;
+use Exception;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Sleep;
 use PHPUnit\Framework\Attributes\DataProvider;
+use ReflectionMethod;
+use ReflectionParameter;
 use RuntimeException;
+use SensitiveParameter;
 use Tests\Support\MemoryTransport;
 
 /** A site's new password reaches its .env, or the answer says what that left behind (D7, step 4). */
@@ -247,6 +255,7 @@ final class ConnectServiceTest extends AiTestCase
         $this->assertSame('01JAAAAAAAAAAAAAAAAAAAAAAA', $this->connect()->agent_job_id);
 
         $this->assertCount(3, $this->submitted('site.env.write'));
+        $this->assertSame(['error:busy', 'accepted'], AgentAction::where('command', 'site.env.write')->orderBy('id')->pluck('outcome')->all());
     }
 
     public function testAWriteThatNeverGetsThroughIsSaid(): void
@@ -260,8 +269,49 @@ final class ConnectServiceTest extends AiTestCase
         $this->assertStringNotContainsString($this->submitted('db.user')[0]['password'], $refusal);
         $this->assertGreaterThan(20, count($this->submitted('site.env.write')));
         $this->assertLessThanOrEqual(15, $start->diffInSeconds(now()));
+        // One line in the audit log for what was tried, not two for each half second.
+        $this->assertSame(['site.env.read' => 2, 'db.user' => 1, 'site.env.write' => 1], AgentAction::orderBy('id')->pluck('command')->countBy()->all());
         // No queued retry holds the password.
         $this->assertSame(0, AgentJob::where('command', 'site.env.write')->count());
+    }
+
+    /** @return iterable<string, array{Exception}> */
+    public static function lost(): iterable
+    {
+        yield 'no answer' => [new AgentUnavailable('The agent stopped answering')];
+        yield 'an answer that says nothing' => [new AgentInternal('Internal error')];
+    }
+
+    /** The write may have landed, and then the site isn't cut off. */
+    #[DataProvider('lost')]
+    public function testAWriteWithoutAnAnswerIsNotCalledFailed(Exception $lost): void
+    {
+        $this->agent->respond('site.env.write', $lost);
+
+        $this->assertStringStartsWith($this->text('env_unknown').' '.$this->text('cut_off'), $this->refusal());
+    }
+
+    /** A password that is set with no time left for the .env cuts off a site that had nothing wrong. */
+    public function testASlowReadKeepsThePassword(): void
+    {
+        $this->agent->respond('site.env.read', function (): array {
+            $this->travel(6)->seconds();
+
+            return ['content' => "APP_KEY=keep\n"];
+        });
+
+        $this->assertSame($this->text('unchanged', $this->text('slow')), $this->refusal());
+
+        $this->assertSame(['site.env.read'], $this->sent());
+    }
+
+    /** A stack trace of an error on the way would hold it otherwise. */
+    public function testNoTraceHoldsThePassword(): void
+    {
+        foreach ([[EnvFile::class, 'parse', 'text'], [EnvFile::class, 'set', 'value'], [EnvFile::class, 'quote', 'value'], [AgentTransport::class, 'send', 'line'], [UnixSocketTransport::class, 'send', 'line']] as [$class, $method, $name]) {
+            $parameter = array_column(array_map(fn (ReflectionParameter $p): array => [$p->getName(), $p], (new ReflectionMethod($class, $method))->getParameters()), 1, 0)[$name];
+            $this->assertCount(1, $parameter->getAttributes(SensitiveParameter::class), "{$class}::{$method}()");
+        }
     }
 
     /** What the panel can't record must not keep the new password from the site. */

@@ -31,6 +31,12 @@ class AgentException extends RuntimeException
         return static::AGENT_CODE;
     }
 
+    /** Whether the agent may have done it all the same: no answer, or one that doesn't say what it did. */
+    public function outcomeUnknown(): bool
+    {
+        return in_array($this->agentCode(), [null, AgentInternal::AGENT_CODE], true);
+    }
+
     /**
      * The exception for an error line, {"type":"error","code",...}.
      *

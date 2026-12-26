@@ -3,7 +3,10 @@
 namespace App\Actions;
 
 use App\Agent\Commands\SiteDeploy;
+use App\Agent\Exceptions\AgentException;
+use App\Agent\Exceptions\NoAnswer;
 use App\Agent\JobOutcomes;
+use App\Mcp\SiteSetup;
 use App\Models\AgentJob;
 use App\Models\Deployment;
 use App\Models\Site;
@@ -53,7 +56,16 @@ final class StartDeployment
             script: $repository->deploy_script,
             commit: $commit,
         );
-        $job = $this->submit->run($command, $site);
+        try {
+            $job = $this->submit->run($command, $site);
+        } catch (NoAnswer|AgentException $e) {
+            if (! $e instanceof AgentException || $e->outcomeUnknown()) {
+                // It may run and go live without the panel hearing of it (v1.1.0, D7).
+                SiteSetup::end($site);
+            }
+
+            throw $e;
+        }
         // Only now: a submit the agent refused leaves the older ones be. And
         // only for the head: another push's own commit may be the newer one.
         if ($commit === null) {

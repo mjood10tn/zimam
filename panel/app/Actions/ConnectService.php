@@ -5,6 +5,7 @@ namespace App\Actions;
 use App\Agent\AgentClient;
 use App\Agent\AgentDeadline;
 use App\Agent\AgentJobStatus;
+use App\Agent\AuditRepeats;
 use App\Agent\Commands\CacheUser;
 use App\Agent\Commands\DbUser;
 use App\Agent\Commands\JobCancel;
@@ -32,8 +33,15 @@ use Throwable;
  */
 final class ConnectService
 {
-    /** All of it, waiting and retrying included: an AI app gives up on a slow answer. */
-    private const SECONDS = 15;
+    /** All of it, the tool's own check, waiting and retrying included: an AI app gives up on a slow answer. */
+    public const SECONDS = 15;
+
+    /**
+     * What has to be left when the password is sent: five for its job, then
+     * the five that end() keeps for stopping it and for the .env. With less, a
+     * slow server would be left with a password that the site doesn't get.
+     */
+    private const NEEDED = 10;
 
     /** Until when, of those, the password's job may go on by itself. */
     private const WAIT = 10;
@@ -46,6 +54,7 @@ final class ConnectService
         private readonly SubmitAgentCommand $submit,
         private readonly WriteCredentialsToEnv $env,
         private readonly JobOutcomes $outcomes,
+        private readonly AuditRepeats $audit,
     ) {}
 
     /**
@@ -72,13 +81,23 @@ final class ConnectService
             : WriteCredentialsToEnv::valkeyValues('', ''));
     }
 
+    /** What the owner and the AI read once the .env's job is on its way: the new password is in force by then. */
+    public static function afterwards(AgentJob $job): string
+    {
+        return __('zimam.ai.connect_service.'.(in_array($job->status, [AgentJob::FAILED, AgentJob::CANCELLED], true) ? 'cut_off' : 'next'));
+    }
+
     private function connect(Site $site, string $kind, ?Database $database): AgentJob
     {
-        // Before the password, while a refusal has changed nothing.
+        // Before the password, while a refusal has changed nothing. The tools have just asked the same, but
+        // this class has to be safe by itself, and NEEDED keeps the time it takes away from the password.
         try {
             $this->env->check($site, self::keys($kind));
         } catch (AgentException $e) {
-            throw $this->unchanged($e);
+            throw $this->unchanged($this->reason($e));
+        }
+        if ($this->deadline->left() < self::NEEDED) {
+            throw $this->unchanged(__('zimam.ai.connect_service.slow'));
         }
 
         $hadUser = $site->credentials()->where('kind', $kind)->exists();
@@ -91,8 +110,8 @@ final class ConnectService
             );
         } catch (Throwable $e) {
             // A refusal in the agent's words changed nothing. After anything else the agent may have the job.
-            throw $e instanceof AgentException && ! in_array($e->agentCode(), [null, 'internal'], true)
-                ? $this->unchanged($e)
+            throw $e instanceof AgentException && ! $e->outcomeUnknown()
+                ? $this->unchanged($this->reason($e))
                 : $this->failed('password', $hadUser, $this->reason($e));
         }
 
@@ -113,17 +132,26 @@ final class ConnectService
         $values = $kind === SiteCredential::MYSQL
             ? WriteCredentialsToEnv::mysqlValues($site->name, $database->name, $password)
             : WriteCredentialsToEnv::valkeyValues($site->name, $password);
-        while (true) {
-            try {
-                return $this->env->write($site, $values);
-            } catch (Throwable $e) {
-                // Another try needs its pause and a second for the agent's answer.
-                if (! $e instanceof AgentBusy || $this->deadline->left() < 1 + self::EVERY_MS / 1000) {
-                    throw $this->failed('env', $hadUser, $this->reason($e));
+
+        return $this->audit->during(function () use ($site, $values, $hadUser): AgentJob {
+            while (true) {
+                try {
+                    return $this->env->write($site, $values);
+                } catch (Throwable $e) {
+                    // Another try needs its pause and a second for the agent's answer.
+                    if (! $e instanceof AgentBusy || $this->deadline->left() < 1 + self::EVERY_MS / 1000) {
+                        throw $this->failed($this->wasRefused($e) ? 'env' : 'env_unknown', $hadUser, $this->reason($e));
+                    }
                 }
+                Sleep::for(self::EVERY_MS)->milliseconds();
             }
-            Sleep::for(self::EVERY_MS)->milliseconds();
-        }
+        });
+    }
+
+    /** Whether the .env is surely as it was: the write was refused, or never sent because the read before it got no answer. */
+    private function wasRefused(Throwable $e): bool
+    {
+        return $e instanceof AgentUnavailable || $e instanceof AgentException && ! $e->outcomeUnknown();
     }
 
     /**
@@ -164,13 +192,13 @@ final class ConnectService
         }
     }
 
-    private function unchanged(AgentException $e): AgentConflict
+    private function unchanged(string $reason): AgentConflict
     {
-        return new AgentConflict(__('zimam.ai.connect_service.unchanged', ['reason' => $this->reason($e)]));
+        return new AgentConflict(__('zimam.ai.connect_service.unchanged', ['reason' => $reason]));
     }
 
     /**
-     * @param  string  $step  "password" when it isn't known whether the new one is in force, "env" when it is and the site doesn't have it
+     * @param  string  $step  "password" when it isn't known whether the new one is in force, "env" when it is and the site doesn't have it, "env_unknown" when the site may have it
      * @param  bool  $hadUser  without one the site had no connection that could break
      */
     private function failed(string $step, bool $hadUser, string $reason): AgentConflict

@@ -71,7 +71,7 @@ class AiRequestPage extends Page
     {
         $request = $this->request();
         if ($request->state() !== AiRequest::OPEN) {
-            return ['request' => $request, 'open' => false];
+            return ['request' => $request, 'open' => false, 'afterwards' => Approvals::afterwards($request)];
         }
         $review = app(Approvals::class)->review($request);
         // Any redraw takes the new list, so any redraw has to say that it isn't the one read before.

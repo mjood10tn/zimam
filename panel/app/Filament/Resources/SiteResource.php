@@ -144,7 +144,9 @@ class SiteResource extends Resource
                 ->contained(false)
                 // An address can open one tab: "?tab=database" on the page of an AI tool's request (v1.1.0).
                 ->activeTab(function (Tabs $component): int {
-                    $tab = array_search(request()->query('tab').'::tab', array_map(fn (Tab $tab): ?string => $tab->getKey(isAbsolute: false), array_values($component->getChildSchema()->getComponents())), true);
+                    $name = request()->query('tab');
+                    // "?tab[]=x" gives an array.
+                    $tab = ! is_string($name) ? false : array_search("{$name}::tab", array_map(fn (Tab $tab): ?string => $tab->getKey(isAbsolute: false), array_values($component->getChildSchema()->getComponents())), true);
 
                     return $tab === false ? 1 : $tab + 1;
                 })

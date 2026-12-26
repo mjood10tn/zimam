@@ -2,6 +2,8 @@
 
 namespace App\Agent;
 
+use SensitiveParameter;
+
 /**
  * Carries one request to the agent. SocketAgentClient reads and checks the
  * reply itself, so tests can hand it a memory stream instead of a socket.
@@ -17,5 +19,5 @@ interface AgentTransport
      *
      * @throws Exceptions\AgentUnavailable when the agent can't be reached
      */
-    public function send(string $line, ?int $readTimeout);
+    public function send(#[SensitiveParameter] string $line, ?int $readTimeout);
 }

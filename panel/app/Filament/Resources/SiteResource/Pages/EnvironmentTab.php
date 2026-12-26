@@ -147,7 +147,14 @@ class EnvironmentTab extends Component implements HasActions, HasSchemas
         if (! $this->canSubmit()) {
             return;
         }
+        // First: from here on no AI tool changes the code without asking, so what is compared stays.
         SiteSetup::end($this->site);
+        if ($this->aiScriptUnseen()) {
+            // The editor keeps what was typed, and this answer shows that code.
+            $this->addError('content', __('zimam.ai.script_check.changed_save'));
+
+            return;
+        }
         try {
             // A busy agent refuses it rather than queueing it (R04-D11): the
             // .env may hold passwords, and no password waits in a queue table.

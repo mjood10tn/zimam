@@ -27,6 +27,12 @@ final class TrackAgentJob implements ShouldQueue
 
     public function handle(AgentClient $agent, JobOutcomes $outcomes): void
     {
+        if ($this->agentJob->isFinished()) {
+            // Ended before this try: whoever stored the outcome may have failed right after, at telling the owner.
+            $outcomes->tell($this->agentJob);
+
+            return;
+        }
         try {
             $status = $agent->status($this->agentJob->agent_job_id);
         } catch (AgentUnavailable) {

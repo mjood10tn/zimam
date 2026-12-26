@@ -9,6 +9,7 @@ use App\Agent\Exceptions\AgentException;
 use App\Agent\Exceptions\AgentNotFound;
 use App\Agent\Exceptions\AgentUnavailable;
 use App\Mcp\Change;
+use App\Mcp\SiteCode;
 use App\Mcp\SiteSetup;
 use App\Mcp\Words;
 use App\Models\AgentJob;
@@ -77,10 +78,10 @@ final class SetEnvValues extends ApprovalTool
         return $changes;
     }
 
-    /** The code that will run beside the values: a tool in setup may change it while the owner types them. */
+    /** The code that will run beside the values, or has: a tool in setup may change it while the owner types them. */
     public function beside(array $arguments): string
     {
-        return (string) $this->site($arguments['site'])->repository?->codeFingerprint();
+        return SiteCode::of($this->site($arguments['site']))->fingerprint();
     }
 
     public function notes(array $arguments): array

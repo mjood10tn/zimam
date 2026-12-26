@@ -7,6 +7,7 @@
 --}}
 @php
     use App\Mcp\Change;
+    use App\Models\AgentJob;
     use App\Support\DisplayTime;
 
     $at = fn ($time): string => DisplayTime::format($time, 'j M Y, H:i');
@@ -42,6 +43,10 @@
         <x-filament::section wire:key="sheet-result" :heading="__('zimam.ai.request.result')">
             <div class="zimam-text" role="status">
                 <p>{{ __('zimam.ai.request.state.'.$request->state()) }}</p>
+                @if ($afterwards !== null)
+                    {{-- The job's end, unless it went well, needs the owner. --}}
+                    <p @class(['zimam-error' => in_array($request->agentJob->status, [AgentJob::FAILED, AgentJob::CANCELLED], true)])>{{ $afterwards }}</p>
+                @endif
             </div>
             @if ($request->error !== null)
                 <p class="zimam-error">{{ Change::visible($request->error) }}</p>

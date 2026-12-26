@@ -3,6 +3,8 @@
 namespace Tests\Feature\Ai;
 
 use App\Actions\StartDeployment;
+use App\Agent\AgentDeadline;
+use App\Agent\Commands\SiteDeploy;
 use App\Agent\Exceptions\AgentBusy;
 use App\Agent\Exceptions\AgentConflict;
 use App\Agent\Exceptions\AgentUnavailable;
@@ -12,9 +14,12 @@ use App\Filament\Pages\Backups\RunsTable;
 use App\Filament\Resources\SiteResource;
 use App\Filament\Resources\SiteResource\Pages\DeploymentsTab;
 use App\Filament\Resources\SiteResource\Pages\EnvironmentTab;
+use App\Jobs\SubmitAgentJob;
 use App\Mcp\AiAccess;
 use App\Mcp\Approvals;
 use App\Mcp\SiteSetup;
+use App\Mcp\Tools\ApprovalTool;
+use App\Mcp\Tools\SetDeployScript;
 use App\Models\AgentJob;
 use App\Models\AiConnection;
 use App\Models\AiRequest;
@@ -27,9 +32,11 @@ use App\Models\Site;
 use App\Models\SiteCredential;
 use App\Models\SiteRepository;
 use Closure;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Sleep;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
+use ReflectionMethod;
 
 /** A site its AI tool may set up without asking, until it goes live or the owner touches it (D7). */
 final class SiteSetupTest extends AiTestCase
@@ -206,8 +213,8 @@ final class SiteSetupTest extends AiTestCase
     /** @return iterable<string, array{Closure(self): mixed}> */
     public static function ends(): iterable
     {
-        $deploy = function (self $t, array $states, ?array $result): void {
-            $t->agent->scriptJob('site.deploy', $states, result: $result, errorCode: end($states) === 'failed' ? 'internal' : null, message: 'pruning failed');
+        $deploy = function (self $t, array $states, ?array $result, string $message = 'pruning failed'): void {
+            $t->agent->scriptJob('site.deploy', $states, result: $result, errorCode: end($states) === 'failed' ? 'internal' : null, message: $message);
             $t->trackToTheEnd(app(StartDeployment::class)->run($t->shop->fresh(), Deployment::WEBHOOK)->agentJob);
         };
         $live = ['release' => '20261201020000-aaaaaaa', 'commit' => 'aaaaaaa'];
@@ -216,6 +223,17 @@ final class SiteSetupTest extends AiTestCase
         yield 'a deploy whose end nobody heard' => [function (self $t): void {
             $job = app(StartDeployment::class)->run($t->shop->fresh(), Deployment::MANUAL)->agentJob;
             app(JobOutcomes::class)->fail($job, 'untracked', 'x');
+        }];
+        yield 'a deploy whose process died' => [fn (self $t) => $deploy($t, ['running', 'failed'], null, 'unit gone')];
+        yield 'a deploy that got no answer' => [function (self $t): void {
+            $t->agent->respond('site.deploy', new AgentUnavailable('The agent stopped answering'));
+            rescue(fn () => app(StartDeployment::class)->run($t->shop->fresh(), Deployment::URL), report: false);
+        }];
+        yield 'a deploy that waited and got no answer' => [function (self $t): void {
+            $t->agent->respond('site.deploy', new AgentBusy('busy'), new AgentUnavailable('The agent stopped answering'));
+            $job = app(StartDeployment::class)->run($t->shop->fresh(), Deployment::WEBHOOK)->agentJob;
+            app()->call([new SubmitAgentJob($job, new SiteDeploy('shop', Deployment::WEBHOOK, true, 5)), 'handle']);
+            app(JobOutcomes::class)->cancelWaiting($job, 'cancelled', 'x');
         }];
         $open = fn (self $t) => Livewire::test(EnvironmentTab::class, ['site' => $t->shop->fresh()])->callAction('reveal', ['current_password' => self::PASSWORD])->assertSet('revealed', true);
         yield '.env opened' => [fn (self $t) => $open($t->withEnv())];
@@ -279,6 +297,69 @@ final class SiteSetupTest extends AiTestCase
         $as = $this->everything()->fresh()->disconnected_at === null ? $this->everything() : $this->connection($this->everything()->permissions);
         $this->asks(as: $as);
         $this->assertFalse($this->callTool('get_site', ['site' => 'shop'], $as)->json('result.structuredContent.setup'));
+    }
+
+    /** @return iterable<string, array{array<string, list<mixed>>}> */
+    public static function onTheServer(): iterable
+    {
+        $id = '20261201020000-aaaaaaa';
+        yield 'a live release' => [['releases' => [['id' => $id, 'commit' => str_repeat('a', 40), 'created' => '2026-12-01T02:00:00Z', 'active' => true]]]];
+        yield 'one that was live' => [['missing' => [$id]]];
+        // The agent died between the swap and its own record of it.
+        yield 'one the agent has no record of' => [['unlisted' => [$id]]];
+    }
+
+    /** The panel may never have heard of it: a lost answer, or a reboot right after the swap. */
+    #[DataProvider('onTheServer')]
+    public function testAReleaseOnTheServerEndsIt(array $lists): void
+    {
+        $this->connected($this->shop);
+        $this->agent->respond('site.releases', $lists + ['name' => 'shop', 'releases' => [], 'missing' => [], 'unlisted' => []]);
+
+        foreach (self::four() as $tool => $input) {
+            $this->shop->fresh()->update(['ai_setup_connection_id' => $this->everything()->id]);
+            $this->asks($tool, $input);
+            $this->assertNull($this->shop->fresh()->ai_setup_connection_id);
+        }
+        $this->assertSame(0, AgentJob::count());
+    }
+
+    public function testNothingRunsWhenTheServerDoesNotSayWhetherItIsLive(): void
+    {
+        $this->connected($this->shop);
+        $this->agent->respond('site.releases', new AgentUnavailable('gone'));
+
+        foreach (self::four() as $tool => $input) {
+            $this->travel(61)->seconds();
+            $this->assertSame(__('zimam.agent.unavailable.body'), $this->toolError($this->callTool($tool, ['site' => 'shop'] + $input)), $tool);
+        }
+        $this->assertSame(0, AgentJob::count() + AiRequest::count());
+    }
+
+    /** The owner saves a script of their own at the very moment the tool's is written. */
+    public function testAScriptIsNotWrittenOnceTheSetupIsOver(): void
+    {
+        $this->connected($this->shop);
+        $outside = DB::transactionLevel();
+        // The tool reads the site first in its own transaction, before it asks once more.
+        Site::retrieved(function () use ($outside): void {
+            if (DB::transactionLevel() > $outside) {
+                SiteSetup::end($this->shop);
+            }
+        });
+
+        $this->assertSame('site: '.__('zimam.ai.setup_over'), $this->toolError($this->callTool('set_deploy_script', ['site' => 'shop', 'script' => 'npm ci'])));
+
+        $this->assertSame('', $this->shop->repository()->sole()->deploy_script);
+        $this->assertNull($this->shop->repository()->sole()->ai_changed_at);
+    }
+
+    /** An empty answer would read as "the setup is over", and the call would act and then ask as well. */
+    public function testAToolWithoutAJobStillAnswers(): void
+    {
+        $answer = new ReflectionMethod(ApprovalTool::class, 'answer');
+
+        $this->assertNotSame([], $answer->invoke(new SetDeployScript, [], null));
     }
 
     /** @return iterable<string, array{Closure(self): mixed}> what leaves the setup as it is */
@@ -421,6 +502,7 @@ final class SiteSetupTest extends AiTestCase
     {
         SiteSetup::end($this->shop);
         $this->connected($this->shop, ['deploy_script' => "make before\n"]);
+        $this->agent->connectRepository('shop', 'octo/shop', 'main');
         foreach ([SiteCredential::MYSQL, SiteCredential::VALKEY] as $kind) {
             $this->shop->credentials()->create(['kind' => $kind, 'username' => 's_shop', 'rotated_at' => now()]);
         }
@@ -438,6 +520,15 @@ final class SiteSetupTest extends AiTestCase
                 $page->assertSee($text);
             }
         }
+    }
+
+    /** A site without a repository has no key yet, and no old repository to take it from. */
+    public function testAFirstRepositoryHasItsOwnNote(): void
+    {
+        SiteSetup::end($this->shop);
+
+        Livewire::test(AiRequestPage::class, ['request' => $this->asks()->public_id])
+            ->assertSee(__('zimam.ai.tools.connect_repository.notes.first_key'))->assertDontSee(__('zimam.ai.tools.connect_repository.notes.key'));
     }
 
     /** After a failure the site may be cut off: its tab is one press away. */
@@ -458,6 +549,93 @@ final class SiteSetupTest extends AiTestCase
         $tabs = [$active(''), $active('?tab=nonsense'), $active('?tab=database'), $active('?tab=cache')];
         $this->assertSame([1, 1, $tabs[2], $tabs[2] + 1], $tabs);
         $this->assertGreaterThan(1, $tabs[2]);
+        $this->assertSame(1, $active('?tab[]=database'));
+        // The note about an AI tool's code links there.
+        $this->assertGreaterThan(1, $active('?tab=jobs'));
+    }
+
+    /** @return iterable<string, array{string, bool}> */
+    public static function connects(): iterable
+    {
+        foreach (['connect_database', 'connect_cache'] as $tool) {
+            yield "{$tool} at once" => [$tool, true];
+            yield "{$tool} approved" => [$tool, false];
+        }
+    }
+
+    /** The check too: nginx gives up after a minute, and then nobody reads what became of the password. */
+    #[DataProvider('connects')]
+    public function testTheCheckAndTheWorkShareOneEnd(string $tool, bool $atOnce): void
+    {
+        $request = null;
+        if (! $atOnce) {
+            SiteSetup::end($this->shop);
+            $request = $this->asks($tool, []);
+            $shown = app(Approvals::class)->review($request)['shown'];
+        }
+        $left = [];
+        $slow = function (array $answer) use (&$left): Closure {
+            return function () use (&$left, $answer): array {
+                $left[] = app(AgentDeadline::class)->left();
+                $this->travel(3)->seconds();
+
+                return $answer;
+            };
+        };
+        $this->agent->respond('db.list', $slow(['databases' => [['name' => 's_shop_main', 'size_bytes' => 1]]]));
+        $this->agent->respond('site.env.read', $slow(['content' => "A=b\n"]));
+
+        $atOnce ? $this->toolError($this->callTool($tool, ['site' => 'shop'])) : app(Approvals::class)->approve($request, $shown);
+
+        // The tool's own check, then ConnectService's right before the password, which it then doesn't set.
+        $this->assertEqualsWithDelta($tool === 'connect_database' ? [15, 12, 9] : [15, 12], $left, 0.5);
+        $this->assertSame([], $this->submitted($tool === 'connect_database' ? 'db.user' : 'cache.user'));
+    }
+
+    /** @return iterable<string, array{string, string}> how the .env's job ends, and what is to be said then */
+    public static function envJobs(): iterable
+    {
+        yield 'done' => ['succeeded', 'next'];
+        yield 'failed' => ['failed', 'cut_off'];
+        yield 'cancelled' => ['cancelled', 'cut_off'];
+    }
+
+    /** The password is in force by then, so how its .env went is for both the owner and the AI (D7). */
+    #[DataProvider('envJobs')]
+    public function testHowTheEnvsJobEndedIsSaid(string $end, string $says): void
+    {
+        $text = __("zimam.ai.connect_service.{$says}");
+        $this->agent->scriptJob('site.env.write', ['running', $end], errorCode: $end === 'failed' ? 'internal' : null, message: 'disk full');
+        $job = fn (int $id) => $this->callTool('get_job', ['job' => $id])->json('result.structuredContent');
+
+        $answer = $this->done('connect_cache');
+        $this->assertArrayNotHasKey('note', $job($answer['job']));
+        $this->settle();
+        $this->assertSame($says === 'cut_off' ? $text : null, $job($answer['job'])['note'] ?? null);
+
+        SiteSetup::end($this->shop);
+        $request = $this->asks('connect_cache', []);
+        $this->approve($request);
+        $status = fn () => $this->callTool('get_request', ['request' => $request->public_id])->json('result.structuredContent');
+        $page = fn () => Livewire::test(AiRequestPage::class, ['request' => $request->public_id]);
+        $this->assertSame(__('zimam.ai.connect_service.next'), $status()['note']);
+        $page()->assertSee(__('zimam.ai.connect_service.next'));
+        $this->settle();
+        $this->travel(61)->seconds();
+        $this->assertSame($text, $status()['note']);
+        $page()->assertSee($text);
+    }
+
+    /** What else writes a .env has no password that is already in force. */
+    public function testOnlyAConnectionThatFailedIsCalledCutOff(): void
+    {
+        $request = $this->asks('set_env_values', ['keys' => ['API_KEY']]);
+        $this->agent->scriptJob('site.env.write', ['failed'], errorCode: 'internal', message: 'disk full');
+        $this->approve($request, ['API_KEY' => 'k3y']);
+        $this->settle();
+
+        $this->assertArrayNotHasKey('note', $this->callTool('get_job', ['job' => $request->refresh()->agent_job_id])->json('result.structuredContent'));
+        $this->assertArrayNotHasKey('note', $this->callTool('get_request', ['request' => $request->public_id])->json('result.structuredContent'));
     }
 
     private function approve(AiRequest $request, array $typed = [], string $status = AiRequest::APPROVED): void

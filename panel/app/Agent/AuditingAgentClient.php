@@ -75,6 +75,9 @@ final class AuditingAgentClient implements AgentClient
     /** A row that can't be written is reported, never put in place of the agent's answer. */
     private function record(AgentCommand $command, string $outcome, int $start): void
     {
+        if (app(AuditRepeats::class)->isRepeat($command->name(), $outcome)) {
+            return;
+        }
         try {
             AgentAction::create([
                 'command' => $command->name(),

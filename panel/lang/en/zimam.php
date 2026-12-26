@@ -48,6 +48,7 @@ return [
         // The same for the four that set up a new site.
         'needs_approval_after_setup' => 'For a site that you created yourself, it runs at once until the site goes live or the owner changes it; list_sites shows that as "setup". For any other site it changes nothing yet and answers with a link. Give that to the owner, who sees there what would change and approves it with their password, within an hour. Then get_request says how it went.',
         'setup_over' => 'The setup of this site has just ended, so nothing was changed. Call again to ask the owner.',
+        'no_answer' => 'The agent didn\'t answer, so it isn\'t known whether the change was made. Look at how things are now before you try again.',
         // Beside a site's .env, when an AI tool chose what runs next to it.
         'script_note' => 'An AI tool set this site\'s repository or deploy script without asking you, while it set the site up. This code runs at every deploy and can read what is in the .env. Read it before you put a password or key there.',
         'script_check' => [
@@ -55,8 +56,16 @@ return [
             'repository' => 'Repository and branch',
             'script' => 'Deploy script',
             'button' => 'I checked it',
-            'done' => 'Marked as checked. Zimam tells you again if an AI tool changes it without asking.',
+            'done' => 'Marked as checked. From now on AI tools ask you before they change this site\'s repository or deploy script.',
             'changed' => 'This changed while you read it, so it isn\'t marked as checked. Read it again.',
+            'changed_save' => 'Nothing was saved: this page didn\'t show the code that an AI tool chose for this site. It does now. Read it above, then save again.',
+            'coming' => 'Repository and branch that a job is setting now',
+            'unheard' => 'Repository and branch that the server may have. Nobody heard how that change ended',
+            'repository_gone' => 'Not known any more',
+            'ran' => 'An AI tool\'s code has run on this site already. It may have left something in the site\'s folders that later deploys run, whatever the script says now. If you don\'t trust it, delete the site and create it again.',
+            'earlier' => 'This ran before, the newest first:',
+            'more' => '{1} One more isn\'t shown here.|[2,*] :count more aren\'t shown here.',
+            'jobs' => 'Open the site\'s jobs',
         ],
         'databases_unread' => 'The site\'s databases can\'t be listed right now, so the owner couldn\'t see which would go. Check that MySQL runs, then try again.',
         'env_key' => 'Give names only, such as API_KEY: letters, digits and underscores, not starting with a digit, at most 128 characters. Never send a value; the owner types it in the panel.',
@@ -66,21 +75,23 @@ return [
             'unchanged' => 'Nothing was changed. :reason',
             'password' => 'Setting the new password didn\'t finish, and the .env wasn\'t written.',
             'env' => 'The new password is set, but writing it to the .env failed.',
+            'env_unknown' => 'The new password is set, but it isn\'t known whether it was written to the .env.',
             'cut_off' => 'The new password may already be in force, so the site may be cut off. Do this again now.',
             'again' => 'Do this again.',
             'reason' => 'The reason: :reason',
             'unknown' => 'the job didn\'t end in time, and the agent doesn\'t say how it stands.',
             'stopped' => 'the job took too long, so it was stopped.',
             'no_answer' => 'the agent didn\'t answer.',
+            'slow' => 'The server answers too slowly right now to set a password and write it to the .env in time. Try again in a few minutes.',
             'databases_unread' => 'The site\'s databases can\'t be listed right now. Check that MySQL runs, then try again.',
             'no_database' => 'This site has no ready database. Make one with create_database first, and wait until its job has ended.',
             'which_database' => 'This site has several databases. Say which one: :names.',
             'not_its_database' => 'This isn\'t a ready database of the site. It has: :names.',
-            'next' => 'The site gets its connection when this job has ended. If the job fails, call this tool again, or the site stays without a working password. A site with a cached config, which the Laravel preset makes, uses it from its next deploy, so deploy right after.',
+            'next' => 'The site gets its connection when this job has ended. If the job fails, do this again, or the site stays without a working password. A site with a cached config, which the Laravel preset makes, uses the new password only from its next deploy, so deploy right after.',
             'changes' => [
                 'password' => 'Password of the site\'s user',
                 'password_now' => 'The one in use',
-                'password_after' => 'A new one that Zimam makes and writes to the .env. Nobody sees it',
+                'password_after' => 'A new one that Zimam makes and writes to the .env. It is in no answer to the AI tool and on no page of its request',
                 'keys' => 'Keys set in the .env',
                 'keys_now' => 'As the .env has them, or not there',
             ],
@@ -393,6 +404,7 @@ return [
                 'notes' => [
                     'code' => 'The repository\'s code runs on the server beside the site\'s .env, so it can read what is in there. Approve only a repository that you trust.',
                     'key' => 'Nothing is deployed now. The site keeps its deploy key, and GitHub takes a key for one repository only: for a new repository, delete the key from the old one on GitHub and add it to the new one.',
+                    'first_key' => 'Nothing is deployed now. Zimam makes a deploy key for the site: add it to this repository on GitHub before the first deploy.',
                 ],
             ],
             'set_deploy_script' => [
@@ -1251,6 +1263,7 @@ return [
 
     'jobs' => [
         'busy' => 'Gave up after :minutes minutes: another job kept the server or this site busy.',
+        'lost' => 'The agent didn’t answer when this was sent, so it isn’t known whether it ran.',
         'untracked' => 'The panel stopped checking this job, so its result is unknown. Check the server over SSH.',
         'title' => 'Jobs',
         'label' => 'job',

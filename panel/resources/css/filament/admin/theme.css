@@ -1132,8 +1132,11 @@ a.fi-in-entry-content,
     }
 
     & > .zimam-subhead {
-        margin-top: 0;
         overflow-wrap: anywhere;
+
+        &:first-child {
+            margin-top: 0;
+        }
     }
 
     /* Marks piled on a letter stay inside the box of their value. */

@@ -9,7 +9,6 @@ use App\Mcp\Change;
 use App\Models\AgentJob;
 use App\Models\Site;
 use App\Models\SiteRepository;
-use Filament\Support\Exceptions\Halt;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Validation\ValidationException;
 use SensitiveParameter;
@@ -69,24 +68,15 @@ final class ConnectRepository extends ApprovalTool
 
     public function notes(array $arguments): array
     {
-        return [$this->text('notes.code'), $this->text('notes.key')];
+        // Without a repository there is no key yet, and no old one to take it from.
+        [$repository] = $this->now[$arguments['site']] ??= $this->onServer($arguments['site']);
+
+        return [$this->text('notes.code'), $this->text($repository === null ? 'notes.first_key' : 'notes.key')];
     }
 
     public function perform(array $arguments, #[SensitiveParameter] array $typed = []): ?AgentJob
     {
-        $site = $this->site($arguments['site']);
-        $marked = fn () => $this->unasked() && SiteRepository::where('site_id', $site->id)->update(['ai_changed_at' => now()]);
-        try {
-            // A job that waits for the agent could change the repository after the setup has ended.
-            $result = app(Connect::class)->run($site, $arguments['repository'], $arguments['branch'], waitWhenBusy: ! $this->unasked());
-        } catch (Halt $e) {
-            $marked(); // no answer, but the server may have it
-
-            throw $e;
-        }
-        $marked();
-
-        return $result['job'];
+        return app(Connect::class)->run($this->site($arguments['site']), $arguments['repository'], $arguments['branch'], unasked: $this->unasked())['job'];
     }
 
     protected function answer(array $arguments, ?AgentJob $job): array

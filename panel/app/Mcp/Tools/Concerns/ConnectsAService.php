@@ -4,11 +4,13 @@ namespace App\Mcp\Tools\Concerns;
 
 use App\Actions\ConnectService;
 use App\Actions\WriteCredentialsToEnv;
+use App\Agent\AgentDeadline;
 use App\Mcp\Change;
 use App\Mcp\Words;
 use App\Models\AgentJob;
 use App\Models\Site;
 use App\Models\SiteCredential;
+use Closure;
 
 /**
  * What connect_database and connect_cache share: a new password for the
@@ -24,6 +26,21 @@ trait ConnectsAService
     public function target(array $arguments): ?Site
     {
         return Site::where('name', $arguments['site'])->first();
+    }
+
+    /**
+     * The check counts too: with a slow agent it could take minutes by itself,
+     * and nginx gives up after one, so nobody would read what became of the
+     * password.
+     */
+    public function limited(Closure $work): mixed
+    {
+        return app(AgentDeadline::class)->within(ConnectService::SECONDS, $work);
+    }
+
+    public function afterwards(AgentJob $job): string
+    {
+        return ConnectService::afterwards($job);
     }
 
     /** What ConnectService would refuse, before anyone approves it. */

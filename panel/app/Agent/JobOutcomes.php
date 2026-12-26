@@ -38,7 +38,7 @@ final class JobOutcomes
             return true;
         });
         if ($ended) {
-            app(Notify::class)->job($job);
+            $this->tell($job);
         }
     }
 
@@ -71,8 +71,18 @@ final class JobOutcomes
             return true;
         });
         if ($ended) {
-            app(Notify::class)->job($job);
+            $this->tell($job);
         }
+    }
+
+    /**
+     * Tells the owner of a job that has ended, once: a second call finds the
+     * note that Notify keeps of it. The note and the notices are stored
+     * together or not at all, so after an error the next call sends them.
+     */
+    public function tell(AgentJob $job): void
+    {
+        DB::transaction(fn () => app(Notify::class)->job($job));
     }
 
     /**

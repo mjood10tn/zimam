@@ -74,6 +74,12 @@ final class Approvals
         return ToolCatalog::kind($request->tool) !== null && is_subclass_of($class, ApprovalTool::class) ? app($class) : null;
     }
 
+    /** What is left to do or to know after an approval whose job is still kept, for the owner and the AI, or null. */
+    public static function afterwards(AiRequest $request): ?string
+    {
+        return $request->status === AiRequest::APPROVED && $request->agentJob !== null ? self::tool($request)?->afterwards($request->agentJob) : null;
+    }
+
     /**
      * What the owner sees of an open request: what it would do now, and why
      * it can't run now, if so. "shown" is null when it can't run at all, as
@@ -130,15 +136,19 @@ final class Approvals
             throw self::refusal('same_time');
         }
         try {
-            [$arguments, $guarded] = $this->confirmed($tool, $request, $shown, $typed);
-            // The one place a request stops being open by approval: whoever's update finds it open runs it.
-            // Until perform() returns its outcome isn't known, also when this process dies first.
-            $claimed = AiRequest::whereKey($request->id)->waiting()->update(['status' => AiRequest::APPROVED, 'decided_at' => now(), 'error' => __('zimam.ai.request.outcome_unknown')]);
-            $request->refresh();
-            if ($claimed !== 1) {
-                throw self::refusal('over');
-            }
-            $this->perform($tool, $request, $arguments, $typed);
+            $guarded = $tool->limited(function () use ($tool, $request, $shown, $typed): bool {
+                [$arguments, $guarded] = $this->confirmed($tool, $request, $shown, $typed);
+                // The one place a request stops being open by approval: whoever's update finds it open runs it.
+                // Until perform() returns its outcome isn't known, also when this process dies first.
+                $claimed = AiRequest::whereKey($request->id)->waiting()->update(['status' => AiRequest::APPROVED, 'decided_at' => now(), 'error' => __('zimam.ai.request.outcome_unknown')]);
+                $request->refresh();
+                if ($claimed !== 1) {
+                    throw self::refusal('over');
+                }
+                $this->perform($tool, $request, $arguments, $typed);
+
+                return $guarded;
+            });
         } finally {
             $lock->release();
         }

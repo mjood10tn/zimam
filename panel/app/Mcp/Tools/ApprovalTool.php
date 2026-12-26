@@ -2,6 +2,8 @@
 
 namespace App\Mcp\Tools;
 
+use App\Agent\AgentClient;
+use App\Agent\Commands\SiteReleases;
 use App\Filament\Pages\AiRequestPage;
 use App\Mcp\Approvals;
 use App\Mcp\Change;
@@ -13,6 +15,7 @@ use App\Models\AgentJob;
 use App\Models\AiConnection;
 use App\Models\BackupPlan;
 use App\Models\Site;
+use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\ValidationException;
 use SensitiveParameter;
@@ -102,6 +105,25 @@ abstract class ApprovalTool extends ZimamTool
      * @return AgentJob|null the job that does it, whose end is then its own; null when it is done already
      */
     abstract public function perform(array $arguments, #[SensitiveParameter] array $typed = []): ?AgentJob;
+
+    /**
+     * Runs $work, which is all that a call or an approval does with this tool:
+     * check(), what the page is compared with, and perform(). For a tool whose
+     * work has to end in a given time.
+     */
+    public function limited(Closure $work): mixed
+    {
+        return $work();
+    }
+
+    /**
+     * What to say after perform() has given $job, and again once that has
+     * ended, or null: for a job that isn't all there is to it.
+     */
+    public function afterwards(AgentJob $job): ?string
+    {
+        return null;
+    }
 
     /**
      * Whether this request deletes, replaces or stops something, as the owner's
@@ -206,7 +228,7 @@ abstract class ApprovalTool extends ZimamTool
     }
 
     /**
-     * What a call that ran at once answers.
+     * What a call that ran at once answers. Without a job it is done by then.
      *
      * @param  array<string, mixed>  $arguments
      * @param  AgentJob|null  $job  as perform() gave it
@@ -214,16 +236,25 @@ abstract class ApprovalTool extends ZimamTool
      */
     protected function answer(array $arguments, ?AgentJob $job): array
     {
-        return $job === null ? [] : $this->started($job);
+        return $job === null ? ['status' => 'done'] : $this->started($job);
     }
 
     final protected function run(array $input, AiConnection $connection): array
     {
+        return $this->limited(fn (): array => $this->runOrAsk($input, $connection));
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     * @return array<string, mixed>
+     */
+    private function runOrAsk(array $input, AiConnection $connection): array
+    {
         $site = ToolCatalog::kind($this->name()) === ToolKind::SetupApproval ? Site::where('name', $input['site'])->first() : null;
         if ($site !== null && SiteSetup::covers($site, $connection)) {
-            $answer = $this->alone(self::lockKey($site), fn (): array => $this->inSetup($input, $site, $connection));
-            if ($answer !== []) {
-                return $answer;
+            $done = $this->alone(self::lockKey($site), fn (): array => ['answer' => $this->inSetup($input, $site, $connection)])['answer'];
+            if ($done !== null) {
+                return $done;
             }
         }
         $request = app(Approvals::class)->open($connection, $this, $this->check($input));
@@ -238,20 +269,29 @@ abstract class ApprovalTool extends ZimamTool
 
     /**
      * Runs it without asking (D7), with the same check. A deploy that hasn't
-     * ended may be going live, so nothing runs beside one.
+     * ended may be going live, so nothing runs beside one. The server is asked
+     * for a release: one can be live that the panel never heard of.
      *
      * @param  array<string, mixed>  $input
-     * @return array<string, mixed> empty when the setup is over, so that the call asks
+     * @return array<string, mixed>|null null when the setup is over, so that the call asks
      */
-    private function inSetup(array $input, Site $site, AiConnection $connection): array
+    private function inSetup(array $input, Site $site, AiConnection $connection): ?array
     {
         $this->unasked = true;
         try {
             $this->needsIdle($site);
+            $this->needsAgent();
+            $releases = app(AgentClient::class)->call(new SiteReleases($site->name))->data;
+            // One that is there now, or was, or that the agent has no record of: it may be or have been live.
+            if (($releases['releases'] ?? []) !== [] || ($releases['missing'] ?? []) !== [] || ($releases['unlisted'] ?? []) !== []) {
+                SiteSetup::end($site);
+
+                return null;
+            }
             $arguments = $this->check($input);
             // check() may have waited for the agent: the setup may have ended, or the name may be another site's.
             if (! SiteSetup::covers($site, $connection) || ! $site->is($this->target($arguments))) {
-                return [];
+                return null;
             }
 
             return $this->answer($arguments, $this->perform($arguments));
