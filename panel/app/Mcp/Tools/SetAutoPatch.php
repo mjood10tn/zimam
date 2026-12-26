@@ -43,14 +43,12 @@ final class SetAutoPatch extends ApprovalTool
         if (isset($input['window_start']) && preg_match(ZimamAutoPatch::TIME_PATTERN, $input['window_start']) !== 1) {
             throw ValidationException::withMessages(['window_start' => __('zimam.upgrades.auto.time')]);
         }
-        $now = $this->fresh()['auto_patch'] ?? [];
+        $this->fresh();
 
-        // The form's defaults for a server that names no window.
-        return [
-            'enabled' => $input['enabled'],
-            'window_start' => $input['window_start'] ?? $now['window_start'] ?? '03:00',
-            'window_hours' => (int) ($input['window_hours'] ?? $now['window_hours'] ?? 2),
-        ];
+        // Only what was given: the rest is what the server has when it runs.
+        return ['enabled' => $input['enabled']]
+            + array_intersect_key($input, ['window_start' => true])
+            + (isset($input['window_hours']) ? ['window_hours' => (int) $input['window_hours']] : []);
     }
 
     public function target(array $arguments): null
@@ -61,12 +59,13 @@ final class SetAutoPatch extends ApprovalTool
     public function changes(array $arguments): array
     {
         $now = $this->releases()['auto_patch'] ?? [];
+        $filled = $this->filled($arguments);
         $start = fn (?string $at): ?string => $at === null ? null : "{$at} ({$this->zone()})";
 
         return [
             new Change(new Words('zimam.upgrades.auto.enabled'), $this->onOff((bool) ($now['enabled'] ?? false)), $this->onOff($arguments['enabled'])),
-            new Change(new Words('zimam.upgrades.auto.window_start'), $start($now['window_start'] ?? null), $start($arguments['window_start'])),
-            new Change(new Words('zimam.upgrades.auto.window_hours'), isset($now['window_hours']) ? (string) $now['window_hours'] : null, (string) $arguments['window_hours']),
+            new Change(new Words('zimam.upgrades.auto.window_start'), $start($now['window_start'] ?? null), $start($filled['window_start'])),
+            new Change(new Words('zimam.upgrades.auto.window_hours'), isset($now['window_hours']) ? (string) $now['window_hours'] : null, (string) $filled['window_hours']),
         ];
     }
 
@@ -84,6 +83,19 @@ final class SetAutoPatch extends ApprovalTool
 
     public function perform(array $arguments, #[SensitiveParameter] array $typed = []): ?AgentJob
     {
-        return app(SubmitAgentCommand::class)->run(new ZimamAutoPatch($arguments['enabled'], $arguments['window_start'], $arguments['window_hours']));
+        $filled = $this->filled($arguments);
+
+        return app(SubmitAgentCommand::class)->run(new ZimamAutoPatch($filled['enabled'], $filled['window_start'], $filled['window_hours']));
+    }
+
+    /**
+     * @param  array<string, mixed>  $arguments
+     * @return array{enabled: bool, window_start: string, window_hours: int} what is sent
+     */
+    private function filled(array $arguments): array
+    {
+        // The form's defaults for a server that names no window.
+        return $arguments + array_intersect_key($this->releases()['auto_patch'] ?? [], ['window_start' => true, 'window_hours' => true])
+            + ['window_start' => '03:00', 'window_hours' => 2];
     }
 }

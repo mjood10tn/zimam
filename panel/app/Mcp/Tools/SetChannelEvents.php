@@ -39,14 +39,12 @@ final class SetChannelEvents extends ApprovalTool
 
     public function check(array $input): array
     {
-        $channel = $this->channel($input['channel']);
-
+        // Only what was given: the rest is the channel's own when it runs.
         return [
-            'channel' => $channel->id,
+            'channel' => $this->channel($input['channel'])->id,
             // Each once, in the form's order.
             'events' => array_values(array_intersect(NotificationChannel::EVENTS, $input['events'])),
-            'enabled' => $input['enabled'] ?? $channel->enabled,
-        ];
+        ] + array_intersect_key($input, ['enabled' => true]);
     }
 
     public function changes(array $arguments): array
@@ -56,7 +54,7 @@ final class SetChannelEvents extends ApprovalTool
         foreach (NotificationChannel::EVENTS as $event) {
             $changes[] = new Change(new Words("zimam.notify.event_names.{$event}"), $this->onOff(in_array($event, $channel->events, true)), $this->onOff(in_array($event, $arguments['events'], true)));
         }
-        $changes[] = new Change(new Words('zimam.notify.fields.state'), $this->onOff($channel->enabled), $this->onOff($arguments['enabled']));
+        $changes[] = new Change(new Words('zimam.notify.fields.state'), $this->onOff($channel->enabled), $this->onOff($arguments['enabled'] ?? $channel->enabled));
 
         return $changes;
     }
@@ -68,7 +66,7 @@ final class SetChannelEvents extends ApprovalTool
 
     public function perform(array $arguments, #[SensitiveParameter] array $typed = []): ?AgentJob
     {
-        $this->channel($arguments['channel'])->update(['events' => $arguments['events'], 'enabled' => $arguments['enabled']]);
+        $this->channel($arguments['channel'])->update(array_intersect_key($arguments, ['events' => true, 'enabled' => true]));
 
         return null;
     }

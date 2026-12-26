@@ -75,6 +75,7 @@ final class Reboot extends ApprovalTool
 
     public function perform(array $arguments, #[SensitiveParameter] array $typed = []): ?AgentJob
     {
-        return app(SubmitAgentCommand::class)->run(new SystemReboot($arguments['at']));
+        // Not queued: it would restart later than the page said, or a day later.
+        return app(SubmitAgentCommand::class)->run(new SystemReboot($arguments['at']), waitWhenBusy: false);
     }
 }

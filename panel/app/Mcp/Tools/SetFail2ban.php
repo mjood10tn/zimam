@@ -17,7 +17,7 @@ use SensitiveParameter;
 
 /**
  * Server security's fail2ban form (R06-D5). A jail or a setting left out stays
- * as saved; the never-ban list is always given whole, and nothing is suggested
+ * as saved, as of when it runs; the never-ban list is always given whole, and nothing is suggested
  * for it: the caller's own address here would be the AI provider's.
  */
 final class SetFail2ban extends ApprovalTool
@@ -77,14 +77,16 @@ final class SetFail2ban extends ApprovalTool
         }
         $this->now = $this->ask(new Fail2banStatus) ?? throw new Halt;
 
+        // Only what was given: the rest is what is saved when it runs.
         $jails = [];
-        foreach (self::saved() as $name => $saved) {
-            $jail = ['name' => $name];
-            foreach (self::SETTINGS as $setting) {
-                $value = $given[$name][$setting] ?? $saved[$setting];
-                $jail[$setting] = $setting === 'enabled' ? (bool) $value : (int) $value;
+        foreach (array_keys(Fail2banJail::DEFAULTS) as $name) {
+            if (isset($given[$name])) {
+                $jail = ['name' => $name];
+                foreach (array_intersect_key($given[$name], array_flip(self::SETTINGS)) as $setting => $value) {
+                    $jail[$setting] = $setting === 'enabled' ? $value : (int) $value;
+                }
+                $jails[] = $jail;
             }
-            $jails[] = $jail;
         }
 
         return ['jails' => $jails, 'ignore' => $ignore];
@@ -100,17 +102,19 @@ final class SetFail2ban extends ApprovalTool
         $status = $this->now ?? $this->ask(new Fail2banStatus) ?? throw new Halt;
         $state = $status['installed'] ? ($status['running'] ? 'running' : 'stopped') : 'absent';
         $changes = [new Change($this->text('changes.fail2ban'), $this->text("changes.{$state}"), $this->text('changes.applied'))];
+        // fail2ban.status names no settings, so "now" is the panel's copy, and the labels say so.
         $saved = self::saved();
-        foreach ($arguments['jails'] as $jail) {
+        $stored = Fail2banJail::query()->pluck('name')->all();
+        foreach (self::filled($arguments) as $jail) {
             $changes[] = new Change(
-                new Words("zimam.server_security.fail2ban.jails.{$jail['name']}"),
-                $this->jail($saved[$jail['name']]),
+                $this->text("changes.jail_{$jail['name']}"),
+                in_array($jail['name'], $stored, true) ? $this->jail($saved[$jail['name']]) : $this->text('changes.never_saved'),
                 $this->jail($jail),
             );
         }
         $before = app(PanelSettings::class)->fail2banIgnore();
         $changes[] = new Change(
-            new Words('zimam.server_security.fail2ban.fields.ignore'),
+            $this->text('changes.never_ban'),
             $before === null ? $this->text('changes.never_saved') : implode("\n", $before),
             implode("\n", $arguments['ignore']),
         );
@@ -142,7 +146,7 @@ final class SetFail2ban extends ApprovalTool
         $jails = array_map(fn (array $jail): array => [
             'name' => $jail['name'], 'enabled' => $jail['enabled'], 'max_retry' => $jail['max_retry'],
             'find_time' => 60 * $jail['find_minutes'], 'ban_time' => 60 * $jail['ban_minutes'],
-        ], $arguments['jails']);
+        ], self::filled($arguments));
 
         return app(SubmitAgentCommand::class)->run(new Fail2banConfig($jails, $arguments['ignore']));
     }
@@ -154,6 +158,21 @@ final class SetFail2ban extends ApprovalTool
             'enabled' => $jail['enabled'], 'max_retry' => $jail['max_retry'],
             'find_minutes' => intdiv($jail['find_time'], 60), 'ban_minutes' => intdiv($jail['ban_time'], 60),
         ], Fail2banJail::settings());
+    }
+
+    /**
+     * @param  array<string, mixed>  $arguments
+     * @return list<array<string, mixed>> every jail as it will be applied
+     */
+    private static function filled(array $arguments): array
+    {
+        $given = array_column($arguments['jails'], null, 'name');
+        $jails = [];
+        foreach (self::saved() as $name => $saved) {
+            $jails[] = ['name' => $name] + ($given[$name] ?? []) + $saved;
+        }
+
+        return $jails;
     }
 
     /** @param array<string, mixed> $jail */

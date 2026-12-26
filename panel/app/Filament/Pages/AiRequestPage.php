@@ -88,9 +88,11 @@ class AiRequestPage extends Page
 
             return;
         }
+        // Read before it runs: afterwards the server may already have what was asked for.
+        $guarded = Approvals::tool($request)?->guarded($request->arguments);
         // A refusal before it runs is a ValidationException: Livewire shows it on the page.
         $request = app(Approvals::class)->approve($request, $this->shown, is_array($typed) ? $typed : []);
-        if ($request->status === AiRequest::APPROVED && Approvals::tool($request)?->guarded($request->arguments)) {
+        if ($request->status === AiRequest::APPROVED && $guarded) {
             // Its countdown runs, and only there can the owner keep it.
             $this->redirect(ServerSecurity::getUrl());
         }

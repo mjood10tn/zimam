@@ -51,7 +51,8 @@ final class UpgradeZimam extends ApprovalTool
             new Change($this->text('changes.version'), $installed, $arguments['version']),
             new Change(
                 $this->text('changes.back'),
-                $this->releases()['previous'] ?? null,
+                // A kept release isn't always one the agent offers to go back to.
+                ($this->releases()['rollback_offered'] ?? false) ? $this->releases()['previous'] : $this->text('changes.no_back'),
                 $minor($installed) === $minor($arguments['version']) ? $installed : $this->text('changes.no_back'),
             ),
             new Change($this->text('changes.panel'), $this->text('changes.answers'), $this->text('changes.restarts')),

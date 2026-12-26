@@ -54,10 +54,15 @@ final class InstallOsUpdates extends ApprovalTool
         $waiting = $status['updates'][$all ? 'total' : 'security'] ?? null;
         $scope = new Words("zimam.server_security.updates.install.scopes.{$arguments['scope']}");
         $auto = $status['auto_updates'] ?? null;
+        // unattended-upgrade, which installs the security updates here, reads
+        // Automatic-Reboot also with the periodic updates off; apt-get doesn't.
+        $time = $auto['reboot_time'] ?? '';
         $reboot = match (true) {
             $auto === null => $this->text('changes.reboot_unknown'),
-            $auto['enabled'] && $auto['auto_reboot'] => ($auto['reboot_time'] ?? '')." ({$this->zone()})",
-            default => $this->text('changes.reboot_off'),
+            ! $auto['auto_reboot'] || ($all && ! $auto['enabled']) => $this->text('changes.reboot_off'),
+            // No time, or "now", which the status leaves out: at once.
+            $time === '' => $this->text($all ? 'changes.reboot_next_run' : 'changes.reboot_after_install'),
+            default => "{$time} ({$this->zone()})",
         };
 
         return [
