@@ -2,13 +2,9 @@
 
 namespace App\Filament\Pages;
 
-use App\Actions\SubmitAgentCommand;
+use App\Actions\ManagePhp;
 use App\Actions\SyncPhpVersions;
-use App\Agent\AgentCommand;
 use App\Agent\AgentHealth;
-use App\Agent\Commands\PhpDefault;
-use App\Agent\Commands\PhpInstall;
-use App\Agent\Commands\PhpUninstall;
 use App\Agent\Exceptions\AgentException;
 use App\Agent\Exceptions\AgentValidationFailed;
 use App\Agent\ServerStatus;
@@ -25,7 +21,6 @@ use Filament\Pages\Page;
 use Filament\Schemas\Components\EmbeddedTable;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Schema;
-use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
@@ -116,7 +111,7 @@ class PhpVersions extends Page implements HasTable
                         ->requiresConfirmation()
                         ->modalHeading(fn (PhpVersion $record): string => __('zimam.php.set_default.heading', ['version' => $record->version]))
                         ->modalDescription(__('zimam.php.set_default.description'))
-                        ->action(fn (PhpVersion $record) => $this->submit(new PhpDefault($record->version), $record, 'set_default')),
+                        ->action(fn (PhpVersion $record) => $this->submit(fn () => app(ManagePhp::class)->setDefault($record), $record->version, 'set_default')),
                 ),
                 AgentHealth::guard(
                     ConfirmsPassword::apply(
@@ -126,10 +121,7 @@ class PhpVersions extends Page implements HasTable
                             ->modalHeading(fn (PhpVersion $record): string => __('zimam.php.uninstall.heading', ['version' => $record->version]))
                             ->modalDescription(__('zimam.php.uninstall.description'))
                             ->modalSubmitActionLabel(__('zimam.php.uninstall.label'))
-                            ->action(function (PhpVersion $record): void {
-                                $record->update(['status' => PhpVersion::UNINSTALLING]);
-                                $this->submit(new PhpUninstall($record->version), $record, 'uninstall', fn () => $record->update(['status' => PhpVersion::INSTALLED]));
-                            }),
+                            ->action(fn (PhpVersion $record) => $this->submit(fn () => app(ManagePhp::class)->uninstall($record), $record->version, 'uninstall')),
                     ),
                     fn (PhpVersion $record): ?string => $record->uninstallBlocker(),
                 ),
@@ -187,27 +179,19 @@ class PhpVersions extends Page implements HasTable
 
     private function install(string $version): void
     {
-        $row = PhpVersion::firstOrNew(['version' => $version]);
-        $previous = $row->exists ? $row->status : null;
-        $row->fill(['status' => PhpVersion::INSTALLING])->save();
-        $this->submit(new PhpInstall($version), $row, 'install', fn () => $previous === null ? $row->delete() : $row->update(['status' => $previous]));
+        $this->submit(fn () => app(ManagePhp::class)->install($version), $version, 'install');
     }
 
     /**
-     * Submits a php.* job for $row. A refusal runs $undo and says why; an
-     * unreachable agent runs $undo and halts, after SubmitAgentCommand has
-     * told the user.
+     * Runs a ManagePhp step. A refusal says why; an unreachable agent halts,
+     * after SubmitAgentCommand has told the user. ManagePhp has already put
+     * the row back.
      */
-    private function submit(AgentCommand $command, PhpVersion $row, string $action, ?Closure $undo = null): void
+    private function submit(Closure $run, string $version, string $action): void
     {
         try {
-            app(SubmitAgentCommand::class)->run($command, $row);
-        } catch (Halt $e) {
-            $undo?->__invoke();
-
-            throw $e;
+            $run();
         } catch (AgentException $e) {
-            $undo?->__invoke();
             Notification::make()
                 ->title($e instanceof AgentValidationFailed && $e->fields() !== [] ? implode(' ', $e->fields()) : $e->getMessage())
                 ->danger()
@@ -216,7 +200,7 @@ class PhpVersions extends Page implements HasTable
             return;
         }
         Notification::make()
-            ->title(__("zimam.php.{$action}.submitted", ['version' => $row->version]))
+            ->title(__("zimam.php.{$action}.submitted", ['version' => $version]))
             ->body(__('zimam.php.submitted_body'))
             ->success()
             ->send();

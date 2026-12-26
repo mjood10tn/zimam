@@ -4,12 +4,17 @@ namespace App\Models;
 
 use App\Support\CronSchedule;
 use Carbon\CarbonImmutable;
+use Closure;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 /**
  * A backup plan (v0.5.0): which sites' files, which databases and whether
@@ -49,6 +54,68 @@ class BackupPlan extends Model
     protected function casts(): array
     {
         return ['retention' => 'array', 'include_panel' => 'boolean'];
+    }
+
+    /**
+     * Why a plan can't be saved from $data (the plan form's fields), by field;
+     * $editing keeps its key. The form calls this for the key and the time;
+     * its other fields have their own required, range and option rules, and
+     * both must match.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, string> field => message
+     */
+    public static function errors(array $data, ?self $editing): array
+    {
+        // Every item must be one of the ids the form's list offers.
+        $listed = fn (Builder $query): Closure => function (string $attribute, mixed $value, Closure $fail) use ($query): void {
+            $ids = $query->pluck('id')->map(fn (int $id): string => (string) $id)->all();
+            foreach ($attribute === 'destination' ? [$value] : (array) $value as $id) {
+                if (! (is_int($id) || is_string($id)) || ! in_array((string) $id, $ids, true)) {
+                    $fail(__('validation.in', ['attribute' => Str::lcfirst(__("zimam.backups.plans.fields.{$attribute}"))]));
+
+                    return;
+                }
+            }
+        };
+        $frequency = $data['frequency'] ?? null;
+        $rules = [];
+        if ($editing === null) {
+            $rules['key'] = ['bail', 'required', 'string', 'regex:'.BackupDestination::KEY_PATTERN, Rule::unique(self::class, 'key')];
+        }
+        $rules += [
+            'destination' => ['bail', 'required', $listed(BackupDestination::query()->where('status', BackupDestination::ACTIVE))],
+            'sites' => ['bail', 'nullable', 'array', 'max:'.self::MAX_SITES, $listed(Site::query()->where('status', Site::ACTIVE))],
+            'databases' => ['bail', 'nullable', 'array', 'max:'.self::MAX_DATABASES, $listed(Database::query()->where('status', Database::ACTIVE))],
+            'include_panel' => ['bail', 'nullable', 'boolean'],
+            'frequency' => ['bail', 'required', 'string', Rule::in(['hourly', 'daily', 'weekly'])],
+        ];
+        if ($frequency === 'weekly') {
+            $rules['day'] = ['bail', 'required', 'string', Rule::in(self::DAYS)];
+        }
+        if ($frequency !== 'hourly') {
+            $rules['time'] = ['bail', 'required', 'string', 'regex:'.self::TIME_PATTERN];
+        }
+        foreach (['keep_last' => 1, 'keep_daily' => 0, 'keep_weekly' => 0, 'keep_monthly' => 0] as $keep => $min) {
+            $rules[$keep] = ['bail', 'required', 'numeric', 'integer', "min:{$min}", 'max:'.self::MAX_KEEP];
+        }
+        $validator = Validator::make($data, $rules, [
+            'key.regex' => __('zimam.backups.validation.key'),
+            'key.unique' => __('zimam.backups.validation.key_taken'),
+            'time.regex' => __('zimam.backups.validation.time'),
+        ], array_map(fn (string $field): string => Str::lcfirst(__("zimam.backups.plans.fields.{$field}")), array_combine(array_keys($rules), array_keys($rules))));
+        $errors = array_map(fn (array $messages): string => $messages[0], $validator->errors()->toArray());
+        // The validator skips blank text, which sync() would take for an id.
+        foreach (['sites', 'databases'] as $list) {
+            if (isset($data[$list]) && ! is_array($data[$list])) {
+                $errors[$list] = __('validation.array', ['attribute' => Str::lcfirst(__("zimam.backups.plans.fields.{$list}"))]);
+            }
+        }
+        if (empty($data['include_panel']) && empty($data['databases']) && empty($data['sites'])) {
+            $errors['sites'] = __('zimam.backups.validation.nothing');
+        }
+
+        return $errors;
     }
 
     public function destination(): BelongsTo

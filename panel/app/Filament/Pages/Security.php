@@ -2,10 +2,9 @@
 
 namespace App\Filament\Pages;
 
-use App\Actions\SubmitAgentCommand;
+use App\Actions\RunSecurityChecks;
 use App\Agent\AgentHealth;
 use App\Agent\Exceptions\AgentException;
-use App\Console\Commands\RunSecurityChecks;
 use App\Filament\NavigationGroup;
 use App\Filament\Widgets\TimeLine;
 use App\Filament\Widgets\Warnings;
@@ -70,16 +69,14 @@ class Security extends Page
     /** Submits the server's checks and every active site's; the outcomes store the findings. */
     private function runChecks(): void
     {
-        foreach (RunSecurityChecks::commands() as $command) {
-            try {
-                app(SubmitAgentCommand::class)->run($command, $command->site === null ? null : Site::query()->where('name', $command->site)->first());
-            } catch (Halt) {
-                return;
-            } catch (AgentException $e) {
-                Notification::make()->title($e->getMessage())->danger()->send();
+        try {
+            app(RunSecurityChecks::class)->run();
+        } catch (Halt) {
+            return;
+        } catch (AgentException $e) {
+            Notification::make()->title($e->getMessage())->danger()->send();
 
-                return;
-            }
+            return;
         }
         Notification::make()->title(__('zimam.checks.submitted'))->body(__('zimam.php.submitted_body'))->success()->send();
     }

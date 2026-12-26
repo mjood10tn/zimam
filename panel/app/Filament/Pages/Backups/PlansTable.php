@@ -2,11 +2,10 @@
 
 namespace App\Filament\Pages\Backups;
 
+use App\Actions\DeleteBackupPlan;
+use App\Actions\SaveBackupPlan;
 use App\Actions\SubmitAgentCommand;
-use App\Agent\AgentCommand;
 use App\Agent\AgentHealth;
-use App\Agent\Commands\BackupPlan as BackupPlanCommand;
-use App\Agent\Commands\BackupPlanDelete;
 use App\Agent\Commands\BackupRun;
 use App\Agent\Exceptions\AgentBusy;
 use App\Agent\Exceptions\AgentException;
@@ -33,7 +32,6 @@ use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Table;
 use Illuminate\Contracts\View\View;
-use Illuminate\Support\Facades\DB;
 use Livewire\Component;
 
 /**
@@ -88,9 +86,7 @@ class PlansTable extends Component implements HasActions, HasSchemas, HasTable
                 ->helperText(__('zimam.backups.key_help'))
                 ->required()
                 ->disabled($plan !== null)
-                ->regex(BackupDestination::KEY_PATTERN)
-                ->unique(BackupPlan::class, 'key', ignoreRecord: true)
-                ->validationMessages(['regex' => __('zimam.backups.validation.key'), 'unique' => __('zimam.backups.validation.key_taken')]),
+                ->rule(self::planRule('key', $plan)),
             Select::make('destination')
                 ->label(__('zimam.backups.plans.fields.destination'))
                 ->options(fn (): array => BackupDestination::where('status', BackupDestination::ACTIVE)->orderBy('key')->pluck('key', 'id')->all())
@@ -128,8 +124,7 @@ class PlansTable extends Component implements HasActions, HasSchemas, HasTable
                 ->helperText(__('zimam.backups.plans.fields.time_help'))
                 ->visible($timed)
                 ->required($timed)
-                ->regex(BackupPlan::TIME_PATTERN)
-                ->validationMessages(['regex' => __('zimam.backups.validation.time')]),
+                ->rule(self::planRule('time', $plan)),
             $keep('keep_last', 1),
             $keep('keep_daily', 0),
             $keep('keep_weekly', 0),
@@ -137,59 +132,24 @@ class PlansTable extends Component implements HasActions, HasSchemas, HasTable
         ];
     }
 
-    /** @param  array<string, mixed>  $data */
-    private static function schedule(array $data): string
+    /** One field's rule from BackupPlan::errors(), which needs the frequency too. */
+    private static function planRule(string $field, ?BackupPlan $plan): Closure
     {
-        return match ($data['frequency']) {
-            'daily' => "daily {$data['time']}",
-            'weekly' => "weekly {$data['day']} {$data['time']}",
-            default => 'hourly',
+        return fn (Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get, $field, $plan): void {
+            if (($error = BackupPlan::errors(['frequency' => $get('frequency'), $field => $value], $plan)[$field] ?? null) !== null) {
+                $fail($error);
+            }
         };
     }
 
     /**
-     * Saves the plan's rows and sends it whole. A refusal puts a new plan
-     * away and an edited one back as it was.
+     * SaveBackupPlan sends the plan and undoes its rows.
      *
      * @param  array<string, mixed>  $data
      */
     private function save(BackupPlan $plan, array $data): void
     {
-        $new = ! $plan->exists;
-        $before = $new ? null : [$plan->only(['backup_destination_id', 'schedule', 'retention', 'include_panel', 'status', 'last_error']), $plan->sites()->pluck('sites.id')->all(), $plan->databases()->pluck('databases.id')->all()];
-        $retention = ['keep_last' => (int) $data['keep_last'], 'keep_daily' => (int) ($data['keep_daily'] ?? 0), 'keep_weekly' => (int) ($data['keep_weekly'] ?? 0), 'keep_monthly' => (int) ($data['keep_monthly'] ?? 0)];
-        DB::transaction(function () use ($plan, $data, $retention): void {
-            $plan->fill([
-                'backup_destination_id' => $data['destination'],
-                'schedule' => self::schedule($data),
-                'retention' => $retention,
-                'include_panel' => (bool) ($data['include_panel'] ?? false),
-                'status' => BackupPlan::SAVING,
-                'last_error' => null,
-            ])->save();
-            $plan->sites()->sync($data['sites'] ?? []);
-            $plan->databases()->sync($data['databases'] ?? []);
-        });
-        $command = new BackupPlanCommand(
-            $plan->key,
-            $plan->destination->key,
-            $plan->sites()->orderBy('name')->pluck('name')->all(),
-            $plan->databases()->orderBy('name')->pluck('name')->all(),
-            $plan->include_panel,
-            $plan->schedule,
-            $retention,
-        );
-        $undo = function () use ($plan, $before): void {
-            if ($before === null) {
-                $plan->delete();
-
-                return;
-            }
-            $plan->update($before[0]);
-            $plan->sites()->sync($before[1]);
-            $plan->databases()->sync($before[2]);
-        };
-        $this->submit($command, $plan, __('zimam.backups.plans.save.submitted', ['key' => $plan->key]), $undo);
+        $this->submit(fn () => app(SaveBackupPlan::class)->run($plan, $data), __('zimam.backups.plans.save.submitted', ['key' => $plan->key]));
     }
 
     public function table(Table $table): Table
@@ -314,21 +274,15 @@ class PlansTable extends Component implements HasActions, HasSchemas, HasTable
 
     private function delete(BackupPlan $plan): void
     {
-        $before = $plan->only(['status', 'last_error']);
-        $plan->update(['status' => BackupPlan::DELETING, 'last_error' => null]);
-        $this->submit(new BackupPlanDelete($plan->key), $plan, __('zimam.backups.plans.delete.submitted', ['key' => $plan->key]), fn () => $plan->update($before));
+        $this->submit(fn () => app(DeleteBackupPlan::class)->run($plan), __('zimam.backups.plans.delete.submitted', ['key' => $plan->key]));
     }
 
-    private function submit(AgentCommand $command, BackupPlan $plan, string $submitted, Closure $undo): void
+    /** An unreachable agent halts, after SubmitAgentCommand has told the user. */
+    private function submit(Closure $run, string $submitted): void
     {
         try {
-            app(SubmitAgentCommand::class)->run($command, $plan);
-        } catch (Halt $e) {
-            $undo();
-
-            throw $e;
+            $run();
         } catch (AgentException $e) {
-            $undo();
             Notification::make()->title(DestinationsTable::reason($e))->danger()->send();
 
             return;

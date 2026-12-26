@@ -68,4 +68,17 @@ class Database extends Model
             default => null,
         };
     }
+
+    /**
+     * Why a new database can't be called $name (the whole name), or null. A
+     * failed create's row doesn't take its name. The suffix the owner types
+     * must also match SUFFIX_PATTERN.
+     */
+    public static function newNameError(string $name): ?string
+    {
+        $error = self::nameError($name)
+            ?? (self::where('name', $name)->where('status', '!=', self::FAILED)->exists() ? 'taken' : null);
+
+        return $error === null ? null : __("zimam.databases.validation.{$error}");
+    }
 }

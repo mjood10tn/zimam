@@ -85,14 +85,7 @@ class FirewallTable extends Component implements HasActions, HasSchemas, HasTabl
                 ->helperText(__('zimam.server_security.firewall.fields.key_help'))
                 ->required()
                 ->disabled($rule !== null)
-                ->regex(FirewallRule::KEY_PATTERN)
-                ->unique(FirewallRule::class, 'key', ignoreRecord: true)
-                ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
-                    if (is_string($value) && FirewallRule::isLockedKey($value)) {
-                        $fail(__('zimam.server_security.firewall.validation.key_locked'));
-                    }
-                })
-                ->validationMessages(['regex' => __('zimam.server_security.firewall.validation.key'), 'unique' => __('zimam.server_security.firewall.validation.key_taken')]),
+                ->rule(self::ruleFor('key', $rule)),
             Select::make('action')
                 ->label(__('zimam.server_security.firewall.fields.action'))
                 ->options(array_combine(FirewallRule::ACTIONS, array_map(fn (string $a): string => __("zimam.server_security.firewall.actions.{$a}"), FirewallRule::ACTIONS)))
@@ -109,31 +102,23 @@ class FirewallTable extends Component implements HasActions, HasSchemas, HasTabl
                 ->label(__('zimam.server_security.firewall.fields.port_to'))
                 ->helperText(__('zimam.server_security.firewall.fields.port_to_help'))
                 ->integer()->minValue(1)->maxValue(65535)
-                ->rule(fn (Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get): void {
-                    if ($value !== null && $value !== '' && (int) $value < (int) $get('port_from')) {
-                        $fail(__('zimam.server_security.firewall.validation.port_order'));
-                    }
-                }),
+                ->rule(self::ruleFor('port_to', $rule)),
             Textarea::make('from')
                 ->label(__('zimam.server_security.firewall.fields.from'))
                 ->helperText(__('zimam.server_security.firewall.fields.from_help'))
                 ->rows(3)
-                ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
-                    $lines = IpEntry::lines(is_string($value) ? $value : '');
-                    if (count($lines) > FirewallRule::MAX_SOURCES) {
-                        $fail(__('zimam.server_security.firewall.validation.too_many_sources'));
-
-                        return;
-                    }
-                    foreach ($lines as $i => $line) {
-                        if (($error = IpEntry::error($line)) !== null) {
-                            $fail(__('zimam.server_security.firewall.validation.from', ['line' => $i + 1, 'error' => $error]));
-
-                            return;
-                        }
-                    }
-                }),
+                ->rule(self::ruleFor('from', $rule)),
         ];
+    }
+
+    /** One field's rule from FirewallRule::errors(), which needs the first port too. */
+    private static function ruleFor(string $field, ?FirewallRule $editing): Closure
+    {
+        return fn (Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get, $field, $editing): void {
+            if (($error = FirewallRule::errors(['port_from' => $get('port_from'), $field => $value], $editing)[$field] ?? null) !== null) {
+                $fail($error);
+            }
+        };
     }
 
     public function table(Table $table): Table

@@ -6,8 +6,13 @@ use App\Agent\AgentClient;
 use App\Agent\AgentHealth;
 use App\Agent\Commands\FirewallStatus;
 use App\Agent\Exceptions\AgentException;
+use App\Support\IpEntry;
+use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 /**
  * A UFW rule Zimam owns (R06-D3), copied from firewall.status: the owner's
@@ -39,6 +44,61 @@ class FirewallRule extends Model
     public static function isLockedKey(string $key): bool
     {
         return $key === 'http' || $key === 'https' || str_starts_with($key, 'ssh-');
+    }
+
+    /**
+     * Why a rule can't be saved from $data (the firewall form's fields), by
+     * field; $editing keeps its key. The form calls this for the key, the last
+     * port and the sources; the required, range and option rules are also the
+     * form fields' own, and both must match. MAX_RULES is the list's limit,
+     * not checked here.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, string> field => message
+     */
+    public static function errors(array $data, ?self $editing): array
+    {
+        $rules = [];
+        if ($editing === null) {
+            $rules['key'] = ['bail', 'required', 'string', 'regex:'.self::KEY_PATTERN, Rule::unique(self::class, 'key'), function (string $attribute, mixed $value, Closure $fail): void {
+                if (self::isLockedKey($value)) {
+                    $fail(__('zimam.server_security.firewall.validation.key_locked'));
+                }
+            }];
+        }
+        $rules += [
+            'action' => ['bail', 'required', 'string', Rule::in(self::ACTIONS)],
+            'proto' => ['bail', 'required', 'string', Rule::in(self::PROTOS)],
+            'port_from' => ['bail', 'required', 'numeric', 'integer', 'min:1', 'max:65535'],
+            // Empty means the first port alone.
+            'port_to' => ['bail', 'nullable', 'numeric', 'integer', 'min:1', 'max:65535', function (string $attribute, mixed $value, Closure $fail) use ($data): void {
+                $from = $data['port_from'] ?? null;
+                if (is_numeric($from) && (int) $value < (int) $from) {
+                    $fail(__('zimam.server_security.firewall.validation.port_order'));
+                }
+            }],
+            'from' => ['bail', 'nullable', 'string', function (string $attribute, mixed $value, Closure $fail): void {
+                $lines = IpEntry::lines($value);
+                if (count($lines) > self::MAX_SOURCES) {
+                    $fail(__('zimam.server_security.firewall.validation.too_many_sources'));
+
+                    return;
+                }
+                foreach ($lines as $i => $line) {
+                    if (($error = IpEntry::error($line)) !== null) {
+                        $fail(__('zimam.server_security.firewall.validation.from', ['line' => $i + 1, 'error' => $error]));
+
+                        return;
+                    }
+                }
+            }],
+        ];
+        $validator = Validator::make($data, $rules, [
+            'key.regex' => __('zimam.server_security.firewall.validation.key'),
+            'key.unique' => __('zimam.server_security.firewall.validation.key_taken'),
+        ], array_map(fn (string $field): string => Str::lcfirst(__("zimam.server_security.firewall.fields.{$field}")), array_combine(array_keys($rules), array_keys($rules))));
+
+        return array_map(fn (array $messages): string => $messages[0], $validator->errors()->toArray());
     }
 
     /**

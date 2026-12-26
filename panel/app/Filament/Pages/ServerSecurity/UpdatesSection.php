@@ -2,13 +2,13 @@
 
 namespace App\Filament\Pages\ServerSecurity;
 
+use App\Actions\InstallOsUpdates;
 use App\Actions\SubmitAgentCommand;
 use App\Agent\AgentCommand;
 use App\Agent\AgentHealth;
 use App\Agent\Commands\SystemReboot;
 use App\Agent\Commands\SystemRebootCancel;
 use App\Agent\Commands\UpdatesAuto;
-use App\Agent\Commands\UpdatesInstall;
 use App\Agent\Exceptions\AgentException;
 use App\Agent\ServerStatus;
 use App\Filament\Actions\ConfirmsPassword;
@@ -155,20 +155,13 @@ class UpdatesSection extends Component implements HasActions, HasSchemas
 
     private function install(string $scope): void
     {
-        $run = OsUpdateRun::create(['scope' => $scope, 'status' => OsUpdateRun::RUNNING, 'started_at' => now()]);
         try {
-            $job = app(SubmitAgentCommand::class)->run(new UpdatesInstall($scope), $run);
-        } catch (Halt $e) {
-            $run->delete();
-
-            throw $e;
+            app(InstallOsUpdates::class)->run($scope);
         } catch (AgentException $e) {
-            $run->delete();
             Notification::make()->title(DestinationsTable::reason($e))->danger()->send();
 
             return;
         }
-        $run->update(['agent_job_id' => $job->id]);
         Notification::make()->title(__('zimam.server_security.updates.install.submitted'))->success()->send();
     }
 
