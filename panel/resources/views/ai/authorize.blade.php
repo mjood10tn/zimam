@@ -60,6 +60,10 @@
                     <p><strong>{{ __('zimam.ai.connect.only_if_you') }}</strong></p>
                 </div>
 
+                @error('tools')
+                    <p class="zimam-error" role="alert">{{ $message }}</p>
+                @enderror
+
                 {{-- Write brings Read with it, here and on the server (Permissions::fromForm). One press sends the form once: a second would end the first one's answer. --}}
                 <form
                     method="POST"
@@ -143,21 +147,21 @@
 
                     <div class="zimam-connect-password">
                         <label for="password">{{ __('zimam.ai.connect.password') }}</label>
-                        <x-filament::input.wrapper :valid="$errors->isEmpty()">
+                        <x-filament::input.wrapper :valid="! $errors->has('password')">
                             <x-filament::input
                                 type="password"
                                 id="password"
                                 name="password"
                                 autocomplete="current-password"
                                 required
-                                :autofocus="$errors->isNotEmpty()"
-                                :aria-invalid="$errors->isNotEmpty() ? 'true' : null"
-                                :aria-describedby="$errors->isNotEmpty() ? 'password-error' : null"
+                                :autofocus="$errors->has('password')"
+                                :aria-invalid="$errors->has('password') ? 'true' : null"
+                                :aria-describedby="$errors->has('password') ? 'password-error' : null"
                             />
                         </x-filament::input.wrapper>
-                        @if ($errors->isNotEmpty())
-                            <p id="password-error" class="zimam-error">{{ $errors->first() }}</p>
-                        @endif
+                        @error('password')
+                            <p id="password-error" class="zimam-error">{{ $message }}</p>
+                        @enderror
                     </div>
 
                     <div class="zimam-buttons">

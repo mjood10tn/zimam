@@ -44,8 +44,8 @@ return [
             'submit' => 'Connect',
             'too_many' => 'Zimam connects at most :max tools. Disconnect one, then connect this one.',
             'refused_heading' => 'This tool can\'t connect',
-            'refused' => 'The link it opened is incomplete or more than a day old. Start again in the AI app. If that doesn\'t help, remove Zimam there and add it again.',
-            'out_of_date' => 'This page is out of date. If another AI tool opened a page like it since, finish that one first. Then start again in the AI app.',
+            'refused' => 'Zimam can\'t use the link this tool opened. It may be incomplete or more than a day old, ask for something Zimam doesn\'t offer, or come from a tool you disconnected. Start again in the AI app. If that doesn\'t help, remove Zimam there and add it again.',
+            'out_of_date' => 'This page is out of date. It was open for too long, another AI tool opened a page like it, or Zimam was open in another tab. Finish that tool\'s page and close other Zimam tabs, then start again in the AI app.',
         ],
         'rows' => [
             'status' => 'Server status and monitoring',

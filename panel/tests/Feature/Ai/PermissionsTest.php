@@ -70,10 +70,33 @@ final class PermissionsTest extends AiTestCase
 
     public function testCatalogueMatchesTheSpec(): void
     {
-        $kinds = array_count_values(array_map(fn (array $tool): string => $tool[1]->name, ToolCatalog::TOOLS));
+        // Written out as D4's table has it: this list decides what asks the owner first.
+        $spec = [
+            'status' => ['Read' => 'get_health, get_server_status, get_metrics'],
+            'checks' => ['Read' => 'get_security_checks', 'Write' => 'run_security_checks'],
+            'logs' => ['Read' => 'list_logs, read_log'],
+            'jobs' => ['Read' => 'list_jobs, get_job', 'Write' => 'cancel_job'],
+            'sites' => ['Read' => 'list_sites, get_site', 'Write' => 'create_site, retry_site_setup, switch_php', 'Approval' => 'delete_site'],
+            'domains' => ['Read' => 'get_domains', 'Write' => 'add_domain, issue_certificate', 'Approval' => 'remove_domain'],
+            'site_security' => ['Read' => 'get_site_security', 'Approval' => 'set_site_security'],
+            'deploys' => ['Read' => 'get_repository, list_deployments, list_releases', 'Write' => 'deploy, set_deploy_settings', 'SetupApproval' => 'connect_repository, set_deploy_script', 'Approval' => 'rollback_site'],
+            'env' => ['Read' => 'list_env_keys', 'Approval' => 'set_env_values'],
+            'databases' => ['Read' => 'list_databases', 'Write' => 'create_database', 'SetupApproval' => 'connect_database, connect_cache', 'Approval' => 'drop_database'],
+            'workers' => ['Read' => 'list_workers, list_cron_jobs', 'Write' => 'restart_workers, set_scheduler', 'Approval' => 'save_worker, delete_worker, save_cron_job, delete_cron_job'],
+            'software' => ['Read' => 'get_software', 'Approval' => 'install_software, uninstall_software, set_default_php'],
+            'backups' => ['Read' => 'list_backup_plans, list_backup_runs', 'Write' => 'run_backup, create_backup_plan', 'Approval' => 'edit_backup_plan, delete_backup_plan, restore_backup'],
+            'notifications' => ['Read' => 'list_notification_channels', 'Approval' => 'set_channel_events, test_channel'],
+            'server_security' => ['Read' => 'get_firewall, get_ssh, get_fail2ban, get_cloudflare', 'Approval' => 'set_firewall_rules, set_ssh, set_fail2ban, unban_address, set_cloudflare'],
+            'os_updates' => ['Read' => 'get_os_updates', 'Approval' => 'install_os_updates, set_auto_updates, reboot, cancel_reboot'],
+            'zimam_updates' => ['Read' => 'get_zimam_updates', 'Approval' => 'upgrade_zimam, rollback_zimam, set_auto_patch, set_release_channel'],
+        ];
+        $catalogue = [];
+        foreach (ToolCatalog::TOOLS as $name => [$row, $kind]) {
+            $catalogue[$row->value][$kind->name][] = $name;
+        }
 
+        $this->assertEquals($spec, array_map(fn (array $kinds): array => array_map(fn (array $names): string => implode(', ', $names), $kinds), $catalogue));
         $this->assertCount(78, ToolCatalog::TOOLS);
-        $this->assertEquals(['Read' => 29, 'Write' => 14, 'Approval' => 31, 'SetupApproval' => 4], $kinds);
         $this->assertSame(['get_request', 'get_job'], ToolCatalog::ALWAYS);
         foreach (Row::cases() as $row) {
             $tools = array_filter(ToolCatalog::TOOLS, fn (array $tool): bool => $tool[0] === $row);

@@ -5,6 +5,9 @@ namespace Tests\Feature\Ai;
 use App\Mcp\AiAccess;
 use App\Models\AiConnection;
 use App\Models\AiRequest;
+use App\Settings\PanelSettings;
+use Illuminate\Database\Events\TransactionBeginning;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\ClientRepository as Clients;
@@ -285,6 +288,8 @@ final class ConnectTest extends AiTestCase
         $back = $this->connect(['jobs' => ['write' => '1']])->assertRedirectContains('https://panel.test/oauth/authorize?');
         $page = $this->get($back->headers->get('Location'))->assertOk()->assertSee(__('zimam.ai.connect.too_many', ['max' => 20]));
         $this->assertSame(['jobs' => 'write'], $this->ticked($page));
+        // The password was right, so its field isn't marked wrong and doesn't take the focus.
+        $page->assertDontSee('aria-invalid', false)->assertDontSee('password-error', false)->assertDontSee('autofocus', false);
         $this->assertDatabaseCount('ai_connections', 20);
         $this->assertDatabaseCount('oauth_clients', 20);
         $this->assertDatabaseCount('oauth_auth_codes', 1);
@@ -459,13 +464,31 @@ final class ConnectTest extends AiTestCase
 
     public function testOffOrPlainHttpHidesTheForm(): void
     {
-        $this->open($this->register([self::CLAUDE]));
+        $this->open($this->register([self::CLAUDE]))->assertOk();
         $form = ['auth_token' => session('authToken'), 'password' => self::PASSWORD];
-        app(AiAccess::class)->turnOff();
+        $this->assertNotNull($form['auth_token']);
 
+        $this->requestOver('http');
+        $this->post('/oauth/authorize', $form)->assertNotFound();
+        $this->delete('/oauth/authorize', $form)->assertNotFound();
+
+        $this->requestOver('https');
+        app(AiAccess::class)->turnOff();
         $this->post('/oauth/authorize', $form)->assertNotFound();
         $this->delete('/oauth/authorize', $form)->assertNotFound();
         $this->assertDatabaseEmpty('ai_connections');
+    }
+
+    public function testTurnedOffWhileConnectRunsConnectsNothing(): void
+    {
+        $this->open($this->register([self::CLAUDE]))->assertOk();
+        // After the middleware let the form through, and before anything is stored.
+        Event::listen(TransactionBeginning::class, fn () => app(PanelSettings::class)->setAiAccess(false));
+
+        $this->connect(['sites' => ['write' => '1']])->assertNotFound();
+        $this->assertDatabaseEmpty('ai_connections');
+        $this->assertDatabaseEmpty('oauth_clients');
+        $this->assertDatabaseEmpty('oauth_auth_codes');
     }
 
     /** A real table with a named box in every place that has one. */

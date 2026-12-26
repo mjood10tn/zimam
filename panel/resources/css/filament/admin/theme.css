@@ -982,6 +982,13 @@ a.fi-in-entry-content,
         overflow-wrap: anywhere;
     }
 
+    /* The app chose its name: whatever it draws stays off the host below. The padding is room for tall letters. */
+    & .fi-simple-header-heading {
+        overflow: clip;
+        padding-block: 8px;
+        margin-block: -8px;
+    }
+
     & .zimam-connect-host,
     & .zimam-text strong:not(.zimam-word-warning) {
         color: var(--z-ink);

@@ -66,10 +66,12 @@ final class ApproveController
         }
         $error = ConfirmsPassword::error($request->input('password'));
         if ($error !== null) {
-            return self::back($request, $error);
+            return self::back($request, 'password', $error);
         }
 
         return DB::transaction(function () use ($request, $access, $clients, $bridge, $passport, $response, $asked): Response {
+            // Asked again: turned off since the middleware asked, it would leave this tool connected.
+            abort_unless($access->enabled(), 404);
             // Looked up again: it may have expired or been disconnected while the page was open.
             $client = $clients->findActive($asked->getClient()->getIdentifier());
             if ($client === null) {
@@ -77,7 +79,7 @@ final class ApproveController
             }
             $others = AiConnection::connected()->where('oauth_client_id', '!=', $client->getKey())->count();
             if ($others >= AiAccess::MAX_TOOLS) {
-                return self::back($request, __('zimam.ai.connect.too_many', ['max' => AiAccess::MAX_TOOLS]));
+                return self::back($request, 'tools', __('zimam.ai.connect.too_many', ['max' => AiAccess::MAX_TOOLS]));
             }
 
             // Stored only now (D3). The request then names the stored client:
@@ -148,10 +150,10 @@ final class ApproveController
     }
 
     /** Back to the page with the boxes alone: the session table isn't encrypted, so the password never goes there. */
-    private static function back(Request $request, string $error): RedirectResponse
+    private static function back(Request $request, string $about, string $error): RedirectResponse
     {
         return redirect($request->session()->get(self::ADDRESS))
             ->withInput(['permissions' => (array) $request->input('permissions')])
-            ->withErrors(['password' => $error]);
+            ->withErrors([$about => $error]);
     }
 }

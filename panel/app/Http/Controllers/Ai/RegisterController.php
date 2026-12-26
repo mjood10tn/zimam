@@ -56,6 +56,8 @@ final class RegisterController
     private static function name(mixed $name): string
     {
         $name = is_string($name) ? preg_replace('/['.self::BLANK.']+/u', ' ', mb_scrub($name)) : '';
+        // Marks pile up on one letter without end, down over the host on the approval page.
+        $name = preg_replace('/(\p{M}{2})\p{M}+/u', '$1', (string) $name);
 
         return trim(Str::substr(trim((string) $name), 0, self::MAX_NAME_LENGTH));
     }

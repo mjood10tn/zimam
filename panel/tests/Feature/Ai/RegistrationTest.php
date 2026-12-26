@@ -115,6 +115,30 @@ final class RegistrationTest extends AiTestCase
         $this->assertSame('Cl a ude '.str_repeat('é', 55), app(Clients::class)->findActive($id)->name);
     }
 
+    public function testANameCantPileUpMarks(): void
+    {
+        // Each mark draws lower than the one before, over the host and the warnings on the approval page.
+        $this->register([self::CLAUDE], 'Claude'.str_repeat("\u{0333}", 58))->assertCreated()
+            ->assertJsonPath('client_name', "Claude\u{0333}\u{0333}");
+    }
+
+    #[DataProvider('namesWithMarks')]
+    public function testAnOrdinaryNameKeepsItsMarks(string $name): void
+    {
+        $this->register([self::CLAUDE], $name)->assertCreated()->assertJsonPath('client_name', $name);
+    }
+
+    /** @return array<string, array{string}> */
+    public static function namesWithMarks(): array
+    {
+        return [
+            'Arabic' => ["\u{0645}\u{064F}\u{062D}\u{064E}\u{0645}\u{0651}\u{064E}\u{062F}"],
+            'Hindi' => ['हिन्दी सहायक'],
+            'Thai' => ['ผู้ช่วยที่ดี'],
+            'Vietnamese, letter and marks apart' => ["Tie\u{0302}\u{0301}ng Vie\u{0323}\u{0302}t"],
+        ];
+    }
+
     #[DataProvider('namesThatSayNothing')]
     public function testANameThatSaysNothingBecomesTheHost(mixed $name): void
     {
