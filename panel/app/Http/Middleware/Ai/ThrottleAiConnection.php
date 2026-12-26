@@ -21,8 +21,12 @@ final class ThrottleAiConnection
 
     private const SLOTS = ['ai-slot-0', 'ai-slot-1'];
 
-    /** When a slot ends by itself, because its process died. No call may take this long. */
-    private const SLOT_SECONDS = 60;
+    /**
+     * When a slot ends by itself, because its process died. A hung agent
+     * holds one question for up to 37 seconds (SocketAgentClient), and no
+     * tool may ask it more than three in a call, as get_health does.
+     */
+    private const SLOT_SECONDS = 120;
 
     public function __construct(private readonly CurrentConnection $current) {}
 

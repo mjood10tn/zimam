@@ -90,6 +90,18 @@ abstract class ZimamTool extends Tool
         return [];
     }
 
+    /**
+     * The inputs that may be an empty string, named as in rules(), with a *
+     * for each entry of a list: 'lines.*.text'. Laravel checks an empty
+     * string against almost no rule, so run() must expect one there.
+     *
+     * @return list<string>
+     */
+    protected function mayBeBlank(): array
+    {
+        return [];
+    }
+
     /** The same inputs for the AI, each with a description. Empty only for a tool without inputs. */
     public function schema(JsonSchema $schema): array
     {
@@ -115,7 +127,8 @@ abstract class ZimamTool extends Tool
 
     /**
      * An argument the tool doesn't know is refused: left out without a word,
-     * the AI would think that it counted.
+     * the AI would think that it counted. So is an empty string: Laravel
+     * would let it past the rules.
      *
      * @param  array<array-key, mixed>  $arguments
      * @return array<string, mixed>
@@ -127,7 +140,48 @@ abstract class ZimamTool extends Tool
             throw ValidationException::withMessages(array_map(fn (): string => __('zimam.ai.unknown_argument'), $unknown));
         }
 
+        $blanks = $this->blanks($arguments);
+        if ($blanks !== []) {
+            throw ValidationException::withMessages(array_fill_keys($blanks, __('zimam.ai.blank')));
+        }
+
         return Validator::validate($arguments, $this->rules());
+    }
+
+    /**
+     * Where the arguments hold an empty string that mayBeBlank() doesn't name.
+     *
+     * @param  array<array-key, mixed>  $values
+     * @param  list<string>  $path  where $values is
+     * @return list<string>
+     */
+    private function blanks(array $values, array $path = []): array
+    {
+        $found = [];
+        foreach ($values as $key => $value) {
+            $at = [...$path, (string) $key];
+            if (is_array($value)) {
+                array_push($found, ...$this->blanks($value, $at));
+            } elseif (is_string($value) && trim($value) === '' && ! $this->allowsBlank($at)) {
+                $found[] = implode('.', $at);
+            }
+        }
+
+        return $found;
+    }
+
+    /** @param list<string> $path */
+    private function allowsBlank(array $path): bool
+    {
+        foreach ($this->mayBeBlank() as $name) {
+            // Part by part; the shorter of the two is filled with null.
+            $same = array_map(fn (?string $part, ?string $at): bool => $at !== null && ($part === '*' || $part === $at), explode('.', $name), $path);
+            if (! in_array(false, $same, true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** What the AI is told, so it can correct itself. What nobody expected is reported, and not told. */

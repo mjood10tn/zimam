@@ -27,9 +27,12 @@ return [
             'later' => 'Too many calls in a short time. Wait a minute, then try again.',
         ],
         'unknown_argument' => 'This tool has no such input.',
+        'blank' => 'This can\'t be empty. Give a value, or leave it out if it isn\'t required.',
         'unknown_site' => 'There is no site with this name.',
         'unknown_request' => 'You have no request with this id.',
         'health' => [
+            'agent_in_part' => 'The agent answers only in part',
+            'agent_in_part_detail' => 'It didn\'t give the server\'s status or its metrics just now, so what is said about them may be old. Its log over SSH says why: sudo journalctl -u zimam-agent.',
             'job_failed' => ':job failed',
             'more_jobs' => '{1} One more job failed|[2,*] :count more jobs failed',
             'more_jobs_detail' => 'Zimam keeps the full list under Jobs.',
@@ -42,7 +45,7 @@ return [
                 'hours' => 'How far back failed jobs count, in hours, from 1 to 168. The default is 24.',
             ],
             'get_server_status' => [
-                'description' => 'The server right now: load, memory, disks, uptime and the state of each service. "as_of" is when these were read; when "agent_reachable" is false they are the last known values.',
+                'description' => 'The server right now: load, memory, disks, uptime and the state of each service. "as_of" is when these were read, and "status_as_of" is the same for the versions, the panel\'s domain and the time zone. An old time means the last known values: the agent didn\'t answer.',
             ],
             'get_metrics' => [
                 'description' => 'CPU, load, memory, swap, network and disk use over time, each as a list of at most 60 averages that belong to "times", the oldest first. null means unknown.',

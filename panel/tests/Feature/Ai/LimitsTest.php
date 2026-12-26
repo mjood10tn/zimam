@@ -63,15 +63,31 @@ final class LimitsTest extends AiTestCase
         $this->assertSlotsFree();
     }
 
-    /** A process that died can't free its slot, so the slot ends by itself. */
+    /**
+     * A process that died can't free its slot, so the slot ends by itself,
+     * but not while a call waits for a hung agent: three answers of 35 seconds.
+     */
     public function testALostSlotEnds(): void
     {
-        Cache::lock('ai-slot-0', 60)->get();
-        Cache::lock('ai-slot-1', 60)->get();
-        $this->callTool('get_health')->assertTooManyRequests();
+        Cache::lock('ai-slot-0', 3600)->get();
+        $other = $this->connection(['status' => 'read']);
+        $meanwhile = [];
+        $this->standIn(function () use (&$meanwhile, $other): array {
+            if ($meanwhile === []) {
+                foreach ([110, 11] as $seconds) {
+                    $this->travel($seconds)->seconds();
+                    $meanwhile[] = null;
+                    $meanwhile[array_key_last($meanwhile)] = $this->callTool('get_health', as: $other);
+                }
+            }
 
-        $this->travel(61)->seconds();
+            return ['ok' => true];
+        });
+
         $this->callTool('get_health')->assertOk();
+
+        $meanwhile[0]->assertTooManyRequests();
+        $meanwhile[1]->assertOk();
     }
 
     public function testBadTokens(): void

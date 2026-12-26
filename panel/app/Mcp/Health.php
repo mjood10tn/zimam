@@ -12,6 +12,7 @@ use App\Filament\Widgets\Warnings;
 use App\Models\AgentJob;
 use App\Models\BackupPlan;
 use App\Models\BackupRun;
+use App\Models\Certificate;
 use App\Models\SecurityFinding;
 use Illuminate\Support\Str;
 
@@ -30,9 +31,10 @@ final class Health
 
     /**
      * Checks that the warnings tell from live values. The checks run once a
-     * night, so theirs may be over: a reboot done since, say.
+     * night, so theirs may be over: a reboot done since, say. A
+     * certificate's has more to say than its warning: certificateSettled().
      */
-    private const LIVE_CHECKS = ['reboot_required', 'security_updates_pending', 'certificate_valid'];
+    private const LIVE_CHECKS = ['reboot_required', 'security_updates_pending'];
 
     /**
      * @param  int  $hours  how far back a failed job counts
@@ -41,21 +43,20 @@ final class Health
     public static function for(Permissions $p, int $hours = 24): array
     {
         $sees = fn (Row $row): bool => $p->allows($row, Access::Read);
-        $problems = [];
+        // Once each: a hung agent makes every question wait.
+        $status = ServerStatus::current();
+        $metrics = MetricsReading::current();
+        $warnings = array_filter(self::warnings($status, $metrics), fn (array $warning): bool => $sees(self::row($warning['key'])));
+        $problems = array_map(self::problem(...), $warnings);
         foreach (self::ROWS as $row) {
             if ($sees($row)) {
                 array_push($problems, ...match ($row) {
-                    Row::Status => self::agent(),
-                    Row::Checks => self::checks(),
+                    Row::Status => self::agent($status, $metrics),
+                    Row::Checks => self::checks(array_column($warnings, 'key')),
                     Row::Jobs => self::jobs($hours),
                     Row::Backups => self::backups(),
                     default => [],
                 });
-            }
-        }
-        foreach (self::warnings() as $warning) {
-            if ($sees(self::row($warning['key']))) {
-                $problems[] = self::problem($warning);
             }
         }
         usort($problems, fn (array $a, array $b): int => ($b['severity'] === 'critical') <=> ($a['severity'] === 'critical'));
@@ -69,11 +70,9 @@ final class Health
     }
 
     /** The Dashboard's warnings. Without any answer of the agent yet, those of the panel's own tables. */
-    private static function warnings(): array
+    private static function warnings(?ServerStatus $status, ?MetricsReading $metrics): array
     {
-        $status = ServerStatus::current();
-
-        return $status === null ? Warnings::ofSites() : Warnings::inForce($status);
+        return $status === null ? Warnings::ofSites() : Warnings::inForce($status, $metrics);
     }
 
     /** The row whose box covers a warning. */
@@ -90,29 +89,59 @@ final class Health
     }
 
     /** The agent doesn't answer, or not all of it: every value here may be old then. */
-    private static function agent(): array
+    private static function agent(?ServerStatus $status, ?MetricsReading $metrics): array
     {
-        if (app(AgentHealth::class)->isReachable() && ServerStatus::current()?->fresh && MetricsReading::current()?->fresh) {
+        $reachable = app(AgentHealth::class)->isReachable();
+        if ($reachable && $status?->fresh && $metrics?->fresh) {
             return [];
         }
 
-        return [self::problem([
+        return [self::problem($reachable ? [
+            'severity' => 'critical',
+            'title' => __('zimam.ai.health.agent_in_part'),
+            'detail' => __('zimam.ai.health.agent_in_part_detail'),
+        ] : [
             'severity' => 'critical',
             'title' => __('zimam.agent.banner.heading'),
             'detail' => __('zimam.agent.banner.body', ['command' => __('zimam.agent.banner.command')]),
         ])];
     }
 
-    private static function checks(): array
+    /** @param list<string> $told the keys of the warnings in this answer */
+    private static function checks(array $told): array
     {
         return SecurityFinding::query()
-            ->with('site')
+            ->with('site.certificate')
             ->whereIn('status', [SecurityFinding::FAIL, SecurityFinding::WARN])
             ->whereNotIn('check', self::LIVE_CHECKS)
             ->orderBy('id')
             ->get()
+            ->reject(fn (SecurityFinding $finding): bool => $finding->check === 'certificate_valid' && self::certificateSettled($finding, $told))
+            ->values()
             ->map(fn (SecurityFinding $finding): array => self::problem(Security::failing($finding, $finding->site)))
             ->all();
+    }
+
+    /**
+     * Whether a certificate's check has nothing left to say: it is about the
+     * certificate's end, and a warning in this answer says so too, or the
+     * certificate was renewed since. Any other wording counts as a problem,
+     * a missing certificate's above all: no warning tells that one.
+     *
+     * @param  list<string>  $told
+     */
+    private static function certificateSettled(SecurityFinding $finding, array $told): bool
+    {
+        // The agent's words for both ends: "expired on" and "expires on" (internal/checks/site.go).
+        if ($finding->site === null || ! Str::startsWith($finding->detail, ['The certificate expired on ', 'The certificate expires on '])) {
+            return false;
+        }
+        $certificate = $finding->site->certificate;
+
+        return in_array("certificate:{$finding->site->name}", $told, true)
+            || ($certificate?->status === Certificate::ISSUED
+                && $certificate->expires_at?->gt(now()->addDays(Certificate::WARN_DAYS))
+                && $certificate->updated_at->gt($finding->checked_at));
     }
 
     private static function jobs(int $hours): array

@@ -114,10 +114,108 @@ final class HealthTest extends AiTestCase
     {
         $this->finding('reboot_required', SecurityFinding::WARN);
         $this->finding('security_updates_pending', SecurityFinding::WARN);
-        $this->finding('certificate_valid', SecurityFinding::FAIL, $this->site());
         $this->finding('fail2ban_active', SecurityFinding::INCONCLUSIVE);
 
         $this->assertTrue(Health::for(Permissions::defaults())['ok']);
+    }
+
+    /** @return array<string, array{string, ?array{int, int, 2?: string}, list<string>}> the check's detail, the certificate's days left, hours since its change and status, then the problems' titles */
+    public static function certificates(): array
+    {
+        $check = 'shop: Certificate valid';
+        $missing = 'HTTPS is forced, but the site has no certificate.';
+        $expired = 'The certificate expired on 2026-12-20.';
+        $expiring = 'The certificate expires on 2026-12-30, and renewal hasn\'t replaced it.';
+
+        return [
+            'none, though HTTPS is forced' => [$missing, null, [$check]],
+            'its file is gone, but the panel thinks all is well' => [$missing, [80, 0], [$check]],
+            'its file is gone, and the panel has it ending' => [$missing, [5, 0], [$check, 'ends']],
+            'told by the warning already' => [$expiring, [5, 30], ['ends']],
+            'ended, told by the warning already' => [$expired, [-1, 30], ['ended']],
+            'renewed since the check' => [$expired, [80, 0], []],
+            'the panel\'s copy is older than the check' => [$expired, [80, 30], [$check]],
+            'the panel has none' => [$expired, null, [$check]],
+            'asked for again, and failed' => [$expired, [80, 0, Certificate::FAILED], [$check]],
+            'other words' => ['Something new.', [80, 0], [$check]],
+        ];
+    }
+
+    /**
+     * A certificate's check runs once a night. It is left out only when the
+     * warning says the same, or when the certificate was renewed since.
+     *
+     * @param  ?array{int, int, 2?: string}  $certificate
+     * @param  list<string>  $told
+     */
+    #[DataProvider('certificates')]
+    public function testCertificateChecks(string $detail, ?array $certificate, array $told): void
+    {
+        $site = $this->site();
+        if ($certificate !== null) {
+            [$days, $hours, $status] = $certificate + [2 => Certificate::ISSUED];
+            $this->travel(-$hours)->hours();
+            $site->certificate()->create(['status' => $status, 'expires_at' => now()->addHours($hours)->addDays($days)]);
+            $this->travelBack();
+        }
+        $this->finding('certificate_valid', SecurityFinding::FAIL, $site, $detail);
+        SecurityFinding::query()->update(['checked_at' => now()->subHours(8)]);
+
+        $titles = array_column(Health::for(Permissions::defaults())['problems'], 'title');
+
+        $words = array_map(fn (string $title): string => match (true) {
+            str_contains($title, __('zimam.checks.names.certificate_valid')) => 'shop: Certificate valid',
+            str_contains($title, 'expired') => 'ended',
+            default => 'ends',
+        }, $titles);
+        $this->assertEqualsCanonicalizing($told, $words, json_encode($titles));
+    }
+
+    /** The warning only stands in for the check when this tool may see it, also when the certificate changed since. */
+    public function testACertificatesCheckWithoutTheDomainsBox(): void
+    {
+        $site = $this->site();
+        $site->certificate()->create(['status' => Certificate::ISSUED, 'expires_at' => now()->subDay()]);
+        $this->finding('certificate_valid', SecurityFinding::FAIL, $site, 'The certificate expired on 2026-12-20.');
+        SecurityFinding::query()->update(['checked_at' => now()->subHours(8)]);
+
+        $this->assertCount(1, Health::for(Permissions::fromArray(['checks' => 'read']))['problems']);
+    }
+
+    /** @return array<string, array{bool}> */
+    public static function answeredBefore(): array
+    {
+        return ['never answered' => [false], 'answered an hour ago' => [true]];
+    }
+
+    /** Each unanswered question can hold the slot for 37 seconds. */
+    #[DataProvider('answeredBefore')]
+    public function testAFailingAgentIsAskedOnce(bool $before): void
+    {
+        $this->finding('firewall_active', SecurityFinding::FAIL);
+        if ($before) {
+            Health::for(Permissions::defaults());
+            $this->travel(1)->hours();
+        }
+        $this->agent->respond('system.status', new AgentUnavailable('gone'));
+        $this->agent->respond('system.metrics', new AgentUnavailable('gone'));
+        $already = count($this->agent->calls());
+
+        $this->callTool('get_health')->assertJsonPath('result.structuredContent.problems.0.title', __('zimam.ai.health.agent_in_part'));
+
+        $asked = array_column(array_slice($this->agent->calls(), $already), 'command');
+        sort($asked);
+        $this->assertSame(['agent.version', 'system.metrics', 'system.status'], $asked);
+    }
+
+    /** It answers, only not with everything: the text must not say that it can't be reached. */
+    public function testAnAgentThatAnswersInPart(): void
+    {
+        $this->agent->respond('system.metrics', new AgentUnavailable('gone'));
+
+        [$problem] = Health::for(Permissions::defaults())['problems'];
+
+        $this->assertSame([__('zimam.ai.health.agent_in_part'), 'critical'], [$problem['title'], $problem['severity']]);
     }
 
     public function testCriticalComesFirst(): void
@@ -156,8 +254,8 @@ final class HealthTest extends AiTestCase
         }
     }
 
-    private function finding(string $check, string $status, ?Site $site = null): void
+    private function finding(string $check, string $status, ?Site $site = null, string $detail = 'What it found.'): void
     {
-        SecurityFinding::create(['scope' => $site === null ? 'server' : 'site', 'site_id' => $site?->id, 'check' => $check, 'status' => $status, 'detail' => 'What it found.', 'checked_at' => now()]);
+        SecurityFinding::create(['scope' => $site === null ? 'server' : 'site', 'site_id' => $site?->id, 'check' => $check, 'status' => $status, 'detail' => $detail, 'checked_at' => now()]);
     }
 }

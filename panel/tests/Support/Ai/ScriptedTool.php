@@ -15,12 +15,22 @@ abstract class ScriptedTool extends ZimamTool
 
     public function schema(JsonSchema $schema): array
     {
-        return ['count' => $schema->integer()->description('A number.')];
+        return [
+            'count' => $schema->integer()->description('A number.'),
+            'note' => $schema->string()->description('Text that may be empty.'),
+            'tags' => $schema->array()->description('Texts that may be empty.'),
+            'lines' => $schema->array()->description('Objects with a name, and a text that may be empty.'),
+        ];
     }
 
     protected function rules(): array
     {
-        return ['count' => ['integer', 'max:5']];
+        return ['count' => ['integer', 'max:5'], 'note' => ['string'], 'tags' => ['array'], 'tags.*' => ['string'], 'lines' => ['array'], 'lines.*.name' => ['string'], 'lines.*.text' => ['string']];
+    }
+
+    protected function mayBeBlank(): array
+    {
+        return ['note', 'tags.*', 'lines.*.text'];
     }
 
     protected function run(array $input, AiConnection $connection): array

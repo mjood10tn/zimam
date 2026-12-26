@@ -16,7 +16,7 @@ final class GetServerStatus extends ZimamTool
 {
     protected function run(array $input, AiConnection $connection): array
     {
-        $status = ServerStatus::current()?->data;
+        $status = ServerStatus::current();
         $reading = MetricsReading::current();
         $metrics = $reading?->data;
         $memory = $metrics['memory'] ?? null;
@@ -24,11 +24,13 @@ final class GetServerStatus extends ZimamTool
 
         return [
             'agent_reachable' => app(AgentHealth::class)->isReachable(),
+            // Two answers of the agent, each with its own time.
             'as_of' => $reading?->at->toIso8601String(),
-            'agent_version' => $status['agent_version'] ?? null,
-            'nginx_version' => $status['nginx_version'] ?? null,
-            'panel_domain' => $status['panel_domain'] ?? null,
-            'timezone' => $status['timezone'] ?? null,
+            'status_as_of' => $status?->issuedAt->toIso8601String(),
+            'agent_version' => $status?->data['agent_version'] ?? null,
+            'nginx_version' => $status?->data['nginx_version'] ?? null,
+            'panel_domain' => $status?->data['panel_domain'] ?? null,
+            'timezone' => $status?->data['timezone'] ?? null,
             'uptime_seconds' => $metrics === null ? null : (int) $metrics['uptime_seconds'],
             'load' => $metrics['load'] ?? null,
             'memory' => $memory === null ? null : $memory + ['used_percent' => $available === null ? null : round(100 - $available, 1)],

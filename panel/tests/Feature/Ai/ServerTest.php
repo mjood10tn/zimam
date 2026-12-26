@@ -110,11 +110,12 @@ final class ServerTest extends AiTestCase
     {
         $tool = $this->connection(['status' => 'read']);
         $token = $this->token($tool);
-        $this->assertCount(4, $this->rpc('tools/list', [], $token)->json('result.tools'));
+        $offered = fn (): array => array_column($this->rpc('tools/list', [], $token)->assertOk()->json('result.tools'), 'name');
+        $this->assertContains('get_health', $offered());
 
         app(AiAccess::class)->setPermissions($tool, Permissions::fromArray([]));
 
-        $this->assertCount(1, $this->rpc('tools/list', [], $token)->json('result.tools'));
+        $this->assertNotContains('get_health', $offered());
     }
 
     /** @return array<string, array{Closure(self): ?string}> */
@@ -279,6 +280,31 @@ final class ServerTest extends AiTestCase
         $this->assertLessThan(5000, strlen($this->toolError($this->callTool('get_health', array_fill_keys(array_map(fn (int $i): string => str_repeat('x', 200).$i, range(1, 500)), 1)))));
     }
 
+    /** Laravel skips most rules for a blank string, so it would reach run() unchecked. */
+    public function testABlankStringIsRefused(): void
+    {
+        foreach (['', '  ', "\t\n"] as $blank) {
+            foreach (['get_health', 'get_metrics'] as $tool) {
+                $this->assertSame('hours: '.__('zimam.ai.blank'), $this->toolError($this->callTool($tool, ['hours' => $blank])));
+            }
+            $this->assertSame('request: '.__('zimam.ai.blank'), $this->toolError($this->callTool('get_request', ['request' => $blank])));
+        }
+    }
+
+    public function testABlankStringOnlyWhereTheToolSaysSo(): void
+    {
+        $this->standIn(fn (array $input): array => ['got' => $input]);
+
+        $allowed = ['note' => '', 'tags' => ['', 'x'], 'lines' => [['name' => 'a', 'text' => ''], ['name' => 'b', 'text' => ' ']]];
+        $this->callTool('get_health', $allowed)->assertJsonPath('result.structuredContent.got', $allowed);
+        $this->assertSame('lines.1.name: '.__('zimam.ai.blank'), $this->toolError($this->callTool('get_health', ['lines' => [['name' => 'a'], ['name' => ' ']]])));
+        $this->assertSame('tags: '.__('zimam.ai.blank'), $this->toolError($this->callTool('get_health', ['tags' => ''])));
+        // Not the list's own entries, nor something deeper.
+        $this->assertSame('lines.0: '.__('zimam.ai.blank'), $this->toolError($this->callTool('get_health', ['lines' => ['']])));
+        $this->assertSame('note.0: '.__('zimam.ai.blank'), $this->toolError($this->callTool('get_health', ['note' => ['']])));
+        $this->assertSame('lines.0.text.x: '.__('zimam.ai.blank'), $this->toolError($this->callTool('get_health', ['lines' => [['text' => ['x' => '']]]])));
+    }
+
     /** For the 79 tools: an input without a rule would be dropped without a word, and one without a description can't be used. */
     public function testEveryToolDescribesItsInputs(): void
     {
@@ -376,6 +402,19 @@ final class ServerTest extends AiTestCase
         $this->assertEquals(31.3, $answer['memory']['used_percent']);
         $this->assertEquals(['mount' => '/', 'total_bytes' => 40 * 1024 ** 3, 'used_bytes' => 16 * 1024 ** 3, 'available_bytes' => 22 * 1024 ** 3, 'used_percent' => 42.1], $answer['disks'][0]);
         $this->assertContains(['unit' => 'nginx.service', 'state' => 'active'], $answer['services']);
+    }
+
+    /** Two readings, each with its own time. */
+    public function testServerStatusTellsWhenEachPartWasRead(): void
+    {
+        $this->travelTo('2026-11-01 04:00:00');
+        $this->callTool('get_server_status');
+        $this->agent->respond('system.status', new AgentUnavailable('gone'));
+        $this->travelTo('2026-11-01 04:05:00');
+
+        $answer = $this->callTool('get_server_status')->json('result.structuredContent');
+
+        $this->assertSame(['2026-11-01T04:05:00+00:00', '2026-11-01T04:00:00+00:00'], [$answer['as_of'], $answer['status_as_of']]);
     }
 
     /** An agent that never answered: said, not an error. */
