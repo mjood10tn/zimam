@@ -2,15 +2,21 @@
 
 namespace App\Providers;
 
+use App\Mcp\OAuth\LoopbackClientRepository;
 use App\Settings\PanelSettings;
+use App\Support\AddressKey;
 use App\Support\AuthFailureLog;
 use App\Support\DisplayTime;
 use DateInterval;
 use Filament\Support\Facades\FilamentTimezone;
 use Illuminate\Auth\Events\Failed;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
 use Illuminate\Mail\Markdown;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Passport\Bridge\ClientRepository;
 use Laravel\Passport\Passport;
 
 class AppServiceProvider extends ServiceProvider
@@ -25,6 +31,7 @@ class AppServiceProvider extends ServiceProvider
         // Passport only issues tokens to AI tools: its own pages and routes stay off (D9).
         Passport::ignoreRoutes();
         Passport::$deviceCodeGrantEnabled = false;
+        $this->app->bind(ClientRepository::class, LoopbackClientRepository::class);
     }
 
     /**
@@ -43,6 +50,7 @@ class AppServiceProvider extends ServiceProvider
         Passport::tokensExpireIn(new DateInterval('PT1H'));
         Passport::refreshTokensExpireIn(new DateInterval('P90D'));
         Passport::statelessClientsExpireIn(new DateInterval('P1D'));
+        RateLimiter::for('ai-register', fn (Request $request): Limit => Limit::perHour(10)->by(AddressKey::of($request)));
         Passport::tokensCan(['mcp:use' => __('zimam.ai.scope')]);
     }
 }

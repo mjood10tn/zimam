@@ -7,6 +7,7 @@ use App\Agent\Exceptions\AgentException;
 use App\Models\Deployment;
 use App\Models\Site;
 use App\Models\SiteRepository;
+use App\Support\AddressKey;
 use Filament\Support\Exceptions\Halt;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -124,18 +125,8 @@ final class HookGate
         return 'hooks:failures:'.sha1($request->ip().'|'.$site);
     }
 
-    /**
-     * An IPv6 caller usually holds a whole /64 and can send from any
-     * address in it, so its network is what counts.
-     */
     private function addressKey(Request $request): string
     {
-        $ip = (string) $request->ip();
-        $packed = @inet_pton($ip);
-        if ($packed !== false && strlen($packed) === 16) {
-            $ip = bin2hex(substr($packed, 0, 8));
-        }
-
-        return 'hooks:address:'.sha1($ip);
+        return 'hooks:address:'.AddressKey::of($request);
     }
 }

@@ -13,6 +13,13 @@ return [
         'blocker' => [
             'https' => 'AI access needs HTTPS. Give the panel a domain with a certificate, then open it over https.',
         ],
+        // What an AI app is told, in OAuth's error_description.
+        'return_address' => [
+            'count' => 'Send 1 to :max return addresses.',
+            'too_long' => 'A return address can have at most :max characters.',
+            'not_allowed' => 'A return address must use https, or http on this computer (localhost, 127.0.0.1 or [::1]), with no user name and no #.',
+        ],
+        'grants' => 'Send a sign-in code or a refresh token.',
     ],
 
     // The footer on every page: Zimam is a public beta (R08-D9).
