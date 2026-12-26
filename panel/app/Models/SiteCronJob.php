@@ -86,8 +86,13 @@ class SiteCronJob extends Model
         $validator = Validator::make($data, $rules, [
             'job_id.regex' => __('zimam.schedule.validation.job_id'),
         ], array_map(fn (string $field): string => Str::lcfirst(__("zimam.schedule.fields.{$field}")), array_combine(array_keys($rules), array_keys($rules))));
+        $errors = array_map(fn (array $messages): string => $messages[0], $validator->errors()->toArray());
+        // The validator skips blank text, which casts to true.
+        if (is_string($data['enabled'] ?? null) && trim($data['enabled']) === '') {
+            $errors['enabled'] = __('validation.boolean', ['attribute' => Str::lcfirst(__('zimam.schedule.fields.enabled'))]);
+        }
 
-        return array_map(fn (array $messages): string => $messages[0], $validator->errors()->toArray());
+        return $errors;
     }
 
     /** The agent's OwnerCommand checks: null when $command can be saved. */

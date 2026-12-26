@@ -188,6 +188,15 @@ final class ServerActionsTest extends TestCase
         $this->assertUndone('zimam.rollback', fn () => app(ChangeZimamVersion::class)->rollback());
     }
 
+    public function testAVersionChangeAsksForTheReleasesItWasNotGiven(): void
+    {
+        $installed = ZimamUpgrade::releases()['installed'];
+
+        app(ChangeZimamVersion::class)->upgrade('9.9.9');
+
+        $this->assertSame([$installed, '9.9.9'], [ZimamUpgrade::sole()->from_version, ZimamUpgrade::sole()->to_version]);
+    }
+
     public function testRunSecurityChecksStopsAtARefusal(): void
     {
         $this->site();
@@ -195,10 +204,21 @@ final class ServerActionsTest extends TestCase
         $this->assertSame(0, AgentJob::count());
     }
 
+    public function testRunSecurityChecksKeepsTheJobsSentBeforeARefusal(): void
+    {
+        $this->site();
+        $this->agent->respond('security.check', ['job' => 'j1'], new AgentConflict('No.'));
+
+        try {
+            app(RunSecurityChecks::class)->run();
+            $this->fail('Nothing thrown');
+        } catch (AgentConflict) {
+            $this->assertSame([['scope' => 'server']], AgentJob::all()->pluck('params')->all());
+        }
+    }
+
     public function testRunSecurityChecksAnswersTheServersJob(): void
     {
-        $this->agent = new FakeAgentClient;
-        $this->app->instance(AgentClient::class, $this->agent);
         $this->site();
 
         $this->assertSame(['scope' => 'server'], app(RunSecurityChecks::class)->run()->params);
@@ -273,6 +293,10 @@ final class ServerActionsTest extends TestCase
         $this->assertSame(['sites'], array_keys(BackupPlan::errors(['sites' => [$this->site('gone', Site::FAILED)->id]] + $good, null)));
         $this->assertSame(['databases'], array_keys(BackupPlan::errors(['databases' => [999]] + $good, null)));
         $this->assertSame(['destination'], array_keys(BackupPlan::errors(['destination' => $this->destination('broken', BackupDestination::FAILED)->id] + $good, null)));
+        // Blank text is no yes or no, though the model's cast would make it a yes.
+        foreach (['', '  ', "\0"] as $blank) {
+            $this->assertSame(['include_panel'], array_keys(BackupPlan::errors(['include_panel' => $blank] + $good, null)));
+        }
         // A form never sends these: a list where one id goes, and text where a list goes.
         $this->assertSame(['destination'], array_keys(BackupPlan::errors(['destination' => [$plan->backup_destination_id]] + $good, null)));
         foreach (['', '  '] as $blank) {

@@ -104,8 +104,13 @@ class Site extends Model
             'type' => 'zimam.sites.fields.type',
             'php_version' => 'zimam.sites.fields.php_version',
         ]));
+        $errors = array_map(fn (array $messages): string => $messages[0], $validator->errors()->toArray());
+        // The validator skips blank text, which casts to true.
+        if (is_string($data['www'] ?? null) && trim($data['www']) === '') {
+            $errors['www'] = __('validation.boolean', ['attribute' => 'www']);
+        }
 
-        return array_map(fn (array $messages): string => $messages[0], $validator->errors()->toArray());
+        return $errors;
     }
 
     /**

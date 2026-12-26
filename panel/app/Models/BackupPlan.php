@@ -111,6 +111,10 @@ class BackupPlan extends Model
                 $errors[$list] = __('validation.array', ['attribute' => Str::lcfirst(__("zimam.backups.plans.fields.{$list}"))]);
             }
         }
+        // The validator skips blank text too, which casts to true.
+        if (is_string($data['include_panel'] ?? null) && trim($data['include_panel']) === '') {
+            $errors['include_panel'] = __('validation.boolean', ['attribute' => Str::lcfirst(__('zimam.backups.plans.fields.include_panel'))]);
+        }
         if (empty($data['include_panel']) && empty($data['databases']) && empty($data['sites'])) {
             $errors['sites'] = __('zimam.backups.validation.nothing');
         }

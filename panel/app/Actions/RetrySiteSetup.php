@@ -23,7 +23,7 @@ final class RetrySiteSetup
 
             throw $e;
         } catch (AgentException $e) {
-            // The refusal is the site's newest reason for being failed.
+            // The status goes back, and the refusal becomes the site's last error.
             $site->update(['status' => $status, 'last_error' => $e->getMessage()]);
 
             throw $e;

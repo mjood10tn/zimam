@@ -380,6 +380,17 @@ final class SiteActionsTest extends TestCase
         $this->assertSame([], Site::errors(['type' => Site::PHP, 'php_version' => '8.5', 'www' => false] + $good));
     }
 
+    public function testBlankTextIsNotAYesOrNo(): void
+    {
+        $site = $this->site();
+        $new = ['name' => 'blog', 'domain' => 'blog.com', 'type' => Site::STATIC];
+        $job = ['job_id' => 'a', 'schedule' => '@daily', 'command' => 'run'];
+        foreach (['', '  ', "\0"] as $blank) {
+            $this->assertSame(['www'], array_keys(Site::errors(['www' => $blank] + $new)));
+            $this->assertSame(['enabled'], array_keys(SiteCronJob::errors(['enabled' => $blank] + $job, $site, null)));
+        }
+    }
+
     public function testDomainNewNameError(): void
     {
         $site = $this->site();
