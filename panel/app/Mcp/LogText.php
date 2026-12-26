@@ -22,7 +22,7 @@ final class LogText
      * would otherwise use up PCRE's stack, or take time that grows with its
      * square.
      */
-    private const SLASH = '(?:/|\\\\++(?:u002f)?|&#x0*+2f;|&#0*+47;|%(?:25)*+2f)';
+    private const SLASH = '(?:/|\\\\++(?:u002f|/)?|&#x0*+2f;|&#0*+47;|%(?:25)*+2f)';
 
     /** What follows setup/ and hooks/deploy/<site>/, up to the next space, ? or quote. */
     public static function mask(string $text): string
@@ -37,8 +37,13 @@ final class LogText
         $slashes = self::SLASH.'++';
         // The router decodes a path, so the site's part may hold any %.
         $site = '(?:(?!'.self::SLASH.')[^\s?"\'])*+';
+        // After deploy comes one slash, then either more slashes (the site is empty
+        // or unclear, so the rest is masked: deploy//tok3n/more) or the site and a
+        // slash before the token (deploy/shop/tok3n keeps shop, D4). The two cannot
+        // start at the same character, so the match stays linear.
         $before = self::word('setup').$slashes
-            .'|'.self::word('hooks').$slashes.self::word('deploy').$slashes.$site.$slashes;
+            .'|'.self::word('hooks').$slashes.self::word('deploy').self::SLASH
+            .'(?>'.self::SLASH.'++|'.$site.$slashes.')?+';
 
         // No /u: a log may hold bytes that are no UTF-8, and the whole line would be lost.
         return preg_replace('~('.$before.')[^\s?"\']++~i', '$1[redacted]', $text);

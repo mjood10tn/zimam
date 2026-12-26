@@ -74,7 +74,7 @@ final class LogTextTest extends TestCase
             'escaped as JSON' => ['{"url":"https:\/\/p\/hooks\/deploy\/shop\/tok3n"}', '{"url":"https:\/\/p\/hooks\/deploy\/shop\/[redacted]"}'],
             'in capitals' => ['GET /SETUP/TOK3N and /Hooks/Deploy/Shop/TOK3N', 'GET /SETUP/[redacted] and /Hooks/Deploy/Shop/[redacted]'],
             'several on one line' => ['/setup/tok3n /hooks/deploy/a/tok3n "/setup/tok3n"', '/setup/[redacted] /hooks/deploy/a/[redacted] "/setup/[redacted]"'],
-            'extra slashes' => ['POST //hooks/deploy//shop//tok3n/more', 'POST //hooks/deploy//shop//[redacted]'],
+            'extra slashes' => ['POST //hooks/deploy//shop//tok3n/more', 'POST //hooks/deploy//[redacted]'],
             'without a leading slash' => ['The route setup/tok3n could not be found.', 'The route setup/[redacted] could not be found.'],
             'a letter of the site encoded' => ['POST /hooks/deploy/sh%6fp/tok3n', 'POST /hooks/deploy/sh%6fp/[redacted]'],
             'a letter of hooks encoded' => ['POST /hook%73/deploy/shop/tok3n', 'POST /hook%73/deploy/shop/[redacted]'],
@@ -84,6 +84,17 @@ final class LogTextTest extends TestCase
             'JSON unicode slashes' => ['"\u002fsetup\u002ftok3n"', '"\u002fsetup\u002f[redacted]"'],
             'HTML hex slashes' => ['&#x2F;hooks&#x2F;deploy&#x2F;shop&#x2F;tok3n', '&#x2F;hooks&#x2F;deploy&#x2F;shop&#x2F;[redacted]'],
             'HTML decimal slashes' => ['&#47;setup&#047;tok3n', '&#47;setup&#047;[redacted]'],
+            'empty site' => ['/hooks/deploy//tok3n', '/hooks/deploy//[redacted]'],
+            'empty site, three slashes' => ['/hooks/deploy///tok3n', '/hooks/deploy///[redacted]'],
+            'doubled slashes before the token' => ['/hooks//deploy//shop//tok3n', '/hooks//deploy//[redacted]'],
+            'empty site, slash after the token' => ['/hooks/deploy//tok3n/', '/hooks/deploy//[redacted]'],
+            'empty site, text after the token' => ['/hooks/deploy//tok3n/more', '/hooks/deploy//[redacted]'],
+            'empty site, space after the token' => ['POST /hooks/deploy//tok3n/ HTTP/1.1', 'POST /hooks/deploy//[redacted] HTTP/1.1'],
+            'empty site, site after the slashes' => ['/hooks/deploy//shop/tok3n/', '/hooks/deploy//[redacted]'],
+            'site keeps its name' => ['/hooks/deploy/shop/tok3n', '/hooks/deploy/shop/[redacted]'],
+            'encoded slash before an empty site' => ['/hooks/deploy/%2Ftok3n', '/hooks/deploy/%2F[redacted]'],
+            'JSON slashes around an empty site' => ['\/hooks\/deploy\/\/tok3n', '\/hooks\/deploy\/\/[redacted]'],
+            'JSON slashes around a site' => ['\/hooks\/deploy\/shop\/tok3n', '\/hooks\/deploy\/shop\/[redacted]'],
         ];
     }
 
