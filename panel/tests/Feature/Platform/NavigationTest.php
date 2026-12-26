@@ -38,7 +38,7 @@ final class NavigationTest extends TestCase
             'Sites' => ['Sites', 'Jobs', 'Logs'],
             'Server' => ['PHP versions', 'MySQL', 'Cache', 'Node.js'],
             'Security' => ['Security checks', 'Server security', 'Backups'],
-            'Panel' => ['Notifications', 'Settings', 'Updates'],
+            'Panel' => ['Notifications', 'Settings', 'Updates', 'AI access'],
         ], $groups);
     }
 

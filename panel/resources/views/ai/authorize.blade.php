@@ -64,7 +64,7 @@
                     <p class="zimam-error" role="alert">{{ $message }}</p>
                 @enderror
 
-                {{-- Write brings Read with it, here and on the server (Permissions::fromForm). One press sends the form once: a second would end the first one's answer. --}}
+                {{-- One press sends the form once: a second would end the first one's answer. --}}
                 <form
                     method="POST"
                     action="{{ route('passport.authorizations.approve') }}"
@@ -76,11 +76,6 @@
                         tick(read, write) {
                             this.boxes('read').forEach((box) => (box.checked = read(box)))
                             this.boxes('write').forEach((box) => (box.checked = write))
-                        },
-                        tie(box) {
-                            const other = (access) => box.closest('tr').querySelector(`[data-access=${access}]`)
-                            if (box.dataset.access === 'write' && box.checked) other('read').checked = true
-                            if (box.dataset.access === 'read' && ! box.checked && other('write')) other('write').checked = false
                         },
                     }"
                     x-on:submit="sent ? $event.preventDefault() : (sent = true)"
@@ -94,56 +89,15 @@
                         <x-filament::button color="gray" x-on:click="tick(() => false, false)">{{ __('zimam.ai.connect.clear') }}</x-filament::button>
                     </div>
 
-                    <table class="zimam-connect-boxes" x-on:change="tie($event.target)">
-                        <caption class="sr-only">{{ __('zimam.ai.connect.table') }}</caption>
-                        <thead>
-                            <tr>
-                                <th scope="col"><span class="sr-only">{{ __('zimam.ai.connect.feature') }}</span></th>
-                                <th scope="col">{{ __('zimam.ai.connect.read') }}</th>
-                                <th scope="col">{{ __('zimam.ai.connect.write') }}</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach (Row::cases() as $row)
-                                @php($note = $row->approvalNote())
-                                <tr>
-                                    <th scope="row">{{ $row->label() }}</th>
-                                    @foreach (Access::cases() as $access)
-                                        <td>
-                                            @if ($access === Access::Read || $row->hasWrite())
-                                                <label class="zimam-connect-box">
-                                                    <x-filament::input.checkbox
-                                                        name="permissions[{{ $row->value }}][{{ $access->value }}]"
-                                                        value="1"
-                                                        :checked="$boxes->allows($row, $access)"
-                                                        :data-access="$access->value"
-                                                        :data-default="$access === Access::Read && Permissions::defaults()->allows($row, $access)"
-                                                        :aria-describedby="$access === Access::Write && $note !== null ? 'note-'.$row->value.(str_contains($note, '*') ? ' asks' : '') : null"
-                                                    />
-                                                    <span class="sr-only">{{ __('zimam.ai.connect.box', ['access' => __("zimam.ai.connect.{$access->value}"), 'row' => $row->label()]) }}</span>
-                                                </label>
-                                                @if ($access === Access::Write && $note !== null)
-                                                    <span id="note-{{ $row->value }}" class="zimam-connect-note">{{ $note }}</span>
-                                                @endif
-                                            @else
-                                                <span class="zimam-connect-box" aria-hidden="true">–</span><span class="sr-only">{{ __('zimam.ai.connect.no_write') }}</span>
-                                            @endif
-                                        </td>
-                                    @endforeach
-                                </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
-
-                    <div class="zimam-text">
-                        <p id="asks">{{ __('zimam.ai.connect.asks') }}</p>
-                        @foreach (['deploys_warning', 'read_warning'] as $warning)
-                            <p class="zimam-connect-warning">
-                                <x-filament::icon :icon="Heroicon::OutlinedExclamationTriangle" class="zimam-icon" />
-                                <span><strong class="zimam-word-warning">{{ __('zimam.dashboard.severity.warning') }}</strong> {{ __("zimam.ai.connect.{$warning}") }}</span>
-                            </p>
-                        @endforeach
-                    </div>
+                    @include('ai.partials.boxes', [
+                        'ids' => '',
+                        'field' => fn (Row $row, Access $access): array => [
+                            'name' => "permissions[{$row->value}][{$access->value}]",
+                            'value' => '1',
+                            'checked' => $boxes->allows($row, $access),
+                            'data-default' => $access === Access::Read && Permissions::defaults()->allows($row, $access),
+                        ],
+                    ])
 
                     <div class="zimam-connect-password">
                         <label for="password">{{ __('zimam.ai.connect.password') }}</label>

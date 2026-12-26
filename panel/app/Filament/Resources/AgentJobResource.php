@@ -20,6 +20,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\HtmlString;
 use UnitEnum;
 
@@ -53,6 +54,7 @@ class AgentJobResource extends Resource
     {
         return $table
             ->defaultSort('id', 'desc')
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('aiConnection'))
             ->poll('5s')
             ->stackedOnMobile()
             ->emptyStateHeading(fn (Table $table): string => __($table->isFiltered() ? 'zimam.jobs.none_match' : 'zimam.jobs.empty'))
@@ -62,7 +64,7 @@ class AgentJobResource extends Resource
                     ->label(__('zimam.jobs.fields.job'))
                     ->weight('bold')
                     ->formatStateUsing(fn (string $state): string => self::nameOf($state))
-                    ->description(fn (AgentJob $record): HtmlString => new HtmlString('<code>'.e($record->command).'</code>')),
+                    ->description(fn (AgentJob $record): HtmlString => new HtmlString('<code>'.e($record->command).'</code>'.self::by($record))),
                 TextColumn::make('subject')
                     ->label(__('zimam.jobs.fields.subject'))
                     ->placeholder('—'),
@@ -98,6 +100,12 @@ class AgentJobResource extends Resource
             ->filtersLayout(fn (): FiltersLayout => AgentJob::query()->exists() ? FiltersLayout::AboveContent : FiltersLayout::Hidden)
             ->filtersFormColumns(['sm' => 2])
             ->deferFilters(false);
+    }
+
+    /** Who started it, when an AI tool did. The tool chose its name, so it stands apart from the text around it. */
+    private static function by(AgentJob $record): string
+    {
+        return $record->aiConnection === null ? '' : ' <span>'.__('zimam.ai.by', ['name' => '<bdi>'.e($record->aiConnection->name).'</bdi>']).'</span>';
     }
 
     /** What the job does, in words; a command without any keeps its name. */

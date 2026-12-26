@@ -1078,6 +1078,12 @@ a.fi-in-entry-content,
     &:is(label) {
         cursor: pointer;
     }
+
+    /* Filament's own ring hardly shows on a box, above all in the dark. */
+    & > input:focus-visible {
+        outline: 2px solid var(--z-focus);
+        outline-offset: 2px;
+    }
 }
 
 .zimam-connect-password {
@@ -1090,6 +1096,28 @@ a.fi-in-entry-content,
         color: var(--z-ink);
         font-size: 0.9375rem;
         font-weight: 700;
+    }
+}
+
+/* AI access (v1.1.0, D2): one tool under another, each with its facts, its boxes folded and its buttons. */
+.zimam-ai-tools > li {
+    padding-block: 16px;
+    border-top: 1px solid var(--z-rule);
+
+    &:first-child {
+        padding-top: 0;
+        border-top: 0;
+    }
+
+    /* The app chose its name: whatever it draws stays off the facts below. */
+    & > h3 {
+        overflow: clip;
+        padding-block: 8px;
+        margin-block: -8px 0;
+        color: var(--z-ink);
+        font-size: 1.0625rem;
+        font-weight: 700;
+        overflow-wrap: anywhere;
     }
 }
 

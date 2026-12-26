@@ -35,7 +35,7 @@ final class RegisterController
                 return self::refuse($error);
             }
         }
-        $name = self::name($request->input('client_name'));
+        $name = self::cleanName($request->input('client_name'));
         if ($name === '') {
             $name = ReturnAddress::host($addresses[0]);
         }
@@ -52,8 +52,8 @@ final class RegisterController
         ], 201);
     }
 
-    /** The app's own claim, so without what could hide it or disguise the text around it. */
-    private static function name(mixed $name): string
+    /** The app's own claim, so without what could hide it or disguise the text around it. The owner's rename goes through it too. */
+    public static function cleanName(mixed $name): string
     {
         $name = is_string($name) ? preg_replace('/['.self::BLANK.']+/u', ' ', mb_scrub($name)) : '';
         // Marks pile up on one letter without end, down over the host on the approval page.

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Agent\AgentJobStatus;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Support\Str;
 
@@ -84,6 +85,12 @@ class AgentJob extends Model
     public function related(): MorphTo
     {
         return $this->morphTo();
+    }
+
+    /** The AI tool that started it, also when it has been disconnected since (D8). */
+    public function aiConnection(): BelongsTo
+    {
+        return $this->belongsTo(AiConnection::class);
     }
 
     public function isFinished(): bool

@@ -1,0 +1,109 @@
+{{--
+    AI access (v1.1.0, D1, D2): the switch, then while it is on the address and
+    how to give it to a tool, then the connected tools. An app chose its name
+    and the host it returns to, so both stand apart from the text around them.
+--}}
+@php
+    use App\Mcp\Access;
+    use App\Mcp\Row;
+    use App\Support\DisplayTime;
+    use Filament\Support\Icons\Heroicon;
+
+    $at = fn ($time): string => DisplayTime::format($time, 'j M Y, H:i');
+@endphp
+<x-filament-panels::page>
+    <x-filament::section wire:key="sheet-switch" :heading="__('zimam.ai.page.switch')">
+        <div class="zimam-text">
+            <p>{{ __($on ? 'zimam.ai.page.is_on' : 'zimam.ai.page.is_off') }}</p>
+        </div>
+        <div class="zimam-buttons">
+            {{-- A hidden action still draws, disabled, so only the one that applies is printed. --}}
+            {{ $on ? $this->turnOffAction : $this->turnOnAction }}
+        </div>
+        @if (! $on && $blocker !== null)
+            <p class="zimam-note">{{ $blocker }}</p>
+        @endif
+    </x-filament::section>
+
+    @if ($on)
+        <x-filament::section wire:key="sheet-address" :heading="__('zimam.ai.page.address')">
+            <div class="zimam-text">
+                <p>{{ __('zimam.ai.page.address_hint') }}</p>
+                <pre class="zimam-code">{{ $url }}</pre>
+            </div>
+            <div class="zimam-buttons" x-data="{ copied: null }">
+                <x-filament::button color="gray" x-on:click="navigator.clipboard.writeText({{ Js::from($url) }}).then(() => { copied = true; setTimeout(() => copied = null, 2000) }, () => copied = false)">
+                    {{ __('zimam.ai.page.copy') }}
+                </x-filament::button>
+                <span role="status" class="zimam-said">
+                    <span x-show="copied === true" x-cloak>{{ __('zimam.ai.page.copied') }}</span>
+                    <span x-show="copied === false" x-cloak>{{ __('zimam.ai.page.copy_failed') }}</span>
+                </span>
+            </div>
+        </x-filament::section>
+
+        <x-filament::section wire:key="sheet-steps" :heading="__('zimam.ai.page.steps')">
+            <div class="zimam-text">
+                <h3 class="zimam-subhead">Claude</h3>
+                <p>{{ __('zimam.ai.page.claude') }}</p>
+                <h3 class="zimam-subhead">Claude Code</h3>
+                <p>{{ __('zimam.ai.page.claude_code') }}</p>
+                <pre class="zimam-code">claude mcp add --transport http zimam {{ $url }}</pre>
+                <h3 class="zimam-subhead">ChatGPT</h3>
+                <p>{{ __('zimam.ai.page.chatgpt') }}</p>
+            </div>
+        </x-filament::section>
+    @endif
+
+    @if ($on || $tools->isNotEmpty())
+        <x-filament::section wire:key="sheet-tools" :heading="__('zimam.ai.page.tools')">
+            @if ($tools->isEmpty())
+                <p class="zimam-quiet">{{ __('zimam.ai.page.none') }}</p>
+            @else
+                <ul class="zimam-ai-tools">
+                    @foreach ($tools as $tool)
+                        <li wire:key="tool-{{ $tool->id }}">
+                            <h3><bdi>{{ $tool->name }}</bdi></h3>
+                            <x-fact-grid>
+                                <div>
+                                    <dt>{{ __('zimam.ai.page.returns_to') }}</dt>
+                                    <dd><bdi>{{ $tool->return_host }}</bdi></dd>
+                                </div>
+                                <div>
+                                    <dt>{{ __('zimam.ai.page.last_used') }}</dt>
+                                    <dd>{{ $tool->last_used_at === null ? __('zimam.ai.page.never_used') : __('zimam.ai.page.last_used_from', ['time' => $at($tool->last_used_at), 'address' => $tool->last_used_ip ?? '—']) }}</dd>
+                                </div>
+                                <div>
+                                    <dt>{{ __('zimam.ai.page.approved') }}</dt>
+                                    <dd>{{ $at($tool->approved_at) }}</dd>
+                                </div>
+                            </x-fact-grid>
+
+                            {{-- wire:ignore.self: a save must not fold it shut. --}}
+                            <details class="zimam-fold" wire:ignore.self>
+                                <summary>
+                                    {{ __('zimam.ai.page.may') }}<span class="sr-only">: <bdi>{{ $tool->name }}</bdi></span>
+                                    <x-filament::icon :icon="Heroicon::ChevronDown" class="zimam-chevron" />
+                                </summary>
+                                <form wire:submit="save({{ $tool->id }})">
+                                    @include('ai.partials.boxes', [
+                                        'ids' => "tool-{$tool->id}-",
+                                        'field' => fn (Row $row, Access $access): array => ['wire:model' => "boxes.{$tool->id}.{$row->value}.{$access->value}"],
+                                    ])
+                                    <div class="zimam-buttons">
+                                        <x-filament::button type="submit" color="gray">{{ __('zimam.ai.page.save') }}</x-filament::button>
+                                    </div>
+                                </form>
+                            </details>
+
+                            <div class="zimam-buttons">
+                                {{ ($this->renameAction)(['connection' => $tool->id]) }}
+                                {{ ($this->disconnectAction)(['connection' => $tool->id]) }}
+                            </div>
+                        </li>
+                    @endforeach
+                </ul>
+            @endif
+        </x-filament::section>
+    @endif
+</x-filament-panels::page>
