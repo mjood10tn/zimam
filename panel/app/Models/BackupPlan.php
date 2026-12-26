@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 
 /**
@@ -68,6 +69,12 @@ class BackupPlan extends Model
     public function runs(): HasMany
     {
         return $this->hasMany(BackupRun::class);
+    }
+
+    /** Its newest run. */
+    public function latestRun(): HasOne
+    {
+        return $this->hasOne(BackupRun::class)->ofMany('backup_id', 'max');
     }
 
     public function jobs(): MorphMany

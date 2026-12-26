@@ -3,14 +3,12 @@
 namespace App\Filament\Pages;
 
 use App\Actions\SubmitAgentCommand;
-use App\Agent\AgentClient;
 use App\Agent\AgentCommand;
 use App\Agent\AgentHealth;
 use App\Agent\Commands\ZimamAutoPatch;
 use App\Agent\Commands\ZimamChannel;
 use App\Agent\Commands\ZimamRefreshUpdates;
 use App\Agent\Commands\ZimamRollback;
-use App\Agent\Commands\ZimamUpdates;
 use App\Agent\Commands\ZimamUpgrade as ZimamUpgradeCommand;
 use App\Agent\Exceptions\AgentException;
 use App\Filament\Actions\ConfirmsPassword;
@@ -79,15 +77,7 @@ class Updates extends Page
     /** @return array<string, mixed> zimam.updates, or nothing while the agent doesn't answer */
     public function updates(): array
     {
-        if ($this->updates === null) {
-            try {
-                $this->updates = app(AgentHealth::class)->isReachable() ? app(AgentClient::class)->call(new ZimamUpdates)->data : [];
-            } catch (AgentException) {
-                $this->updates = [];
-            }
-        }
-
-        return $this->updates;
+        return $this->updates ??= ZimamUpgrade::releases();
     }
 
     /** @return array<string, string> the releases newer than the installed one, which the agent lists */
@@ -246,7 +236,7 @@ class Updates extends Page
         return [
             'updates' => $this->updates(),
             'running' => ZimamUpgrade::running(),
-            'history' => ZimamUpgrade::query()->latest('id')->limit(10)->get(),
+            'history' => ZimamUpgrade::query()->latest('id')->limit(ZimamUpgrade::LISTED)->get(),
         ];
     }
 }

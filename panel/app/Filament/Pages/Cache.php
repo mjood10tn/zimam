@@ -56,7 +56,7 @@ class Cache extends Page
     /** Whether Valkey is on the server, as the agent last said. */
     public function valkeyInstalled(): bool
     {
-        return ServerStatus::current()?->service(ServerService::VALKEY)['installed'] ?? ServerService::named(ServerService::VALKEY)?->status === ServerService::INSTALLED;
+        return ServerService::isInstalled(ServerService::VALKEY);
     }
 
     /** Whether the agent couldn't say if Valkey is installed, and the panel has no row that does. */

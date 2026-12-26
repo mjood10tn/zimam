@@ -66,7 +66,7 @@ class CloudflareForm extends Component implements HasActions, HasSchemas
     /** What the latest check said of the ranges, in Cloudflare mode. */
     public function ranges(): ?string
     {
-        return SecurityFinding::query()->where('scope', 'server')->where('check', 'cloudflare_ranges_fresh')->value('detail');
+        return SecurityFinding::cloudflareRanges();
     }
 
     /** Whether the form turns the origin restriction on: then sites and the panel may stop answering. */

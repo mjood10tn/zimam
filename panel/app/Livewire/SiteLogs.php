@@ -22,15 +22,7 @@ class SiteLogs extends Component
 
     public function render(): View
     {
-        $ids = ['site.nginx-access', 'site.nginx-error', 'site.php-error'];
-        if ($this->site->isLaravel()) {
-            $ids[] = 'site.laravel';
-        }
-        // A static site may have cron jobs, so it has the log too.
-        $ids[] = 'site.cron';
-        if ($this->site->runsPhp()) {
-            $ids[] = 'site.workers';
-        }
+        $ids = $this->site->logSources();
         $sources = [];
         foreach ($ids as $id) {
             $sources[$id] = Logs::label($id);

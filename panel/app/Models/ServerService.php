@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Agent\ServerStatus;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 
@@ -24,6 +25,13 @@ class ServerService extends Model
     public static function named(string $name): ?self
     {
         return self::where('name', $name)->first();
+    }
+
+    /** Whether it is on the server, as the agent last said, else what the panel's row says. */
+    public static function isInstalled(string $name): bool
+    {
+        return ServerStatus::current()?->service($name)['installed']
+            ?? self::named($name)?->status === self::INSTALLED;
     }
 
     public function jobs(): MorphMany

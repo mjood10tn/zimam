@@ -198,7 +198,8 @@ final class Health
         return [
             'severity' => $warning['severity'],
             'title' => $warning['title'],
-            'detail' => Str::limit(Str::before($warning['detail'], "\n"), 500),
+            // A job's or a run's error can hold a deploy URL: masked before it is cut.
+            'detail' => Str::limit(LogText::mask(Str::before($warning['detail'], "\n")), 500),
             'url' => $warning['action']['url'] ?? null,
         ];
     }

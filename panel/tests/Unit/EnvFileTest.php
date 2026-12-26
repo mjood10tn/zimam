@@ -172,4 +172,39 @@ final class EnvFileTest extends TestCase
 
         $this->assertSame("A=\"one\ntwo\"\nB=2\nC=3\n", EnvFile::parse($text)->set('C', '3')->toString());
     }
+
+    /** @return array<string, array{string, int}> a text whose names can't be listed safely, and the line to tell */
+    public static function unlistable(): array
+    {
+        return [
+            'a key in single quotes over lines' => ["A=1\nKEY='-----BEGIN KEY-----\nMIIEowIBAAKC\nc2VjcmV0==\n-----END KEY-----'\n", 2],
+            'in backticks' => ["KEY=`one\nc2VjcmV0==`\n", 1],
+            'a line without =' => ["A=1\n\n# note\nc2VjcmV0\n", 4],
+            'a name that is none' => ["A=1\n c2Vj+cmV0==\n", 2],
+            'a double quote never closed' => ["A=1\nKEY=\"c2VjcmV0\n", 2],
+            'a single quote never closed' => ["KEY= 'c2VjcmV0\n", 1],
+            'a quote after spaces, over lines' => ["KEY= \"one\nc2VjcmV0==\"\n", 1],
+            'counted after a value over lines' => ["A=\"one\ntwo\nthree\"\nc2VjcmV0\n", 4],
+        ];
+    }
+
+    #[DataProvider('unlistable')]
+    public function testKeysAreRefusedWithTheirLine(string $text, int $line): void
+    {
+        try {
+            EnvFile::parse($text)->keys();
+            $this->fail('No exception.');
+        } catch (MalformedEnvFile $e) {
+            $this->assertSame($line, $e->envLine);
+            $this->assertStringNotContainsString('c2Vj', $e->getMessage());
+        }
+    }
+
+    public function testKeysNamesEachSettingOnce(): void
+    {
+        $text = "# A=no\n\nAPP_NAME=Shop\nexport B_2 = 'two'\nKEY=\"-----BEGIN\nc2VjcmV0==\nX=not a name\n-----END\"\nC=it's\nD=\"a \\\" b\" # \"\nEMPTY=\nAPP_NAME=again\n";
+
+        $this->assertSame(['APP_NAME', 'B_2', 'KEY', 'C', 'D', 'EMPTY'], EnvFile::parse($text)->keys());
+        $this->assertSame([], EnvFile::parse('')->keys());
+    }
 }

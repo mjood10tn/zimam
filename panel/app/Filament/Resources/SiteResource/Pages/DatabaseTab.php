@@ -7,7 +7,6 @@ use App\Actions\WriteCredentialsToEnv;
 use App\Agent\AgentHealth;
 use App\Agent\Commands\DbUser;
 use App\Agent\Commands\ServiceUserCommand;
-use App\Agent\ServerStatus;
 use App\Filament\Concerns\RotatesServicePassword;
 use App\Models\ServerService;
 use App\Models\Site;
@@ -49,10 +48,7 @@ class DatabaseTab extends Component implements HasActions, HasSchemas
     /** Whether the agent last said MySQL is installed (system.status, cached for a few seconds), else what the panel's row says. */
     public function mysqlInstalled(): bool
     {
-        $status = ServerStatus::current();
-
-        return $status?->service(ServerService::MYSQL)['installed']
-            ?? ServerService::named(ServerService::MYSQL)?->status === ServerService::INSTALLED;
+        return ServerService::isInstalled(ServerService::MYSQL);
     }
 
     protected function credentialKind(): string

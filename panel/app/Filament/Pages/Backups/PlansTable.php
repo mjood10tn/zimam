@@ -201,7 +201,7 @@ class PlansTable extends Component implements HasActions, HasSchemas, HasTable
         };
 
         return $table
-            ->query(BackupPlan::query()->with(['destination', 'sites', 'databases']))
+            ->query(BackupPlan::query()->with(['destination', 'sites', 'databases', 'latestRun']))
             ->defaultSort('key')
             ->paginated(false)
             ->stackedOnMobile()
@@ -232,7 +232,7 @@ class PlansTable extends Component implements HasActions, HasSchemas, HasTable
                 TextColumn::make('last_run')
                     ->label(__('zimam.backups.plans.columns.last_run'))
                     ->state(function (BackupPlan $record): string {
-                        $run = $record->runs()->latest('backup_id')->first();
+                        $run = $record->latestRun;
 
                         return $run === null ? __('zimam.backups.plans.never') : __("zimam.backups.runs.status.{$run->status}").' · '.DisplayTime::format($run->started_at, 'j M H:i');
                     })

@@ -224,9 +224,7 @@ class UpdatesSection extends Component implements HasActions, HasSchemas
 
     public function scheduledReboot(): ?CarbonImmutable
     {
-        $at = $this->status()['reboot_scheduled'] ?? null;
-
-        return is_string($at) ? CarbonImmutable::parse($at) : null;
+        return ServerStatus::current()?->rebootScheduled();
     }
 
     private function submit(AgentCommand $command, string $submitted): void
@@ -246,7 +244,7 @@ class UpdatesSection extends Component implements HasActions, HasSchemas
     public function render(): View
     {
         return view('filament.server-security.updates', [
-            'runs' => OsUpdateRun::query()->latest('id')->limit(10)->get(),
+            'runs' => OsUpdateRun::query()->latest('id')->limit(OsUpdateRun::LISTED)->get(),
         ]);
     }
 }

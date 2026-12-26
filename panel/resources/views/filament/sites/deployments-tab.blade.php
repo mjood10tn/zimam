@@ -105,7 +105,7 @@
                     <x-filament::button color="gray" x-on:click="navigator.clipboard.writeText({{ Js::from($repository->deploy_key_public) }}).then(() => { copied = true; setTimeout(() => copied = null, 2000) }, () => copied = false)">
                         {{ __('zimam.deployments.copy') }}
                     </x-filament::button>
-                    <x-filament::button tag="a" color="gray" href="https://github.com/{{ $repository->repository }}/settings/keys" target="_blank" rel="noopener noreferrer">{{ __('zimam.deployments.key.link') }}</x-filament::button>
+                    <x-filament::button tag="a" color="gray" href="{{ $repository->keyPageUrl() }}" target="_blank" rel="noopener noreferrer">{{ __('zimam.deployments.key.link') }}</x-filament::button>
                     <span role="status" class="zimam-said">
                         <span x-show="copied === true" x-cloak>{{ __('zimam.deployments.copied') }}</span>
                         <span x-show="copied === false" x-cloak>{{ __('zimam.deployments.copy_failed') }}</span>

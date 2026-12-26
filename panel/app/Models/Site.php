@@ -181,12 +181,25 @@ class Site extends Model
      */
     public function hasUnfinishedJob(): bool
     {
-        return $this->jobs()->whereNotIn('status', AgentJob::FINISHED)->exists()
-            || ($this->certificate?->jobs()->whereNotIn('status', AgentJob::FINISHED)->exists() ?? false)
-            || AgentJob::whereNotIn('status', AgentJob::FINISHED)
-                ->where('related_type', (new Database)->getMorphClass())
-                ->whereIn('related_id', $this->databases()->select('id'))
-                ->exists();
+        return AgentJob::query()->ofSite($this)->whereNotIn('status', AgentJob::FINISHED)->exists();
+    }
+
+    /**
+     * The site's log sources (§11.1): the three every site has, Laravel's log
+     * for a Laravel site (R02-D8), the cron log, and the workers' journal for
+     * a site that runs PHP (v0.4.0).
+     *
+     * @return list<string>
+     */
+    public function logSources(): array
+    {
+        return [
+            'site.nginx-access', 'site.nginx-error', 'site.php-error',
+            ...($this->isLaravel() ? ['site.laravel'] : []),
+            // A static site may have cron jobs, so it has the log too.
+            'site.cron',
+            ...($this->runsPhp() ? ['site.workers'] : []),
+        ];
     }
 
     /**

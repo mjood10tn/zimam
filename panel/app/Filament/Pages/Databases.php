@@ -74,10 +74,7 @@ class Databases extends Page implements HasTable
     /** Whether MySQL is on the server, as the agent last said. */
     public function mysqlInstalled(): bool
     {
-        $status = ServerStatus::current();
-
-        return $status?->service(ServerService::MYSQL)['installed']
-            ?? ServerService::named(ServerService::MYSQL)?->status === ServerService::INSTALLED;
+        return ServerService::isInstalled(ServerService::MYSQL);
     }
 
     /** Whether the agent couldn't say if MySQL is installed, and the panel has no row that does. */

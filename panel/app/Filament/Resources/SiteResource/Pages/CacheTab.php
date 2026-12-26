@@ -5,7 +5,6 @@ namespace App\Filament\Resources\SiteResource\Pages;
 use App\Actions\WriteCredentialsToEnv;
 use App\Agent\Commands\CacheUser;
 use App\Agent\Commands\ServiceUserCommand;
-use App\Agent\ServerStatus;
 use App\Filament\Concerns\RotatesServicePassword;
 use App\Models\ServerService;
 use App\Models\Site;
@@ -37,10 +36,7 @@ class CacheTab extends Component implements HasActions, HasSchemas
     /** Whether the agent last said Valkey is installed (system.status, cached for a few seconds). */
     public function valkeyInstalled(): bool
     {
-        $status = ServerStatus::current();
-
-        return $status?->service(ServerService::VALKEY)['installed']
-            ?? ServerService::named(ServerService::VALKEY)?->status === ServerService::INSTALLED;
+        return ServerService::isInstalled(ServerService::VALKEY);
     }
 
     protected function credentialKind(): string

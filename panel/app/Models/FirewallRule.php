@@ -2,6 +2,10 @@
 
 namespace App\Models;
 
+use App\Agent\AgentClient;
+use App\Agent\AgentHealth;
+use App\Agent\Commands\FirewallStatus;
+use App\Agent\Exceptions\AgentException;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -37,6 +41,27 @@ class FirewallRule extends Model
     }
 
     /** "80", or "9000–9010" for a range. */
+    /**
+     * firewall.status, with the panel's rows brought in line with it (R06-D3).
+     * Null when the agent doesn't answer: the rows then stay as they are.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function readStatus(): ?array
+    {
+        if (! app(AgentHealth::class)->isReachable()) {
+            return null;
+        }
+        try {
+            $status = app(AgentClient::class)->call(new FirewallStatus)->data;
+        } catch (AgentException) {
+            return null;
+        }
+        self::syncFrom($status);
+
+        return $status;
+    }
+
     public function ports(): string
     {
         return $this->port_from === $this->port_to ? (string) $this->port_from : "{$this->port_from}–{$this->port_to}";

@@ -2,6 +2,9 @@
 
 namespace App\Mcp\Tools;
 
+use App\Agent\AgentClient;
+use App\Agent\AgentCommand;
+use App\Agent\AgentHealth;
 use App\Agent\Exceptions\AgentException;
 use App\Agent\Exceptions\AgentValidationFailed;
 use App\Mcp\Access;
@@ -11,8 +14,14 @@ use App\Mcp\ToolCatalog;
 use App\Mcp\ToolKind;
 use App\Models\AiConnection;
 use App\Models\Site;
+use Carbon\CarbonImmutable;
+use DateTimeInterface;
 use Filament\Support\Exceptions\Halt;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\JsonSchema\JsonSchemaTypeFactory;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Validator;
@@ -117,6 +126,43 @@ abstract class ZimamTool extends Tool
     protected function site(string $name): Site
     {
         return Site::where('name', $name)->first() ?? throw ValidationException::withMessages(['site' => __('zimam.ai.unknown_site')]);
+    }
+
+    /**
+     * A reading the pages show the last value of, or none, when the agent
+     * doesn't give it.
+     *
+     * @return array<string, mixed>|null the answer's data
+     */
+    protected function ask(AgentCommand $command): ?array
+    {
+        if (! app(AgentHealth::class)->isReachable()) {
+            return null;
+        }
+        try {
+            return app(AgentClient::class)->call($command)->data;
+        } catch (AgentException) {
+            return null;
+        }
+    }
+
+    /**
+     * The newest $limit of a list, and whether there are more.
+     *
+     * @param  Builder<covariant Model>  $query  in the list's order
+     * @return array{0: Collection<int, covariant Model>, 1: bool}
+     */
+    protected function newest(Builder|Relation $query, int $limit): array
+    {
+        $rows = $query->limit($limit + 1)->get();
+
+        return [$rows->take($limit), $rows->count() > $limit];
+    }
+
+    /** ISO 8601 with its offset, from a model's date or the agent's text; null when unknown. */
+    protected static function time(DateTimeInterface|string|null $at): ?string
+    {
+        return $at === null || $at === '' ? null : CarbonImmutable::parse($at)->toIso8601String();
     }
 
     /** get_request isn't in the catalogue, and only reads. */

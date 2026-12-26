@@ -245,7 +245,7 @@ class ScheduleTab extends Component implements HasActions, HasSchemas, HasTable
         if (! $job->enabled) {
             return [...$lines, __('zimam.schedule.paused')];
         }
-        $runs = CronSchedule::parse($job->schedule)->nextRuns(self::PREVIEW_RUNS, now()->setTimezone($this->zone()));
+        $runs = $job->nextRuns(self::PREVIEW_RUNS, $this->zone());
 
         return [...$lines, ...($runs === [] ? [__('zimam.schedule.never')] : array_map(fn (DateTimeImmutable $at): string => $at->format('D j M Y, H:i'), $runs))];
     }

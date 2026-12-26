@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Support\CronSchedule;
+use DateTimeInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use SensitiveParameter;
@@ -55,6 +57,12 @@ class SiteCronJob extends Model
      *
      * @return array{id: string, schedule: string, command: string, enabled: bool}
      */
+    /** @return list<DateTimeInterface> the next $count runs, in the server's zone */
+    public function nextRuns(int $count, string $zone): array
+    {
+        return CronSchedule::parse($this->schedule)->nextRuns($count, now()->setTimezone($zone));
+    }
+
     public function spec(): array
     {
         return ['id' => $this->job_id, 'schedule' => $this->schedule, 'command' => $this->command, 'enabled' => $this->enabled];

@@ -17,6 +17,9 @@ class OsUpdateRun extends Model
 
     public const SCOPES = ['security', 'all'];
 
+    /** How many runs the history shows. */
+    public const LISTED = 10;
+
     protected $fillable = ['agent_job_id', 'scope', 'status', 'upgraded', 'restarted', 'reboot_required', 'started_at', 'finished_at'];
 
     protected function casts(): array

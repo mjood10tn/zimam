@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Agent\AgentJobStatus;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
@@ -91,6 +92,38 @@ class AgentJob extends Model
     public function aiConnection(): BelongsTo
     {
         return $this->belongsTo(AiConnection::class);
+    }
+
+    /**
+     * The jobs whose outcome updates the site: its own, its certificate's and
+     * its databases'.
+     */
+    public function scopeOfSite(Builder $query, Site $site): void
+    {
+        $query->where(fn (Builder $query) => $query
+            ->whereMorphedTo('related', $site)
+            ->orWhere(fn (Builder $query) => $query
+                ->where('related_type', (new Certificate)->getMorphClass())
+                ->whereIn('related_id', Certificate::query()->where('site_id', $site->id)->select('id')))
+            ->orWhere(fn (Builder $query) => $query
+                ->where('related_type', (new Database)->getMorphClass())
+                ->whereIn('related_id', Database::query()->where('site_id', $site->id)->select('id'))));
+    }
+
+    /** With what title() and siteName() read, for a list of jobs. */
+    public function scopeWithSubject(Builder $query): void
+    {
+        $query->with(['related' => fn (MorphTo $related) => $related->morphWith([Certificate::class => ['site'], Database::class => ['site']])]);
+    }
+
+    /** The name of the site the job is about, or null when it is about none or the site is gone. */
+    public function siteName(): ?string
+    {
+        return match (true) {
+            $this->related instanceof Site => $this->related->name,
+            $this->related instanceof Certificate, $this->related instanceof Database => $this->related->site?->name,
+            default => null,
+        };
     }
 
     public function isFinished(): bool

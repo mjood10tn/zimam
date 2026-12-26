@@ -130,6 +130,12 @@ class SiteRepository extends Model
     }
 
     /** Where GitHub sends push events (R02-D11). */
+    /** GitHub's page where the deploy key is added. */
+    public function keyPageUrl(): string
+    {
+        return "https://github.com/{$this->repository}/settings/keys";
+    }
+
     public function webhookUrl(): string
     {
         return url('hooks/github/'.$this->site->name);

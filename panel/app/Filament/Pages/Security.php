@@ -18,7 +18,6 @@ use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
-use Illuminate\Support\Collection;
 use UnitEnum;
 
 /**
@@ -89,13 +88,13 @@ class Security extends Page
     protected function getViewData(): array
     {
         $sites = Site::query()->with(['primaryDomain', 'securitySettings', 'certificate', 'securityFindings'])->orderBy('name')->get();
-        $server = $this->inOrder(SecurityFinding::query()->where('scope', 'server')->get(), SecurityFinding::SERVER_CHECKS);
+        $server = SecurityFinding::inOrder(SecurityFinding::query()->where('scope', 'server')->get(), SecurityFinding::SERVER_CHECKS);
         $rows = [];
         foreach ($server as $finding) {
             $rows[] = self::failing($finding);
         }
         foreach ($sites as $site) {
-            foreach ($this->inOrder($site->securityFindings, SecurityFinding::SITE_CHECKS) as $finding) {
+            foreach (SecurityFinding::inOrder($site->securityFindings, SecurityFinding::SITE_CHECKS) as $finding) {
                 $rows[] = self::failing($finding, $site);
             }
         }
@@ -166,16 +165,6 @@ class Security extends Page
         usort($rows, fn (array $a, array $b): int => array_search($a['status'], $order, true) <=> array_search($b['status'], $order, true));
 
         return $rows;
-    }
-
-    /**
-     * @param  Collection<int, SecurityFinding>  $findings
-     * @param  list<string>  $checks
-     * @return Collection<int, SecurityFinding>
-     */
-    private function inOrder(Collection $findings, array $checks): Collection
-    {
-        return $findings->sortBy(fn (SecurityFinding $f): int|false => array_search($f->check, $checks, true))->values();
     }
 
     /** @return array<string, mixed> */

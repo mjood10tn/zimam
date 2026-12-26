@@ -2,6 +2,10 @@
 
 namespace App\Models;
 
+use App\Agent\AgentClient;
+use App\Agent\AgentHealth;
+use App\Agent\Commands\ZimamUpdates;
+use App\Agent\Exceptions\AgentException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
@@ -42,6 +46,19 @@ class ZimamUpgrade extends Model
     }
 
     /** The unfinished upgrade or rollback, if one runs. */
+    /** How many upgrades the history shows. */
+    public const LISTED = 10;
+
+    /** @return array<string, mixed> zimam.updates, or nothing while the agent doesn't answer */
+    public static function releases(): array
+    {
+        try {
+            return app(AgentHealth::class)->isReachable() ? app(AgentClient::class)->call(new ZimamUpdates)->data : [];
+        } catch (AgentException) {
+            return [];
+        }
+    }
+
     public static function running(): ?self
     {
         return self::where('status', self::RUNNING)->latest('id')->first();

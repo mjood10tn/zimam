@@ -3,10 +3,8 @@
 namespace App\Filament\Pages\ServerSecurity;
 
 use App\Actions\SubmitAgentCommand;
-use App\Agent\AgentClient;
 use App\Agent\AgentHealth;
 use App\Agent\Commands\FirewallRules;
-use App\Agent\Commands\FirewallStatus;
 use App\Agent\Exceptions\AgentException;
 use App\Filament\Actions\ConfirmsPassword;
 use App\Filament\Pages\Backups\DestinationsTable;
@@ -53,15 +51,10 @@ class FirewallTable extends Component implements HasActions, HasSchemas, HasTabl
 
     public function mount(): void
     {
-        if (! app(AgentHealth::class)->isReachable()) {
+        $status = FirewallRule::readStatus();
+        if ($status === null) {
             return;
         }
-        try {
-            $status = app(AgentClient::class)->call(new FirewallStatus)->data;
-        } catch (AgentException) {
-            return;
-        }
-        FirewallRule::syncFrom($status);
         $this->external = $status['external'];
         $this->active = $status['active'];
     }

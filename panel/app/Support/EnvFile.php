@@ -101,6 +101,47 @@ final class EnvFile
         return $this;
     }
 
+    /**
+     * The names the file sets, for a list that must never hold a value. So it
+     * refuses more than set() does: every entry has to be blank, a comment or
+     * NAME=, and a quote that a value opens has to close in its entry. parse()
+     * follows only " over several lines, so the last line of a private key in
+     * single quotes, which ends in ==, would otherwise read as a name.
+     *
+     * @return list<string> each once, in the file's order
+     *
+     * @throws MalformedEnvFile with the line, which the caller may tell; the line's text it may not
+     */
+    public function keys(): array
+    {
+        $keys = [];
+        $line = 1;
+        foreach ($this->entries as $entry) {
+            $first = ltrim($entry[0]);
+            if ($first !== '' && $first[0] !== '#') {
+                if (preg_match('/^(?:export\s+)?([A-Za-z_][A-Za-z0-9_.]*)\s*=(.*)$/s', $first, $m) !== 1) {
+                    throw new MalformedEnvFile('?', $line);
+                }
+                $value = ltrim(implode("\n", [$m[2], ...array_slice($entry, 1)]));
+                $quote = $value[0] ?? '';
+                // A backslash escapes only inside double quotes.
+                $rest = $quote === '"' ? str_replace(['\\\\', '\\"'], '', substr($value, 1)) : substr($value, 1);
+                if (in_array($quote, ['"', "'", '`'], true) && ! str_contains($rest, $quote)) {
+                    throw new MalformedEnvFile($m[1], $line);
+                }
+                $keys[$m[1]] = true;
+            }
+            $line += count($entry);
+        }
+
+        // A quote that parse() found open and that no line above told on.
+        if ($this->malformed !== null) {
+            throw $this->malformed;
+        }
+
+        return array_map(strval(...), array_keys($keys));
+    }
+
     /** @throws MalformedEnvFile when the file has an unterminated double quote */
     public function toString(): string
     {
