@@ -165,6 +165,20 @@ class Site extends Model
         return in_array($this->type, [self::PHP, self::LARAVEL], true);
     }
 
+    /**
+     * The versions the site can move to: installed, supported, and not the
+     * one it runs.
+     *
+     * @return array<string, string> version => label
+     */
+    public function switchPhpOptions(): array
+    {
+        $options = ServerStatus::current()?->sitePhpOptions() ?? [];
+        unset($options[$this->php_version]);
+
+        return $options;
+    }
+
     /** Whether the site is a Laravel app, with Laravel's log in its shared storage (R02-D8). */
     public function isLaravel(): bool
     {

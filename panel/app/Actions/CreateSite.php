@@ -3,6 +3,7 @@
 namespace App\Actions;
 
 use App\Agent\Exceptions\AgentException;
+use App\Mcp\CurrentConnection;
 use App\Models\Domain;
 use App\Models\Site;
 use Filament\Support\Exceptions\Halt;
@@ -26,6 +27,8 @@ final class CreateSite
                 'type' => $data['type'],
                 'php_version' => $data['type'] !== Site::STATIC ? $data['php_version'] ?? null : null,
                 'status' => Site::PROVISIONING,
+                // Made by an AI tool, so in setup for that tool (D7); null for the owner's.
+                'ai_setup_connection_id' => app(CurrentConnection::class)->id(),
             ]);
             $site->domains()->create(['hostname' => $hostname, 'is_primary' => true]);
             // The www name starts as a redirecting extra name, one provision job (D1).

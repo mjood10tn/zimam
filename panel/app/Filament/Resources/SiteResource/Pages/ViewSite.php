@@ -8,7 +8,6 @@ use App\Actions\RetrySiteSetup;
 use App\Actions\SwitchSitePhp;
 use App\Agent\AgentHealth;
 use App\Agent\Exceptions\AgentException;
-use App\Agent\ServerStatus;
 use App\Filament\Actions\ConfirmsPassword;
 use App\Filament\Resources\SiteResource;
 use App\Filament\Widgets\Warnings;
@@ -171,18 +170,10 @@ class ViewSite extends ViewRecord
         $this->redirect(SiteResource::getUrl('index'));
     }
 
-    /**
-     * The versions the site can move to: installed, supported, and not the
-     * one it runs.
-     *
-     * @return array<string, string> version => label
-     */
+    /** @return array<string, string> version => label, see Site::switchPhpOptions() */
     public function switchPhpOptions(): array
     {
-        $options = ServerStatus::current()?->sitePhpOptions() ?? [];
-        unset($options[$this->getRecord()->php_version]);
-
-        return $options;
+        return $this->getRecord()->switchPhpOptions();
     }
 
     /** A refusal is shown as the agent worded it. */

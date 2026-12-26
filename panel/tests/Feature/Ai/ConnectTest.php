@@ -42,9 +42,10 @@ final class ConnectTest extends AiTestCase
         $answer = $this->answer($back);
         $this->assertSame('the state', $answer['state']);
 
-        $this->exchange($id, $answer['code'])->assertOk()
-            ->assertJsonStructure(['access_token', 'refresh_token'])
-            ->assertJsonPath('expires_in', 3600);
+        $token = $this->exchange($id, $answer['code'])->assertOk()
+            ->assertJsonStructure(['access_token', 'refresh_token']);
+        // By the real clock: a second can pass between the two readings of it.
+        $this->assertEqualsWithDelta(3600, $token->json('expires_in'), 5);
         $tool = AiConnection::sole();
         $this->assertSame(['claude.ai', 'Claude', $this->user->id], [$tool->return_host, $tool->name, $tool->user_id]);
         $this->assertSame(['logs' => 'read', 'sites' => 'write'], $tool->permissions);

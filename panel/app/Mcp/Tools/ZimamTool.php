@@ -12,9 +12,11 @@ use App\Mcp\CurrentConnection;
 use App\Mcp\Permissions;
 use App\Mcp\ToolCatalog;
 use App\Mcp\ToolKind;
+use App\Models\AgentJob;
 use App\Models\AiConnection;
 use App\Models\Site;
 use Carbon\CarbonImmutable;
+use Closure;
 use DateTimeInterface;
 use Filament\Support\Exceptions\Halt;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -24,6 +26,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\JsonSchema\JsonSchemaTypeFactory;
 use Illuminate\JsonSchema\Types\Type;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -151,6 +154,68 @@ abstract class ZimamTool extends Tool
     protected function site(string $name): Site
     {
         return Site::where('name', $name)->first() ?? throw ValidationException::withMessages(['site' => __('zimam.ai.unknown_site')]);
+    }
+
+    /**
+     * What a tool that started a job answers. A job that waits for the site to
+     * be free says so.
+     *
+     * @return array<string, mixed>
+     */
+    protected function started(AgentJob $job): array
+    {
+        return ['job' => $job->id, 'title' => $job->title(), 'status' => $job->status]
+            + ($job->status === AgentJob::WAITING ? ['note' => __('zimam.ai.waiting')] : []);
+    }
+
+    /**
+     * @param  string  $key  under zimam.ai
+     * @param  array<string, string|int>  $with
+     */
+    protected function refuse(string $field, string $key, array $with = []): never
+    {
+        throw ValidationException::withMessages([$field => __("zimam.ai.{$key}", $with)]);
+    }
+
+    /** As AgentHealth::guard disables the pages' buttons: nothing is tried while the agent is away. */
+    protected function needsAgent(): void
+    {
+        if (! app(AgentHealth::class)->isReachable()) {
+            throw new Halt;
+        }
+    }
+
+    /** The pages' rule for a change to a site: it is active and none of its jobs is unfinished. */
+    protected function needsIdle(Site $site): void
+    {
+        if (($blocker = $site->jobBlocker()) === null) {
+            return;
+        }
+        if ($site->hasUnfinishedJob()) {
+            $blocker .= ' '.__('zimam.ai.follow_job');
+        }
+        throw ValidationException::withMessages(['site' => $blocker]);
+    }
+
+    /**
+     * For a tool whose check must still hold when it acts: of two calls at the
+     * same moment, one is refused.
+     *
+     * @param  Closure(): array<string, mixed>  $work
+     * @return array<string, mixed>
+     */
+    protected function alone(string $key, Closure $work): array
+    {
+        // Longer than a call can take: a hung agent is three answers of 37 seconds.
+        $lock = Cache::lock("ai:{$key}", 120);
+        if (! $lock->get()) {
+            throw ValidationException::withMessages(['call' => __('zimam.ai.same_time')]);
+        }
+        try {
+            return $work();
+        } finally {
+            $lock->release();
+        }
     }
 
     /**
