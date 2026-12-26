@@ -147,6 +147,13 @@ class EnvironmentTab extends Component implements HasActions, HasSchemas
         if (! $this->canSubmit()) {
             return;
         }
+        if (! $this->withoutAiTools($this->site, fn () => $this->submit($content))) {
+            $this->addError('content', __('zimam.ai.script_check.same_time'));
+        }
+    }
+
+    private function submit(#[SensitiveParameter] string $content): void
+    {
         // First: from here on no AI tool changes the code without asking, so what is compared stays.
         SiteSetup::end($this->site);
         if ($this->aiScriptUnseen()) {

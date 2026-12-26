@@ -66,7 +66,7 @@ final class SubmitAgentJob implements ShouldBeEncrypted, ShouldQueue
         } catch (AgentException $e) {
             $this->mayHaveArrived($e);
             // Something changed while it waited, and the agent now refuses it.
-            app(JobOutcomes::class)->fail($this->agentJob, $e->agentCode() ?? 'internal', $e->getMessage());
+            app(JobOutcomes::class)->fail($this->agentJob, $e->outcomeUnknown() ? AgentJob::LOST : $e->agentCode(), $e->getMessage());
 
             return;
         }
@@ -87,11 +87,16 @@ final class SubmitAgentJob implements ShouldBeEncrypted, ShouldQueue
         TrackAgentJob::dispatch($this->agentJob);
     }
 
-    /** A deploy that the agent may have after all can go live without the panel hearing of it (v1.1.0, D7). */
+    /**
+     * A deploy that the agent may have after all can run and go live without
+     * the panel hearing of it (v1.1.0, D7). The time stays on the job, however
+     * the panel ends it, so SiteCode counts its code as run.
+     */
     private function mayHaveArrived(AgentException $e): void
     {
         if ($e->outcomeUnknown() && $this->command instanceof SiteDeploy && $this->agentJob->related instanceof Site) {
             SiteSetup::end($this->agentJob->related);
+            $this->agentJob->update(['started_at' => now()]);
         }
     }
 
@@ -112,9 +117,9 @@ final class SubmitAgentJob implements ShouldBeEncrypted, ShouldQueue
             return;
         }
         if ($e === null || $e instanceof MaxAttemptsExceededException) {
-            app(JobOutcomes::class)->fail($this->agentJob, 'busy', __('zimam.jobs.busy', ['minutes' => $this->giveUpMinutes()]));
+            app(JobOutcomes::class)->giveUp($this->agentJob, 'busy', __('zimam.jobs.busy', ['minutes' => $this->giveUpMinutes()]));
         } else {
-            app(JobOutcomes::class)->fail($this->agentJob, 'internal', $e->getMessage());
+            app(JobOutcomes::class)->giveUp($this->agentJob, 'internal', $e->getMessage());
         }
     }
 }

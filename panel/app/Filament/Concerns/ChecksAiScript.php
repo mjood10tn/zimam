@@ -6,8 +6,10 @@ use App\Filament\Resources\SiteResource;
 use App\Mcp\Change;
 use App\Mcp\SiteCode;
 use App\Mcp\SiteSetup;
+use App\Mcp\Tools\ApprovalTool;
 use App\Mcp\Words;
 use App\Models\Site;
+use Closure;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Locked;
 
@@ -16,7 +18,7 @@ use Livewire\Attributes\Locked;
  * it, until the owner has read that code (v1.1.0, D7): it stays after the
  * site's setup, runs at each deploy, and can read what the .env holds. For a
  * Livewire component; its view includes ai.partials.script-note. It also
- * shows what that tool's deploys ran before, which may have left something in
+ * shows what the site's deploys ran before, which may have left something in
  * the site's folders.
  */
 trait ChecksAiScript
@@ -25,7 +27,7 @@ trait ChecksAiScript
     #[Locked]
     public ?string $aiScriptShown = null;
 
-    /** What the last press did, "done" or "changed"; only in its own response. */
+    /** What the last press did, "done", "changed" or "same_time"; only in its own response. */
     private ?string $aiScriptOutcome = null;
 
     /** The site whose .env the page is about, or null when it shows none. */
@@ -35,21 +37,49 @@ trait ChecksAiScript
     public function checkedAiScript(): void
     {
         $site = $this->aiScriptSite();
-        // A job may be changing the repository right now, and its outcome would arrive after this.
-        if ($site === null || $this->aiScriptShown === null || $site->hasUnfinishedJob()) {
+        if ($site === null || $this->aiScriptShown === null) {
             return;
         }
-        // The transaction holds SQLite's write lock from its start, so an AI tool can't change it in between.
-        $this->aiScriptOutcome = DB::transaction(function () use ($site): string {
-            if (SiteCode::of($site)->fingerprint() !== $this->aiScriptShown) {
-                return 'changed';
+        $free = $this->withoutAiTools($site, function () use ($site): void {
+            // A job may be changing the repository right now, and its outcome would arrive after this.
+            if ($site->hasUnfinishedJob()) {
+                return;
             }
-            $site->repository()->update(['ai_changed_at' => null]);
-            // The owner relies on this code from here on, so the tool asks before it changes any.
-            SiteSetup::end($site);
+            // The transaction holds SQLite's write lock from its start, so an AI tool can't change it in between.
+            $this->aiScriptOutcome = DB::transaction(function () use ($site): string {
+                if (SiteCode::of($site)->fingerprint() !== $this->aiScriptShown) {
+                    return 'changed';
+                }
+                $site->repository()->update(['ai_changed_at' => null]);
+                // The owner relies on this code from here on, so the tool asks before it changes any.
+                SiteSetup::end($site);
 
-            return 'done';
+                return 'done';
+            });
         });
+        if (! $free) {
+            $this->aiScriptOutcome = 'same_time';
+        }
+    }
+
+    /**
+     * Runs $work while no AI tool works on the site. One may have sent the
+     * agent another repository already and wait for its answer: until then no
+     * job in the panel says so. False, without running it, when one does.
+     */
+    protected function withoutAiTools(Site $site, Closure $work): bool
+    {
+        $lock = ApprovalTool::lock(ApprovalTool::lockKey($site));
+        if (! $lock->get()) {
+            return false;
+        }
+        try {
+            $work();
+        } finally {
+            $lock->release();
+        }
+
+        return true;
     }
 
     /** Whether there is code of an AI tool's that the owner hasn't read and that isn't what is on screen. */

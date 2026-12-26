@@ -11,6 +11,7 @@ use App\Models\SiteRepository;
 use App\Models\WebhookDelivery;
 use App\Settings\PanelSettings;
 use Illuminate\Console\Command;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Keeps agent_jobs for the log retention period and agent_actions, the
@@ -20,6 +21,12 @@ use Illuminate\Console\Command;
  */
 final class PruneHistory extends Command
 {
+    /** What says which code a site ran. */
+    private const CODE = ['site.repo', 'site.deploy'];
+
+    /** How many of each of these a site keeps past their time: a deploy's row holds its script, up to 64 KiB. */
+    public const UNREAD_KEPT = 200;
+
     protected $signature = 'zimam:prune-history';
 
     protected $description = 'Delete job history older than the log retention period, agent actions older than the audit retention period, and webhook deliveries older than a day';
@@ -30,12 +37,21 @@ final class PruneHistory extends Command
 
         // A job still waiting or tracked stays, however old. Its deployment
         // row, if it has one, goes with it (cascade). So does the code that an
-        // AI tool ran on a site, until the owner has read it: only these jobs
-        // know it (App\Mcp\SiteCode).
-        $unread = SiteRepository::query()->whereNotNull('ai_changed_at')->select('site_id');
-        $jobs = AgentJob::query()->whereIn('status', AgentJob::FINISHED)->where('created_at', '<', $before)
-            ->whereNot(fn ($q) => $q->whereIn('command', ['site.repo', 'site.deploy'])->where('related_type', (new Site)->getMorphClass())->whereIn('related_id', $unread))
+        // AI tool chose for a site, until the owner has read it: only these
+        // jobs know it (App\Mcp\SiteCode).
+        $finished = fn (): Builder => AgentJob::query()->whereIn('status', AgentJob::FINISHED)->where('created_at', '<', $before);
+        $unread = SiteRepository::query()->whereNotNull('ai_changed_at')->pluck('site_id')->all();
+        $jobs = $finished()
+            ->whereNot(fn ($q) => $q->whereIn('command', self::CODE)->where('related_type', (new Site)->getMorphClass())->whereIn('related_id', $unread))
             ->delete();
+        foreach ($unread as $site) {
+            // Each command by itself, or many deploys would push out the one job that says which repository they ran.
+            foreach (self::CODE as $command) {
+                $kept = fn (): Builder => $finished()->where('command', $command)->where('related_type', (new Site)->getMorphClass())->where('related_id', $site);
+                $last = $kept()->orderByDesc('id')->skip(self::UNREAD_KEPT)->value('id');
+                $jobs += $last === null ? 0 : $kept()->where('id', '<=', $last)->delete();
+            }
+        }
         $actionsBefore = now()->subDays($settings->auditRetentionDays());
         $actions = AgentAction::query()->where('created_at', '<', $actionsBefore)->delete();
         $deliveries = WebhookDelivery::query()->where('received_at', '<', now()->subHours(WebhookDelivery::KEEP_HOURS))->delete();

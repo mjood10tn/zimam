@@ -32,10 +32,19 @@ class AgentJob extends Model
     public const LOST = 'unavailable';
 
     /**
-     * The error codes of a failed job whose real end nobody heard: it may have
-     * done all of its work. TrackAgentJob gives the last two.
+     * Error codes that a job gets when nobody heard how it really ended, so it
+     * may have done all of its work: no answer to its submit, or, from
+     * TrackAgentJob, the panel stopped asking or the agent couldn't say.
      */
     public const UNHEARD = [self::LOST, 'untracked', 'not_found'];
+
+    /**
+     * What the agent says of a job whose process it lost (reconcile.go):
+     * "unit gone", or systemd's one word for it, such as timeout or oom-kill.
+     * It may have done its work first. "never started" isn't one of them, and
+     * neither is a job's own failure, which has a sentence.
+     */
+    private const PROCESS_LOST = '/^(unit gone|[a-z]+(-[a-z]+)*)\z/';
 
     public const FINISHED = [self::SUCCEEDED, self::FAILED, self::CANCELLED];
 
@@ -144,6 +153,17 @@ class AgentJob extends Model
     public function isFinished(): bool
     {
         return in_array($this->status, self::FINISHED, true);
+    }
+
+    /** Whether it ended failed, but nobody heard how it really ended: it may have done all of its work. */
+    public function unheard(): bool
+    {
+        if ($this->status !== self::FAILED) {
+            return false;
+        }
+
+        return in_array($this->error_code, self::UNHEARD, true)
+            || $this->error_code === 'internal' && ! $this->result && preg_match(self::PROCESS_LOST, (string) $this->error_message) === 1;
     }
 
     /** How long it has run so far, in seconds, or null unless it runs. */

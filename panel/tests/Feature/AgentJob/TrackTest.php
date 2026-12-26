@@ -12,6 +12,7 @@ use App\Agent\Exceptions\AgentNotFound;
 use App\Agent\Exceptions\AgentUnavailable;
 use App\Agent\FakeAgentClient;
 use App\Agent\JobOutcomes;
+use App\Jobs\SubmitAgentJob;
 use App\Jobs\TrackAgentJob;
 use App\Models\AgentJob;
 use App\Models\Deployment;
@@ -20,10 +21,12 @@ use App\Models\NotificationState;
 use App\Models\Site;
 use App\Models\User;
 use App\Notifications\PanelEvent;
+use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Queue\MaxAttemptsExceededException;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -252,6 +255,41 @@ final class TrackTest extends TestCase
         $this->track($job);
         $this->track($job);
 
+        Notification::assertSentToTimes($channel, PanelEvent::class, 1);
+    }
+
+    /** @return iterable<string, array{Closure(AgentJob): mixed}> */
+    public static function lastTries(): iterable
+    {
+        yield 'followed for too long' => [fn (AgentJob $job) => (new TrackAgentJob($job))->failed(null)];
+        yield 'busy for too long' => [fn (AgentJob $job) => (new SubmitAgentJob($job, new E2eSleep(5, 'blog')))->failed(null)];
+    }
+
+    /** No further try comes by itself after the last one. */
+    #[DataProvider('lastTries')]
+    public function testANoticeThatFailedAtTheLastTryIsSentToo(Closure $giveUp): void
+    {
+        Notification::fake();
+        $channel = NotificationChannel::create(['type' => NotificationChannel::SLACK, 'name' => 'ops', 'enabled' => true, 'settings' => ['webhook_url' => 'https://hooks.slack.com/x'], 'events' => ['job_failed']]);
+        $job = $this->submit();
+        $job->forceFill(['created_at' => now()->subDay(), 'queued_at' => now()->subDay()])->save();
+        Queue::fake();
+        $locked = true;
+        NotificationState::saving(function () use (&$locked): void {
+            if ($locked) {
+                $locked = false;
+                throw new RuntimeException('database is locked');
+            }
+        });
+
+        rescue(fn () => $giveUp($job), report: false);
+
+        $this->assertSame(AgentJob::FAILED, $job->refresh()->status);
+        Notification::assertNothingSent();
+        $next = Queue::pushed(TrackAgentJob::class)->sole();
+        // The time to follow the job is long over; the time to tell of it isn't.
+        $this->assertTrue($next->retryUntil()->isFuture());
+        $this->track($job);
         Notification::assertSentToTimes($channel, PanelEvent::class, 1);
     }
 

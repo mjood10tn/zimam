@@ -3,11 +3,13 @@
 namespace App\Agent;
 
 use App\Actions\Notify;
+use App\Jobs\TrackAgentJob;
 use App\Mcp\SiteSetup;
 use App\Models\AgentJob;
 use App\Models\Site;
 use Closure;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 /**
  * What each command's outcome changes in the panel (§7.4). Every outcome
@@ -33,6 +35,7 @@ final class JobOutcomes
                 return false;
             }
             $job->markFinished($status);
+            $this->endSetup($job);
             $this->handle($job, $status);
 
             return true;
@@ -55,10 +58,7 @@ final class JobOutcomes
                 return false;
             }
             $job->markFailed($errorCode, $message);
-            if ($job->command === 'site.deploy' && $job->agent_job_id !== null && $job->related instanceof Site) {
-                // Nobody heard how it ended, so its release may be live (v1.1.0, D7).
-                SiteSetup::end($job->related);
-            }
+            $this->endSetup($job);
             $this->handle($job, AgentJobStatus::fromArray([
                 'job' => (string) $job->agent_job_id,
                 'command' => $job->command,
@@ -72,6 +72,24 @@ final class JobOutcomes
         });
         if ($ended) {
             $this->tell($job);
+        }
+    }
+
+    /**
+     * fail() for a queue job's last try. The end of the job may be stored and
+     * telling the owner still fail, and no try comes after this one, so
+     * TrackAgentJob gets one: it only tells of a job that has ended.
+     */
+    public function giveUp(AgentJob $job, string $errorCode, string $message): void
+    {
+        try {
+            $this->fail($job, $errorCode, $message);
+        } catch (Throwable $e) {
+            if (! $job->refresh()->isFinished()) {
+                throw $e;
+            }
+            report($e);
+            TrackAgentJob::dispatch($job);
         }
     }
 
@@ -126,6 +144,17 @@ final class JobOutcomes
         }
 
         return true;
+    }
+
+    /**
+     * The server may have the new repository, or a release may be live, and
+     * nobody heard: no AI tool sets the site up any more (v1.1.0, D7).
+     */
+    private function endSetup(AgentJob $job): void
+    {
+        if (in_array($job->command, ['site.repo', 'site.deploy'], true) && $job->unheard() && $job->related instanceof Site) {
+            SiteSetup::end($job->related);
+        }
     }
 
     private function handle(AgentJob $job, AgentJobStatus $status): void

@@ -1,15 +1,16 @@
 {{--
     An AI tool chose the code that runs beside this site's .env (v1.1.0, D7):
     the repository and the whole script, until the owner says that they have
-    read them. Below it, what the tool's deploys ran before. For a component with ChecksAiScript, whose aiScriptNote() is
-    $note. The text in the boxes may be the AI tool's own.
+    read them. Below it, what the site's deploys ran before. For a component
+    with ChecksAiScript, whose aiScriptNote() is $note. The text in the boxes
+    may be the AI tool's own.
 --}}
 @if ($note['code'] !== [])
     <x-filament::section wire:key="ai-script-note" :heading="__('zimam.ai.script_check.heading')">
         <div class="zimam-text">
             <p><strong class="zimam-word-warning">{{ __('zimam.dashboard.severity.warning') }}</strong> {{ __('zimam.ai.script_note') }}</p>
-            @if ($note['outcome'] === 'changed')
-                <p class="zimam-error" role="alert">{{ __('zimam.ai.script_check.changed') }}</p>
+            @if (in_array($note['outcome'], ['changed', 'same_time'], true))
+                <p class="zimam-error" role="alert">{{ __("zimam.ai.script_check.{$note['outcome']}") }}</p>
             @endif
         </div>
         <ul class="zimam-ai-changes">

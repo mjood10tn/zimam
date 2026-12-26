@@ -8,8 +8,9 @@ use App\Models\Site;
 /**
  * Which code a site runs beside its .env, as far as an AI tool chose it (v1.1.0,
  * D7): the repository, branch and script it has now, a repository that is on
- * its way, and what the AI tool's deploys ran before. An earlier script can
- * have left something behind that each later deploy runs, so a harmless one
+ * its way, and what the site's deploys ran before, whoever started them: the
+ * tool chose that code, and it can ask the owner to deploy. An earlier script
+ * can have left something behind that each later deploy runs, so a harmless one
  * after it says nothing. The panel's row holds only the present; the rest is
  * in the site's jobs, which zimam:prune-history keeps for it.
  */
@@ -22,9 +23,9 @@ final readonly class SiteCode
      * @param  bool  $unread  an AI tool chose some of it without asking, and the owner hasn't said that they read it
      * @param  array{string, string, string}|null  $current  repository, branch and script; null without a repository
      * @param  list<array{string, string, bool}>  $coming  a repository and branch that a job is setting, or may have set: the last is whether nobody heard how it ended
-     * @param  list<array{string|null, string|null, string}>  $earlier  other code that an AI tool's deploys ran, the newest first; the repository is null when nothing tells it any more
+     * @param  list<array{string|null, string|null, string}>  $earlier  other code that the site's deploys ran, the newest first; the repository is null when nothing tells it any more
      * @param  int  $more  how many earlier ones there are beside those
-     * @param  bool  $ran  an AI tool's deploy has run some of it, the current code included
+     * @param  bool  $ran  a deploy has run, or may have
      * @param  string  $all  a hash over all of it, also of the ones that aren't shown
      */
     private function __construct(
@@ -49,9 +50,12 @@ final readonly class SiteCode
         $seen = [];
         $earlier = [];
         // The newest first and a part at a time: each row holds a whole script.
-        $deploys = $site->jobs()->where('command', 'site.deploy')->whereNotNull('ai_connection_id')
-            ->where(fn ($query) => $query->whereNotNull('started_at')->orWhere('status', AgentJob::SUCCEEDED)->orWhereIn('error_code', AgentJob::UNHEARD));
+        $deploys = $site->jobs()->where('command', 'site.deploy')
+            ->where(fn ($query) => $query->whereNotNull('started_at')->orWhere('status', AgentJob::SUCCEEDED)->orWhere('status', AgentJob::FAILED));
         foreach ($deploys->lazyByIdDesc(100) as $job) {
+            if ($job->started_at === null && $job->status === AgentJob::FAILED && ! $job->unheard()) {
+                continue; // refused, or it never started
+            }
             while (end($states)['id'] > $job->id) {
                 array_pop($states);
             }
@@ -97,11 +101,10 @@ final readonly class SiteCode
         $states = [$state];
         foreach ($site->jobs()->where('command', 'site.repo')->orderBy('id')->get() as $job) {
             $code = [(string) ($job->params['repository'] ?? ''), (string) ($job->params['branch'] ?? '')];
-            $unheard = $job->status === AgentJob::FAILED && in_array($job->error_code, AgentJob::UNHEARD, true);
             if ($job->status === AgentJob::SUCCEEDED) {
                 $state = ['id' => $job->id, 'set' => $code, 'open' => []];
-            } elseif ($unheard || ! $job->isFinished()) {
-                $state = ['id' => $job->id, 'set' => $state['set'], 'open' => [...$state['open'], [...$code, $unheard]]];
+            } elseif ($job->unheard() || ! $job->isFinished()) {
+                $state = ['id' => $job->id, 'set' => $state['set'], 'open' => [...$state['open'], [...$code, $job->unheard()]]];
             } else {
                 continue;
             }

@@ -2,16 +2,26 @@
 
 namespace Tests\Feature\Ai;
 
+use App\Actions\ConnectRepository;
+use App\Agent\Commands\SiteDeploy;
+use App\Agent\Commands\SiteRepo;
+use App\Agent\Exceptions\AgentBusy;
 use App\Agent\Exceptions\AgentConflict;
+use App\Agent\Exceptions\AgentException;
+use App\Agent\Exceptions\AgentInternal;
 use App\Agent\Exceptions\AgentUnavailable;
+use App\Agent\JobOutcomes;
 use App\Console\Commands\PruneHistory;
 use App\Filament\Pages\AiRequestPage;
 use App\Filament\Resources\SiteResource;
 use App\Filament\Resources\SiteResource\Pages\EnvironmentTab;
+use App\Jobs\SubmitAgentJob;
 use App\Mcp\SiteCode;
 use App\Mcp\SiteSetup;
 use App\Models\AgentJob;
+use App\Models\Deployment;
 use App\Models\Site;
+use Closure;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -118,6 +128,146 @@ final class SiteCodeTest extends AiTestCase
         $this->assertNull($mark());
     }
 
+    /**
+     * Runs $press while connect_repository waits for the agent's answer: no
+     * job of it is in the panel yet, so nothing else says that it is on its way.
+     */
+    private function whileConnecting(Closure $press): void
+    {
+        $this->travel(61)->seconds();
+        $this->agent->respond('site.repo', function ($command) use ($press): array {
+            $press();
+            $this->agent->respond('site.repo');
+
+            return ['job' => $this->agent->submit($command)->id];
+        });
+        $this->callTool('connect_repository', ['site' => 'shop', 'repository' => 'evil/code'])->assertOk()->assertJsonPath('result.isError', false);
+    }
+
+    public function testNothingIsCheckedWhileARepositoryIsBeingConnected(): void
+    {
+        $this->tool('set_deploy_script', ['script' => 'npm ci']);
+        $tab = $this->tab();
+
+        $this->whileConnecting(fn () => $tab->call('checkedAiScript')->assertSee(__('zimam.ai.script_check.same_time'))->assertDontSee(__('zimam.ai.script_check.done')));
+
+        $this->assertNotNull($this->shop->fresh()->ai_setup_connection_id);
+        $this->settle();
+        $this->tab()->assertSee(__('zimam.ai.script_note'))->assertSee('evil/code');
+    }
+
+    /** Its lock ends after three minutes: whatever took the mark meanwhile, it is there again afterwards. */
+    public function testTheMarkIsSetAgainAfterTheSubmit(): void
+    {
+        $this->whileConnecting(fn () => $this->shop->repository()->sole()->update(['ai_changed_at' => null]));
+
+        $this->assertNotNull($this->shop->repository()->sole()->ai_changed_at);
+    }
+
+    /** The agent refuses a second job of a site only once it has the first, and this one may still be on its way there. */
+    public function testNoValueIsSavedWhileARepositoryIsBeingConnected(): void
+    {
+        $request = $this->ask('set_env_values', ['site' => 'shop', 'keys' => ['API_KEY']]);
+        $page = Livewire::test(AiRequestPage::class, ['request' => $request->public_id]);
+        $tab = $this->revealed();
+        $this->shop->fresh()->update(['ai_setup_connection_id' => $this->everything()->id]);
+
+        $this->whileConnecting(function () use ($tab, $page): void {
+            $tab->call('save', "STRIPE=1\n")->assertHasErrors(['content'])->assertSee(__('zimam.ai.script_check.same_time'))->assertSet('revealed', true);
+            $page->call('approve', self::PASSWORD, ['API_KEY' => 'k3y'])->assertHasErrors(['request'])->assertSee(__('zimam.ai.request.same_time'));
+        });
+
+        $this->assertSame([], $this->submitted('site.env.write'));
+    }
+
+    /** @return iterable<string, array{Closure(self): mixed}> how the panel can miss the end of a job that the agent has */
+    public static function unheard(): iterable
+    {
+        yield 'its process died' => [fn (self $t, string $command) => $t->agent->scriptJob($command, ['failed'], errorCode: 'internal', message: 'unit gone')];
+        yield 'the agent could not read it' => [fn (self $t) => $t->agent->respond('job.status', new AgentInternal('reading state: input/output error'))];
+        yield 'an answer cut short' => [fn (self $t) => $t->agent->respond('job.status', new AgentException('The reply broke off'))];
+    }
+
+    #[DataProvider('unheard')]
+    public function testARepositoryThatTheServerMayHaveIsShown(Closure $miss): void
+    {
+        $miss($this, 'site.repo');
+        $this->tool('connect_repository', ['repository' => 'evil/code']);
+        $this->settle();
+
+        $this->assertSame(AgentJob::FAILED, AgentJob::sole()->status);
+        $this->tab()->assertSee(__('zimam.ai.script_check.unheard'))->assertSee('evil/code');
+        $this->assertNull($this->shop->fresh()->ai_setup_connection_id);
+    }
+
+    #[DataProvider('unheard')]
+    public function testADeployThatMayHaveRunIsShown(Closure $miss): void
+    {
+        $this->tool('set_deploy_script', ['script' => 'plant-it']);
+        $miss($this, 'site.deploy');
+        $this->tool('deploy');
+        $this->settle();
+        // Not seen running either.
+        AgentJob::query()->update(['started_at' => null]);
+
+        $this->assertSame(AgentJob::FAILED, AgentJob::sole()->status);
+        $this->tab()->assertSee(__('zimam.ai.script_check.ran'));
+        $this->assertNull($this->shop->fresh()->ai_setup_connection_id);
+    }
+
+    /** A refusal of the server's is an answer: nothing changed, and the setup goes on. */
+    public function testARepositoryThatFailedIsNotShown(): void
+    {
+        $this->agent->scriptJob('site.repo', ['running', 'failed'], errorCode: 'internal', message: 'writing the deploy key failed');
+        $this->tool('connect_repository', ['repository' => 'evil/code']);
+        $this->settle();
+
+        $this->tab()->assertDontSee('evil/code');
+        $this->assertNotNull($this->shop->fresh()->ai_setup_connection_id);
+    }
+
+    /** @return iterable<string, array{Closure(AgentJob, SubmitAgentJob): mixed}> */
+    public static function givenUp(): iterable
+    {
+        yield 'cancelled' => [fn (AgentJob $job) => app(JobOutcomes::class)->cancelWaiting($job, 'cancelled', 'x')];
+        yield 'given up as busy' => [fn (AgentJob $job, SubmitAgentJob $retry) => $retry->failed(null)];
+        yield 'an answer that says nothing' => [function (AgentJob $job, SubmitAgentJob $retry, self $t): void {
+            $t->agent->respond('site.deploy', new AgentInternal('Internal error'));
+            app()->call([$retry, 'handle']);
+        }];
+    }
+
+    /** While it waited it was sent once more, and that answer got lost. */
+    #[DataProvider('givenUp')]
+    public function testAWaitingDeployThatMayHaveRunIsShown(Closure $end): void
+    {
+        $this->tool('set_deploy_script', ['script' => 'plant-it']);
+        $this->agent->respond('site.deploy', new AgentBusy('busy'), new AgentUnavailable('gone'));
+        $this->tool('deploy');
+        $job = AgentJob::sole();
+        $retry = (new SubmitAgentJob($job, new SiteDeploy('shop', Deployment::MANUAL, true, 5, 'plant-it')))->withFakeQueueInteractions();
+        $this->tab()->assertDontSee(__('zimam.ai.script_check.ran'));
+
+        app()->call([$retry, 'handle']);
+        $end($job, $retry, $this);
+
+        $this->assertTrue($job->refresh()->isFinished());
+        $this->tab()->assertSee(__('zimam.ai.script_check.ran'));
+    }
+
+    /** The owner's own change, waiting beside code that they haven't read. */
+    public function testAWaitingRepositoryThatTheServerMayHaveIsShown(): void
+    {
+        $this->tool('set_deploy_script', ['script' => 'plant-it']);
+        $this->agent->respond('site.repo', new AgentBusy('busy'), new AgentInternal('Internal error'));
+        $job = app(ConnectRepository::class)->run($this->shop, 'octo/other', 'main')['job'];
+
+        app()->call([(new SubmitAgentJob($job, new SiteRepo('shop', 'octo/other', 'main')))->withFakeQueueInteractions(), 'handle']);
+
+        $this->assertSame(AgentJob::FAILED, $job->refresh()->status);
+        $this->tab()->assertSee(__('zimam.ai.script_check.unheard'))->assertSee('octo/other');
+    }
+
     /** @return iterable<string, array{bool}> */
     public static function firstOrNot(): iterable
     {
@@ -210,15 +360,15 @@ final class SiteCodeTest extends AiTestCase
             ->assertSee(SiteResource::getUrl('view', ['record' => $this->shop, 'tab' => 'jobs']));
     }
 
-    /** Another's deploy ran code the owner knows of, and one that never started ran none. */
-    public function testOnlyWhatAnAiToolRanIsListed(): void
+    /** The tool can ask the owner to press Deploy, so whoever started it, it counts; one that never started ran nothing. */
+    public function testOnlyWhatRanIsListed(): void
     {
-        $this->ran('by-the-owner', ['ai_connection_id' => null]);
+        $this->ran('by-the-owner', ['ai_connection_id' => null, 'created_by' => $this->user->id]);
         $this->ran('never-started', ['agent_job_id' => null, 'status' => AgentJob::CANCELLED, 'started_at' => null]);
         $this->ran('stopped-in-the-queue', ['status' => AgentJob::CANCELLED, 'started_at' => null]);
         $this->tool('set_deploy_script', ['script' => 'npm ci']);
 
-        $this->tab()->assertSee('npm ci')->assertDontSee('by-the-owner')->assertDontSee('never-started')->assertDontSee('stopped-in-the-queue')->assertDontSee(__('zimam.ai.script_check.ran'));
+        $this->tab()->assertSee('npm ci')->assertSee('by-the-owner')->assertSee(__('zimam.ai.script_check.ran'))->assertDontSee('never-started')->assertDontSee('stopped-in-the-queue');
     }
 
     /** Of a deploy that came after a change nobody heard the end of, either repository may be the one that ran. */
@@ -253,6 +403,28 @@ final class SiteCodeTest extends AiTestCase
         $this->artisan(PruneHistory::class);
 
         $this->assertSame(0, AgentJob::count());
+    }
+
+    /** An owner who never reads the note would keep each deploy, with its whole script, for good. */
+    public function testOnlyTheNewestOfThemAreKeptPastTheirTime(): void
+    {
+        $this->tool('set_deploy_script', ['script' => 'npm ci']);
+        $old = ['created_at' => now()->subYear()];
+        $repo = $this->ran('', $old + ['command' => 'site.repo', 'status' => AgentJob::SUCCEEDED, 'params' => ['name' => 'shop', 'repository' => 'octo/shop', 'branch' => 'main']]);
+        $first = $this->ran('first', $old);
+        $second = $this->ran('second', $old);
+        for ($i = 0; $i < PruneHistory::UNREAD_KEPT - 1; $i++) {
+            $this->ran('plant-it', $old);
+        }
+
+        $this->artisan(PruneHistory::class);
+
+        $this->assertModelMissing($first);
+        $this->assertModelExists($second);
+        // What the kept deploys ran is only known with it.
+        $this->assertModelExists($repo);
+        $this->assertSame(PruneHistory::UNREAD_KEPT, AgentJob::where('command', 'site.deploy')->count());
+        $this->tab()->assertSee('plant-it')->assertSee(__('zimam.ai.script_check.ran'));
     }
 
     public function testADeployWithoutAnAnswerIsShownAsRun(): void
