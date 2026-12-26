@@ -6,6 +6,7 @@ use App\Actions\SubmitAgentCommand;
 use App\Actions\SyncMysql;
 use App\Agent\Commands\BackupRestore;
 use App\Mcp\Change;
+use App\Mcp\SiteSetup;
 use App\Mcp\Words;
 use App\Models\AgentJob;
 use App\Models\BackupRun;
@@ -136,6 +137,8 @@ final class RestoreBackup extends ApprovalTool
         $run = BackupRun::findOrFail($arguments['run']);
         $site = $this->site($arguments['site']);
         $this->needsIdle($site);
+        // The backup may bring back the owner's data (D7).
+        SiteSetup::end($site);
 
         return app(SubmitAgentCommand::class)->run(new BackupRestore($run->plan->key, $run->backup_id, $arguments['part'], $site->name, $arguments['database'] ?? null, $arguments['overwrite'] ?? false), $site);
     }

@@ -40,7 +40,7 @@ final class SocketAgentClient implements AgentClient
         if ($command->kind() === AgentCommandKind::Job) {
             throw new LogicException("{$command->name()} is a job: submit it");
         }
-        $reply = $this->send($command, $this->readTimeout);
+        $reply = $this->send($command, app(AgentDeadline::class)->timeout($this->readTimeout));
         try {
             return new AgentResult($this->expect($reply, 'result')['data']);
         } finally {
@@ -53,7 +53,7 @@ final class SocketAgentClient implements AgentClient
         if ($command->kind() !== AgentCommandKind::Job) {
             throw new LogicException("{$command->name()} isn't a job: call it");
         }
-        $reply = $this->send($command, $this->readTimeout);
+        $reply = $this->send($command, app(AgentDeadline::class)->timeout($this->readTimeout));
         try {
             return new AgentJob($this->expect($reply, 'accepted')['job']);
         } finally {

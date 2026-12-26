@@ -3,7 +3,9 @@
 namespace App\Agent;
 
 use App\Actions\Notify;
+use App\Mcp\SiteSetup;
 use App\Models\AgentJob;
+use App\Models\Site;
 use Closure;
 use Illuminate\Support\Facades\DB;
 
@@ -26,11 +28,18 @@ final class JobOutcomes
 
     public function apply(AgentJob $job, AgentJobStatus $status): void
     {
-        DB::transaction(function () use ($job, $status): void {
+        $ended = DB::transaction(function () use ($job, $status): bool {
+            if (! $this->end($job, $status->status)) {
+                return false;
+            }
             $job->markFinished($status);
             $this->handle($job, $status);
+
+            return true;
         });
-        app(Notify::class)->job($job);
+        if ($ended) {
+            app(Notify::class)->job($job);
+        }
     }
 
     /**
@@ -41,8 +50,15 @@ final class JobOutcomes
      */
     public function fail(AgentJob $job, string $errorCode, string $message): void
     {
-        DB::transaction(function () use ($job, $errorCode, $message): void {
+        $ended = DB::transaction(function () use ($job, $errorCode, $message): bool {
+            if (! $this->end($job, AgentJob::FAILED)) {
+                return false;
+            }
             $job->markFailed($errorCode, $message);
+            if ($job->command === 'site.deploy' && $job->agent_job_id !== null && $job->related instanceof Site) {
+                // Nobody heard how it ended, so its release may be live (v1.1.0, D7).
+                SiteSetup::end($job->related);
+            }
             $this->handle($job, AgentJobStatus::fromArray([
                 'job' => (string) $job->agent_job_id,
                 'command' => $job->command,
@@ -51,8 +67,12 @@ final class JobOutcomes
                 'error_code' => $errorCode,
                 'message' => $message,
             ]));
+
+            return true;
         });
-        app(Notify::class)->job($job);
+        if ($ended) {
+            app(Notify::class)->job($job);
+        }
     }
 
     /**
@@ -80,6 +100,22 @@ final class JobOutcomes
 
             return true;
         });
+    }
+
+    /**
+     * Whether this is the first to end the job. A request that waited for
+     * its job and TrackAgentJob may both hear the outcome, and a job ends
+     * once. The write comes before any read, so SQLite takes its lock first.
+     */
+    private function end(AgentJob $job, string $status): bool
+    {
+        if (AgentJob::unfinished($job)->update(['status' => $status]) === 0) {
+            $job->refresh();
+
+            return false;
+        }
+
+        return true;
     }
 
     private function handle(AgentJob $job, AgentJobStatus $status): void

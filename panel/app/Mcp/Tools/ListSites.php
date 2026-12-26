@@ -2,6 +2,7 @@
 
 namespace App\Mcp\Tools;
 
+use App\Mcp\SiteSetup;
 use App\Models\AiConnection;
 use App\Models\Certificate;
 use App\Models\Site;
@@ -29,7 +30,7 @@ final class ListSites extends ZimamTool
             'status' => $site->status,
             'https' => $certificate?->status === Certificate::ISSUED && $certificate->daysLeft() > 0,
             // Whether this tool may still set the site up without asking (D7).
-            'setup' => $site->ai_setup_connection_id === $connection->id,
+            'setup' => SiteSetup::covers($site, $connection),
         ];
     }
 }

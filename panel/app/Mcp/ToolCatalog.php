@@ -135,7 +135,7 @@ final class ToolCatalog
      */
     public static function destructive(string $tool): bool
     {
-        $byName = ['cancel_job', 'restore_backup', 'edit_backup_plan', 'reboot', 'rollback_zimam', 'install_software', 'set_firewall_rules'];
+        $byName = ['cancel_job', 'restore_backup', 'edit_backup_plan', 'reboot', 'rollback_zimam', 'install_software', 'set_firewall_rules', 'connect_database', 'connect_cache'];
 
         return in_array($tool, $byName, true) || Str::startsWith($tool, ['delete_', 'drop_', 'remove_', 'uninstall_']);
     }

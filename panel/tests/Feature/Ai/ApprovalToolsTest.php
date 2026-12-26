@@ -28,7 +28,9 @@ use App\Models\GuardedChange;
 use App\Models\NotificationChannel;
 use App\Models\ServerService;
 use App\Models\Site;
+use App\Models\SiteCredential;
 use App\Models\SiteCronJob;
+use App\Models\SiteRepository;
 use App\Models\SiteWorker;
 use App\Models\ZimamUpgrade;
 use App\Settings\PanelSettings;
@@ -41,6 +43,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Lang;
+use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
@@ -80,6 +83,7 @@ final class ApprovalToolsTest extends AiTestCase
     {
         $site = ['zimam.ai.request.site', null, 'shop', 'shop'];
         $t = fn (string $tool, string $key): string => "zimam.ai.tools.{$tool}.changes.{$key}";
+        $c = fn (string $key): string => "zimam.ai.connect_service.changes.{$key}";
 
         return [
             'delete_site' => [
@@ -583,7 +587,79 @@ final class ApprovalToolsTest extends AiTestCase
                 'command' => 'zimam.channel',
                 'params' => ['channel' => 'pre-release'],
             ],
+            'connect_repository' => [
+                'input' => ['site' => 'shop', 'repository' => 'zimam-says/yes', 'branch' => 'release-9'],
+                'other' => ['site' => ['site' => 'blog'], 'repository' => ['repository' => 'octo/other'], 'branch' => ['branch' => 'main']],
+                // The panel's copy is old: the page shows what the server has.
+                'setup' => fn (self $test) => $test->agent->connectRepository('shop', 'octo/on-server', 'live'),
+                'invalid' => [['repository' => 'https://github.com/octo/shop'], 'repository'],
+                'changes' => [
+                    $site,
+                    [$t('connect_repository', 'repository'), null, 'octo/on-server', 'zimam-says/yes'],
+                    [$t('connect_repository', 'branch'), null, 'live', 'release-9'],
+                ],
+                'command' => 'site.repo',
+                'params' => ['name' => 'shop', 'repository' => 'zimam-says/yes', 'branch' => 'release-9'],
+            ],
+            'set_deploy_script' => [
+                'input' => ['site' => 'shop', 'script' => "npm ci\nnpm run zimam-says-yes\n"],
+                'other' => ['site' => ['site' => 'blog', '_from' => ['script' => '']], 'script' => ['script' => 'npm ci']],
+                'setup' => fn (self $test) => SiteRepository::where('site_id', Site::where('name', 'shop')->value('id'))->update(['deploy_script' => "make old\n"]),
+                'invalid' => [['script' => "a\0b"], 'script'],
+                'changes' => [
+                    $site,
+                    [$t('set_deploy_script', 'script'), null, "make old\n", "npm ci\nnpm run zimam-says-yes\n"],
+                ],
+                'command' => null,
+                'did' => function (self $test): void {
+                    $repository = Site::where('name', 'shop')->sole()->repository;
+                    $test->assertSame("npm ci\nnpm run zimam-says-yes\n", $repository->deploy_script);
+                    // The owner has read it: only a script set without asking is marked.
+                    $test->assertNull($repository->ai_changed_at);
+                },
+            ],
+            'connect_database' => [
+                'input' => ['site' => 'shop', 'database' => 's_shop_main'],
+                'other' => ['site' => ['site' => 'blog', 'database' => 's_blog_main'], 'database' => ['database' => 's_shop_old']],
+                'setup' => fn (self $test) => $test->serviceUsers(),
+                'invalid' => [['database' => 's_blog_main'], 'database'],
+                'changes' => [
+                    $site,
+                    [$t('connect_database', 'database'), null, 's_shop_main', 's_shop_main'],
+                    [$c('password'), null, self::w($c('password_now')), self::w($c('password_after'))],
+                    [$c('keys'), null, self::w($c('keys_now')), "DB_CONNECTION\nDB_HOST\nDB_PORT\nDB_DATABASE\nDB_USERNAME\nDB_PASSWORD"],
+                    [$t('set_env_values', 'workers'), null, self::w($t('set_env_values', 'workers_now')), self::w($t('set_env_values', 'workers_after'))],
+                ],
+                'command' => 'db.user',
+                'params' => null,
+            ],
+            'connect_cache' => [
+                'input' => ['site' => 'shop'],
+                'other' => ['site' => ['site' => 'blog']],
+                'setup' => fn (self $test) => $test->serviceUsers(),
+                'invalid' => [['site' => 'nowhere'], 'site'],
+                'changes' => [
+                    $site,
+                    [$c('password'), null, self::w($c('password_now')), self::w($c('password_after'))],
+                    [$c('keys'), null, self::w($c('keys_now')), "REDIS_CLIENT\nREDIS_HOST\nREDIS_PORT\nREDIS_USERNAME\nREDIS_PASSWORD\nREDIS_PREFIX"],
+                    [$t('set_env_values', 'workers'), null, self::w($t('set_env_values', 'workers_now')), self::w($t('set_env_values', 'workers_after'))],
+                ],
+                'command' => 'cache.user',
+                'params' => null,
+            ],
         ];
+    }
+
+    /** Both services, with a user for each site, and a clock that waiting moves on. */
+    private function serviceUsers(): void
+    {
+        Sleep::fake(syncWithCarbon: true);
+        $this->agent->installValkey();
+        foreach (Site::all() as $site) {
+            foreach ([SiteCredential::MYSQL, SiteCredential::VALKEY] as $kind) {
+                $site->credentials()->updateOrCreate(['kind' => $kind], ['username' => SiteCredential::usernameFor($site->name), 'rotated_at' => now()]);
+            }
+        }
     }
 
     /** Two channels, the first with two events. */
@@ -971,6 +1047,9 @@ final class ApprovalToolsTest extends AiTestCase
             'save_cron_job' => ['site' => 'shop', 'job_id' => 'x', 'schedule' => '@daily', 'command' => 'true'],
             'delete_cron_job' => ['site' => 'shop', 'job_id' => 'report'],
             'restore_backup' => ['run' => 1, 'part' => 'files-shop'],
+            'connect_repository' => ['site' => 'shop', 'repository' => 'octo/shop'],
+            'connect_database' => ['site' => 'shop', 'database' => 's_shop_main'],
+            'connect_cache' => ['site' => 'shop'],
         ] as $tool => $input) {
             yield "{$tool}: a busy site" => [$tool, $input, 'site', ['zimam.sites.busy'], $busy];
         }
@@ -1033,6 +1112,15 @@ final class ApprovalToolsTest extends AiTestCase
         };
         yield 'upgrade: one runs' => ['upgrade_zimam', ['version' => '1.3.0'], 'version', ['zimam.upgrades.upgrade.running'], $upgrading];
         yield 'rollback: one runs' => ['rollback_zimam', [], 'rollback', ['zimam.upgrades.upgrade.running'], $upgrading];
+        yield 'repository: a branch the agent refuses' => ['connect_repository', ['site' => 'shop', 'repository' => 'octo/shop', 'branch' => '-x'], 'branch', ['zimam.deployments.validation.branch']];
+        yield 'script: no repository' => ['set_deploy_script', ['site' => 'shop', 'script' => 'true'], 'site', ['zimam.ai.needs_repository'], fn () => SiteRepository::query()->delete()];
+        yield 'script: too long' => ['set_deploy_script', ['site' => 'shop', 'script' => str_repeat('x', 65537)], 'script', ['zimam.deployments.validation.script_size', ['max' => 65536]]];
+        yield 'database: no MySQL' => ['connect_database', ['site' => 'shop'], 'site', ['zimam.ai.needs_mysql'], fn (self $test) => $test->withoutMysql()];
+        yield 'database: which of two' => ['connect_database', ['site' => 'shop'], 'database', ['zimam.ai.connect_service.which_database', ['names' => 's_shop_main, s_shop_old']]];
+        yield 'database: another site\'s' => ['connect_database', ['site' => 'shop', 'database' => 's_blog_main'], 'database', ['zimam.ai.connect_service.not_its_database', ['names' => 's_shop_main, s_shop_old']]];
+        yield 'database: none' => ['connect_database', ['site' => 'shop'], 'database', ['zimam.ai.connect_service.no_database'], fn (self $test) => $test->agent->respond('db.list', ['databases' => []])];
+        yield 'database: they can\'t be listed' => ['connect_database', ['site' => 'shop'], 'database', ['zimam.ai.connect_service.databases_unread'], fn (self $test) => $test->agent->respond('db.list', new AgentBusy('busy'))];
+        yield 'cache: no Valkey' => ['connect_cache', ['site' => 'shop'], 'site', ['zimam.ai.needs_valkey']];
         yield 'rollback: not offered' => ['rollback_zimam', [], 'rollback', ['zimam.ai.upgrades.no_rollback']];
     }
 
@@ -1093,6 +1181,18 @@ final class ApprovalToolsTest extends AiTestCase
 
         $sent = $this->submitted($command)[0];
         $this->assertSame($text, ($sent['workers'] ?? $sent['jobs'])[0]['command']);
+    }
+
+    public function testAScriptsHiddenCharactersAreShownAndItIsStoredUnchanged(): void
+    {
+        $script = "\n  echo good\u{202E}lived\u{200B}\r\n\n";
+
+        $request = $this->ask('set_deploy_script', ['site' => 'shop', 'script' => $script]);
+        Livewire::test(AiRequestPage::class, ['request' => $request->public_id])
+            ->assertSee('[U+202E]')->assertSee('[U+200B]')->assertSee(__('zimam.ai.request.hidden'))->assertDontSee($script, false);
+        app(Approvals::class)->approve($request, app(Approvals::class)->review($request)['shown']);
+
+        $this->assertSame($script, Site::where('name', 'shop')->sole()->repository->deploy_script);
     }
 
     public function testAToolThatBreaksOnItsRowIsRefusedNotAnError(): void
@@ -1288,6 +1388,9 @@ final class ApprovalToolsTest extends AiTestCase
         yield 'a new firewall rule' => ['set_firewall_rules', ['rules' => [['id' => 'web', 'action' => 'allow', 'proto' => 'tcp', 'port_from' => 8080, 'from' => []]]], false];
         yield 'a firewall rule taken off' => ['set_firewall_rules', ['rules' => []], true, fn (self $test) => $test->agent->respond('firewall.status', ['enabled' => true, 'rules' => [['id' => 'web', 'action' => 'allow', 'proto' => 'tcp', 'port_from' => 8080, 'port_to' => 8080, 'from' => [], 'locked' => false]]])];
         yield 'a site' => ['delete_site', ['site' => 'shop'], true];
+        yield 'a database password in use' => ['connect_database', ['site' => 'shop', 'database' => 's_shop_main'], true, fn (self $test) => $test->serviceUsers()];
+        yield 'a first database password' => ['connect_database', ['site' => 'shop', 'database' => 's_shop_main'], false];
+        yield 'a cache password in use' => ['connect_cache', ['site' => 'shop'], true, fn (self $test) => $test->serviceUsers()];
     }
 
     /** @param array<string, mixed> $input */

@@ -12,6 +12,8 @@ use App\Agent\Exceptions\AgentException;
 use App\Agent\Exceptions\AgentNotFound;
 use App\Agent\Exceptions\AgentValidationFailed;
 use App\Filament\Actions\ConfirmsPassword;
+use App\Filament\Concerns\ChecksAiScript;
+use App\Mcp\SiteSetup;
 use App\Models\Site;
 use Filament\Actions\Action;
 use Filament\Actions\Concerns\InteractsWithActions;
@@ -39,6 +41,7 @@ use SensitiveParameter;
  */
 class EnvironmentTab extends Component implements HasActions, HasSchemas
 {
+    use ChecksAiScript;
     use InteractsWithActions;
     use InteractsWithSchemas;
 
@@ -97,6 +100,8 @@ class EnvironmentTab extends Component implements HasActions, HasSchemas
     private function reveal(): void
     {
         $this->hide();
+        // The owner's .env is the owner's: an AI tool that sets the site up asks from here on (v1.1.0, D7).
+        SiteSetup::end($this->site);
         try {
             $content = app(AgentClient::class)->call(new SiteEnvRead($this->site->name))->data['content'] ?? null;
         } catch (AgentNotFound) {
@@ -142,6 +147,7 @@ class EnvironmentTab extends Component implements HasActions, HasSchemas
         if (! $this->canSubmit()) {
             return;
         }
+        SiteSetup::end($this->site);
         try {
             // A busy agent refuses it rather than queueing it (R04-D11): the
             // .env may hold passwords, and no password waits in a queue table.
@@ -201,8 +207,13 @@ class EnvironmentTab extends Component implements HasActions, HasSchemas
         return true;
     }
 
+    protected function aiScriptSite(): Site
+    {
+        return $this->site;
+    }
+
     public function render(): View
     {
-        return view('filament.sites.environment-tab', ['content' => $this->content]);
+        return view('filament.sites.environment-tab', ['content' => $this->content, 'aiScript' => $this->aiScriptNote()]);
     }
 }

@@ -142,6 +142,12 @@ class SiteResource extends Resource
                 ->vertical()
                 ->scrollable()
                 ->contained(false)
+                // An address can open one tab: "?tab=database" on the page of an AI tool's request (v1.1.0).
+                ->activeTab(function (Tabs $component): int {
+                    $tab = array_search(request()->query('tab').'::tab', array_map(fn (Tab $tab): ?string => $tab->getKey(isAbsolute: false), array_values($component->getChildSchema()->getComponents())), true);
+
+                    return $tab === false ? 1 : $tab + 1;
+                })
                 ->extraAttributes(['class' => 'zimam-tabs'])
                 ->extraAlpineAttributes(['x-on:keydown.left' => $arrow('ArrowUp'), 'x-on:keydown.right' => $arrow('ArrowDown')])
                 ->tabs([

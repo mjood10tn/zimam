@@ -5,7 +5,9 @@ namespace App\Mcp\Tools;
 use App\Filament\Pages\AiRequestPage;
 use App\Mcp\Approvals;
 use App\Mcp\Change;
+use App\Mcp\SiteSetup;
 use App\Mcp\ToolCatalog;
+use App\Mcp\ToolKind;
 use App\Mcp\Words;
 use App\Models\AgentJob;
 use App\Models\AiConnection;
@@ -22,6 +24,9 @@ use SensitiveParameter;
  */
 abstract class ApprovalTool extends ZimamTool
 {
+    /** This call runs at once, for a site its tool is setting up (D7). */
+    private bool $unasked = false;
+
     /**
      * The arguments as they will run. Runs when the tool is called, when the
      * page is drawn and again at approval, each time on its own answer, so it
@@ -128,15 +133,28 @@ abstract class ApprovalTool extends ZimamTool
     }
 
     /**
-     * A hash of a list that changes() gave. The page keeps the one of what it
-     * showed, so it hashes that same list and doesn't read another.
+     * What else must still be as it was when the owner approves, though the
+     * request doesn't change it: it goes into the fingerprint, and the page
+     * shows it in its own way or not at all.
+     *
+     * @param  array<string, mixed>  $arguments
+     */
+    public function beside(array $arguments): string
+    {
+        return '';
+    }
+
+    /**
+     * A hash of a list that changes() gave, and of beside(). The page keeps
+     * the one of what it showed, so it hashes that same list and doesn't read
+     * another.
      *
      * @param  list<Change>  $changes
      */
-    final public static function fingerprint(array $changes): string
+    final public static function fingerprint(array $changes, string $beside = ''): string
     {
         // serialize() writes each text with its length, and null apart from '', so no two lists read the same.
-        return hash('sha256', serialize(array_map(fn (Change $change): array => $change->parts(), $changes)));
+        return hash('sha256', serialize(array_map(fn (Change $change): array => $change->parts(), $changes)).$beside);
     }
 
     /** What the request must hold alone while it runs: the same lock as the tools that act on that row at once. */
@@ -155,7 +173,7 @@ abstract class ApprovalTool extends ZimamTool
     /** What the tool does, then the same for all: that its call only asks. */
     public function description(): string
     {
-        return parent::description().' '.__('zimam.ai.needs_approval');
+        return parent::description().' '.__(ToolCatalog::kind($this->name()) === ToolKind::SetupApproval ? 'zimam.ai.needs_approval_after_setup' : 'zimam.ai.needs_approval');
     }
 
     /** One of the tool's own texts. */
@@ -173,13 +191,41 @@ abstract class ApprovalTool extends ZimamTool
     /** The pages' own words: the owner reads them too, on the request's page. */
     protected function needsIdle(Site $site): void
     {
+        if ($this->unasked) {
+            parent::needsIdle($site);
+        }
         if (($blocker = $site->jobBlocker()) !== null) {
             throw ValidationException::withMessages(['site' => $blocker]);
         }
     }
 
+    /** Whether perform() runs without the owner's approval. */
+    final protected function unasked(): bool
+    {
+        return $this->unasked;
+    }
+
+    /**
+     * What a call that ran at once answers.
+     *
+     * @param  array<string, mixed>  $arguments
+     * @param  AgentJob|null  $job  as perform() gave it
+     * @return array<string, mixed>
+     */
+    protected function answer(array $arguments, ?AgentJob $job): array
+    {
+        return $job === null ? [] : $this->started($job);
+    }
+
     final protected function run(array $input, AiConnection $connection): array
     {
+        $site = ToolCatalog::kind($this->name()) === ToolKind::SetupApproval ? Site::where('name', $input['site'])->first() : null;
+        if ($site !== null && SiteSetup::covers($site, $connection)) {
+            $answer = $this->alone(self::lockKey($site), fn (): array => $this->inSetup($input, $site, $connection));
+            if ($answer !== []) {
+                return $answer;
+            }
+        }
         $request = app(Approvals::class)->open($connection, $this, $this->check($input));
 
         return [
@@ -188,5 +234,29 @@ abstract class ApprovalTool extends ZimamTool
             'url' => AiRequestPage::getUrl(['request' => $request->public_id]),
             'expires_at' => self::time($request->expires_at),
         ];
+    }
+
+    /**
+     * Runs it without asking (D7), with the same check. A deploy that hasn't
+     * ended may be going live, so nothing runs beside one.
+     *
+     * @param  array<string, mixed>  $input
+     * @return array<string, mixed> empty when the setup is over, so that the call asks
+     */
+    private function inSetup(array $input, Site $site, AiConnection $connection): array
+    {
+        $this->unasked = true;
+        try {
+            $this->needsIdle($site);
+            $arguments = $this->check($input);
+            // check() may have waited for the agent: the setup may have ended, or the name may be another site's.
+            if (! SiteSetup::covers($site, $connection) || ! $site->is($this->target($arguments))) {
+                return [];
+            }
+
+            return $this->answer($arguments, $this->perform($arguments));
+        } finally {
+            $this->unasked = false;
+        }
     }
 }

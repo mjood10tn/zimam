@@ -9,6 +9,7 @@ use App\Agent\Exceptions\AgentException;
 use App\Agent\Exceptions\AgentNotFound;
 use App\Agent\Exceptions\AgentUnavailable;
 use App\Mcp\Change;
+use App\Mcp\SiteSetup;
 use App\Mcp\Words;
 use App\Models\AgentJob;
 use App\Models\Site;
@@ -76,6 +77,12 @@ final class SetEnvValues extends ApprovalTool
         return $changes;
     }
 
+    /** The code that will run beside the values: a tool in setup may change it while the owner types them. */
+    public function beside(array $arguments): string
+    {
+        return (string) $this->site($arguments['site'])->repository?->codeFingerprint();
+    }
+
     public function notes(array $arguments): array
     {
         return [$this->text('notes.applies'), $this->text('notes.code')];
@@ -88,8 +95,11 @@ final class SetEnvValues extends ApprovalTool
 
     public function perform(array $arguments, #[SensitiveParameter] array $typed = []): ?AgentJob
     {
+        $site = $this->site($arguments['site']);
+        // From here on the .env holds the owner's values, so no code gets beside it without asking (D7).
+        SiteSetup::end($site);
         try {
-            return app(WriteCredentialsToEnv::class)->run($this->site($arguments['site']), $typed);
+            return app(WriteCredentialsToEnv::class)->run($site, $typed);
         } catch (AgentUnavailable $e) {
             throw $e;
         } catch (AgentException) {

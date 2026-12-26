@@ -1,5 +1,7 @@
 {{-- A site's Environment tab (R02-D10). It never polls: the .env is in no request but the one that reads it and the one that saves it. --}}
 <div class="zimam-stack">
+    @include('ai.partials.script-note', ['note' => $aiScript])
+
     <x-filament::section :heading="__('zimam.environment.heading')" :description="__('zimam.environment.help')">
         @if ($revealed)
             <form wire:key="env-editor-{{ $editorKey }}" x-data x-on:submit.prevent="$wire.save($refs.content.value)" class="zimam-text">

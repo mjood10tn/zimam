@@ -14,6 +14,7 @@ use App\Agent\Exceptions\AgentValidationFailed;
 use App\Agent\ServerStatus;
 use App\Filament\Actions\ConfirmsPassword;
 use App\Filament\Pages\Node;
+use App\Mcp\SiteSetup;
 use App\Models\Deployment;
 use App\Models\Site;
 use App\Models\SiteRepository;
@@ -284,6 +285,8 @@ class DeploymentsTab extends Component implements HasActions, HasSchemas
         if (! $this->canSubmit()) {
             return;
         }
+        // The owner's own choice: an AI tool that sets the site up asks from here on (v1.1.0, D7).
+        SiteSetup::end($this->site);
         try {
             $result = app(ConnectRepository::class)->run($this->site, $state['repository'], $state['branch'], (bool) ($state['rotate_key'] ?? false));
         } catch (Halt) {
@@ -357,6 +360,9 @@ class DeploymentsTab extends Component implements HasActions, HasSchemas
     /** @param array<string, mixed> $state */
     private function storeSettings(SiteRepository $repository, array $state): void
     {
+        if (self::scriptOf($state) !== (string) $repository->deploy_script) {
+            SiteSetup::end($this->site); // as a changed repository does
+        }
         // Every setting: a field the form leaves out is off or empty.
         app(SaveDeploySettings::class)->run($repository, [
             'auto_deploy' => $state['auto_deploy'] ?? false,

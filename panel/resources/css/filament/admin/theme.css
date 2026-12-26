@@ -1142,6 +1142,10 @@ a.fi-in-entry-content,
     }
 }
 
+.zimam-text + .zimam-ai-changes {
+    padding-top: 16px;
+}
+
 .zimam-ai-sides {
     display: grid;
     gap: 12px 16px;

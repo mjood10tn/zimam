@@ -80,6 +80,49 @@ final class WriteCredentialsToEnv
         if (($blocker = $site->jobBlocker()) !== null) {
             throw new AgentConflict($blocker);
         }
+
+        return $this->send($site, $this->merged($site, $values, 'zimam.databases.write_env.malformed'));
+    }
+
+    /**
+     * Whether write() could set $keys now. For a password that isn't made
+     * yet: a refusal after it is set would cut the site off (v1.1.0, D7).
+     *
+     * @param  list<string>  $keys
+     *
+     * @throws AgentException as run(); of a broken line it tells an AI tool the number, never the text
+     */
+    public function check(Site $site, array $keys): void
+    {
+        if (($blocker = $site->jobBlocker()) !== null) {
+            throw new AgentConflict($blocker);
+        }
+        // As long as the longest value, so that what is written later fits too.
+        $this->merged($site, array_fill_keys($keys, str_repeat('x', 64)), 'zimam.ai.env_malformed');
+    }
+
+    /**
+     * run() without its look at the site's jobs, for right after a password
+     * was set: a deploy that waits since then counts as unfinished here, but
+     * the agent takes the write, and that deploy runs with the new .env.
+     *
+     * @param  array<string, string>  $values
+     *
+     * @throws AgentException as check()
+     */
+    public function write(Site $site, #[SensitiveParameter] array $values): AgentJob
+    {
+        return $this->send($site, $this->merged($site, $values, 'zimam.ai.env_malformed'));
+    }
+
+    /**
+     * The site's .env with $values set, checked as the agent will.
+     *
+     * @param  array<string, string>  $values
+     * @param  string  $malformed  the text for a quote that is never closed, given its :key and :line
+     */
+    private function merged(Site $site, #[SensitiveParameter] array $values, string $malformed): string
+    {
         try {
             $content = (string) $this->agent->call(new SiteEnvRead($site->name))->data['content'];
         } catch (AgentNotFound) {
@@ -99,12 +142,18 @@ final class WriteCredentialsToEnv
             $merged = $env->toString();
         } catch (MalformedEnvFile $e) {
             // Nothing is written: setting a key would lose the lines the open quote swallows.
-            throw new AgentConflict(__('zimam.databases.write_env.malformed', ['key' => $e->key, 'line' => $e->envLine]));
+            throw new AgentConflict(__($malformed, ['key' => $e->key, 'line' => $e->envLine]));
         }
         if (SiteEnvWrite::contentError($merged) !== null) {
             throw new AgentConflict(__('zimam.databases.write_env.too_big'));
         }
 
-        return $this->submit->run(new SiteEnvWrite($site->name, $merged), $site, waitWhenBusy: false);
+        return $merged;
+    }
+
+    /** A write that finds the site busy is refused: the queue would hold the password. */
+    private function send(Site $site, #[SensitiveParameter] string $content): AgentJob
+    {
+        return $this->submit->run(new SiteEnvWrite($site->name, $content), $site, waitWhenBusy: false);
     }
 }

@@ -7,6 +7,7 @@ use App\Mcp\Tools\ApprovalTool;
 use App\Models\AgentJob;
 use App\Models\AiConnection;
 use App\Models\AiRequest;
+use App\Models\Site;
 use Filament\Support\Exceptions\Halt;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
@@ -99,7 +100,7 @@ final class Approvals
                 'changes' => $changes,
                 'notes' => $tool->notes($arguments),
                 'typed' => $tool->typed($arguments),
-                'shown' => ApprovalTool::fingerprint($changes),
+                'shown' => ApprovalTool::fingerprint($changes, $tool->beside($arguments)),
                 'reason' => $reason,
                 'danger' => $tool->danger($arguments),
             ];
@@ -173,7 +174,7 @@ final class Approvals
         }
         // check() may have waited for the agent, and the owner isn't held by the lock.
         $this->ready($request->refresh());
-        if (! hash_equals(ApprovalTool::fingerprint($changes), $shown)) {
+        if (! hash_equals(ApprovalTool::fingerprint($changes, $tool->beside($arguments)), $shown)) {
             throw self::refusal('changed');
         }
         self::checkTyped($names, $typed);
@@ -187,6 +188,10 @@ final class Approvals
      */
     private function perform(ApprovalTool $tool, AiRequest $request, array $arguments, #[SensitiveParameter] array $typed): void
     {
+        if (ToolCatalog::kind($tool->name()) === ToolKind::SetupApproval && $request->target instanceof Site) {
+            // The owner decides about this site now, so whichever tool set it up asks from here on (D7).
+            SiteSetup::end($request->target);
+        }
         try {
             $job = $this->current->during($request->aiConnection, fn (): ?AgentJob => $tool->perform($arguments, $typed));
         } catch (Throwable $e) {

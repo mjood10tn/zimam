@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Mcp\SiteSetup;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -88,6 +89,10 @@ class Deployment extends Model
                 'release' => is_string($result['release'] ?? null) ? $result['release'] : $deployment->release,
                 'commit' => is_string($result['commit'] ?? null) ? $result['commit'] : $deployment->commit,
             ]);
+            if (filled($deployment->release)) {
+                // Live, whoever started it and however the job ended: no AI tool sets the site up any more (v1.1.0, D7).
+                SiteSetup::end($deployment->site);
+            }
             if ($job->status === AgentJob::FAILED && $job->agent_job_id === null) {
                 WebhookDelivery::forgetFor($deployment);
             }

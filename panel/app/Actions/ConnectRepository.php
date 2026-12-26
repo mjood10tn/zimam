@@ -19,8 +19,11 @@ final class ConnectRepository
 {
     public function __construct(private readonly SubmitAgentCommand $submit) {}
 
-    /** @return array{repository: SiteRepository, job: AgentJob, new: bool} */
-    public function run(Site $site, string $repository, string $branch, bool $rotateKey = false): array
+    /**
+     * @param  bool  $waitWhenBusy  false: a busy agent refuses it instead of getting it later
+     * @return array{repository: SiteRepository, job: AgentJob, new: bool}
+     */
+    public function run(Site $site, string $repository, string $branch, bool $rotateKey = false, bool $waitWhenBusy = true): array
     {
         if (($blocker = $site->jobBlocker()) !== null) {
             throw new AgentConflict($blocker);
@@ -32,7 +35,7 @@ final class ConnectRepository
             $model = SiteRepository::createFor($site, $repository, $branch);
         }
         try {
-            $job = $this->submit->run($command, $site);
+            $job = $this->submit->run($command, $site, $waitWhenBusy);
         } catch (AgentException|Halt $e) {
             if ($new) {
                 $model->delete();

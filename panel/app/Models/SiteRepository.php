@@ -147,6 +147,12 @@ class SiteRepository extends Model
         return url('hooks/deploy/'.$this->site->name.'/'.$token);
     }
 
+    /** A hash of what runs on the server at a deploy: which code, and the script. */
+    public function codeFingerprint(): string
+    {
+        return hash('sha256', serialize([$this->repository, $this->branch, $this->deploy_script]));
+    }
+
     /** Whether site.repo has made the deploy key, so the site can deploy. */
     public function isConnected(): bool
     {

@@ -3,9 +3,12 @@
 namespace App\Filament\Pages;
 
 use App\Filament\Actions\ConfirmsPassword;
+use App\Filament\Concerns\ChecksAiScript;
 use App\Filament\Resources\AgentJobResource;
+use App\Filament\Resources\SiteResource;
 use App\Mcp\Approvals;
 use App\Models\AiRequest;
+use App\Models\Site;
 use Filament\Pages\Page;
 use Filament\Panel;
 use Livewire\Attributes\Locked;
@@ -20,6 +23,8 @@ use SensitiveParameter;
  */
 class AiRequestPage extends Page
 {
+    use ChecksAiScript;
+
     protected static ?string $slug = 'ai-requests/{request}';
 
     /** Reached by the link the tool answered with, and from AI access. */
@@ -73,7 +78,7 @@ class AiRequestPage extends Page
         $changed = $this->shown !== null && $review['shown'] !== null && $this->shown !== $review['shown'];
         $this->shown = $review['shown'];
 
-        return ['request' => $request, 'open' => true, 'changed' => $changed] + $review;
+        return ['request' => $request, 'open' => true, 'changed' => $changed, 'aiScript' => $this->aiScriptNote()] + $review;
     }
 
     /** The parameters take anything: a call made by hand can hold any JSON. */
@@ -105,6 +110,30 @@ class AiRequestPage extends Page
     public function jobUrl(AiRequest $request): ?string
     {
         return $request->agentJob === null ? null : AgentJobResource::getUrl('view', ['record' => $request->agentJob]);
+    }
+
+    /**
+     * The tab of the site where the owner can finish what the tool began: a
+     * new password may be in force that the site doesn't have (D7).
+     *
+     * @return array{string, string}|null its address and its name
+     */
+    public function siteTab(AiRequest $request): ?array
+    {
+        $tab = ['connect_database' => 'database', 'connect_cache' => 'cache'][$request->tool] ?? null;
+        if ($tab === null || ! $request->target instanceof Site) {
+            return null;
+        }
+
+        return [SiteResource::getUrl('view', ['record' => $request->target, 'tab' => $tab]), __("zimam.ai.request.{$tab}_tab")];
+    }
+
+    /** Only where the owner is about to put values beside that code. */
+    protected function aiScriptSite(): ?Site
+    {
+        $request = $this->request();
+
+        return $request->tool === 'set_env_values' && $request->state() === AiRequest::OPEN && $request->target instanceof Site ? $request->target : null;
     }
 
     private function request(): AiRequest

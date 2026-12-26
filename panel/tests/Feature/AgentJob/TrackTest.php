@@ -14,9 +14,15 @@ use App\Agent\FakeAgentClient;
 use App\Agent\JobOutcomes;
 use App\Jobs\TrackAgentJob;
 use App\Models\AgentJob;
+use App\Models\Deployment;
+use App\Models\NotificationChannel;
+use App\Models\NotificationState;
+use App\Models\Site;
 use App\Models\User;
+use App\Notifications\PanelEvent;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Queue\MaxAttemptsExceededException;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use RuntimeException;
 use Tests\TestCase;
@@ -180,6 +186,73 @@ final class TrackTest extends TestCase
         $this->assertSame('untracked', $job->error_code);
         $this->assertSame(__('zimam.jobs.untracked'), $job->error_message);
         $this->assertNotNull($job->finished_at);
+    }
+
+    /** A request that waited for its job and TrackAgentJob may both hear how it ended. */
+    public function testApplyingAnOutcomeTwiceChangesNothingMore(): void
+    {
+        Notification::fake();
+        $channel = NotificationChannel::create(['type' => NotificationChannel::SLACK, 'name' => 'ops', 'enabled' => true, 'settings' => ['webhook_url' => 'https://hooks.slack.com/x'], 'events' => ['deploy', 'job_failed']]);
+        $site = Site::create(['name' => 'shop', 'domain' => 'shop.example.com', 'type' => Site::PHP, 'php_version' => '8.5', 'status' => Site::ACTIVE]);
+        $job = AgentJob::forceCreate(['agent_job_id' => '01JAAAAAAAAAAAAAAAAAAAAAAA', 'command' => 'site.deploy', 'status' => AgentJob::RUNNING, 'params' => [], 'related_type' => $site->getMorphClass(), 'related_id' => $site->id]);
+        $deployment = $site->deployments()->create(['agent_job_id' => $job->id, 'trigger' => Deployment::MANUAL, 'status' => Deployment::RUNNING]);
+        $stale = AgentJob::findOrFail($job->id);
+
+        app(JobOutcomes::class)->apply($job, $this->outcome($job, ['release' => '20261201T020000Z', 'commit' => 'aaaaaaa']));
+        $this->assertSame('20261201T020000Z', $deployment->refresh()->release);
+        $before = [$job->refresh()->getAttributes(), $deployment->getAttributes()];
+        $this->travel(5)->minutes();
+        NotificationState::query()->delete(); // or its debounce would hide a second message
+        $this->agent->respond('job.status', ['job' => $job->agent_job_id, 'command' => 'site.deploy', 'subject' => 'site:shop', 'status' => 'succeeded', 'result' => ['release' => 'late', 'commit' => 'bbbbbbb']]);
+        $track = (new TrackAgentJob($stale))->withFakeQueueInteractions();
+        app()->call([$track, 'handle']);
+        app(JobOutcomes::class)->apply($stale, $this->outcome($stale, ['release' => 'late']));
+
+        $this->assertSame($before, [$job->refresh()->getAttributes(), $deployment->refresh()->getAttributes()]);
+        $this->assertSame(AgentJob::SUCCEEDED, $stale->status);
+        Notification::assertSentToTimes($channel, PanelEvent::class, 1);
+    }
+
+    public function testALateRunningAnswerDoesNotReopenAJob(): void
+    {
+        $applied = 0;
+        app(JobOutcomes::class)->register('e2e.sleep', function () use (&$applied): void {
+            $applied++;
+        });
+        $job = $this->submit();
+        $stale = AgentJob::findOrFail($job->id);
+        app(JobOutcomes::class)->apply($job, $this->outcome($job));
+
+        $stale->markRunning($this->outcome($stale, status: 'running'));
+
+        $this->assertSame(AgentJob::SUCCEEDED, $job->refresh()->status);
+        $this->assertSame(AgentJob::SUCCEEDED, $stale->status);
+        $this->assertSame(1, $applied);
+    }
+
+    public function testALateFailureDoesNotEither(): void
+    {
+        Notification::fake();
+        $applied = 0;
+        app(JobOutcomes::class)->register('e2e.sleep', function () use (&$applied): void {
+            $applied++;
+        });
+        $job = $this->submit();
+        $stale = AgentJob::findOrFail($job->id);
+        app(JobOutcomes::class)->apply($job, $this->outcome($job));
+
+        app(JobOutcomes::class)->fail($stale, 'untracked', 'too late');
+
+        $this->assertSame([AgentJob::SUCCEEDED, null], [$job->refresh()->status, $job->error_code]);
+        $this->assertSame(AgentJob::SUCCEEDED, $stale->status);
+        $this->assertSame(1, $applied);
+        $this->assertSame(0, NotificationState::count());
+    }
+
+    /** @param array<string, mixed>|null $result */
+    private function outcome(AgentJob $job, ?array $result = null, string $status = 'succeeded'): AgentJobStatus
+    {
+        return AgentJobStatus::fromArray(['job' => $job->agent_job_id, 'command' => $job->command, 'subject' => (string) $job->subject, 'status' => $status, 'result' => $result]);
     }
 
     private function submit(string $subject = 'blog'): AgentJob

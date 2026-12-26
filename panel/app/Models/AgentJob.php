@@ -149,14 +149,28 @@ class AgentJob extends Model
         $this->update(['agent_job_id' => $agentJobId, 'status' => self::QUEUED, 'queued_at' => now()]);
     }
 
-    /** The agent reports the job queued or running. */
+    /**
+     * The row of a job that hasn't ended, for a write that must not touch one
+     * that has: this copy of the row may be older than its outcome.
+     *
+     * @return Builder<self>
+     */
+    public static function unfinished(self $job): Builder
+    {
+        return self::whereKey($job->id)->whereNotIn('status', self::FINISHED);
+    }
+
+    /** The agent reports the job queued or running, unless its end was heard meanwhile. */
     public function markRunning(AgentJobStatus $status): void
     {
-        $this->update([
+        $changed = self::unfinished($this)->update([
             'status' => $status->status === self::QUEUED ? self::QUEUED : self::RUNNING,
-            'subject' => $status->subject ?: $this->subject,
-            'started_at' => $status->startedAt ?? $this->started_at,
-        ]);
+        ] + array_filter(['subject' => $status->subject ?: null, 'started_at' => $status->startedAt]));
+        $this->refresh();
+        // One UPDATE on the table fires no model event, which is what moves a deploy's row.
+        if ($changed > 0 && $this->command === 'site.deploy') {
+            Deployment::follow($this);
+        }
     }
 
     /** The agent reports the job ended. */

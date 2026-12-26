@@ -45,9 +45,50 @@ return [
         'same_time' => 'Another call is doing this right now. Wait for its answer, then look again.',
         // After the description of each tool that only asks.
         'needs_approval' => 'This changes nothing yet: it answers with a link. Give it to the owner, who sees there what would change and approves it with their password, within an hour. Then get_request says how it went.',
+        // The same for the four that set up a new site.
+        'needs_approval_after_setup' => 'For a site that you created yourself, it runs at once until the site goes live or the owner changes it; list_sites shows that as "setup". For any other site it changes nothing yet and answers with a link. Give that to the owner, who sees there what would change and approves it with their password, within an hour. Then get_request says how it went.',
+        'setup_over' => 'The setup of this site has just ended, so nothing was changed. Call again to ask the owner.',
+        // Beside a site's .env, when an AI tool chose what runs next to it.
+        'script_note' => 'An AI tool set this site\'s repository or deploy script without asking you, while it set the site up. This code runs at every deploy and can read what is in the .env. Read it before you put a password or key there.',
+        'script_check' => [
+            'heading' => 'Code that an AI tool chose',
+            'repository' => 'Repository and branch',
+            'script' => 'Deploy script',
+            'button' => 'I checked it',
+            'done' => 'Marked as checked. Zimam tells you again if an AI tool changes it without asking.',
+            'changed' => 'This changed while you read it, so it isn\'t marked as checked. Read it again.',
+        ],
         'databases_unread' => 'The site\'s databases can\'t be listed right now, so the owner couldn\'t see which would go. Check that MySQL runs, then try again.',
         'env_key' => 'Give names only, such as API_KEY: letters, digits and underscores, not starting with a digit, at most 128 characters. Never send a value; the owner types it in the panel.',
         'env_key_twice' => 'This name is in the list twice.',
+        // connect_database and connect_cache: what a failure left behind, then what to do, then why.
+        'connect_service' => [
+            'unchanged' => 'Nothing was changed. :reason',
+            'password' => 'Setting the new password didn\'t finish, and the .env wasn\'t written.',
+            'env' => 'The new password is set, but writing it to the .env failed.',
+            'cut_off' => 'The new password may already be in force, so the site may be cut off. Do this again now.',
+            'again' => 'Do this again.',
+            'reason' => 'The reason: :reason',
+            'unknown' => 'the job didn\'t end in time, and the agent doesn\'t say how it stands.',
+            'stopped' => 'the job took too long, so it was stopped.',
+            'no_answer' => 'the agent didn\'t answer.',
+            'databases_unread' => 'The site\'s databases can\'t be listed right now. Check that MySQL runs, then try again.',
+            'no_database' => 'This site has no ready database. Make one with create_database first, and wait until its job has ended.',
+            'which_database' => 'This site has several databases. Say which one: :names.',
+            'not_its_database' => 'This isn\'t a ready database of the site. It has: :names.',
+            'next' => 'The site gets its connection when this job has ended. If the job fails, call this tool again, or the site stays without a working password. A site with a cached config, which the Laravel preset makes, uses it from its next deploy, so deploy right after.',
+            'changes' => [
+                'password' => 'Password of the site\'s user',
+                'password_now' => 'The one in use',
+                'password_after' => 'A new one that Zimam makes and writes to the .env. Nobody sees it',
+                'keys' => 'Keys set in the .env',
+                'keys_now' => 'As the .env has them, or not there',
+            ],
+            'notes' => [
+                'password' => 'The current password stops working at once.',
+                'cached_config' => 'A site with a cached config, which the Laravel preset makes, can\'t connect until its next deploy. So deploy right after.',
+            ],
+        ],
         'env_not_written' => 'The .env wasn\'t written. It may be too big or broken, or the site may be busy. The site\'s Environment tab shows it.',
         'firewall' => [
             'label' => 'Rule',
@@ -79,6 +120,7 @@ return [
         'needs_repository' => 'This site has no repository that is connected. Use connect_repository first, and have the owner add the deploy key on GitHub.',
         'too_many_deploys' => 'This site had its six deploys for this minute. Try again in :seconds seconds.',
         'no_setting' => 'Give at least one of auto_deploy, run_composer and keep_releases.',
+        'needs_valkey' => 'Valkey isn\'t installed. The owner installs it in the panel, or use install_software.',
         'needs_mysql' => 'MySQL isn\'t installed. The owner installs it in the panel under Databases, or use install_software.',
         'no_workers' => 'This site has no queue workers. The owner adds them in the panel, or use save_worker.',
         'unknown_worker' => 'The site has no worker with this id. list_workers names them.',
@@ -336,6 +378,49 @@ return [
                 'auto_deploy' => 'Whether a push to the branch deploys.',
                 'run_composer' => 'Whether a deploy runs composer install. Always off for a static site.',
                 'keep_releases' => 'How many releases to keep, from 1 to 20.',
+            ],
+            'connect_repository' => [
+                'title' => 'Change a site\'s repository',
+                'description' => 'Sets the GitHub repository and branch that a site deploys from. It deploys nothing yet.',
+                'site' => 'A site\'s name, as list_sites gives it.',
+                'repository' => 'The repository as owner/name, such as octo/shop.',
+                'branch' => 'The branch to deploy. The default is main.',
+                'next' => 'When the job has ended, get_repository gives the public key. Have the owner add it at key_page, for reading only. Then deploy.',
+                'changes' => [
+                    'repository' => 'Repository',
+                    'branch' => 'Branch',
+                ],
+                'notes' => [
+                    'code' => 'The repository\'s code runs on the server beside the site\'s .env, so it can read what is in there. Approve only a repository that you trust.',
+                    'key' => 'Nothing is deployed now. The site keeps its deploy key, and GitHub takes a key for one repository only: for a new repository, delete the key from the old one on GitHub and add it to the new one.',
+                ],
+            ],
+            'set_deploy_script' => [
+                'title' => 'Change a site\'s deploy script',
+                'description' => 'Replaces the whole script that each deploy of a site runs. get_repository shows the script it has. Never put a password or key in it.',
+                'site' => 'A site\'s name, as list_sites gives it.',
+                'script' => 'The whole new script, for bash, at most :max bytes. An empty one runs nothing.',
+                'changes' => [
+                    'script' => 'Deploy script',
+                ],
+                'notes' => [
+                    'code' => 'The script runs on the server beside the site\'s .env, so it can read what is in there. What it prints is in a log that AI tools may read.',
+                    'later' => 'Nothing runs now. It runs at the next deploy and at each one after it.',
+                ],
+            ],
+            'connect_database' => [
+                'title' => 'Connect a site to its database',
+                'description' => 'Gives a site\'s MySQL user a new password and writes the connection, the DB_ keys, to the site\'s .env. The password is in no answer. It can take 15 seconds.',
+                'site' => 'A site\'s name, as list_sites gives it.',
+                'database' => 'The full name of one of the site\'s databases. Needed when it has several.',
+                'changes' => [
+                    'database' => 'Database',
+                ],
+            ],
+            'connect_cache' => [
+                'title' => 'Connect a site to the cache',
+                'description' => 'Gives a site\'s Valkey user a new password and writes the connection, the REDIS_ keys, to the site\'s .env. The password is in no answer. It can take 15 seconds.',
+                'site' => 'A site\'s name, as list_sites gives it.',
             ],
             'create_database' => [
                 'description' => 'Creates a MySQL database for a site. Its name is the site\'s prefix, s_<site>_ with hyphens as underscores, and your suffix.',
@@ -1014,6 +1099,8 @@ return [
             'refuse' => 'Refuse',
             'result' => 'How it went',
             'job' => 'Open the job',
+            'database_tab' => 'Open the site\'s Database tab',
+            'cache_tab' => 'Open the site\'s Cache tab',
             'cant_run' => 'This can\'t run right now',
             'back' => 'AI access',
             'lede' => 'An AI tool asks for this. Nothing changes until you approve. Read all of it: Zimam wrote this page, but the text in a box may be the AI tool\'s own.',

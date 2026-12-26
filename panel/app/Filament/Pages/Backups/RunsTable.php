@@ -9,6 +9,7 @@ use App\Agent\Commands\PanelRestore;
 use App\Agent\Exceptions\AgentException;
 use App\Filament\Actions\ConfirmsPassword;
 use App\Filament\Pages\PanelRestoring;
+use App\Mcp\SiteSetup;
 use App\Models\BackupRun;
 use App\Models\Database;
 use App\Models\Site;
@@ -208,6 +209,8 @@ class RunsTable extends Component implements HasActions, HasSchemas, HasTable
 
             return;
         }
+        // The backup may bring back the owner's data, so an AI tool that sets the site up asks from here on (v1.1.0, D7).
+        SiteSetup::end($site);
         try {
             app(SubmitAgentCommand::class)->run(new BackupRestore($run->plan->key, $run->backup_id, $part, $site->name, $database, $overwrite), $site);
         } catch (Halt) {

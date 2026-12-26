@@ -47,7 +47,10 @@
                 <p class="zimam-error">{{ Change::visible($request->error) }}</p>
             @endif
             @if ($job = $this->jobUrl($request))
-                <a class="zimam-link" href="{{ $job }}">{{ __('zimam.ai.request.job') }}</a>
+                <div><a class="zimam-link" href="{{ $job }}">{{ __('zimam.ai.request.job') }}</a></div>
+            @endif
+            @if ($tab = $this->siteTab($request))
+                <div><a class="zimam-link" href="{{ $tab[0] }}">{{ $tab[1] }}</a></div>
             @endif
         </x-filament::section>
     @else
@@ -60,6 +63,8 @@
                 </ul>
             </x-filament::section>
         @endif
+
+        @include('ai.partials.script-note', ['note' => $aiScript])
 
         @if ($notes !== [])
             <x-filament::section wire:key="sheet-notes" :heading="__('zimam.ai.request.good_to_know')">
