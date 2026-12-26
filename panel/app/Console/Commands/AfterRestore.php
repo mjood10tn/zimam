@@ -12,11 +12,15 @@ use App\Actions\SyncValkey;
 use App\Agent\Commands\PanelRestore;
 use App\Agent\Exceptions\AgentException;
 use App\Agent\FileJobLogReader;
+use App\Mcp\AiAccess;
+use App\Mcp\OAuth\SigningKeys;
 use App\Models\AgentJob;
 use App\Models\BackupPlan;
 use App\Models\BackupRun;
 use App\Models\PhpVersion;
 use App\Models\ServerService;
+use App\Models\Site;
+use App\Models\SiteRepository;
 use App\Settings\PanelSettings;
 use App\Support\FirstLine;
 use Closure;
@@ -31,7 +35,11 @@ use Throwable;
  * reach the agent. A non-zero exit makes the agent put the database from
  * before back.
  *
- * The sites come first and must succeed. The existing syncs follow; one
+ * First no AI tool keeps its access (D3): what was disconnected since the
+ * backup must not come back. When that fails, the rest still runs and the
+ * exit says so.
+ *
+ * Then the sites, which must succeed. The existing syncs follow; one
  * that can't read its part leaves it as restored, and its page or the
  * minute's sync reads it again later. The restore is then recorded for the
  * banner (D7) and as the job's own row, which the restored copy never had.
@@ -48,7 +56,7 @@ final class AfterRestore extends Command
     /** The agent's names for kept databases: before-<UTC time>[-n].sqlite. */
     private const KEPT_PATTERN = '/^before-[0-9]{8}T[0-9]{6}Z(-[0-9]+)?\.sqlite\z/';
 
-    public function handle(ReconcileSites $sites, PanelSettings $settings): int
+    public function handle(ReconcileSites $sites, PanelSettings $settings, AiAccess $ai): int
     {
         $job = (string) $this->argument('job');
         $backup = (string) $this->option('backup');
@@ -58,6 +66,18 @@ final class AfterRestore extends Command
 
             return self::FAILURE;
         }
+        // Read before the cut-off, which ends every site's setup.
+        $inSetup = [];
+        $cutOff = $this->aiStep('AI tools could not be disconnected', function () use ($ai, &$inSetup): void {
+            $inSetup = Site::whereNotNull('ai_setup_connection_id')->pluck('id')->all();
+            $ai->cutOffAll();
+        });
+        // Restored on another server, AI access can be on without keys.
+        $this->aiStep('AI signing keys could not be made', function () use ($ai): void {
+            if ($ai->enabled()) {
+                SigningKeys::ensure();
+            }
+        });
         try {
             $changes = $sites->run($backup === '' ? null : self::keptPath($kept));
         } catch (Throwable $e) {
@@ -68,11 +88,20 @@ final class AfterRestore extends Command
         // A sync that can't reach its part is left for later (attempt());
         // anything else is a fault, and the exit says so, so the agent puts
         // the database from before back.
+        // A site in setup took changes from its tool unasked, maybe after the
+        // backup, so its code counts as unread (D7). After the reconcile,
+        // which can make the repository's row.
+        $cutOff = $this->aiStep('AI code notes could not be set', fn () => SiteRepository::whereIn('site_id', $inSetup)->whereNull('ai_changed_at')->update(['ai_changed_at' => now()])) && $cutOff;
         try {
             $changes = [...$changes, ...$this->syncs()];
         } catch (Throwable $e) {
             $this->line('The panel could not be brought in line with the server: '.FirstLine::of($e));
 
+            return self::FAILURE;
+        }
+
+        // The agent then puts the database from before back: better that than a tool which keeps its access.
+        if (! $cutOff) {
             return self::FAILURE;
         }
 
@@ -104,6 +133,20 @@ final class AfterRestore extends Command
         $this->line('Reconciled: '.count($changes).' changes.');
 
         return self::SUCCESS;
+    }
+
+    /** Runs one AI step. One that fails is told, and skips nothing that comes after it. */
+    private function aiStep(string $failed, Closure $step): bool
+    {
+        try {
+            $step();
+
+            return true;
+        } catch (Throwable $e) {
+            $this->line("{$failed}: ".FirstLine::of($e));
+
+            return false;
+        }
     }
 
     /** The kept database: the agent keeps it in restore/ beside the live one, which a release has only a link to. */

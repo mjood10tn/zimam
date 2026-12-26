@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Mcp\AiAccess;
 use App\Models\SetupToken;
 use App\Models\User;
 use App\Support\AuthFailureLog;
@@ -136,6 +137,8 @@ class Setup extends SimplePage
                     'remember_token' => Str::random(60),
                 ])->save();
                 DB::table('sessions')->where('user_id', $user->getKey())->delete();
+                // A recovery may follow a break-in, so no AI tool keeps its access (D3).
+                app(AiAccess::class)->disconnectAll();
             }
 
             return $user;

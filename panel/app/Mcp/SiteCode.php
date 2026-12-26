@@ -52,10 +52,16 @@ final readonly class SiteCode
         // The newest first and a part at a time: each row holds a whole script.
         $deploys = $site->jobs()->where('command', 'site.deploy')
             ->where(fn ($query) => $query->whereNotNull('started_at')->orWhere('status', AgentJob::SUCCEEDED)->orWhere('status', AgentJob::FAILED));
+        // Refused, or it never started.
+        $unstarted = fn (AgentJob $job): bool => $job->status === AgentJob::FAILED && $job->started_at === null && ! $job->unheard();
+        // The agent found no such branch or commit, which it looks for before the script.
+        $notFound = fn (AgentJob $job): bool => $job->status === AgentJob::FAILED && $job->agent_job_id !== null
+            && in_array($job->error_code, ['not_found', 'validation_failed'], true) && ! $job->unheard();
+        // A script that ran may have planted a git hook, which the fetch of a later deploy runs and which can make it
+        // end that way. So such a deploy is left out only while no other has run.
+        $anyRan = $deploys->clone()->lazyById(100)->contains(fn (AgentJob $job): bool => ! $unstarted($job) && ! $notFound($job));
         foreach ($deploys->lazyByIdDesc(100) as $job) {
-            // Refused, or it never started, or the agent found no such branch or commit, which it looks for before the script.
-            $early = $job->started_at === null || $job->agent_job_id !== null && in_array($job->error_code, ['not_found', 'validation_failed'], true);
-            if ($early && $job->status === AgentJob::FAILED && ! $job->unheard()) {
+            if ($unstarted($job) || ! $anyRan && $notFound($job)) {
                 continue;
             }
             while (end($states)['id'] > $job->id) {

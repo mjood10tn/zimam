@@ -96,4 +96,21 @@ class AiAccess
     {
         AiConnection::connected()->get()->each($this->disconnect(...));
     }
+
+    /**
+     * For a restored database (D3): what a backup holds can't be trusted to
+     * match its tools, so nothing in it signs in again, no request waits and
+     * no site is in setup, whichever tool it names or none.
+     */
+    public function cutOffAll(): void
+    {
+        DB::transaction(function (): void {
+            $this->disconnectAll();
+            foreach ([Passport::client(), Passport::token(), Passport::refreshToken(), Passport::authCode()] as $model) {
+                $model->newQuery()->update(['revoked' => true]);
+            }
+            AiRequest::where('status', AiRequest::OPEN)->update(['status' => AiRequest::ENDED]);
+            Site::whereNotNull('ai_setup_connection_id')->update(['ai_setup_connection_id' => null]);
+        });
+    }
 }

@@ -250,6 +250,17 @@ final class SiteCodeTest extends AiTestCase
         $this->tool('connect_repository', ['repository' => 'octo/shop', 'branch' => 'master']);
     }
 
+    /** A script that ran before may have planted a git hook, which a later fetch runs before it ends that way. */
+    #[DataProvider('notBuilt')]
+    public function testAfterADeployThatRanOneThatFoundNothingIsShownToo(string $code, string $message): void
+    {
+        $this->ran('harmless');
+        $this->ran('not-reached', ['error_code' => $code, 'error_message' => $message]);
+        $this->tool('set_deploy_script', ['script' => 'npm ci']);
+
+        $this->tab()->assertSee('harmless')->assertSee('not-reached');
+    }
+
     /** A worker died after the agent took the deploy, so it was sent again. */
     public function testADeployThatTheAgentHadIsShownAsRunHoweverThePanelEndsIt(): void
     {
