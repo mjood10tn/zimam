@@ -13,7 +13,6 @@ use App\Agent\Exceptions\AgentException;
 use App\Agent\ServerStatus;
 use App\Filament\Actions\ConfirmsPassword;
 use App\Filament\Pages\Backups\DestinationsTable;
-use App\Models\AgentJob;
 use App\Models\OsUpdateRun;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
@@ -43,8 +42,6 @@ class UpdatesSection extends Component implements HasActions, HasSchemas
 {
     use InteractsWithActions;
     use InteractsWithSchemas;
-
-    public const TIME_PATTERN = '/^([01][0-9]|2[0-3]):[0-5][0-9]\z/';
 
     /** @var array<string, mixed> */
     public ?array $data = [];
@@ -84,7 +81,7 @@ class UpdatesSection extends Component implements HasActions, HasSchemas
                 ->helperText(__('zimam.server_security.updates.auto.reboot_help'))
                 ->visible($rebooting)
                 ->required($rebooting)
-                ->regex(self::TIME_PATTERN)
+                ->regex(SystemReboot::TIME_PATTERN)
                 ->validationMessages(['regex' => __('zimam.server_security.updates.validation.time')]),
         ]);
     }
@@ -102,22 +99,6 @@ class UpdatesSection extends Component implements HasActions, HasSchemas
                     $this->submit(new UpdatesAuto($enabled, $reboot, $reboot ? $data['reboot_time'] : null), __('zimam.server_security.updates.auto.submitted'));
                 }),
         );
-    }
-
-    /** The services an upgrade of all packages may restart, as installed here (OQ9). */
-    public function restartingServices(): string
-    {
-        $services = [__('zimam.server_security.updates.services.nginx'), __('zimam.server_security.updates.services.php')];
-        foreach (['mysql', 'valkey'] as $name) {
-            if ($this->status()['services'][$name]['installed'] ?? false) {
-                $services[] = __("zimam.server_security.updates.services.{$name}");
-            }
-        }
-        if ($this->status()['node']['installed'] ?? false) {
-            $services[] = __('zimam.server_security.updates.services.node');
-        }
-
-        return implode(', ', $services);
     }
 
     public function installAction(): Action
@@ -138,19 +119,13 @@ class UpdatesSection extends Component implements HasActions, HasSchemas
                         ->options(array_combine(OsUpdateRun::SCOPES, array_map(fn (string $s): string => __("zimam.server_security.updates.install.scopes.{$s}"), OsUpdateRun::SCOPES)))
                         ->descriptions(fn (): array => [
                             'security' => __('zimam.server_security.updates.install.security_help'),
-                            'all' => __('zimam.server_security.updates.install.all_restarts', ['services' => $this->restartingServices()]),
+                            'all' => __('zimam.server_security.updates.install.all_restarts', ['services' => OsUpdateRun::restartingServices($this->status())]),
                         ])
                         ->required(),
                 ],
             ),
-            fn (): ?string => $this->installing() !== null ? __('zimam.server_security.updates.install.running') : null,
+            fn (): ?string => OsUpdateRun::installing() !== null ? __('zimam.server_security.updates.install.running') : null,
         );
-    }
-
-    /** The unfinished updates.install job, if one runs. */
-    public function installing(): ?AgentJob
-    {
-        return AgentJob::where('command', 'updates.install')->whereNotIn('status', AgentJob::FINISHED)->latest('id')->first();
     }
 
     private function install(string $scope): void
@@ -197,7 +172,7 @@ class UpdatesSection extends Component implements HasActions, HasSchemas
                         ->label(__('zimam.server_security.updates.reboot.at'))
                         ->helperText(__('zimam.server_security.updates.reboot.at_help'))
                         ->required()
-                        ->regex(self::TIME_PATTERN)
+                        ->regex(SystemReboot::TIME_PATTERN)
                         ->validationMessages(['regex' => __('zimam.server_security.updates.validation.time')]),
                 ],
             ),

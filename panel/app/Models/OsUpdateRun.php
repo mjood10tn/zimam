@@ -27,6 +27,32 @@ class OsUpdateRun extends Model
         return ['upgraded' => 'array', 'restarted' => 'array', 'reboot_required' => 'boolean', 'started_at' => 'immutable_datetime', 'finished_at' => 'immutable_datetime'];
     }
 
+    /** The unfinished updates.install job, if one runs. */
+    public static function installing(): ?AgentJob
+    {
+        return AgentJob::where('command', 'updates.install')->whereNotIn('status', AgentJob::FINISHED)->latest('id')->first();
+    }
+
+    /**
+     * The services an upgrade of all packages may restart, as installed here (OQ9).
+     *
+     * @param  array<string, mixed>  $status  system.status's data
+     */
+    public static function restartingServices(array $status): string
+    {
+        $services = [__('zimam.server_security.updates.services.nginx'), __('zimam.server_security.updates.services.php')];
+        foreach (['mysql', 'valkey'] as $name) {
+            if ($status['services'][$name]['installed'] ?? false) {
+                $services[] = __("zimam.server_security.updates.services.{$name}");
+            }
+        }
+        if ($status['node']['installed'] ?? false) {
+            $services[] = __('zimam.server_security.updates.services.node');
+        }
+
+        return implode(', ', $services);
+    }
+
     public function agentJob(): BelongsTo
     {
         return $this->belongsTo(AgentJob::class);

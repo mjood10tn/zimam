@@ -144,7 +144,7 @@ final class SetFirewallRules extends ApprovalTool
         return true;
     }
 
-    public function guarded(): bool
+    public function guarded(array $arguments): bool
     {
         return true;
     }

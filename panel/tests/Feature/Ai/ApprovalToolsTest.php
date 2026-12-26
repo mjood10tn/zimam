@@ -3,14 +3,17 @@
 namespace Tests\Feature\Ai;
 
 use App\Actions\SyncMysql;
+use App\Agent\Exceptions\AgentBusy;
 use App\Agent\Exceptions\AgentNotFound;
 use App\Filament\Pages\AiRequestPage;
+use App\Filament\Pages\ServerSecurity;
 use App\Mcp\Approvals;
 use App\Mcp\Change;
 use App\Mcp\ToolCatalog;
 use App\Mcp\ToolKind;
 use App\Mcp\Tools\ApprovalTool;
 use App\Mcp\Tools\DeleteSite;
+use App\Mcp\Tools\SetCloudflare;
 use App\Mcp\Words;
 use App\Models\AgentJob;
 use App\Models\AiRequest;
@@ -18,13 +21,20 @@ use App\Models\BackupDestination;
 use App\Models\BackupPlan;
 use App\Models\BackupRun;
 use App\Models\Database;
+use App\Models\Domain;
+use App\Models\GuardedChange;
+use App\Models\NotificationChannel;
 use App\Models\Site;
 use App\Models\SiteCronJob;
 use App\Models\SiteWorker;
+use App\Models\ZimamUpgrade;
+use App\Settings\PanelSettings;
 use Closure;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\JsonSchema\JsonSchemaTypeFactory;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -44,6 +54,8 @@ final class ApprovalToolsTest extends AiTestCase
 
     private const BEFORE = '20261001000000-ccccccc';
 
+    private const WEBHOOK = 'https://hooks.slack.com/services/T0/B0/s3cretS3cret';
+
     /**
      * One case for each tool, on the server of setUp(). Use names that no label
      * or note would hold by itself: the test looks for them there.
@@ -54,7 +66,8 @@ final class ApprovalToolsTest extends AiTestCase
      *    _from, when the input only counts beside another one)
      *  - invalid: [merged over input, the field the refusal names]
      *  - changes: what the page shows, as [label, name, now, after]; w() is Zimam's own words
-     *  - command, params: what an approval sends (null: the tool's own tests check it)
+     *  - command, params: what an approval sends (command null: it is done at once, with no job; params null: the
+     *    tool's own tests check them)
      *
      * @return array<string, array<string, mixed>>
      */
@@ -341,7 +354,200 @@ final class ApprovalToolsTest extends AiTestCase
                 'command' => 'backup.restore',
                 'params' => ['plan' => 'nightly', 'backup' => '20261201T030000Z', 'part' => 'db-s_shop_main', 'site' => 'shop', 'database' => 's_shop_old', 'overwrite' => true],
             ],
+            'set_channel_events' => [
+                'input' => ['channel' => 1, 'events' => ['deploy', 'backup'], 'enabled' => false],
+                'other' => ['channel' => ['channel' => 2], 'events' => ['events' => ['deploy']], 'enabled' => ['enabled' => true]],
+                'setup' => fn (self $test) => $test->channels(),
+                'invalid' => [['channel' => 99], 'channel'],
+                'changes' => [
+                    [$t('set_channel_events', 'channel'), '#1', 'ops-mail', 'ops-mail'],
+                    ...array_map(fn (string $event): array => [
+                        "zimam.notify.event_names.{$event}", null,
+                        self::w(in_array($event, ['monitoring', 'deploy'], true) ? 'zimam.ai.on' : 'zimam.ai.off'),
+                        self::w(in_array($event, ['deploy', 'backup'], true) ? 'zimam.ai.on' : 'zimam.ai.off'),
+                    ], NotificationChannel::EVENTS),
+                    ['zimam.notify.fields.state', null, self::w('zimam.ai.on'), self::w('zimam.ai.off')],
+                ],
+                'command' => null,
+                'params' => null,
+            ],
+            'test_channel' => [
+                'input' => ['channel' => 2],
+                'other' => ['channel' => ['channel' => 1]],
+                'setup' => function (self $test): void {
+                    $test->channels();
+                    Http::fake(['hooks.slack.com/*' => Http::response('ok')]);
+                },
+                'invalid' => [['channel' => 99], 'channel'],
+                'changes' => [
+                    [$t('test_channel', 'channel'), '#2', 'ops-chat', 'ops-chat'],
+                    ['zimam.notify.fields.type', null, self::w('zimam.notify.types.slack'), self::w('zimam.notify.types.slack')],
+                    [$t('test_channel', 'message'), null, self::w($t('test_channel', 'none')), self::w($t('test_channel', 'one'))],
+                ],
+                'command' => null,
+                'params' => null,
+            ],
+            'set_ssh' => [
+                'input' => ['password_auth' => false, 'root_login' => 'no', 'ports' => [2222], 'max_auth_tries' => 4, 'login_grace_seconds' => 60],
+                'other' => [
+                    'password_auth' => ['password_auth' => true],
+                    'root_login' => ['root_login' => 'prohibit-password'],
+                    'ports' => ['ports' => [22, 2222]],
+                    'max_auth_tries' => ['max_auth_tries' => 5],
+                    'login_grace_seconds' => ['login_grace_seconds' => 90],
+                ],
+                'invalid' => [['ports' => [443]], 'ports'],
+                'changes' => [
+                    ['zimam.server_security.ssh.fields.password_auth', null, self::w('zimam.ai.on'), self::w('zimam.ai.off')],
+                    ['zimam.server_security.ssh.fields.root_login', null, self::w('zimam.server_security.ssh.fields.root_login_options.prohibit-password'), self::w('zimam.server_security.ssh.fields.root_login_options.no')],
+                    ['zimam.server_security.ssh.fields.ports', null, '22', '2222'],
+                    ['zimam.server_security.ssh.fields.max_auth_tries', null, '6', '4'],
+                    ['zimam.server_security.ssh.fields.login_grace_seconds', null, '120', '60'],
+                    [$t('set_ssh', 'firewall'), 'ssh-22', self::w($t('set_ssh', 'open')), null],
+                    [$t('set_ssh', 'firewall'), 'ssh-2222', null, self::w($t('set_ssh', 'open'))],
+                ],
+                'command' => 'ssh.settings',
+                'params' => ['password_auth' => false, 'root_login' => 'no', 'ports' => [2222], 'max_auth_tries' => 4, 'login_grace_seconds' => 60],
+            ],
+            'set_fail2ban' => [
+                'input' => ['jails' => [['name' => 'sshd', 'max_retry' => 3]], 'ignore' => ['198.51.100.7']],
+                'other' => [
+                    'jails' => ['jails' => [['name' => 'sshd', 'max_retry' => 4]]],
+                    'ignore' => ['ignore' => []],
+                ],
+                'invalid' => [['ignore' => ['nonsense']], 'ignore'],
+                'changes' => null,
+                'command' => 'fail2ban.config',
+                'params' => ['jails' => [
+                    ['name' => 'sshd', 'enabled' => true, 'max_retry' => 3, 'find_time' => 600, 'ban_time' => 3600],
+                    ['name' => 'zimam-panel', 'enabled' => true, 'max_retry' => 5, 'find_time' => 600, 'ban_time' => 3600],
+                    ['name' => 'zimam-site-auth', 'enabled' => false, 'max_retry' => 10, 'find_time' => 600, 'ban_time' => 600],
+                ], 'ignore' => ['198.51.100.7']],
+            ],
+            'unban_address' => [
+                'input' => ['address' => '203.0.113.50', 'jail' => 'sshd'],
+                'other' => ['address' => ['address' => '203.0.113.51'], 'jail' => ['jail' => 'zimam-panel']],
+                'setup' => fn (self $test) => $test->banned(),
+                'invalid' => [['address' => '203.0.113.99'], 'address'],
+                'changes' => null,
+                'command' => 'fail2ban.unban',
+                'params' => ['jail' => 'sshd', 'address' => '203.0.113.50'],
+            ],
+            'set_cloudflare' => [
+                'input' => ['enabled' => true, 'restrict_origin' => true],
+                'other' => ['enabled' => ['enabled' => false, 'restrict_origin' => null], 'restrict_origin' => ['restrict_origin' => false]],
+                'invalid' => [['enabled' => false], 'restrict_origin'],
+                'changes' => null,
+                'command' => 'cloudflare.mode',
+                'params' => ['enabled' => true, 'restrict_origin' => true],
+            ],
+            'install_os_updates' => [
+                'input' => ['scope' => 'security'],
+                'other' => ['scope' => ['scope' => 'all']],
+                'setup' => fn (self $test) => $test->pending(40, 7),
+                'invalid' => [['scope' => 'some'], 'scope'],
+                'changes' => [
+                    [$t('install_os_updates', 'scope'), null, self::w('zimam.server_security.updates.install.scopes.security'), self::w('zimam.server_security.updates.install.scopes.security')],
+                    [$t('install_os_updates', 'security_waiting'), null, '7', self::w($t('install_os_updates', 'installed'))],
+                    [$t('install_os_updates', 'services'), null, self::w($t('install_os_updates', 'running')), self::w($t('install_os_updates', 'libraries'))],
+                    [$t('install_os_updates', 'reboot'), null, self::w($t('install_os_updates', 'reboot_off')), self::w($t('install_os_updates', 'reboot_off'))],
+                ],
+                'command' => 'updates.install',
+                'params' => ['scope' => 'security'],
+            ],
+            'set_auto_updates' => [
+                'input' => ['enabled' => true, 'auto_reboot' => true, 'reboot_time' => '04:15'],
+                'other' => [
+                    'enabled' => ['enabled' => false, 'auto_reboot' => null, 'reboot_time' => null],
+                    'auto_reboot' => ['auto_reboot' => false, 'reboot_time' => null],
+                    'reboot_time' => ['reboot_time' => '05:15'],
+                ],
+                'invalid' => [['reboot_time' => '24:00'], 'reboot_time'],
+                'changes' => null,
+                'command' => 'updates.auto',
+                'params' => ['enabled' => true, 'auto_reboot' => true, 'reboot_time' => '04:15'],
+            ],
+            'reboot' => [
+                'input' => ['at' => '04:15'],
+                'other' => ['at' => ['at' => 'now']],
+                'invalid' => [['at' => 'soon'], 'at'],
+                'changes' => null,
+                'command' => 'system.reboot',
+                'params' => ['at' => '04:15'],
+            ],
+            'cancel_reboot' => [
+                'input' => [],
+                'other' => [],
+                'setup' => fn (self $test) => $test->booked(),
+                'invalid' => [['at' => 'now'], 'at'],
+                'changes' => null,
+                'command' => 'system.reboot.cancel',
+                'params' => [],
+            ],
+            'upgrade_zimam' => [
+                'input' => ['version' => '1.2.1'],
+                'other' => ['version' => ['version' => '1.3.0']],
+                'setup' => fn (self $test) => $test->releases(),
+                'invalid' => [['version' => '1.0.0'], 'version'],
+                'changes' => null,
+                'command' => 'zimam.upgrade',
+                'params' => ['version' => '1.2.1'],
+            ],
+            'rollback_zimam' => [
+                'input' => [],
+                'other' => [],
+                'setup' => fn (self $test) => $test->releases(),
+                'invalid' => [['version' => '1.0.0'], 'version'],
+                'changes' => null,
+                'command' => 'zimam.rollback',
+                'params' => [],
+            ],
+            'set_auto_patch' => [
+                'input' => ['enabled' => true, 'window_start' => '01:30', 'window_hours' => 4],
+                'other' => ['enabled' => ['enabled' => false], 'window_start' => ['window_start' => '02:30'], 'window_hours' => ['window_hours' => 5]],
+                'invalid' => [['window_hours' => 13], 'window_hours'],
+                'changes' => null,
+                'command' => 'zimam.auto_patch',
+                'params' => ['enabled' => true, 'window_start' => '01:30', 'window_hours' => 4],
+            ],
+            'set_release_channel' => [
+                'input' => ['channel' => 'pre-release'],
+                'other' => ['channel' => ['channel' => 'stable']],
+                'invalid' => [['channel' => 'nightly'], 'channel'],
+                'changes' => [[$t('set_release_channel', 'channel'), null, self::w('zimam.upgrades.channel.options.stable'), self::w('zimam.upgrades.channel.options.pre-release')]],
+                'command' => 'zimam.channel',
+                'params' => ['channel' => 'pre-release'],
+            ],
         ];
+    }
+
+    /** Two channels, the first with two events. */
+    private function channels(): void
+    {
+        if (NotificationChannel::count() === 0) {
+            NotificationChannel::create(['type' => NotificationChannel::EMAIL, 'name' => 'ops-mail', 'settings' => ['to' => 'owner@example.com'], 'events' => ['monitoring', 'deploy'], 'enabled' => true]);
+            NotificationChannel::create(['type' => NotificationChannel::SLACK, 'name' => 'ops-chat', 'settings' => ['webhook_url' => self::WEBHOOK], 'events' => [], 'enabled' => true]);
+        }
+    }
+
+    private function banned(): void
+    {
+        $this->agent->fail2banBan('sshd', '203.0.113.51')->fail2banBan('sshd', '203.0.113.50')->fail2banBan('zimam-panel', '203.0.113.50');
+    }
+
+    private function pending(int $total, int $security): void
+    {
+        $this->agent->changeServer(fn (array $status): array => ['updates' => ['total' => $total, 'security' => $security, 'checked_at' => '2026-12-01T00:00:00Z']] + $status);
+    }
+
+    private function booked(): void
+    {
+        $this->agent->changeServer(fn (array $status): array => ['reboot_scheduled' => '2030-01-02T03:00:00Z'] + $status);
+    }
+
+    private function releases(): void
+    {
+        $this->agent->zimamRelease('1.2.0', ['1.2.1', '1.3.0'], '1.1.0', rollbackOffered: true);
     }
 
     /** Zimam's own words, as Change::parts() gives them: the key is looked up when the test runs. */
@@ -472,8 +678,17 @@ final class ApprovalToolsTest extends AiTestCase
         $this->assertSame($review['shown'], app(Approvals::class)->review($request)['shown']);
         // Outside the boxes stand only Zimam's words.
         $zimams = implode("\n", [...array_map(fn (Change $change): string => $change->label->text, $review['changes']), ...array_map(fn ($note): string => $note->text, $review['notes'])]);
+        // One of a schema's fixed values can't be an AI's own text, and is a common word such as "all".
+        $fixed = ['now'];
+        foreach ($tool->schema(new JsonSchemaTypeFactory) as $input) {
+            $shape = $input->toArray();
+            $shapes = [$shape, $shape['items'] ?? [], ...array_values($shape['items']['properties'] ?? [])];
+            foreach ($shapes as $one) {
+                array_push($fixed, ...array_map(fn (mixed $value): string => (string) $value, is_array($one) ? ($one['enum'] ?? []) : ($one->toArray()['enum'] ?? [])));
+            }
+        }
         foreach (Arr::flatten($arguments) as $given) {
-            if (is_string($given) && $given !== 'php') {
+            if (is_string($given) && ! in_array($given, $fixed, true)) {
                 $this->assertDoesNotMatchRegularExpression('/(?<![\w-])'.preg_quote($given, '/').'(?![\w-])/', $zimams);
             }
         }
@@ -494,6 +709,12 @@ final class ApprovalToolsTest extends AiTestCase
         $request = app(Approvals::class)->approve($request, $review['shown'], $case['typed'] ?? []);
 
         $this->assertSame(AiRequest::APPROVED, $request->status, (string) $request->error);
+        if ($case['command'] === null) {
+            $this->assertNull($request->agent_job_id);
+            $this->assertSame(0, AgentJob::count());
+
+            return;
+        }
         $sent = $this->submitted($case['command']);
         $this->assertCount(1, $sent);
         if ($case['params'] !== null) {
@@ -565,7 +786,7 @@ final class ApprovalToolsTest extends AiTestCase
         $this->assertSame(0, AgentJob::count());
     }
 
-    /** The 14 tools this list was written for. Without it, a tool that was never built would pass. */
+    /** The tools this list was written for. Without it, a tool that was never built would pass. */
     public function testEveryCaseHasItsTool(): void
     {
         $this->assertSame([], array_values(array_diff(array_keys(self::cases()), array_column(array_map(fn (array $tool): array => [app($tool[0])->name()], iterator_to_array(self::tools())), 0))));
@@ -700,6 +921,35 @@ final class ApprovalToolsTest extends AiTestCase
         yield 'plan: a site that isn\'t there' => ['edit_backup_plan', ['plan' => 'nightly', 'sites' => ['nowhere']], 'sites', ['zimam.ai.unknown_sites', ['names' => 'nowhere']]];
         yield 'restore: the panel' => ['restore_backup', ['run' => 1, 'part' => 'panel'], 'part', ['zimam.ai.restore.panel']];
         yield 'restore: no such run' => ['restore_backup', ['run' => 99, 'part' => 'files-shop'], 'run', ['zimam.ai.restore.unknown_run']];
+
+        $change = fn () => GuardedChange::create(['agent_change_id' => '01JZZZZZZZZZZZZZZZZZZZZZZZ', 'kind' => GuardedChange::FIREWALL, 'deadline' => now()->addMinutes(2), 'status' => GuardedChange::PENDING, 'params' => []]);
+        $applying = fn () => AgentJob::forceCreate(['command' => 'firewall.rules', 'status' => AgentJob::RUNNING, 'params' => []]);
+        $ssh = ['password_auth' => true, 'root_login' => 'no', 'ports' => [22], 'max_auth_tries' => 3, 'login_grace_seconds' => 60];
+        foreach (['set_ssh' => [$ssh, 'ports'], 'set_cloudflare' => [['enabled' => true], 'enabled']] as $tool => [$input, $field]) {
+            yield "{$tool}: a change waits" => [$tool, $input, $field, ['zimam.server_security.busy'], $change];
+            yield "{$tool}: a change is being applied" => [$tool, $input, $field, ['zimam.server_security.applying'], $applying];
+        }
+        yield 'ssh: five ports' => ['set_ssh', ['ports' => [1, 2, 3, 4, 5]] + $ssh, 'ports', ['zimam.server_security.ssh.validation.ports']];
+        yield 'ssh: a port twice' => ['set_ssh', ['ports' => [22, 22]] + $ssh, 'ports', ['zimam.server_security.ssh.validation.ports']];
+        yield 'ssh: Nginx\'s port' => ['set_ssh', ['ports' => [22, 80]] + $ssh, 'ports', ['zimam.ai.ssh.web_port']];
+        yield 'ssh: the settings are unknown' => ['set_ssh', $ssh, 'ports', ['zimam.server_security.ssh.unknown'], fn (self $test) => $test->agent->respond('ssh.status', new AgentBusy('busy'))];
+        yield 'fail2ban: a source of two lines' => ['set_fail2ban', ['ignore' => ["1.1.1.1\n2.2.2.2"]], 'ignore', ['zimam.ai.ip_each']];
+        yield 'fail2ban: a jail twice' => ['set_fail2ban', ['ignore' => [], 'jails' => [['name' => 'sshd'], ['name' => 'sshd']]], 'jails', ['zimam.ai.fail2ban.jail_twice']];
+        yield 'unban: not banned' => ['unban_address', ['address' => '203.0.113.99'], 'address', ['zimam.ai.fail2ban.not_banned'], fn (self $test) => $test->banned()];
+        yield 'unban: fail2ban is not there' => ['unban_address', ['address' => '203.0.113.99'], 'address', ['zimam.ai.fail2ban.not_running']];
+        yield 'unban: a prefix' => ['unban_address', ['address' => '203.0.113.0/24'], 'address', ['zimam.server_security.fail2ban.validation.address'], fn (self $test) => $test->banned()];
+        yield 'unban: two jails' => ['unban_address', ['address' => '203.0.113.50'], 'jail', ['zimam.ai.fail2ban.which_jail'], fn (self $test) => $test->banned()];
+        yield 'os updates: one runs' => ['install_os_updates', ['scope' => 'all'], 'scope', ['zimam.server_security.updates.install.running'], fn () => AgentJob::forceCreate(['command' => 'updates.install', 'status' => AgentJob::RUNNING, 'params' => []])];
+        yield 'auto updates: a restart while off' => ['set_auto_updates', ['enabled' => false, 'auto_reboot' => true], 'auto_reboot', ['zimam.ai.updates.reboot_needs_updates']];
+        yield 'auto updates: a time without a restart' => ['set_auto_updates', ['enabled' => true, 'auto_reboot' => false, 'reboot_time' => '04:00'], 'reboot_time', ['zimam.ai.updates.time_needs_reboot']];
+        yield 'cancel: none booked' => ['cancel_reboot', [], 'reboot', ['zimam.ai.updates.no_reboot']];
+        $upgrading = function (self $test): void {
+            $test->releases();
+            ZimamUpgrade::create(['from_version' => '1.2.0', 'to_version' => '1.3.0', 'trigger' => ZimamUpgrade::PANEL, 'status' => ZimamUpgrade::RUNNING, 'started_at' => now()]);
+        };
+        yield 'upgrade: one runs' => ['upgrade_zimam', ['version' => '1.3.0'], 'version', ['zimam.upgrades.upgrade.running'], $upgrading];
+        yield 'rollback: one runs' => ['rollback_zimam', [], 'rollback', ['zimam.upgrades.upgrade.running'], $upgrading];
+        yield 'rollback: not offered' => ['rollback_zimam', [], 'rollback', ['zimam.ai.upgrades.no_rollback']];
     }
 
     /**
@@ -796,5 +1046,191 @@ final class ApprovalToolsTest extends AiTestCase
 
         $last = app(Approvals::class)->review($request)['changes'];
         $this->assertSame(__('zimam.ai.tools.restore_backup.changes.data_after'), end($last)->new->text);
+    }
+
+    /** @return list<array<string, mixed>> the params of every $command asked, not submitted */
+    private function asked(string $command): array
+    {
+        return array_values(array_column(array_filter($this->agent->calls(), fn (array $c): bool => $c['method'] === 'call' && $c['command'] === $command), 'params'));
+    }
+
+    public function testAnSshChangeIsGuarded(): void
+    {
+        $request = $this->ask('set_ssh', self::cases()['set_ssh']['input']);
+        Livewire::test(AiRequestPage::class, ['request' => $request->public_id])
+            ->call('approve', self::PASSWORD)->assertRedirect(ServerSecurity::getUrl());
+    }
+
+    /** The countdown is for a change of the origin restriction only, as in the agent. */
+    public function testCloudflareGoesToItsCountdownOnlyWhenTheRestrictionChanges(): void
+    {
+        foreach ([[false, false], [true, true]] as [$restrict, $guarded]) {
+            $this->travel(61)->seconds();
+            $request = $this->ask('set_cloudflare', ['enabled' => true, 'restrict_origin' => $restrict]);
+            $this->assertSame($guarded, app(SetCloudflare::class)->guarded($request->arguments));
+            $page = Livewire::test(AiRequestPage::class, ['request' => $request->public_id])->call('approve', self::PASSWORD);
+            $guarded ? $page->assertRedirect(ServerSecurity::getUrl()) : $page->assertNoRedirect();
+            // The next request is refused while this job is under way.
+            AgentJob::query()->update(['status' => AgentJob::SUCCEEDED]);
+        }
+    }
+
+    public function testRestrictingShowsWhatStopsAnswering(): void
+    {
+        $request = $this->ask('set_cloudflare', ['enabled' => true, 'restrict_origin' => true]);
+        $hosts = implode("\n", [...array_column(Domain::query()->orderBy('hostname')->get()->all(), 'hostname'), __('zimam.server_security.cloudflare.restrict_panel', ['host' => 'panel.test'])]);
+
+        $this->assertContains($hosts, array_map(fn (Change $change): mixed => $change->new, app(Approvals::class)->review($request)['changes']));
+    }
+
+    public function testTheNeverBanListIsShownInFullAlsoWhenItIsEmpty(): void
+    {
+        app(PanelSettings::class)->setFail2banIgnore(['198.51.100.7', '2001:db8::/32']);
+        $request = $this->ask('set_fail2ban', ['ignore' => []]);
+        $sides = array_map(fn (Change $change): array => [$change->label->text, $change->old, $change->new], app(Approvals::class)->review($request)['changes']);
+        $list = "198.51.100.7\n2001:db8::/32";
+
+        $this->assertContains([__('zimam.server_security.fail2ban.fields.ignore'), $list, ''], $sides);
+        $this->assertContains([__('zimam.ai.tools.set_fail2ban.changes.taken_off'), $list, null], $sides);
+        Livewire::test(AiRequestPage::class, ['request' => $request->public_id])->assertSee(__('zimam.ai.request.empty'));
+    }
+
+    public function testNeverBanSuggestsNoAddress(): void
+    {
+        $request = $this->ask('set_fail2ban', ['ignore' => []]);
+
+        $this->assertSame([], $request->arguments['ignore']);
+    }
+
+    public function testAJailGivesOnlyWhatIsNamed(): void
+    {
+        $request = $this->ask('unban_address', ['address' => '203.0.113.51'] + $this->fixture('unban_address')['input']);
+        $this->assertSame('sshd', $request->arguments['jail']);
+
+        // Without a jail, the one that bans it.
+        $this->assertSame('sshd', $this->ask('unban_address', ['address' => '203.0.113.51'])->arguments['jail']);
+    }
+
+    public function testABanThatEndedIsNotUnbanned(): void
+    {
+        $this->banned();
+        $request = $this->ask('unban_address', ['address' => '203.0.113.51']);
+        $shown = app(Approvals::class)->review($request)['shown'];
+        $this->agent->respond('fail2ban.status', ['installed' => true, 'running' => true, 'jails' => [['name' => 'sshd', 'banned' => []]]]);
+
+        $this->assertSame(__('zimam.ai.fail2ban.not_banned'), $this->refusedApproval($request, $shown));
+        $this->assertSame([], $this->submitted('fail2ban.unban'));
+    }
+
+    /** "reboot at 04:15" means the next day once that time has passed, so the owner reads the list again. */
+    public function testARebootTimeThatPassedIsShownAgain(): void
+    {
+        $this->agent->changeServer(fn (array $status): array => ['timezone' => 'Europe/Berlin'] + $status);
+        $this->travelTo('2026-12-01 02:00:00');
+        $request = $this->ask('reboot', ['at' => '04:15']);
+        $first = app(Approvals::class)->review($request);
+        $this->assertSame('1 Dec 2026, 04:15 (Europe/Berlin)', $first['changes'][0]->new);
+        $this->travel(2)->hours();
+        $request->update(['expires_at' => now()->addHour()]);
+
+        $this->assertSame(__('zimam.ai.request.changed'), $this->refusedApproval($request, $first['shown']));
+        $this->assertSame('2 Dec 2026, 04:15 (Europe/Berlin)', app(Approvals::class)->review($request)['changes'][0]->new);
+        $this->assertSame([], $this->submitted('system.reboot'));
+    }
+
+    public function testARebootThatHappenedIsNotCancelled(): void
+    {
+        $this->booked();
+        $request = $this->ask('cancel_reboot');
+        $shown = app(Approvals::class)->review($request)['shown'];
+        $this->agent->changeServer(function (array $status): array {
+            unset($status['reboot_scheduled']);
+
+            return $status;
+        });
+        $this->travel(61)->seconds();
+
+        $this->assertSame(__('zimam.ai.updates.no_reboot'), $this->refusedApproval($request, $shown));
+        $this->assertSame([], $this->submitted('system.reboot.cancel'));
+    }
+
+    public function testAVersionNoLongerOfferedIsRefused(): void
+    {
+        $this->releases();
+        $request = $this->ask('upgrade_zimam', ['version' => '1.2.1']);
+        $shown = app(Approvals::class)->review($request)['shown'];
+        $this->agent->zimamRelease('1.2.0', ['1.3.0']);
+
+        $this->assertSame(__('zimam.upgrades.upgrade.not_offered'), $this->refusedApproval($request, $shown));
+        $this->assertSame([], $this->submitted('zimam.upgrade'));
+    }
+
+    public function testAVersionChangeIsRecordedWithTheReleasesThatWereChecked(): void
+    {
+        $this->releases();
+        foreach (['upgrade_zimam' => [['version' => '1.3.0'], '1.3.0'], 'rollback_zimam' => [[], '1.1.0']] as $tool => [$input, $to]) {
+            $this->travel(61)->seconds();
+            ZimamUpgrade::query()->delete();
+            $request = $this->ask($tool, $input);
+            $shown = app(Approvals::class)->review($request)['shown'];
+            $before = count($this->asked('zimam.updates'));
+            app(Approvals::class)->approve($request, $shown);
+
+            // check() asked once, and perform() passed that answer on.
+            $this->assertCount($before + 1, $this->asked('zimam.updates'), $tool);
+            $this->assertSame(['1.2.0', $to], array_values(ZimamUpgrade::sole()->only(['from_version', 'to_version'])), $tool);
+        }
+    }
+
+    public function testMissingSettingsKeepWhatIsStored(): void
+    {
+        $this->agent->changeServer(fn (array $status): array => ['auto_updates' => ['enabled' => true, 'auto_reboot' => true, 'reboot_time' => '02:45']] + $status);
+
+        $this->assertSame(['enabled' => true, 'auto_reboot' => true, 'reboot_time' => '02:45'], $this->ask('set_auto_updates', ['enabled' => true])->arguments);
+        $this->assertSame(['enabled' => false, 'auto_reboot' => false], $this->ask('set_auto_updates', ['enabled' => false])->arguments);
+        $this->assertSame(['enabled' => true, 'window_start' => '03:00', 'window_hours' => 2], $this->ask('set_auto_patch', ['enabled' => true])->arguments);
+    }
+
+    public function testChannelEventsAreSavedAndTheRestStays(): void
+    {
+        $this->channels();
+        $request = $this->ask('set_channel_events', ['channel' => 2, 'events' => ['backup', 'deploy', 'backup']]);
+        $request = app(Approvals::class)->approve($request, app(Approvals::class)->review($request)['shown']);
+
+        $channel = NotificationChannel::findOrFail(2);
+        $this->assertSame(AiRequest::APPROVED, $request->status);
+        $this->assertSame([['deploy', 'backup'], true, 'ops-chat', self::WEBHOOK], [$channel->events, $channel->enabled, $channel->name, $channel->settings['webhook_url']]);
+    }
+
+    public function testATestSendsOneMessage(): void
+    {
+        $this->channels();
+        Http::fake(['*' => Http::response('ok')]);
+        $request = $this->ask('test_channel', ['channel' => 2]);
+        Http::assertNothingSent();
+        $request = app(Approvals::class)->approve($request, app(Approvals::class)->review($request)['shown']);
+
+        $this->assertSame(AiRequest::APPROVED, $request->status);
+        Http::assertSentCount(1);
+    }
+
+    public function testAChannelsAddressNeverShows(): void
+    {
+        $this->channels();
+        Http::fake(fn () => throw new ConnectionException('cURL error 6 for '.self::WEBHOOK));
+        $answers = [];
+        foreach (['set_channel_events' => ['channel' => 2, 'events' => []], 'test_channel' => ['channel' => 2]] as $tool => $input) {
+            $request = $this->ask($tool, $input);
+            $review = app(Approvals::class)->review($request);
+            $answers[] = [$request->arguments, array_map(fn (Change $change): array => $change->parts(), $review['changes']), $review['notes']];
+            $request = app(Approvals::class)->approve($request, $review['shown']);
+            $answers[] = $request->toArray();
+        }
+        $answers[] = $this->callTool('get_request', ['request' => $request->public_id])->json();
+
+        $this->assertSame(AiRequest::FAILED, $request->status);
+        $this->assertSame(__('zimam.ai.channels.test_failed'), $request->error);
+        $this->assertStringNotContainsString('s3cret', var_export($answers, true));
+        $this->assertStringNotContainsString('owner@example.com', var_export($answers, true));
     }
 }

@@ -2,7 +2,7 @@
 @php
     $status = $this->status();
     $updates = $status['updates'] ?? [];
-    $installing = $this->installing();
+    $installing = \App\Models\OsUpdateRun::installing();
     $scheduled = $this->scheduledReboot();
 @endphp
 <x-filament::section

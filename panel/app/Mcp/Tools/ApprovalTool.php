@@ -103,8 +103,12 @@ abstract class ApprovalTool extends ZimamTool
         return false;
     }
 
-    /** A change with a countdown: the owner goes to Server security next. */
-    public function guarded(): bool
+    /**
+     * A change with a countdown: the owner goes to Server security next.
+     *
+     * @param  array<string, mixed>  $arguments  the request's
+     */
+    public function guarded(array $arguments): bool
     {
         return false;
     }

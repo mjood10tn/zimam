@@ -78,13 +78,7 @@ class CloudflareForm extends Component implements HasActions, HasSchemas
 
     private function restrictWarning(): string
     {
-        $hosts = Domain::query()->orderBy('hostname')->pluck('hostname')->all();
-        $panel = parse_url((string) config('app.url'), PHP_URL_HOST);
-        if (is_string($panel) && $panel !== '') {
-            $hosts[] = __('zimam.server_security.cloudflare.restrict_panel', ['host' => $panel]);
-        }
-
-        return __('zimam.server_security.cloudflare.restrict_warning').' '.implode(', ', $hosts).'. '.__('zimam.server_security.cloudflare.restrict_guard');
+        return __('zimam.server_security.cloudflare.restrict_warning').' '.implode(', ', Domain::allServed()).'. '.__('zimam.server_security.cloudflare.restrict_guard');
     }
 
     public function saveAction(): Action

@@ -12,6 +12,23 @@ class Domain extends Model
     /** §5.4's domain rule, anchored with \z (global rule 14); at most 253 characters besides. */
     public const PATTERN = '/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{1,63}|xn--[a-z0-9-]{0,58}[a-z0-9])\z/';
 
+    /**
+     * Every site's names, and the panel's own: what stops answering unless it
+     * is behind Cloudflare, once ports 80 and 443 are open only to it (OQ4).
+     *
+     * @return list<string>
+     */
+    public static function allServed(): array
+    {
+        $hosts = self::query()->orderBy('hostname')->pluck('hostname')->all();
+        $panel = parse_url((string) config('app.url'), PHP_URL_HOST);
+        if (is_string($panel) && $panel !== '') {
+            $hosts[] = __('zimam.server_security.cloudflare.restrict_panel', ['host' => $panel]);
+        }
+
+        return $hosts;
+    }
+
     protected $fillable = ['hostname', 'is_primary'];
 
     protected function casts(): array
