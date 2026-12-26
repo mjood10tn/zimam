@@ -232,7 +232,7 @@ return [
         // Each tool as the AI reads it: what it does, then its inputs.
         'tools' => [
             'get_health' => [
-                'description' => 'Says whether anything is wrong on the server: warnings about disk, memory, services, sites, certificates, workers and updates, failed jobs, failed backups and failing security checks. "ok" covers only what the owner lets you see; always mention what "not_checked" lists. Each problem has the page of the panel that settles it.',
+                'description' => 'Says whether anything is wrong: warnings about disk, memory, services, sites, certificates, workers and updates, failed jobs and backups, and failing security checks. "ok" covers only what the owner lets you see; always mention what "not_checked" lists. Each problem has its panel page.',
                 'hours' => 'How far back failed jobs count, in hours, from 1 to 168. The default is 24.',
             ],
             'get_server_status' => [
@@ -252,7 +252,7 @@ return [
                 'source' => 'One source\'s id, to get its archives.',
             ],
             'read_log' => [
-                'description' => 'The newest lines of a log, the oldest first. Tokens of setup links and deploy URLs are shown as [redacted]. "cut" says that limits left something out. For older lines, call again with "before" as answered. With "search", "stopped" says why older matches may be missing: "recent" means only the newest lines were searched; null that the whole log was. A search that could not get through the whole log is answered from the newest lines ("recent").',
+                'description' => 'The newest lines of a log, oldest first. Setup and deploy tokens show as [redacted]. "cut": limits left something out. For older lines, call again with "before" as answered. After a search, "stopped" is "recent" when only the newest lines were searched, so older matches may be missing.',
                 'source' => 'A source\'s id from list_logs.',
                 'site' => 'The site\'s name, for a site\'s log.',
                 'archive' => 'An older file\'s name from list_logs. Without it: the current log.',
@@ -498,7 +498,7 @@ return [
             ],
             'set_firewall_rules' => [
                 'title' => 'Change the firewall rules',
-                'description' => 'Replaces the owner\'s whole list of firewall rules. Read the list with get_firewall first and send all of it with your changes: a rule you leave out is removed. Locked rules and rules made outside Zimam stay, and don\'t belong in the list. The change goes back by itself unless the owner keeps it within 2 minutes.',
+                'description' => 'Replaces the owner\'s whole list of firewall rules. Read it with get_firewall first and send all of it with your changes: a rule you leave out is removed. Locked rules and rules made outside Zimam stay, and don\'t belong in it. The change goes back by itself unless the owner keeps it within 2 minutes.',
                 'rules' => 'All rules that aren\'t locked, as get_firewall gives them. An empty list removes them all.',
                 'id' => 'The rule\'s name: 2 to 24 lowercase letters, digits or hyphens, starting with a letter. Not http, https or ssh-.',
                 'action' => 'allow, deny, or limit for a limit on new connections.',
