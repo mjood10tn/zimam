@@ -4,10 +4,13 @@ use App\Http\Controllers\Ai\ApproveController;
 use App\Http\Controllers\Ai\MetadataController;
 use App\Http\Controllers\Ai\RegisterController;
 use App\Http\Middleware\Ai\AllowTwoGrants;
+use App\Http\Middleware\Ai\AuthenticateAiConnection;
 use App\Http\Middleware\Ai\EnsureAiAccessIsOn;
 use App\Http\Middleware\Ai\LimitAiBody;
 use App\Http\Middleware\Ai\PrepareAuthorizeRequest;
+use App\Http\Middleware\Ai\ThrottleAiConnection;
 use App\Http\Middleware\NoStorePanelPages;
+use App\Mcp\ZimamServer;
 use Filament\Auth\MultiFactor\Http\Middleware\EnsureMultiFactorAuthenticationIsEnabled;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -15,6 +18,7 @@ use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\Route;
+use Laravel\Mcp\Facades\Mcp;
 use Laravel\Passport\Http\Controllers\AccessTokenController;
 use Laravel\Passport\Http\Controllers\AuthorizationController;
 
@@ -33,6 +37,10 @@ Route::middleware([EnsureAiAccessIsOn::class, LimitAiBody::class])->group(functi
     Route::post('oauth/register', RegisterController::class)->middleware('throttle:ai-register')->name('mcp.oauth.register');
     Route::post('oauth/token', [AccessTokenController::class, 'issueToken'])->middleware(AllowTwoGrants::class)->name('passport.token');
 
+    // The tools. The group's two checks run first: the package's own
+    // middleware would answer before any that is added to its route.
+    Mcp::web('mcp', ZimamServer::class)->middleware([AuthenticateAiConnection::class, ThrottleAiConnection::class]);
+
     // The approval page (D1). The owner's browser opens it, so it keeps the
     // IP allowlist and has what guards every panel page: the session with its
     // form check, the sign-in and two-factor authentication.
@@ -48,6 +56,7 @@ Route::middleware([EnsureAiAccessIsOn::class, LimitAiBody::class])->group(functi
 
     // Any other method. The router's own 405 would show that the address exists while AI access is off.
     foreach ([
+        'mcp' => ['POST'],
         '.well-known/oauth-protected-resource' => ['GET', 'HEAD'],
         '.well-known/oauth-protected-resource/mcp' => ['GET', 'HEAD'],
         '.well-known/oauth-authorization-server' => ['GET', 'HEAD'],

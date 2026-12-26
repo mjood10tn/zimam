@@ -9,7 +9,6 @@ use Carbon\CarbonImmutable;
 use Filament\Support\RawJs;
 use Filament\Widgets\ChartWidget;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
-use Illuminate\Support\Facades\DB;
 
 /**
  * One Monitoring chart (§7.3, §7.5) over the last hour, 24 hours or 7
@@ -158,36 +157,8 @@ class MetricChart extends ChartWidget
                 ])
                 ->all();
         }
-        $cpu = implode(', ', array_map(fn (string $f): string => "AVG(json_extract(cpu, '$.{$f}')) AS cpu_{$f}", MetricRates::CPU_FIELDS));
 
-        return DB::table('metric_samples')
-            ->selectRaw("CAST(strftime('%s', sampled_at) / ".self::BUCKET." AS INTEGER) AS bucket, AVG(CAST(strftime('%s', sampled_at) AS INTEGER)) AS at, {$cpu}, AVG(load1) AS load1, AVG(load5) AS load5, AVG(load15) AS load15, AVG(mem_total) AS mem_total, AVG(mem_available) AS mem_available, AVG(swap_total) AS swap_total, AVG(swap_free) AS swap_free, AVG(net_rx) AS net_rx, AVG(net_tx) AS net_tx")
-            ->where('sampled_at', '>=', $since)
-            ->groupBy('bucket')
-            ->orderBy('bucket')
-            ->get()
-            ->map(function (object $row): array {
-                $row = (array) $row;
-                $cpu = [];
-                foreach (MetricRates::CPU_FIELDS as $field) {
-                    $cpu[$field] = (float) $row["cpu_{$field}"];
-                }
-
-                return [
-                    'at' => (float) $row['at'],
-                    'cpu' => $cpu,
-                    'load1' => (float) $row['load1'],
-                    'load5' => (float) $row['load5'],
-                    'load15' => (float) $row['load15'],
-                    'mem_total' => (float) $row['mem_total'],
-                    'mem_available' => (float) $row['mem_available'],
-                    'swap_total' => (float) $row['swap_total'],
-                    'swap_free' => (float) $row['swap_free'],
-                    'net_rx' => (float) $row['net_rx'],
-                    'net_tx' => (float) $row['net_tx'],
-                ];
-            })
-            ->all();
+        return MetricSample::averaged($since, self::BUCKET);
     }
 
     /**
@@ -243,14 +214,7 @@ class MetricChart extends ChartWidget
                 $byTime[$row['at']] ??= [];
             }
         } else {
-            $rows = DB::query()
-                ->fromRaw('metric_samples, json_each(metric_samples.disks) AS d')
-                ->selectRaw("CAST(strftime('%s', sampled_at) / ".self::BUCKET." AS INTEGER) AS bucket, MIN(CAST(strftime('%s', sampled_at) AS INTEGER)) AS at, json_extract(d.value, '$.mount') AS mount, AVG(100.0 * json_extract(d.value, '$.used_bytes') / (json_extract(d.value, '$.used_bytes') + json_extract(d.value, '$.available_bytes'))) AS percent")
-                ->where('sampled_at', '>=', now()->subSeconds(self::RANGES['week']))
-                ->groupBy('bucket', 'mount')
-                ->orderBy('bucket')
-                ->orderBy('mount')
-                ->get();
+            $rows = MetricSample::averagedDisks(now()->subSeconds(self::RANGES['week']), self::BUCKET);
             $times = [];
             foreach ($rows as $row) {
                 $times[$row->bucket] ??= (int) $row->at;

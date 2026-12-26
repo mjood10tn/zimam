@@ -8,6 +8,7 @@ use App\Agent\Exceptions\AgentBusy;
 use App\Agent\Exceptions\AgentUnavailable;
 use App\Jobs\SubmitAgentJob;
 use App\Jobs\TrackAgentJob;
+use App\Mcp\CurrentConnection;
 use App\Models\AgentJob;
 use Filament\Notifications\Notification;
 use Filament\Support\Exceptions\Halt;
@@ -67,6 +68,7 @@ final class SubmitAgentCommand
             'command' => $command->name(),
             'status' => $status,
             'created_by' => auth()->id(),
+            'ai_connection_id' => app(CurrentConnection::class)->id(),
             'runtime_max_seconds' => $command->runtimeMaxSeconds(),
             'queued_at' => $agentJobId === null ? null : now(),
             'params' => $command->redactedParams(),

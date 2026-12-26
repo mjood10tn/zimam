@@ -1,0 +1,165 @@
+<?php
+
+namespace App\Mcp\Tools;
+
+use App\Agent\Exceptions\AgentException;
+use App\Agent\Exceptions\AgentValidationFailed;
+use App\Mcp\Access;
+use App\Mcp\CurrentConnection;
+use App\Mcp\Permissions;
+use App\Mcp\ToolCatalog;
+use App\Mcp\ToolKind;
+use App\Models\AiConnection;
+use App\Models\Site;
+use Filament\Support\Exceptions\Halt;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\JsonSchema\JsonSchemaTypeFactory;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use Laravel\Mcp\Request;
+use Laravel\Mcp\Response;
+use Laravel\Mcp\ResponseFactory;
+use Laravel\Mcp\Server\Tool;
+use RuntimeException;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
+use Throwable;
+
+/**
+ * One thing an AI tool can do (D4, D10). A tool states its inputs and does
+ * its work through the action the panel's page uses. This class does the
+ * rest, the same for all: who may call it, which arguments get in, and what
+ * a failure says.
+ */
+abstract class ZimamTool extends Tool
+{
+    /** Calls a connection may make to tools that change something (D9). */
+    public const WRITES_PER_MINUTE = 10;
+
+    /** An answer about bad arguments could otherwise be longer than the arguments. */
+    private const MAX_ERROR = 4000;
+
+    final public function name(): string
+    {
+        return Str::snake(class_basename($this));
+    }
+
+    public function description(): string
+    {
+        return __("zimam.ai.tools.{$this->name()}.description");
+    }
+
+    /**
+     * Whether the calling connection may use it: the package lists no other
+     * tool, and answers a call to one as if it didn't exist.
+     */
+    final public function shouldRegister(CurrentConnection $current): bool
+    {
+        $connection = $current->get();
+        $row = ToolCatalog::row($this->name());
+
+        return $connection !== null && (
+            in_array($this->name(), ToolCatalog::ALWAYS, true)
+            || ($row !== null && Permissions::fromArray($connection->permissions)->allows($row, $this->reads() ? Access::Read : Access::Write))
+        );
+    }
+
+    final public function handle(Request $request, CurrentConnection $current): Response|ResponseFactory
+    {
+        try {
+            if (! $this->reads() && RateLimiter::hit('ai:writes:'.$current->id(), 60) > self::WRITES_PER_MINUTE) {
+                abort(429);
+            }
+
+            return Response::structured($this->run($this->input($request->all()), $current->get()));
+        } catch (Throwable $e) {
+            return Response::error(Str::limit($this->explain($e), self::MAX_ERROR));
+        }
+    }
+
+    /** @return array{readOnlyHint: bool, destructiveHint: bool} for the AI app's own questions; Zimam doesn't rely on them */
+    public function annotations(): array
+    {
+        return ['readOnlyHint' => $this->reads(), 'destructiveHint' => ToolCatalog::destructive($this->name())];
+    }
+
+    /** @return array<string, mixed> Laravel validation rules, one entry for each input: run() gets nothing else */
+    protected function rules(): array
+    {
+        return [];
+    }
+
+    /** The same inputs for the AI, each with a description. Empty only for a tool without inputs. */
+    public function schema(JsonSchema $schema): array
+    {
+        return [];
+    }
+
+    /**
+     * @param  array<string, mixed>  $input  what rules() let through
+     * @return array<string, mixed> the answer, never empty
+     */
+    abstract protected function run(array $input, AiConnection $connection): array;
+
+    protected function site(string $name): Site
+    {
+        return Site::where('name', $name)->first() ?? throw ValidationException::withMessages(['site' => __('zimam.ai.unknown_site')]);
+    }
+
+    /** get_request isn't in the catalogue, and only reads. */
+    private function reads(): bool
+    {
+        return in_array(ToolCatalog::kind($this->name()), [ToolKind::Read, null], true);
+    }
+
+    /**
+     * An argument the tool doesn't know is refused: left out without a word,
+     * the AI would think that it counted.
+     *
+     * @param  array<array-key, mixed>  $arguments
+     * @return array<string, mixed>
+     */
+    private function input(array $arguments): array
+    {
+        $unknown = array_diff_key($arguments, $this->schema(new JsonSchemaTypeFactory));
+        if ($unknown !== []) {
+            throw ValidationException::withMessages(array_map(fn (): string => __('zimam.ai.unknown_argument'), $unknown));
+        }
+
+        return Validator::validate($arguments, $this->rules());
+    }
+
+    /** What the AI is told, so it can correct itself. What nobody expected is reported, and not told. */
+    private function explain(Throwable $e): string
+    {
+        $fields = match (true) {
+            $e instanceof ValidationException => $e->errors(),
+            $e instanceof AgentValidationFailed => $e->fields(),
+            default => [],
+        };
+        if ($fields !== []) {
+            $lines = [];
+            foreach ($fields as $field => $messages) {
+                foreach ((array) $messages as $message) {
+                    $lines[] = "{$field}: {$message}";
+                }
+            }
+
+            return implode("\n", $lines);
+        }
+        if ($e instanceof AgentException) {
+            return $e->getMessage();
+        }
+        if ($e instanceof Halt) {
+            return __('zimam.agent.unavailable.body');
+        }
+        if ($e instanceof HttpExceptionInterface && $e->getStatusCode() === 429) {
+            return __('zimam.ai.limits.later');
+        }
+        // Wrapped, because Laravel doesn't log some exceptions, such as a row that wasn't found.
+        report(new RuntimeException("The AI tool {$this->name()} failed.", previous: $e));
+
+        return __('zimam.ai.error');
+    }
+}

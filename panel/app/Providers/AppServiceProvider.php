@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Http\Controllers\Ai\ApproveController;
+use App\Mcp\CurrentConnection;
 use App\Mcp\OAuth\LoopbackClientRepository;
 use App\Settings\PanelSettings;
 use App\Support\AddressKey;
@@ -30,6 +31,8 @@ class AppServiceProvider extends ServiceProvider
     {
         // One instance per request, so the display zone is read once.
         $this->app->scoped(PanelSettings::class);
+        // Which AI tool this request is for: never the last request's.
+        $this->app->scoped(CurrentConnection::class);
         // Passport only issues tokens to AI tools: its own pages and routes stay off (D9).
         Passport::ignoreRoutes();
         Passport::$deviceCodeGrantEnabled = false;
