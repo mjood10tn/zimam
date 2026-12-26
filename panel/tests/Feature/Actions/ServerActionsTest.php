@@ -150,6 +150,27 @@ final class ServerActionsTest extends TestCase
         $this->assertUndone('backup.plan', fn () => app(SaveBackupPlan::class)->run($plan->fresh(), $data));
     }
 
+    /** The page loads the destination with the plan, before the save changes it. */
+    public function testSaveBackupPlanSendsTheNewDestination(): void
+    {
+        $plan = $this->plan();
+        $plan->load('destination');
+        $data = ['destination' => $this->destination('mirror')->id, 'sites' => [], 'include_panel' => true, 'frequency' => 'hourly', 'keep_last' => 1];
+
+        $this->agent->respond('backup.plan', new AgentConflict('No.'), ['job' => 'j1']);
+        try {
+            app(SaveBackupPlan::class)->run($plan, $data);
+            $this->fail('Nothing thrown');
+        } catch (AgentConflict) {
+            $this->assertSame('offsite', $plan->destination->key);
+        }
+        app(SaveBackupPlan::class)->run($plan, $data);
+
+        $sent = array_values(array_filter($this->agent->calls(), fn (array $c): bool => $c['method'] === 'submit'));
+        $this->assertSame(['mirror', 'mirror'], array_column(array_column($sent, 'params'), 'destination'));
+        $this->assertSame('mirror', $plan->destination->key);
+    }
+
     public function testDeleteBackupPlanIsUndone(): void
     {
         $plan = $this->plan();

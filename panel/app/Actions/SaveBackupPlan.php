@@ -39,6 +39,8 @@ final class SaveBackupPlan
             $plan->sites()->sync($data['sites'] ?? []);
             $plan->databases()->sync($data['databases'] ?? []);
         });
+        // The page loads the destination with the plan, and fill() keeps what was loaded.
+        $plan->unsetRelation('destination');
         $command = new BackupPlanCommand(
             $plan->key,
             $plan->destination->key,
@@ -55,6 +57,7 @@ final class SaveBackupPlan
                 $plan->delete();
             } else {
                 $plan->update($before[0]);
+                $plan->unsetRelation('destination');
                 $plan->sites()->sync($before[1]);
                 $plan->databases()->sync($before[2]);
             }
