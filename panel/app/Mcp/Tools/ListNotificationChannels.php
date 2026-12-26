@@ -5,6 +5,7 @@ namespace App\Mcp\Tools;
 use App\Mcp\LogText;
 use App\Models\AiConnection;
 use App\Models\NotificationChannel;
+use App\Notifications\PanelEvent;
 use Illuminate\Support\Arr;
 
 /** The notification channels, without the addresses and tokens they send with. */
@@ -37,7 +38,8 @@ final class ListNotificationChannels extends ZimamTool
         if (is_string($path) && strlen($path) > 1) {
             $secrets[] = $path;
         }
-        $text = str_replace($secrets, '[redacted]', $channel->last_error);
+        // PanelEvent's part is for rows stored before it took the mail sign-in out.
+        $text = str_replace($secrets, '[redacted]', PanelEvent::redact($channel->last_error));
 
         // Also a URL that was cut or written another way: its host only.
         return LogText::mask(preg_replace('~(https?://)(?:[^/\s@"\']*@)?([^/\s"\'?#]+)[^\s"\']*~i', '$1$2/[redacted]', $text) ?? '');

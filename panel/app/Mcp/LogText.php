@@ -24,7 +24,7 @@ final class LogText
      */
     private const SLASH = '(?:/|\\\\++(?:u002f|/)?|&#x0*+2f;|&#0*+47;|%(?:25)*+2f)';
 
-    /** What follows setup/ and hooks/deploy/<site>/, up to the next space, ? or quote. */
+    /** What follows setup/ and hooks/deploy/<site>/, up to the next space, ? or quote; a mail server's username. */
     public static function mask(string $text): string
     {
         // A line that the pattern couldn't work through is left out, and says so.
@@ -44,6 +44,13 @@ final class LogText
         $before = self::word('setup').$slashes
             .'|'.self::word('hooks').$slashes.self::word('deploy').self::SLASH
             .'(?>'.self::SLASH.'++|'.$site.$slashes.')?+';
+
+        // The mail server's username, which can be a key, as Symfony names it after a
+        // refused sign-in: also in entries a log got before MailChannel took it out.
+        $text = preg_replace('~(SMTP server with username \\\\*+")[^\r\n]{0,320}?(\\\\*+" using the following)~', '$1[redacted]$2', $text);
+        if ($text === null) {
+            return null;
+        }
 
         // No /u: a log may hold bytes that are no UTF-8, and the whole line would be lost.
         return preg_replace('~('.$before.')[^\s?"\']++~i', '$1[redacted]', $text);

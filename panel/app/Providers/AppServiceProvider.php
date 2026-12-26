@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Http\Controllers\Ai\ApproveController;
 use App\Mcp\CurrentConnection;
 use App\Mcp\OAuth\LoopbackClientRepository;
+use App\Notifications\Channels\MailChannel as RedactingMailChannel;
 use App\Settings\PanelSettings;
 use App\Support\AddressKey;
 use App\Support\AuthFailureLog;
@@ -15,6 +16,7 @@ use Illuminate\Auth\Events\Failed;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Markdown;
+use Illuminate\Notifications\Channels\MailChannel;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
@@ -37,6 +39,8 @@ class AppServiceProvider extends ServiceProvider
         Passport::ignoreRoutes();
         Passport::$deviceCodeGrantEnabled = false;
         $this->app->bind(ClientRepository::class, LoopbackClientRepository::class);
+        // A mail server's refusal names the sign-in, which nothing may keep (D9).
+        $this->app->bind(MailChannel::class, RedactingMailChannel::class);
     }
 
     /**
