@@ -68,13 +68,13 @@ class BackupRun extends Model
         $query->where('status', self::FAILED)->whereJsonLength('parts', 0);
     }
 
-    /** Whether the run saved the panel's own database, which panel.restore can put back. */
     /** @return list<string> what can be restored from it now: nothing while it still runs */
     public function restorable(): array
     {
         return $this->status === self::RUNNING ? [] : $this->restorableParts();
     }
 
+    /** Whether the run saved the panel's own database, which panel.restore can put back. */
     public function hasPanelPart(): bool
     {
         return in_array(self::PANEL_PART, array_column($this->parts ?? [], 'part'), true);

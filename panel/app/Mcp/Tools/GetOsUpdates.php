@@ -22,7 +22,11 @@ final class GetOsUpdates extends ZimamTool
                 : null,
             'reboot_required' => $status?->data['reboot_required'] ?? null,
             'reboot_scheduled' => self::time($status?->rebootScheduled()),
-            'automatic' => $status?->data['auto_updates'] ?? null,
+            'automatic' => isset($status?->data['auto_updates']) ? [
+                'enabled' => $status->data['auto_updates']['enabled'],
+                'auto_reboot' => $status->data['auto_updates']['auto_reboot'],
+                'reboot_time' => $status->data['auto_updates']['reboot_time'] ?? null,
+            ] : null,
             'runs' => $runs->map(fn (OsUpdateRun $run): array => [
                 'scope' => $run->scope,
                 'status' => $run->status,

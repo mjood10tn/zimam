@@ -108,6 +108,15 @@ final class EnvFile
      * follows only " over several lines, so the last line of a private key in
      * single quotes, which ends in ==, would otherwise read as a name.
      *
+     * A value without quotes that was wrapped, or pasted under its name, can
+     * leave a piece of itself where a name stands, so these are refused too:
+     *  - a value that starts with "=";
+     *  - an empty value, when the name has a lower-case letter, or a digit and
+     *    no underscore, as base64 and base32 tails do;
+     *  - any entry right under an unquoted value that ends in ; & ? , or a
+     *    backslash. Not "=": Laravel's APP_KEY ends in it;
+     *  - a name with a lower-case letter whose value holds ; or &.
+     *
      * @return list<string> each once, in the file's order
      *
      * @throws MalformedEnvFile with the line, which the caller may tell; the line's text it may not
@@ -116,7 +125,10 @@ final class EnvFile
     {
         $keys = [];
         $line = 1;
+        $goesOn = false;
         foreach ($this->entries as $entry) {
+            $continues = $goesOn;
+            $goesOn = false;
             $first = ltrim($entry[0]);
             if ($first !== '' && $first[0] !== '#') {
                 if (preg_match('/^(?:export\s+)?([A-Za-z_][A-Za-z0-9_.]*)\s*=(.*)$/s', $first, $m) !== 1) {
@@ -129,6 +141,16 @@ final class EnvFile
                 if (in_array($quote, ['"', "'", '`'], true) && ! str_contains($rest, $quote)) {
                     throw new MalformedEnvFile($m[1], $line);
                 }
+                $quoted = in_array($quote, ['"', "'", '`'], true);
+                $lower = preg_match('/[a-z]/', $m[1]) === 1;
+                $tail = $lower || (preg_match('/\d/', $m[1]) === 1 && ! str_contains($m[1], '_'));
+                if ($continues
+                    || $quote === '='
+                    || ($tail && $value === '')
+                    || ($lower && strpbrk($value, ';&') !== false)) {
+                    throw new MalformedEnvFile('?', $line);
+                }
+                $goesOn = ! $quoted && preg_match('/[;&?,\\\\]\s*$/', $value) === 1;
                 $keys[$m[1]] = true;
             }
             $line += count($entry);

@@ -32,7 +32,11 @@ final class GetZimamUpdates extends ZimamTool
             'available' => array_map(fn (array $release): array => ['version' => $release['version'], 'notes_url' => $release['notes_url'] ?? null], $updates['available'] ?? []),
             'checked_at' => self::time($updates['checked_at'] ?? null),
             'refresh_error' => ($updates['refresh_error'] ?? '') === '' ? null : LogText::mask($updates['refresh_error']),
-            'auto_patch' => $updates['auto_patch'] ?? null,
+            'auto_patch' => isset($updates['auto_patch']) ? [
+                'enabled' => $updates['auto_patch']['enabled'],
+                'window_start' => $updates['auto_patch']['window_start'],
+                'window_hours' => $updates['auto_patch']['window_hours'],
+            ] : null,
             'running' => $running === null ? null : $row($running),
             'history' => $history->map($row)->all(),
             'more_history' => $more,

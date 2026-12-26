@@ -6,6 +6,7 @@ use App\Agent\AgentClient;
 use App\Agent\AgentHealth;
 use App\Agent\Commands\FirewallStatus;
 use App\Agent\Exceptions\AgentException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -40,14 +41,24 @@ class FirewallRule extends Model
         return $key === 'http' || $key === 'https' || str_starts_with($key, 'ssh-');
     }
 
-    /** "80", or "9000–9010" for a range. */
+    /**
+     * The order the firewall's page lists the rules in: the locked ones first.
+     *
+     * @param  Builder<self>  $query
+     */
+    public function scopeInOrder(Builder $query): void
+    {
+        $query->orderByDesc('locked')->orderBy('key');
+    }
+
     /**
      * firewall.status, with the panel's rows brought in line with it (R06-D3).
-     * Null when the agent doesn't answer: the rows then stay as they are.
+     * Null when the agent doesn't answer: the rows then stay as they are, as
+     * they do without $sync.
      *
      * @return array<string, mixed>|null
      */
-    public static function readStatus(): ?array
+    public static function readStatus(bool $sync = true): ?array
     {
         if (! app(AgentHealth::class)->isReachable()) {
             return null;
@@ -57,11 +68,14 @@ class FirewallRule extends Model
         } catch (AgentException) {
             return null;
         }
-        self::syncFrom($status);
+        if ($sync) {
+            self::syncFrom($status);
+        }
 
         return $status;
     }
 
+    /** "80", or "9000–9010" for a range. */
     public function ports(): string
     {
         return $this->port_from === $this->port_to ? (string) $this->port_from : "{$this->port_from}–{$this->port_to}";

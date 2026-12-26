@@ -15,12 +15,12 @@ final class ListEnvKeys extends ZimamTool
 {
     public function schema(JsonSchema $schema): array
     {
-        return ['site' => $schema->string()->required()->description(__('zimam.ai.tools.list_env_keys.site'))];
+        return $this->siteSchema($schema);
     }
 
     protected function rules(): array
     {
-        return ['site' => ['required', 'string']];
+        return $this->siteRules();
     }
 
     protected function run(array $input, AiConnection $connection): array

@@ -45,7 +45,6 @@ class ZimamUpgrade extends Model
         return $this->morphMany(AgentJob::class, 'related');
     }
 
-    /** The unfinished upgrade or rollback, if one runs. */
     /** How many upgrades the history shows. */
     public const LISTED = 10;
 
@@ -59,6 +58,7 @@ class ZimamUpgrade extends Model
         }
     }
 
+    /** The unfinished upgrade or rollback, if one runs. */
     public static function running(): ?self
     {
         return self::where('status', self::RUNNING)->latest('id')->first();

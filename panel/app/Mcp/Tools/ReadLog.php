@@ -114,15 +114,24 @@ final class ReadLog extends ZimamTool
     }
 
     /**
+     * The agent searches from the oldest line on and stops at its limits, so a
+     * search it did not finish holds old matches, not the newest: the answer
+     * then comes from the newest lines instead.
+     *
      * @param  array<string, mixed>  $input
-     * @return array<string, mixed> the answer: the newest matches in the whole log
+     * @return array<string, mixed> the answer
      */
     private function searchAll(string $source, ?Site $site, array $input, int $limit): array
     {
         $page = $this->page($source, $site, $input, null, $limit, $input['search']);
 
+        if (! in_array($page['stopped'], ['', 'end'], true)) {
+            // Checking an archive's name took one of the agent's three questions.
+            return $this->searchRecent($source, $site, $input, $limit, self::WINDOWS - (isset($input['archive']) ? 1 : 0));
+        }
+
         return LogText::tail(array_column($page['lines'], 'text'), $limit, $input['search'])
-            + ['before' => null, 'stopped' => in_array($page['stopped'], ['', 'end'], true) ? null : $page['stopped']];
+            + ['before' => null, 'stopped' => null];
     }
 
     /**
@@ -131,11 +140,11 @@ final class ReadLog extends ZimamTool
      * @param  array<string, mixed>  $input
      * @return array<string, mixed> the answer
      */
-    private function searchRecent(string $source, ?Site $site, array $input, int $limit): array
+    private function searchRecent(string $source, ?Site $site, array $input, int $limit, int $windows = self::WINDOWS): array
     {
         $lines = [];
         $back = null;
-        for ($i = 0; $i < self::WINDOWS; $i++) {
+        for ($i = 0; $i < $windows; $i++) {
             $page = $this->page($source, $site, $input, $back, self::WINDOW_LINES);
             array_unshift($lines, ...array_column($page['lines'], 'text'));
             $back = $page['lines'] === [] ? null : $page['back'];

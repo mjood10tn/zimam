@@ -38,7 +38,7 @@ final class FileJobLogReader implements JobLogReader
         }
         $end = strrpos($data, "\n");
         if ($end === false) {
-            return new JobLogChunk([], $offset);
+            return new JobLogChunk([], $offset, $data !== '');
         }
 
         return new JobLogChunk(explode("\n", substr($data, 0, $end)), $offset + $end + 1);

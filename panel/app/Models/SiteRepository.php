@@ -129,13 +129,13 @@ class SiteRepository extends Model
         return is_string($this->deploy_token_hash) && hash_equals($this->deploy_token_hash, hash('sha256', $token));
     }
 
-    /** Where GitHub sends push events (R02-D11). */
     /** GitHub's page where the deploy key is added. */
     public function keyPageUrl(): string
     {
         return "https://github.com/{$this->repository}/settings/keys";
     }
 
+    /** Where GitHub sends push events (R02-D11). */
     public function webhookUrl(): string
     {
         return url('hooks/github/'.$this->site->name);

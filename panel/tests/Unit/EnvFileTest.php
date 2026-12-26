@@ -179,6 +179,20 @@ final class EnvFileTest extends TestCase
         return [
             'a key in single quotes over lines' => ["A=1\nKEY='-----BEGIN KEY-----\nMIIEowIBAAKC\nc2VjcmV0==\n-----END KEY-----'\n", 2],
             'in backticks' => ["KEY=`one\nc2VjcmV0==`\n", 1],
+            'a wrapped value: the second line ends in ==' => ["A=1\nKEY=c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0\nc2VjcmV0c2VjcmV0c2Vjcm==\n", 3],
+            'a value that starts with =' => ["KEY= =c2VjcmV0\n", 1],
+            'a wrapped value: the second line ends in =' => ["KEY=c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0\nc2VjcmV0c2VjcmV0c2Vjcm=\n", 2],
+            'a secret on the line under an empty name' => ["KEY=\nc2VjcmV0c2VjcmV0=\n", 2],
+            'a last chunk of capitals and digits' => ["KEY=c2VjcmV0\nAB1=\n", 2],
+            'a value wrapped narrow' => ["KEY=c2VjcmV0c2Vj\n\nc2VjcmV0c2Vj=\n", 3],
+            'an empty name with a digit and no underscore' => ["S3=\n", 1],
+            'wrapped after ;' => ["CONN=c2VjcmV0;\nSuffix=core\n", 2],
+            'wrapped after &' => ["URL=https://x?sig=c2VjcmV0&\nSE=2027\n", 2],
+            'wrapped after ?' => ["URL=https://c2VjcmV0?\nSV=1\n", 2],
+            'wrapped after ,' => ["HOSTS=c2VjcmV0,\nNODE=two\n", 2],
+            'wrapped after a backslash' => ["KEY=c2VjcmV0\\\nABC=more\n", 2],
+            'a continuation with ; in it' => ["CONN=Key\nc2VjcmV0=;EndpointSuffix=core\n", 2],
+            'a continuation with & in it' => ["URL=x\nc2VjcmV0=1&se=2\n", 2],
             'a line without =' => ["A=1\n\n# note\nc2VjcmV0\n", 4],
             'a name that is none' => ["A=1\n c2Vj+cmV0==\n", 2],
             'a double quote never closed' => ["A=1\nKEY=\"c2VjcmV0\n", 2],
@@ -198,6 +212,17 @@ final class EnvFileTest extends TestCase
             $this->assertSame($line, $e->envLine);
             $this->assertStringNotContainsString('c2Vj', $e->getMessage());
         }
+    }
+
+    /** Laravel's own file, with what an install fills in: a padded key and empty settings. */
+    public function testKeysListsAnOrdinaryLaravelFile(): void
+    {
+        $text = file_get_contents(__DIR__.'/../../.env.example')."APP_KEY=base64:c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0c2U=\nDB_PASSWORD=\nAWS_S3_BUCKET=\nmail_from=shop\n";
+        preg_match_all('/^([A-Za-z_][A-Za-z0-9_]*)=/m', $text, $names);
+        $names = array_values(array_unique($names[1]));
+
+        $this->assertGreaterThan(30, count($names));
+        $this->assertSame($names, EnvFile::parse($text)->keys());
     }
 
     public function testKeysNamesEachSettingOnce(): void

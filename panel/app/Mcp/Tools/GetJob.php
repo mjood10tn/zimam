@@ -45,6 +45,7 @@ final class GetJob extends ZimamTool
     {
         $lines = [];
         $total = 0;
+        $more = false;
         if ($job->agent_job_id !== null) {
             $reader = app(JobLogReader::class);
             $offset = 0;
@@ -54,9 +55,11 @@ final class GetJob extends ZimamTool
                 $total += count($chunk->lines);
                 $lines = array_slice([...$lines, ...$chunk->lines], -LogText::MAX_LINES);
             }
+            // The reader could not get past what follows.
+            $more = $chunk->more;
         }
         $log = LogText::tail($lines);
-        $log['cut'] = $log['cut'] || $total > count($lines);
+        $log['cut'] = $log['cut'] || $more || $total > count($lines);
 
         return $log;
     }

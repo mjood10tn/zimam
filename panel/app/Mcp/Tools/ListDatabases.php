@@ -4,8 +4,10 @@ namespace App\Mcp\Tools;
 
 use App\Actions\SyncMysql;
 use App\Agent\AgentHealth;
+use App\Models\AgentJob;
 use App\Models\AiConnection;
 use App\Models\Database;
+use App\Models\ServerService;
 use App\Models\Site;
 use App\Models\SiteCredential;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -23,11 +25,21 @@ final class ListDatabases extends ZimamTool
         return ['site' => ['string']];
     }
 
+    private static function changing(): bool
+    {
+        return AgentJob::where(fn ($query) => $query->where('command', 'like', 'db.%')->orWhere('command', 'like', 'mysql.%'))
+            ->whereNotIn('status', AgentJob::FINISHED)->exists()
+            || Database::whereIn('status', [Database::CREATING, Database::DROPPING])->exists()
+            || ServerService::named(ServerService::MYSQL)?->status === ServerService::INSTALLING;
+    }
+
     protected function run(array $input, AiConnection $connection): array
     {
         $site = isset($input['site']) ? $this->site($input['site']) : null;
-        // As the pages do on opening: the panel's rows are brought up to date, if the agent answers.
-        if (app(AgentHealth::class)->isReachable()) {
+        // As the pages do on opening: the panel's rows are brought up to date, if the
+        // agent answers. Not while a job works on them: its answer may be older than
+        // what the job saves.
+        if (app(AgentHealth::class)->isReachable() && ! self::changing()) {
             $site === null ? app(SyncMysql::class)->run() : app(SyncMysql::class)->runForSite($site);
         }
         $databases = ($site?->databases() ?? Database::query())->with('site')->orderBy('name')->get();

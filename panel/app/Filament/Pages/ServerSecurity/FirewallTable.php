@@ -141,7 +141,7 @@ class FirewallTable extends Component implements HasActions, HasSchemas, HasTabl
         $editable = fn (FirewallRule $record): bool => ! $record->locked;
 
         return $table
-            ->query(FirewallRule::query()->orderByDesc('locked')->orderBy('key'))
+            ->query(FirewallRule::query()->inOrder())
             ->paginated(false)
             ->stackedOnMobile()
             ->emptyStateHeading(__('zimam.server_security.firewall.empty'))

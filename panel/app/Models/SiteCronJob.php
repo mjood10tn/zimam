@@ -52,17 +52,17 @@ class SiteCronJob extends Model
         return SiteWorker::commandError($command);
     }
 
-    /**
-     * The job as site.cron takes it (CronJobSpec).
-     *
-     * @return array{id: string, schedule: string, command: string, enabled: bool}
-     */
     /** @return list<DateTimeInterface> the next $count runs, in the server's zone */
     public function nextRuns(int $count, string $zone): array
     {
         return CronSchedule::parse($this->schedule)->nextRuns($count, now()->setTimezone($zone));
     }
 
+    /**
+     * The job as site.cron takes it (CronJobSpec).
+     *
+     * @return array{id: string, schedule: string, command: string, enabled: bool}
+     */
     public function spec(): array
     {
         return ['id' => $this->job_id, 'schedule' => $this->schedule, 'command' => $this->command, 'enabled' => $this->enabled];

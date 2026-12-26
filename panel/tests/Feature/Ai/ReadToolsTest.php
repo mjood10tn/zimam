@@ -3,9 +3,13 @@
 namespace Tests\Feature\Ai;
 
 use App\Agent\Commands\LogsRead;
+use App\Agent\Commands\SystemStatus;
+use App\Agent\Commands\ZimamUpdates;
 use App\Agent\Exceptions\AgentUnavailable;
+use App\Agent\FileJobLogReader;
 use App\Agent\JobLogChunk;
 use App\Agent\JobLogReader;
+use App\Agent\ServerStatus;
 use App\Mcp\Access;
 use App\Mcp\Row;
 use App\Mcp\ToolCatalog;
@@ -16,7 +20,9 @@ use App\Models\BackupDestination;
 use App\Models\BackupPlan;
 use App\Models\BackupRun;
 use App\Models\Database;
+use App\Models\FirewallRule;
 use App\Models\NotificationChannel;
+use App\Models\PhpVersion;
 use App\Models\SecurityFinding;
 use App\Models\Site;
 use App\Settings\PanelSettings;
@@ -381,12 +387,151 @@ final class ReadToolsTest extends AiTestCase
 
     public function testALogWithoutTokensIsSearchedWholeByTheAgent(): void
     {
-        $this->agent->respond('logs.read', ['lines' => [['offset' => 0, 'text' => 'Needle one']], 'search_stopped' => 'time']);
+        $this->agent->respond('logs.read', ['lines' => [['offset' => 0, 'text' => 'Needle one']], 'search_stopped' => 'end']);
 
         $answer = $this->callTool('read_log', ['source' => 'file.certbot', 'search' => 'needle'])->json('result.structuredContent');
 
-        $this->assertSame([['Needle one'], 'time', null], [$answer['lines'], $answer['stopped'], $answer['before']]);
+        $this->assertSame([['Needle one'], null, null], [$answer['lines'], $answer['stopped'], $answer['before']]);
         $this->assertSame('needle', $this->agent->calls()[array_key_last($this->agent->calls())]['params']['search']);
+    }
+
+    /** @return array<string, array{array<string, string>, list<string>}> what to add to the search, and the agent's calls */
+    public static function earlyStops(): array
+    {
+        return [
+            'the current log' => [[], ['logs.read', 'logs.read', 'logs.read']],
+            'an archive: its check takes a window' => [['archive' => 'access.log-20261201-1.gz'], ['logs.list', 'logs.read', 'logs.read']],
+        ];
+    }
+
+    /**
+     * The agent searches from the oldest line on and stops at 2,000 matches, so
+     * what it gave then is not the newest.
+     *
+     * @param  array<string, string>  $more
+     * @param  list<string>  $commands
+     */
+    #[DataProvider('earlyStops')]
+    public function testASearchTheAgentStoppedEarlyAnswersWithTheNewestLines(array $more, array $commands): void
+    {
+        $this->site();
+        $this->agent->setLog('site.nginx-access', array_map(fn (int $i): string => "needle {$i}", range(1, 5000)), 'shop');
+        $this->agent->respond('logs.list', ['source' => 'site.nginx-access', 'current' => null, 'archives' => [['name' => 'access.log-20261201-1.gz', 'size' => 1, 'modified' => '2026-12-01T00:00:00Z']]]);
+
+        $answer = $this->callTool('read_log', ['source' => 'site.nginx-access', 'site' => 'shop', 'search' => 'needle', 'lines' => 2] + $more)->json('result.structuredContent');
+
+        $this->assertSame([['needle 4999', 'needle 5000'], 'recent', null], [$answer['lines'], $answer['stopped'], $answer['before']]);
+        $this->assertSame($commands, array_values(array_filter(array_column($this->agent->calls(), 'command'), fn (string $c): bool => str_starts_with($c, 'logs.'))));
+    }
+
+    /** @return array<string, array{string}> */
+    public static function stops(): array
+    {
+        return ['matches' => ['matches'], 'newest' => ['newest'], 'size' => ['size'], 'time' => ['time']];
+    }
+
+    #[DataProvider('stops')]
+    public function testEveryEarlyStopDropsWhatTheAgentFound(string $stopped): void
+    {
+        $this->agent->respond('logs.read', fn (LogsRead $command): array => [
+            'lines' => [['offset' => 0, 'text' => $command->search === null ? 'needle new' : 'needle old']],
+            'back_offset' => null,
+            'search_stopped' => $command->search === null ? '' : $stopped,
+        ]);
+
+        $answer = $this->callTool('read_log', ['source' => 'file.certbot', 'search' => 'needle'])->json('result.structuredContent');
+
+        $this->assertSame(['needle new'], $answer['lines']);
+    }
+
+    /** The job that saved a row may end between the agent's list and the sync's look at the jobs. */
+    public function testListDatabasesLeavesTheRowsAloneWhileAJobWorksOnThem(): void
+    {
+        $site = $this->site();
+        $this->agent->installMysql();
+        $row = fn (string $name, string $status) => Database::create(['site_id' => $site->id, 'name' => $name, 'size_bytes' => 1, 'status' => $status]);
+        $names = fn (array $arguments = []): array => array_column($this->callTool('list_databases', $arguments)->json('result.structuredContent.databases'), 'name');
+        $row('s_shop_new', Database::ACTIVE);
+
+        foreach (['db.create', 'mysql.install'] as $command) {
+            $job = AgentJob::create(['command' => $command, 'params' => [], 'status' => AgentJob::RUNNING]);
+            $this->assertSame(['s_shop_new'], $names(), $command);
+            $this->assertSame(['s_shop_new'], $names(['site' => 'shop']), $command);
+            $job->update(['status' => AgentJob::SUCCEEDED]);
+        }
+        // A row in a passing state, however long its job row takes.
+        $passing = $row('s_shop_dropping', Database::DROPPING);
+        $this->travel(1)->hours();
+        $this->assertSame(['s_shop_dropping', 's_shop_new'], $names());
+        $this->assertNotContains('db.list', array_column($this->agent->calls(), 'command'));
+
+        // With nothing under way the agent's list counts again.
+        $passing->delete();
+        $this->assertSame([], $names());
+    }
+
+    public function testGetSoftwareLeavesTheRowsAloneWhileAJobWorksOnThem(): void
+    {
+        $status = fn (): ?string => collect($this->callTool('get_software')->json('result.structuredContent.php.versions'))->firstWhere('version', '8.2')['status'] ?? null;
+        $row = PhpVersion::create(['version' => '8.2', 'status' => PhpVersion::INSTALLING]);
+        $this->assertSame(PhpVersion::INSTALLING, $status());
+
+        $row->update(['status' => PhpVersion::INSTALLED]);
+        $job = AgentJob::create(['command' => 'php.install', 'params' => [], 'status' => AgentJob::QUEUED]);
+        $this->assertSame(PhpVersion::INSTALLED, $status());
+
+        $job->update(['status' => AgentJob::SUCCEEDED]);
+        $this->assertNull($status());
+    }
+
+    public function testGetFirewallLeavesTheRulesAloneWhileAChangeIsUnderWay(): void
+    {
+        FirewallRule::create(['key' => 'web', 'action' => 'allow', 'proto' => 'tcp', 'port_from' => 8080, 'port_to' => 8080, 'from' => [], 'locked' => false]);
+        $rules = fn (): array => array_column($this->callTool('get_firewall')->json('result.structuredContent.rules'), 'id');
+        $job = AgentJob::create(['command' => 'firewall.rules', 'params' => [], 'status' => AgentJob::RUNNING]);
+
+        $this->assertContains('web', $rules());
+
+        $job->update(['status' => AgentJob::SUCCEEDED]);
+        $this->assertNotContains('web', $rules());
+    }
+
+    /** A field the agent gets later is not sent without a decision. */
+    public function testOnlyNamedFieldsOfTheAgentsDataAreSent(): void
+    {
+        $this->agent->firewall([], [['action' => 'allow', 'proto' => 'tcp', 'port' => '22', 'from' => 'any', 'ipv6' => false, 'extra' => self::MARKER]]);
+        $status = $this->agent->call(new SystemStatus)->data;
+        $status['auto_updates']['extra'] = self::MARKER;
+        $status['node']['extra'] = self::MARKER;
+        $status['node']['available'][0]['extra'] = self::MARKER;
+        $this->agent->respond('system.status', $status);
+        $updates = $this->agent->call(new ZimamUpdates)->data;
+        $updates['auto_patch']['extra'] = self::MARKER;
+        $this->agent->respond('zimam.updates', $updates);
+        ServerStatus::fresh();
+
+        foreach (['get_software' => 'node', 'get_os_updates' => 'automatic', 'get_zimam_updates' => 'auto_patch', 'get_firewall' => 'external'] as $tool => $key) {
+            $answer = $this->callTool($tool)->json("result.structuredContent.{$key}");
+
+            $this->assertNotEmpty($answer, $tool);
+            $this->assertStringNotContainsString(self::MARKER, json_encode($answer), $tool);
+        }
+    }
+
+    public function testTheLogBehindATooLongLineSaysItWasCut(): void
+    {
+        $this->prepare();
+        $dir = sys_get_temp_dir().'/'.uniqid('joblog');
+        mkdir($dir);
+        $path = "{$dir}/{$this->job->agent_job_id}.log";
+        file_put_contents($path, "first\n".str_repeat('a', FileJobLogReader::MAX_BYTES + 1)."\nlast\n");
+        $this->app->instance(JobLogReader::class, new FileJobLogReader($dir));
+
+        $log = $this->callTool('get_job', ['job' => $this->job->id])->json('result.structuredContent.log');
+
+        $this->assertSame([['first'], true], [$log['lines'], $log['cut']]);
+        unlink($path);
+        rmdir($dir);
     }
 
     public function testThePanelsOwnLogIsMaskedToo(): void

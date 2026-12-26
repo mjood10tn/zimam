@@ -5,6 +5,7 @@ namespace App\Mcp\Tools;
 use App\Actions\SyncPhpVersions;
 use App\Agent\AgentHealth;
 use App\Agent\ServerStatus;
+use App\Models\AgentJob;
 use App\Models\AiConnection;
 use App\Models\PhpVersion;
 use App\Models\ServerService;
@@ -14,8 +15,9 @@ final class GetSoftware extends ZimamTool
 {
     protected function run(array $input, AiConnection $connection): array
     {
-        // As the PHP versions page does on opening.
-        if (app(AgentHealth::class)->isReachable()) {
+        // As the PHP versions page does on opening, but not while a job works on
+        // them: the agent's answer may be older than what the job saves.
+        if (app(AgentHealth::class)->isReachable() && ! self::changing()) {
             app(SyncPhpVersions::class)->run();
         }
         $status = ServerStatus::current();
@@ -42,7 +44,32 @@ final class GetSoftware extends ZimamTool
             ],
             'mysql' => self::service($status, ServerService::MYSQL),
             'valkey' => self::service($status, ServerService::VALKEY),
-            'node' => $status?->data['node'] ?? null,
+            'node' => self::node($status?->data['node'] ?? null),
+        ];
+    }
+
+    private static function changing(): bool
+    {
+        return AgentJob::where('command', 'like', 'php.%')->whereNotIn('status', AgentJob::FINISHED)->exists()
+            || PhpVersion::whereIn('status', [PhpVersion::INSTALLING, PhpVersion::UNINSTALLING])->exists();
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $node
+     * @return array<string, mixed>|null
+     */
+    private static function node(?array $node): ?array
+    {
+        return $node === null ? null : [
+            'installed' => $node['installed'],
+            'major' => $node['major'] ?? null,
+            'version' => $node['version'] ?? null,
+            'available' => array_map(fn (array $release): array => [
+                'major' => $release['major'],
+                'end_of_life' => $release['end_of_life'],
+                'supported' => $release['supported'],
+                'recommended' => $release['recommended'],
+            ], $node['available'] ?? []),
         ];
     }
 

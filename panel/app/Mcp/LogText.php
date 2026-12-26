@@ -16,20 +16,41 @@ final class LogText
     public const LINE_BYTES = 4 * 1024;
 
     /**
-     * A / as a log may write it: itself, escaped in JSON (\/), or encoded in
-     * a URL (%2F, or %252F when encoded twice).
+     * A / as a log may write it: itself, a backslash (\/ and \u002f in JSON),
+     * an HTML reference, or encoded in a URL (%2F, or %252F when twice). The
+     * quantifiers here and below are possessive: a long run of one of these
+     * would otherwise use up PCRE's stack, or take time that grows with its
+     * square.
      */
-    private const SLASH = '(?:/|\\\\|%(?:25)*2f)+';
+    private const SLASH = '(?:/|\\\\++(?:u002f)?|&#x0*+2f;|&#0*+47;|%(?:25)*+2f)';
 
     /** What follows setup/ and hooks/deploy/<site>/, up to the next space, ? or quote. */
     public static function mask(string $text): string
     {
-        $slash = self::SLASH;
-        // No /u: a log may hold bytes that are no UTF-8, and the whole line would be lost.
-        $pattern = '~(setup'.$slash.'|hooks'.$slash.'deploy'.$slash.'[^/\\\\\s?"\'%]*'.$slash.')[^\s?"\']+~i';
+        // A line that the pattern couldn't work through is left out, and says so.
+        return self::masked($text) ?? __('zimam.ai.log_line_dropped');
+    }
 
-        // A line that the pattern couldn't work through is dropped, not shown unmasked.
-        return preg_replace($pattern, '$1[redacted]', $text) ?? '';
+    /** Null when the pattern failed. */
+    private static function masked(string $text): ?string
+    {
+        $slashes = self::SLASH.'++';
+        // The router decodes a path, so the site's part may hold any %.
+        $site = '(?:(?!'.self::SLASH.')[^\s?"\'])*+';
+        $before = self::word('setup').$slashes
+            .'|'.self::word('hooks').$slashes.self::word('deploy').$slashes.$site.$slashes;
+
+        // No /u: a log may hold bytes that are no UTF-8, and the whole line would be lost.
+        return preg_replace('~('.$before.')[^\s?"\']++~i', '$1[redacted]', $text);
+    }
+
+    /** $word, each letter as itself or percent-encoded once or more, as the router reads it. */
+    private static function word(string $word): string
+    {
+        return implode('', array_map(
+            fn (string $letter): string => sprintf('(?:%s|%%(?:25)*+(?:%02x|%02x))', $letter, ord($letter), ord(strtoupper($letter))),
+            str_split($word),
+        ));
     }
 
     /**
@@ -42,12 +63,18 @@ final class LogText
      */
     public static function tail(array $lines, int $max = self::MAX_LINES, string $search = ''): array
     {
-        $lines = array_map(self::mask(...), array_values($lines));
+        $dropped = false;
+        $lines = array_map(function (string $line) use (&$dropped): string {
+            $masked = self::masked($line);
+            $dropped = $dropped || $masked === null;
+
+            return $masked ?? __('zimam.ai.log_line_dropped');
+        }, array_values($lines));
         if ($search !== '') {
             $lines = array_values(array_filter($lines, fn (string $line): bool => mb_stripos($line, $search) !== false));
         }
         $max = max(1, min($max, self::MAX_LINES));
-        $cut = count($lines) > $max;
+        $cut = $dropped || count($lines) > $max;
 
         $kept = [];
         $bytes = 0;

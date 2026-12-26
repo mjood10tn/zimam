@@ -23,6 +23,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\JsonSchema\JsonSchemaTypeFactory;
+use Illuminate\JsonSchema\Types\Type;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -122,6 +123,30 @@ abstract class ZimamTool extends Tool
      * @return array<string, mixed> the answer, never empty
      */
     abstract protected function run(array $input, AiConnection $connection): array;
+
+    /** @return array<string, Type> the one site a tool works on, described by the tool's "site" text */
+    protected function siteSchema(JsonSchema $schema): array
+    {
+        return ['site' => $schema->string()->required()->description(__("zimam.ai.tools.{$this->name()}.site"))];
+    }
+
+    /** @return array<string, list<string>> the rules that go with siteSchema() */
+    protected function siteRules(): array
+    {
+        return ['site' => ['required', 'string']];
+    }
+
+    /** @return array<string, Type> how many of a list to give, described by the tool's "limit" text */
+    protected function limitSchema(JsonSchema $schema, int $default, int $max): array
+    {
+        return ['limit' => $schema->integer()->min(1)->max($max)->default($default)->description(__("zimam.ai.tools.{$this->name()}.limit"))];
+    }
+
+    /** @return array<string, list<string>> the rules that go with limitSchema() */
+    protected function limitRules(int $max): array
+    {
+        return ['limit' => ['integer', "between:1,{$max}"]];
+    }
 
     protected function site(string $name): Site
     {

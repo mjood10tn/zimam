@@ -20,13 +20,13 @@ final class ListJobs extends ZimamTool
         return [
             'status' => $schema->string()->enum(self::STATUSES)->description(__('zimam.ai.tools.list_jobs.status')),
             'site' => $schema->string()->description(__('zimam.ai.tools.list_jobs.site')),
-            'limit' => $schema->integer()->min(1)->max(self::MAX_LIMIT)->default(self::LIMIT)->description(__('zimam.ai.tools.list_jobs.limit')),
+            ...$this->limitSchema($schema, self::LIMIT, self::MAX_LIMIT),
         ];
     }
 
     protected function rules(): array
     {
-        return ['status' => ['string', 'in:'.implode(',', self::STATUSES)], 'site' => ['string'], 'limit' => ['integer', 'between:1,'.self::MAX_LIMIT]];
+        return ['status' => ['string', 'in:'.implode(',', self::STATUSES)], 'site' => ['string'], ...$this->limitRules(self::MAX_LIMIT)];
     }
 
     protected function run(array $input, AiConnection $connection): array

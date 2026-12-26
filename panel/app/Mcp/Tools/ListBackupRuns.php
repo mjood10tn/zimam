@@ -19,13 +19,13 @@ final class ListBackupRuns extends ZimamTool
     {
         return [
             'plan' => $schema->string()->description(__('zimam.ai.tools.list_backup_runs.plan')),
-            'limit' => $schema->integer()->min(1)->max(self::MAX_LIMIT)->default(self::LIMIT)->description(__('zimam.ai.tools.list_backup_runs.limit')),
+            ...$this->limitSchema($schema, self::LIMIT, self::MAX_LIMIT),
         ];
     }
 
     protected function rules(): array
     {
-        return ['plan' => ['string'], 'limit' => ['integer', 'between:1,'.self::MAX_LIMIT]];
+        return ['plan' => ['string'], ...$this->limitRules(self::MAX_LIMIT)];
     }
 
     protected function run(array $input, AiConnection $connection): array

@@ -16,14 +16,14 @@ final class ListDeployments extends ZimamTool
     public function schema(JsonSchema $schema): array
     {
         return [
-            'site' => $schema->string()->required()->description(__('zimam.ai.tools.list_deployments.site')),
-            'limit' => $schema->integer()->min(1)->max(self::MAX_LIMIT)->default(self::LIMIT)->description(__('zimam.ai.tools.list_deployments.limit')),
+            ...$this->siteSchema($schema),
+            ...$this->limitSchema($schema, self::LIMIT, self::MAX_LIMIT),
         ];
     }
 
     protected function rules(): array
     {
-        return ['site' => ['required', 'string'], 'limit' => ['integer', 'between:1,'.self::MAX_LIMIT]];
+        return [...$this->siteRules(), ...$this->limitRules(self::MAX_LIMIT)];
     }
 
     protected function run(array $input, AiConnection $connection): array

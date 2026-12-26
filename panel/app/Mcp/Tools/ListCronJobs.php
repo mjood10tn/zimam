@@ -11,17 +11,17 @@ use Illuminate\Contracts\JsonSchema\JsonSchema;
 /** A site's cron jobs, as last saved, each with its next runs. */
 final class ListCronJobs extends ZimamTool
 {
-    /** As many as the Schedule tab shows ahead. */
+    /** How many runs ahead to give for each job: enough to see how often it runs. */
     private const RUNS = 3;
 
     public function schema(JsonSchema $schema): array
     {
-        return ['site' => $schema->string()->required()->description(__('zimam.ai.tools.list_cron_jobs.site'))];
+        return $this->siteSchema($schema);
     }
 
     protected function rules(): array
     {
-        return ['site' => ['required', 'string']];
+        return $this->siteRules();
     }
 
     protected function run(array $input, AiConnection $connection): array

@@ -76,7 +76,64 @@ final class LogTextTest extends TestCase
             'several on one line' => ['/setup/tok3n /hooks/deploy/a/tok3n "/setup/tok3n"', '/setup/[redacted] /hooks/deploy/a/[redacted] "/setup/[redacted]"'],
             'extra slashes' => ['POST //hooks/deploy//shop//tok3n/more', 'POST //hooks/deploy//shop//[redacted]'],
             'without a leading slash' => ['The route setup/tok3n could not be found.', 'The route setup/[redacted] could not be found.'],
+            'a letter of the site encoded' => ['POST /hooks/deploy/sh%6fp/tok3n', 'POST /hooks/deploy/sh%6fp/[redacted]'],
+            'a letter of hooks encoded' => ['POST /hook%73/deploy/shop/tok3n', 'POST /hook%73/deploy/shop/[redacted]'],
+            'a letter of setup encoded' => ['GET /%73etup/tok3n', 'GET /%73etup/[redacted]'],
+            'a letter encoded twice' => ['GET /se%2574up/tok3n', 'GET /se%2574up/[redacted]'],
+            'every letter encoded' => ['/%68%6F%6f%6B%73/%64%65%70%6c%6f%79/shop/tok3n', '/%68%6F%6f%6B%73/%64%65%70%6c%6f%79/shop/[redacted]'],
+            'JSON unicode slashes' => ['"\u002fsetup\u002ftok3n"', '"\u002fsetup\u002f[redacted]"'],
+            'HTML hex slashes' => ['&#x2F;hooks&#x2F;deploy&#x2F;shop&#x2F;tok3n', '&#x2F;hooks&#x2F;deploy&#x2F;shop&#x2F;[redacted]'],
+            'HTML decimal slashes' => ['&#47;setup&#047;tok3n', '&#47;setup&#047;[redacted]'],
         ];
+    }
+
+    /** @return array<string, array{string}> */
+    public static function hostile(): array
+    {
+        return [
+            'slashes' => [str_repeat('/', 250_000)],
+            'backslashes' => [str_repeat('\\', 250_000)],
+            'encoded slashes' => [str_repeat('%252f', 50_000)],
+            'JSON slashes' => [str_repeat('\\u002f', 50_000)],
+        ];
+    }
+
+    #[DataProvider('hostile')]
+    public function testALongRunOfSlashesDoesNotHideTheToken(string $run): void
+    {
+        foreach (["GET /setup{$run}tok3n", "GET /hooks{$run}deploy{$run}shop{$run}tok3n"] as $line) {
+            $this->assertStringEndsWith('[redacted]', LogText::mask($line));
+        }
+    }
+
+    public function testLongHostileLinesTakeLittleTime(): void
+    {
+        $lines = [
+            str_repeat('setup/', 100_000),
+            'hooks/deploy/'.str_repeat('%', 500_000),
+            'hooks/deploy/'.str_repeat('a&#', 200_000),
+            str_repeat('%'.str_repeat('25', 100), 2_000),
+            str_repeat('hooks/', 100_000).str_repeat('\\', 200_000),
+        ];
+        $started = microtime(true);
+        foreach ($lines as $line) {
+            $this->assertNotSame(__('zimam.ai.log_line_dropped'), LogText::mask($line));
+        }
+        $this->assertLessThan(2.0, microtime(true) - $started);
+    }
+
+    public function testALineThePatternCantReadSaysSoInsteadOfVanishing(): void
+    {
+        $jit = ini_set('pcre.jit', '0');
+        $limit = ini_set('pcre.backtrack_limit', '1');
+        try {
+            $out = LogText::tail(['GET /setup/tok3n']);
+        } finally {
+            ini_set('pcre.jit', (string) $jit);
+            ini_set('pcre.backtrack_limit', (string) $limit);
+        }
+
+        $this->assertSame([[__('zimam.ai.log_line_dropped')], true], [$out['lines'], $out['cut']]);
     }
 
     #[DataProvider('ways')]

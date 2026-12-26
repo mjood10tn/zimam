@@ -10,12 +10,12 @@ final class GetDomains extends ZimamTool
 {
     public function schema(JsonSchema $schema): array
     {
-        return ['site' => $schema->string()->required()->description(__('zimam.ai.tools.get_domains.site'))];
+        return $this->siteSchema($schema);
     }
 
     protected function rules(): array
     {
-        return ['site' => ['required', 'string']];
+        return $this->siteRules();
     }
 
     protected function run(array $input, AiConnection $connection): array
