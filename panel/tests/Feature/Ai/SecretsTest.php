@@ -2,18 +2,20 @@
 
 namespace Tests\Feature\Ai;
 
+use App\Actions\Notify;
 use App\Actions\SubmitAgentCommand;
 use App\Agent\AgentClient;
 use App\Agent\AuditingAgentClient;
 use App\Agent\Commands\BackupDestination as SaveDestination;
 use App\Agent\Commands\CertIssue;
-use App\Agent\Commands\LogsRead;
 use App\Agent\FakeJobLogReader;
 use App\Agent\JobLogReader;
 use App\Filament\Pages\AiAccess;
 use App\Filament\Pages\AiRequestPage;
 use App\Filament\Pages\Logs;
+use App\Filament\Pages\Notifications;
 use App\Mcp\Approvals;
+use App\Mcp\LogText;
 use App\Mcp\ToolCatalog;
 use App\Mcp\ToolKind;
 use App\Models\AgentJob;
@@ -22,7 +24,9 @@ use App\Models\AiRequest;
 use App\Models\BackupDestination;
 use App\Models\NotificationChannel;
 use App\Models\Site;
+use App\Notifications\PanelEvent;
 use App\Settings\PanelSettings;
+use App\Support\SmtpHost;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\JsonSchema\JsonSchemaTypeFactory;
@@ -37,6 +41,8 @@ use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
+use SensitiveParameter;
+use Symfony\Component\Process\Process;
 use Tests\Support\Ai\ApprovalCases;
 
 /**
@@ -52,6 +58,9 @@ final class SecretsTest extends AiTestCase
 
     private const MARK = 'zimam-secret-';
 
+    /** A password hash has to be bcrypt's, which has no room for MARK's dashes. */
+    private const HASH = '$2y$12$zimamSecretHash.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+
     private const SETUP_TOKEN = self::MARK.'1-bBbBbBbBbBbBbBbBbBbBbBbBbBbBbB';
 
     private const DEPLOY_TOKEN = self::MARK.'2-cCcCcCcCcCcCcCcCcCcCcCcCcCcCcC';
@@ -59,6 +68,11 @@ final class SecretsTest extends AiTestCase
     private const TELEGRAM_TOKEN = '123456:'.self::MARK.'3-dDdDdDdDdDdDdDdDdDdDdD';
 
     private const SLACK_URL = 'https://hooks.slack.com/services/T0/B0/'.self::MARK.'4';
+
+    /** What a mail server's refused sign-in makes Symfony say. */
+    private const REFUSED = 'Failed to authenticate on SMTP server with username "%s" using the following authenticators: "LOGIN".';
+
+    private ?Process $mail = null;
 
     /** @var list<string> every body /mcp answered with, and every page the owner was shown */
     private array $seen = [];
@@ -80,11 +94,23 @@ final class SecretsTest extends AiTestCase
         // The panel's log in this test's own folder, which is also the one read_log reads.
         config(['logging.default' => 'single', 'logging.channels.single.path' => storage_path('logs/laravel.log')]);
         Log::forgetChannel('single');
+        // Their tables too, so that there is something to look through.
+        config(['cache.default' => 'database', 'session.driver' => 'database']);
+        $this->app->forgetInstance('session');
+        $this->app->forgetInstance('session.store');
         Log::info('SecretsTest starts.');
         // As on a server: each command leaves its row in agent_actions.
         $this->app->instance(AgentClient::class, new AuditingAgentClient($this->agent));
         $this->app->instance(JobLogReader::class, new FakeJobLogReader($this->agent));
         $this->plant();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->mail?->stop();
+        // Windows can't delete a folder with the log still open in it.
+        Log::channel('single')->getLogger()->close();
+        parent::tearDown();
     }
 
     /** Puts a secret everywhere the panel or the server keeps one. */
@@ -98,10 +124,11 @@ final class SecretsTest extends AiTestCase
         $shop->repository->forceFill(['deploy_token_hash' => hash('sha256', self::DEPLOY_TOKEN)])->save();
         // As a script that deploys another site would have it.
         Site::where('name', 'blog')->sole()->repository->update(['deploy_script' => 'curl -X POST https://panel.test/hooks/deploy/shop/'.self::DEPLOY_TOKEN."\n"]);
-        $shop->basicAuthUsers()->create(['username' => 'zed', 'password_hash' => '$2y$12$'.self::MARK.'8'.str_repeat('a', 38)]);
-        app(PanelSettings::class)->setSmtp(['host' => 'smtp.example.com', 'port' => 587, 'security' => 'starttls', 'username' => 'zimam', 'password' => self::MARK.'9', 'from' => 'zimam@example.com']);
+        $shop->basicAuthUsers()->create(['username' => 'zed', 'password_hash' => self::HASH]);
+        app(PanelSettings::class)->setSmtp(['host' => 'smtp.example.com', 'port' => 587, 'security' => 'starttls', 'username' => self::MARK.'14', 'password' => self::MARK.'9', 'from' => 'zimam@example.com']);
 
         $this->channels();
+        NotificationChannel::where('name', 'ops-mail')->sole()->update(['last_error' => sprintf(self::REFUSED, self::MARK.'14').' 535 No such user '.self::MARK.'14']);
         NotificationChannel::where('name', 'ops-chat')->sole()->update(['settings' => ['webhook_url' => self::SLACK_URL], 'last_error' => 'cURL error 6 for '.self::SLACK_URL]);
         NotificationChannel::create([
             'type' => NotificationChannel::TELEGRAM, 'name' => 'ops-phone', 'events' => [], 'enabled' => true,
@@ -122,7 +149,6 @@ final class SecretsTest extends AiTestCase
     public function testNoReadOrWriteToolTellsASecret(): void
     {
         $connection = $this->signIn();
-        $this->serveLogs();
 
         $this->failedJob();
         $this->readEverything($connection);
@@ -165,7 +191,7 @@ final class SecretsTest extends AiTestCase
 
         $this->assertSame(AiRequest::APPROVED, $request->status, (string) $request->error);
         if ($request->agentJob !== null) {
-            $this->trackToTheEnd($request->agentJob);
+            $this->assertSame(AgentJob::SUCCEEDED, $this->trackToTheEnd($request->agentJob)->status, (string) $request->agentJob->error_message);
             $this->succeed($this->callTool('get_job', ['job' => $request->agent_job_id]));
         }
         $this->succeed($this->callTool('get_request', ['request' => $request->public_id]));
@@ -177,6 +203,75 @@ final class SecretsTest extends AiTestCase
         }
 
         $this->assertNoSecrets();
+    }
+
+    /** The one request that takes the stored password hashes along to the agent. */
+    public function testAProtectedSitesHashGoesToTheAgentOnly(): void
+    {
+        Site::where('name', 'shop')->sole()->securitySettings->update(['password_protection' => true]);
+        $request = $this->ask('set_site_security', ['site' => 'shop', 'headers_preset' => false]);
+        $this->look(Livewire::test(AiRequestPage::class, ['request' => $request->public_id])->html());
+
+        $request = app(Approvals::class)->approve($request, app(Approvals::class)->review($request)['shown']);
+
+        $this->assertSame(AiRequest::APPROVED, $request->status, (string) $request->error);
+        $this->assertSame(self::HASH, $this->submitted('site.security')[0]['password_protection']['users'][0]['password_hash']);
+        $this->assertSame(AgentJob::SUCCEEDED, $this->trackToTheEnd($request->agentJob)->status);
+        $this->succeed($this->callTool('get_job', ['job' => $request->agent_job_id]));
+        $this->succeed($this->callTool('get_site_security', ['site' => 'shop']));
+        $this->look(Livewire::test(AiRequestPage::class, ['request' => $request->public_id])->html());
+
+        $this->assertNoSecrets();
+    }
+
+    /**
+     * A mail server that refuses the sign-in names the user: from the queue,
+     * whose worker logs the error, and from a test message.
+     */
+    public function testARefusedMailSignInTellsNoUsername(): void
+    {
+        $this->mail = new Process([PHP_BINARY, dirname(__DIR__, 2).'/Support/smtp-server.php', 'refuse-auth'], timeout: 40);
+        $this->mail->start();
+        $this->mail->waitUntil(fn (string $type, string $output): bool => str_contains($output, "\n"));
+        // The settings refuse a sign-in without TLS, and this server has none.
+        $this->app->instance(SmtpHost::class, new class extends SmtpHost
+        {
+            public function noTlsRefusal(string $host, string $username, #[SensitiveParameter] string $password): ?string
+            {
+                return null;
+            }
+        });
+        app(PanelSettings::class)->setSmtp(['host' => '127.0.0.1', 'port' => (int) $this->mail->getOutput(), 'security' => 'none'] + app(PanelSettings::class)->smtp());
+        $channel = NotificationChannel::where('name', 'ops-mail')->sole();
+        // Only what this test makes fail: the planted errors show on the owner's own page.
+        NotificationChannel::query()->update(['last_error' => null]);
+
+        app(Notify::class)->send(new PanelEvent('deploy', 'A title', 'A body'));
+        // Three tries, a minute and five apart.
+        for ($i = 0; $i < 3; $i++) {
+            $this->work();
+            $this->travel(301)->seconds();
+        }
+
+        // The owner still reads why.
+        $this->assertStringContainsString('535', (string) $channel->refresh()->last_error);
+        $this->assertStringContainsString('username "[redacted]"', $channel->last_error);
+        $this->assertSame(1, DB::table('failed_jobs')->count());
+        $this->assertStringContainsString('Failed to authenticate on SMTP server', file_get_contents(storage_path('logs/laravel.log')));
+
+        $request = $this->ask('test_channel', ['channel' => $channel->id]);
+        $request = app(Approvals::class)->approve($request, app(Approvals::class)->review($request)['shown']);
+        $this->assertSame(AiRequest::FAILED, $request->status);
+        $this->assertStringContainsString('535', (string) $channel->refresh()->last_error);
+        $this->succeed($this->callTool('get_request', ['request' => $request->public_id]));
+        $this->succeed($this->callTool('list_notification_channels'));
+        $lines = $this->succeed($this->callTool('read_log', ['source' => 'panel.laravel']))->json('result.structuredContent.lines');
+        $this->assertStringContainsString('Failed to authenticate on SMTP server', implode("\n", $lines));
+        $this->look(Livewire::test(Notifications::class)->html());
+
+        $this->assertNoSecrets();
+        // A log written before this release holds the sentence as it was.
+        $this->assertStringNotContainsString(self::MARK, LogText::mask('production.ERROR: '.sprintf(self::REFUSED, self::MARK.'14')));
     }
 
     /** A provider's error names the address it was sent to, and the address holds the token. */
@@ -213,6 +308,10 @@ final class SecretsTest extends AiTestCase
     private function readEverything(AiConnection $connection): void
     {
         $tools = array_keys(array_filter(ToolCatalog::TOOLS, fn (array $tool): bool => $tool[1] === ToolKind::Read));
+        $required = array_map(
+            fn (array $tool): array => $tool['inputSchema']['required'] ?? [],
+            array_column($this->succeed($this->rpc('tools/list', [], $this->token($connection)))->json('result.tools'), null, 'name'),
+        );
         foreach ($tools as $tool) {
             $takes = array_keys(app(ToolCatalog::className($tool))->schema(new JsonSchemaTypeFactory));
             if ($tool === 'read_log') {
@@ -224,6 +323,10 @@ final class SecretsTest extends AiTestCase
             } elseif (in_array('site', $takes, true)) {
                 foreach (['shop', 'blog'] as $site) {
                     $this->callLater($tool, ['site' => $site], $connection);
+                }
+                // Without its site a tool answers for all of them.
+                if (! in_array('site', $required[$tool], true)) {
+                    $this->callLater($tool, [], $connection);
                 }
             } else {
                 // A tool with another required input fails here until it gets one.
@@ -246,6 +349,10 @@ final class SecretsTest extends AiTestCase
             $this->callLater('list_logs', ['site' => $site->name], $connection);
         }
         $this->assertContains('file.nginx-error', array_column($sources, 'source'));
+        // Every log the agent reads holds both tokens; the fake searches and pages them as the agent does.
+        foreach ($sources as $source) {
+            $this->agent->setLog($source['source'], $this->tokenLines(), $source['site'] ?? null);
+        }
 
         foreach ($sources as $source) {
             $lines = $this->callLater('read_log', $source, $connection)->json('result.structuredContent.lines');
@@ -298,14 +405,24 @@ final class SecretsTest extends AiTestCase
         }
     }
 
+    /** Every job that is due. Its memory limit is for a worker's process, not for one full of tests. */
+    private function work(): void
+    {
+        Artisan::call('queue:work', ['--stop-when-empty' => true, '--sleep' => 0, '--memory' => 2048]);
+    }
+
     /** As the panel's worker does, until no job is left: a waiting one is sent once the server has room. */
     private function runTheQueue(): void
     {
         for ($i = 0; $i < 30 && AgentJob::whereNotIn('status', AgentJob::FINISHED)->exists(); $i++) {
             $this->travel(61)->seconds();
-            Artisan::call('queue:work', ['--stop-when-empty' => true, '--sleep' => 0]);
+            $this->work();
         }
-        $this->assertSame([], AgentJob::whereNotIn('status', AgentJob::FINISHED)->pluck('command')->all());
+        // Each job succeeded, but the one planted to fail and the one cancel_job cancelled.
+        $this->assertEqualsCanonicalizing(
+            ['cert.issue failed', 'security.check cancelled'],
+            AgentJob::where('status', '!=', AgentJob::SUCCEEDED)->get()->map(fn (AgentJob $job): string => "{$job->command} {$job->status}")->all(),
+        );
     }
 
     /** A job that failed with tokens in its error and its log, for get_job, list_jobs and get_health. */
@@ -317,6 +434,8 @@ final class SecretsTest extends AiTestCase
         $this->trackToTheEnd($job);
         $this->assertSame(AgentJob::FAILED, $job->status);
         $this->assertStringContainsString(self::SETUP_TOKEN, (string) $job->error_message);
+        // The script was for this one job: the next certificate is issued.
+        $this->agent->scriptJob('cert.issue', ['running', 'succeeded']);
 
         $answer = $this->succeed($this->callTool('get_job', ['job' => $job->id]));
         $this->assertStringContainsString('/setup/[redacted]', (string) $answer->json('result.structuredContent.error'));
@@ -330,21 +449,6 @@ final class SecretsTest extends AiTestCase
             '"GET https://panel.test/setup/'.self::SETUP_TOKEN.' HTTP/2.0"',
             'upstream timed out, request: "POST /hooks/deploy/shop/'.self::DEPLOY_TOKEN.' HTTP/1.1"',
         ];
-    }
-
-    /** Every log the agent reads holds both tokens, and a search finds in it what the agent would. */
-    private function serveLogs(): void
-    {
-        $this->agent->respond('logs.read', function (LogsRead $command): array {
-            $search = (string) ($command->params()['search'] ?? '');
-            $lines = array_values(array_filter($this->tokenLines(), fn (string $line): bool => $search === '' || str_contains($line, $search)));
-
-            return [
-                'lines' => array_map(fn (int $i, string $text): array => ['offset' => $i * 100, 'text' => $text], array_keys($lines), $lines),
-                'back_offset' => null,
-                'search_stopped' => $search === '' ? '' : 'end',
-            ];
-        });
     }
 
     /**
@@ -367,8 +471,9 @@ final class SecretsTest extends AiTestCase
             'grant_type' => 'authorization_code', 'client_id' => $client, 'redirect_uri' => $address,
             'code' => $answer['code'], 'code_verifier' => $verifier,
         ])->assertOk();
-        $grant = $this->post('/oauth/token', ['grant_type' => 'refresh_token', 'client_id' => $client, 'refresh_token' => $grant->json('refresh_token')])->assertOk();
         $this->tokens = [$grant->json('access_token'), $grant->json('refresh_token')];
+        $grant = $this->post('/oauth/token', ['grant_type' => 'refresh_token', 'client_id' => $client, 'refresh_token' => $grant->json('refresh_token')])->assertOk();
+        array_push($this->tokens, $grant->json('access_token'), $grant->json('refresh_token'));
 
         $connection = AiConnection::latest('id')->firstOrFail();
         $this->assertSame($this->everything()->permissions, $connection->permissions);
@@ -418,6 +523,11 @@ final class SecretsTest extends AiTestCase
             $where[$table] = json_encode(DB::table($table)->get(), JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
         }
         $where['jobs'] .= implode("\n", $this->queued);
+        foreach (['failed_jobs', 'cache', 'agent_jobs'] as $table) {
+            $rows = DB::table($table)->get($table === 'agent_jobs' ? ['params', 'result'] : ['*']);
+            $where[$table] = ($where[$table] ?? '').json_encode($rows, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
+        }
+        $where['sessions'] = DB::table('sessions')->pluck('payload')->map(fn (string $payload): string => (string) base64_decode($payload))->implode("\n");
         $where["the panel's log"] = file_get_contents(storage_path('logs/laravel.log'));
         // There is something to look through.
         $this->assertStringContainsString('SecretsTest starts.', $where["the panel's log"]);
@@ -425,7 +535,7 @@ final class SecretsTest extends AiTestCase
         $this->assertNotSame([], $this->queued);
 
         // Also the passwords Zimam itself made for a service's user, and the owner's.
-        $secrets = [self::MARK, self::PASSWORD, ...$this->tokens];
+        $secrets = [self::MARK, 'zimamSecretHash', self::PASSWORD, ...$this->tokens];
         foreach ($this->agent->calls() as $call) {
             if (in_array($call['command'], ['db.user', 'cache.user'], true)) {
                 $secrets[] = $call['params']['password'];

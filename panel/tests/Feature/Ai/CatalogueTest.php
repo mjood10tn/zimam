@@ -8,6 +8,7 @@ use App\Mcp\ToolCatalog;
 use App\Mcp\ToolKind;
 use App\Mcp\Tools\ApprovalTool;
 use App\Mcp\Tools\ZimamTool;
+use Illuminate\Support\Facades\Lang;
 use ReflectionMethod;
 
 /** What holds for the whole list of AI tools (D4, D10), whichever one is added next. */
@@ -60,6 +61,11 @@ final class CatalogueTest extends AiTestCase
         $this->assertEqualsCanonicalizing(self::names(), array_keys($listed));
 
         foreach ($listed as $name => $tool) {
+            // __() answers a missing text with its key, which is long enough to pass for one.
+            $this->assertTrue(Lang::has("zimam.ai.tools.{$name}.description"), "{$name}: it has no description.");
+            if (is_subclass_of(ToolCatalog::className($name), ApprovalTool::class)) {
+                $this->assertTrue(Lang::has("zimam.ai.tools.{$name}.title"), "{$name}: it has no title.");
+            }
             // The tool's own words. What ApprovalTool adds is the same for all and alone longer than this.
             $own = __("zimam.ai.tools.{$name}.description");
             $this->assertStringStartsWith($own, $tool['description'], $name);
@@ -112,7 +118,8 @@ final class CatalogueTest extends AiTestCase
     {
         foreach ((array) ($schema['properties'] ?? []) as $name => $property) {
             $this->assertContains($path.$name, $rules, "{$tool}: {$path}{$name} has no rule.");
-            $this->assertNotSame('', trim($property['description'] ?? ''), "{$tool}: {$path}{$name} has no description.");
+            $text = trim($property['description'] ?? '');
+            $this->assertTrue($text !== '' && ! str_starts_with($text, 'zimam.'), "{$tool}: {$path}{$name} has no description.");
             $this->assertDescribed($tool, $property, "{$path}{$name}.", $rules);
         }
         if (isset($schema['items'])) {
