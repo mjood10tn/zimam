@@ -127,7 +127,7 @@ final class SetFirewallRules extends ApprovalTool
         $next = array_column($arguments['rules'], null, 'id');
 
         return array_map(
-            fn (string $id): Change => new Change(new Words('zimam.ai.firewall.label'), isset($now[$id]) ? self::text($now[$id]) : null, isset($next[$id]) ? self::text($next[$id]) : null, $id),
+            fn (string $id): Change => new Change(new Words('zimam.ai.firewall.label'), isset($now[$id]) ? self::ruleText($now[$id]) : null, isset($next[$id]) ? self::ruleText($next[$id]) : null, $id),
             array_keys($next + $now),
         );
     }
@@ -136,7 +136,7 @@ final class SetFirewallRules extends ApprovalTool
     {
         $keys = ['countdown', 'locked', ...(in_array('deny', array_column($arguments['rules'], 'action'), true) ? ['deny'] : [])];
 
-        return array_map(fn (string $key): string => __("zimam.ai.tools.set_firewall_rules.notes.{$key}"), $keys);
+        return array_map(fn (string $key): Words => $this->text("notes.{$key}"), $keys);
     }
 
     public function aboutServer(): bool
@@ -189,7 +189,7 @@ final class SetFirewallRules extends ApprovalTool
     }
 
     /** @param array<string, mixed> $rule */
-    private static function text(array $rule): string
+    private static function ruleText(array $rule): string
     {
         return __('zimam.ai.firewall.rule', [
             'action' => __("zimam.server_security.firewall.actions.{$rule['action']}"),

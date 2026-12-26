@@ -8,6 +8,7 @@ use App\Models\AgentJob;
 use App\Models\AiConnection;
 use App\Models\AiRequest;
 use Filament\Support\Exceptions\Halt;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -77,7 +78,7 @@ final class Approvals
      * it can't run now, if so. "shown" is null when it can't run at all, as
      * when the tool breaks on it: refusing it always works.
      *
-     * @return array{changes: list<Change>, notes: list<string>, typed: list<string>, shown: string|null, reason: string|null}
+     * @return array{changes: list<Change>, notes: list<Words>, typed: list<string>, shown: string|null, reason: string|null}
      */
     public function review(AiRequest $request): array
     {
@@ -121,7 +122,7 @@ final class Approvals
         AiRequest::whereKey($request->id)->where('status', AiRequest::OPEN)->where('expires_at', '<=', now())->update(['status' => AiRequest::EXPIRED]);
         $tool = $this->ready($request->refresh());
 
-        $lock = ApprovalTool::lock(ApprovalTool::lockKey($tool->target($request->arguments)));
+        $lock = ApprovalTool::lock(ApprovalTool::lockKey($this->target($tool, $request)));
         if (! $lock->get()) {
             throw self::refusal('same_time');
         }
@@ -204,12 +205,22 @@ final class Approvals
         if ($tool === null || ! self::mayWrite($request->aiConnection()->first(), $tool)) {
             throw self::refusal('no_access');
         }
-        $target = $tool->target($request->arguments);
+        $target = $this->target($tool, $request);
         if ($target === null && ! $tool->aboutServer() || [$target?->getMorphClass(), $target?->getKey()] !== [$request->target_type, $request->target_id]) {
             throw self::refusal('target_gone');
         }
 
         return $tool;
+    }
+
+    /** A tool that breaks while looking for its row gives its reason, not an error page. */
+    private function target(ApprovalTool $tool, AiRequest $request): ?Model
+    {
+        try {
+            return $tool->target($request->arguments);
+        } catch (Throwable $e) {
+            throw ValidationException::withMessages(['request' => self::words($tool, $e, 'unreadable')]);
+        }
     }
 
     private static function mayWrite(?AiConnection $c, ApprovalTool $tool): bool
@@ -232,13 +243,13 @@ final class Approvals
         foreach ($names as $name) {
             $value = $typed[$name] ?? null;
             if (! is_string($value) || trim($value) === '') {
-                $errors[] = __('zimam.ai.request.typed_missing', ['key' => $name]);
+                $errors[] = __('zimam.ai.request.typed_missing');
             } elseif (preg_match('/[\r\n\0]/', $value) === 1 || ! mb_check_encoding($value, 'UTF-8')) {
-                $errors[] = __('zimam.ai.request.typed_line', ['key' => $name]);
+                $errors[] = __('zimam.ai.request.typed_line');
             }
         }
         if ($errors !== []) {
-            throw ValidationException::withMessages(['typed' => $errors]);
+            throw ValidationException::withMessages(['typed' => array_values(array_unique($errors))]);
         }
         if (array_diff_key($typed, array_flip($names)) !== []) {
             throw self::refusal('changed');

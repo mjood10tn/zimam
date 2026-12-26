@@ -68,7 +68,7 @@ final class SetEnvValues extends ApprovalTool
     public function changes(array $arguments): array
     {
         $words = fn (string $key): Words => new Words("zimam.ai.tools.set_env_values.changes.{$key}");
-        $changes = array_map(fn (string $key): Change => new Change($words('key'), $words('old'), $words('new'), $key), $arguments['keys']);
+        $changes = [$this->siteChange($arguments['site']), ...array_map(fn (string $key): Change => new Change($words('key'), $words('old'), $words('new'), $key), $arguments['keys'])];
         if ($this->site($arguments['site'])->workers()->exists()) {
             $changes[] = new Change($words('workers'), $words('workers_now'), $words('workers_after'));
         }
@@ -78,7 +78,7 @@ final class SetEnvValues extends ApprovalTool
 
     public function notes(array $arguments): array
     {
-        return [__('zimam.ai.tools.set_env_values.notes.applies'), __('zimam.ai.tools.set_env_values.notes.code')];
+        return [$this->text('notes.applies'), $this->text('notes.code')];
     }
 
     public function typed(array $arguments): array

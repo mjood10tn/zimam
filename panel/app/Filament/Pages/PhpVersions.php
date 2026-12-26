@@ -7,7 +7,6 @@ use App\Actions\SyncPhpVersions;
 use App\Agent\AgentHealth;
 use App\Agent\Exceptions\AgentException;
 use App\Agent\Exceptions\AgentValidationFailed;
-use App\Agent\ServerStatus;
 use App\Filament\Actions\ConfirmsPassword;
 use App\Filament\NavigationGroup;
 use App\Models\PhpVersion;
@@ -148,30 +147,18 @@ class PhpVersions extends Page implements HasTable
     }
 
     /**
-     * The versions the install form offers: those the agent lists as
-     * supported today (D19), less those installed or being installed or
-     * uninstalled. A failed install can be tried again.
+     * The install form's options.
      *
      * @return array<string, string> version => label
      */
     public function installableVersions(): array
     {
-        $status = ServerStatus::current();
-        if ($status === null) {
-            return [];
-        }
-        $taken = [
-            ...array_column($status->data['php']['installed'], 'version'),
-            ...PhpVersion::whereIn('status', [PhpVersion::INSTALLED, PhpVersion::INSTALLING, PhpVersion::UNINSTALLING])->pluck('version'),
-        ];
         $versions = [];
-        foreach ($status->data['php']['available'] as $available) {
-            if ($available['supported'] && ! in_array($available['version'], $taken, true)) {
-                $versions[$available['version']] = __('zimam.php.install.option', [
-                    'version' => $available['version'],
-                    'end' => CarbonImmutable::parse($available['security_end'])->translatedFormat('j M Y'),
-                ]);
-            }
+        foreach (PhpVersion::installable() as $version => $end) {
+            $versions[$version] = __('zimam.php.install.option', [
+                'version' => $version,
+                'end' => CarbonImmutable::parse($end)->translatedFormat('j M Y'),
+            ]);
         }
 
         return $versions;

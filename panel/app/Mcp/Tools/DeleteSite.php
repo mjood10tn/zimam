@@ -97,7 +97,7 @@ final class DeleteSite extends ApprovalTool
             'cache_stopped' => $site->credentials()->where('kind', SiteCredential::VALKEY)->exists(),
         ]));
 
-        return array_map(fn (string $key): string => __("zimam.ai.tools.delete_site.notes.{$key}"), $keys);
+        return array_map(fn (string $key): Words => $this->text("notes.{$key}"), $keys);
     }
 
     public function perform(array $arguments, #[SensitiveParameter] array $typed = []): ?AgentJob

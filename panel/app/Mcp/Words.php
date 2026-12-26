@@ -2,6 +2,7 @@
 
 namespace App\Mcp;
 
+use App\Support\Bytes;
 use Illuminate\Support\Facades\Lang;
 use InvalidArgumentException;
 
@@ -14,9 +15,13 @@ final readonly class Words
 {
     public string $text;
 
-    public function __construct(string $key)
+    /** @param int ...$numbers what the text takes, by name; one named "size" is bytes, shown in binary units. Never a text. */
+    public function __construct(string $key, int ...$numbers)
     {
-        $text = Lang::has($key) ? __($key) : null;
+        if (isset($numbers['size'])) {
+            $numbers['size'] = Bytes::format($numbers['size']);
+        }
+        $text = Lang::has($key) ? __($key, $numbers) : null;
         $this->text = is_string($text) ? $text : throw new InvalidArgumentException('Not one of Zimam\'s texts.');
     }
 }

@@ -66,8 +66,12 @@ final class SaveBackupPlan
         }
     }
 
-    /** @param  array<string, mixed>  $data */
-    private static function schedule(array $data): string
+    /**
+     * The plan's schedule as it is stored.
+     *
+     * @param  array<string, mixed>  $data  the plan form's fields
+     */
+    public static function schedule(array $data): string
     {
         return match ($data['frequency']) {
             'daily' => "daily {$data['time']}",

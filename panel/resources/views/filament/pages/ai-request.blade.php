@@ -66,7 +66,7 @@
             <x-filament::section wire:key="sheet-notes" :heading="__('zimam.ai.request.good_to_know')">
                 <ul class="zimam-list">
                     @foreach ($notes as $note)
-                        <li>{{ $note }}</li>
+                        <li>{{ $note->text }}</li>
                     @endforeach
                 </ul>
             </x-filament::section>

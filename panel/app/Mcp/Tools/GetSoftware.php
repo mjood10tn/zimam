@@ -5,7 +5,6 @@ namespace App\Mcp\Tools;
 use App\Actions\SyncPhpVersions;
 use App\Agent\AgentHealth;
 use App\Agent\ServerStatus;
-use App\Models\AgentJob;
 use App\Models\AiConnection;
 use App\Models\PhpVersion;
 use App\Models\ServerService;
@@ -17,7 +16,7 @@ final class GetSoftware extends ZimamTool
     {
         // As the PHP versions page does on opening, but not while a job works on
         // them: the agent's answer may be older than what the job saves.
-        if (app(AgentHealth::class)->isReachable() && ! self::changing()) {
+        if (app(AgentHealth::class)->isReachable() && ! PhpVersion::changing()) {
             app(SyncPhpVersions::class)->run();
         }
         $status = ServerStatus::current();
@@ -46,12 +45,6 @@ final class GetSoftware extends ZimamTool
             'valkey' => self::service($status, ServerService::VALKEY),
             'node' => self::node($status?->data['node'] ?? null),
         ];
-    }
-
-    private static function changing(): bool
-    {
-        return AgentJob::where('command', 'like', 'php.%')->whereNotIn('status', AgentJob::FINISHED)->exists()
-            || PhpVersion::whereIn('status', [PhpVersion::INSTALLING, PhpVersion::UNINSTALLING])->exists();
     }
 
     /**

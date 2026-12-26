@@ -159,6 +159,31 @@ class BackupPlan extends Model
     }
 
     /**
+     * The plan form's fields as they are now: what its edit form starts from.
+     *
+     * @return array<string, mixed>
+     */
+    public function formData(): array
+    {
+        $f = explode(' ', $this->schedule);
+
+        return [
+            'key' => $this->key,
+            'destination' => $this->backup_destination_id,
+            'sites' => $this->sites()->pluck('sites.id')->all(),
+            'databases' => $this->databases()->pluck('databases.id')->all(),
+            'include_panel' => $this->include_panel,
+            'frequency' => $f[0],
+            'day' => $f[0] === 'weekly' ? $f[1] : 'sun',
+            'time' => $f[0] === 'hourly' ? '02:00' : end($f),
+            'keep_last' => $this->retention['keep_last'],
+            'keep_daily' => $this->retention['keep_daily'] ?? 0,
+            'keep_weekly' => $this->retention['keep_weekly'] ?? 0,
+            'keep_monthly' => $this->retention['keep_monthly'] ?? 0,
+        ];
+    }
+
+    /**
      * When the plan's timer runs it next, in $zone, the server's (R05-D7).
      * The timer adds up to 5 minutes at random.
      */

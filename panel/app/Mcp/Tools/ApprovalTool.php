@@ -5,6 +5,7 @@ namespace App\Mcp\Tools;
 use App\Filament\Pages\AiRequestPage;
 use App\Mcp\Approvals;
 use App\Mcp\Change;
+use App\Mcp\Words;
 use App\Models\AgentJob;
 use App\Models\AiConnection;
 use App\Models\BackupPlan;
@@ -54,11 +55,11 @@ abstract class ApprovalTool extends ZimamTool
 
     /**
      * Warnings, and facts that change by themselves, such as a size: not in
-     * the fingerprint. They stand outside the boxes, so like a label they hold
-     * no text from the arguments or a row.
+     * the fingerprint. They stand outside the boxes, so they are Zimam's words
+     * and numbers only.
      *
      * @param  array<string, mixed>  $arguments
-     * @return list<string>
+     * @return list<Words>
      */
     public function notes(array $arguments): array
     {
@@ -137,6 +138,18 @@ abstract class ApprovalTool extends ZimamTool
     public function description(): string
     {
         return parent::description().' '.__('zimam.ai.needs_approval');
+    }
+
+    /** One of the tool's own texts. */
+    final protected function text(string $key, int ...$numbers): Words
+    {
+        return new Words("zimam.ai.tools.{$this->name()}.{$key}", ...$numbers);
+    }
+
+    /** The first line of a change to a site, so that the list, not only the page's heading, says which. */
+    final protected function siteChange(string $site): Change
+    {
+        return new Change(new Words('zimam.ai.request.site'), $site, $site);
     }
 
     /** The pages' own words: the owner reads them too, on the request's page. */

@@ -386,11 +386,11 @@ final class AiRequestPageTest extends AiTestCase
 
         $page->call('approve', 'wr0ng-password', ['API_KEY' => 's3cret-value', 'API_URL' => 's3cret-too'])->assertSee(__('zimam.confirm_password.wrong'));
         $this->assertFalse($holds('wr0ng-password') || $holds('s3cret'));
-        // Right, but a value is missing: said by its name.
-        $page->call('approve', self::PASSWORD, ['API_KEY' => 's3cret-value'])->assertSee(__('zimam.ai.request.typed_missing', ['key' => 'API_URL']));
+        // Right, but a value is missing. No name stands in the message: it is the AI tool's own text.
+        $page->call('approve', self::PASSWORD, ['API_KEY' => 's3cret-value'])->assertSee(__('zimam.ai.request.typed_missing'));
         $this->assertFalse($holds(self::PASSWORD) || $holds('s3cret'));
         // Not even a list where a text goes.
-        $page->call('approve', self::PASSWORD, 's3cret-value')->assertSee(__('zimam.ai.request.typed_missing', ['key' => 'API_KEY']));
+        $page->call('approve', self::PASSWORD, 's3cret-value')->assertSee(__('zimam.ai.request.typed_missing'));
         $this->assertFalse($holds('s3cret'));
 
         $page->call('approve', self::PASSWORD, ['API_KEY' => 's3cret-value', 'API_URL' => 's3cret-too']);

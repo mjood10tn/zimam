@@ -736,7 +736,7 @@ final class ApprovalTest extends AiTestCase
         foreach ([true, false] as $drop) {
             $review = app(Approvals::class)->review($this->ask('delete_site', ['site' => 'shop', 'drop_databases' => $drop]));
             $this->assertStringNotContainsString('s_shop_failed', json_encode($review['changes']));
-            $this->assertNotContains(__('zimam.ai.tools.delete_site.notes.databases_block'), $review['notes']);
+            $this->assertNotContains(__('zimam.ai.tools.delete_site.notes.databases_block'), array_column($review['notes'], 'text'));
         }
     }
 
@@ -778,7 +778,7 @@ final class ApprovalTest extends AiTestCase
 
     public function testADenyRuleIsSaidToGoFirst(): void
     {
-        $notes = fn (string $action): array => app(Approvals::class)->review($this->ask('set_firewall_rules', ['rules' => [['action' => $action] + self::RULE]]))['notes'];
+        $notes = fn (string $action): array => array_column(app(Approvals::class)->review($this->ask('set_firewall_rules', ['rules' => [['action' => $action] + self::RULE]]))['notes'], 'text');
 
         $this->assertContains(__('zimam.ai.tools.set_firewall_rules.notes.deny'), $notes('deny'));
         $this->assertNotContains(__('zimam.ai.tools.set_firewall_rules.notes.deny'), $notes('allow'));

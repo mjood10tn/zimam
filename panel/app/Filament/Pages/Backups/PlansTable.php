@@ -211,7 +211,7 @@ class PlansTable extends Component implements HasActions, HasSchemas, HasTable
                         ->color('gray')
                         ->modalHeading(fn (BackupPlan $record): string => __('zimam.backups.plans.edit_heading', ['key' => $record->key]))
                         ->modalSubmitActionLabel(__('zimam.backups.plans.save.submit'))
-                        ->fillForm(fn (BackupPlan $record): array => self::formData($record))
+                        ->fillForm(fn (BackupPlan $record): array => $record->formData())
                         // Asked as on delete: with lower keeps, the next run deletes older backups.
                         ->schema(fn (BackupPlan $record): array => [...self::fields($record), ConfirmsPassword::field()->required()])
                         ->action(fn (BackupPlan $record, array $data) => $this->save($record, $data)),
@@ -230,27 +230,6 @@ class PlansTable extends Component implements HasActions, HasSchemas, HasTable
                     $idle,
                 ),
             ]);
-    }
-
-    /** @return array<string, mixed> the edit form, filled from the plan */
-    private static function formData(BackupPlan $plan): array
-    {
-        $f = explode(' ', $plan->schedule);
-
-        return [
-            'key' => $plan->key,
-            'destination' => $plan->backup_destination_id,
-            'sites' => $plan->sites()->pluck('sites.id')->all(),
-            'databases' => $plan->databases()->pluck('databases.id')->all(),
-            'include_panel' => $plan->include_panel,
-            'frequency' => $f[0],
-            'day' => $f[0] === 'weekly' ? $f[1] : 'sun',
-            'time' => $f[0] === 'hourly' ? '02:00' : end($f),
-            'keep_last' => $plan->retention['keep_last'],
-            'keep_daily' => $plan->retention['keep_daily'] ?? 0,
-            'keep_weekly' => $plan->retention['keep_weekly'] ?? 0,
-            'keep_monthly' => $plan->retention['keep_monthly'] ?? 0,
-        ];
     }
 
     /** A run already under way, from the timer too, is refused rather than queued behind itself. */
