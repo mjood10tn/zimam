@@ -1202,9 +1202,8 @@ return [
         ],
     ],
 
-    // The footer on every page: Zimam is a public beta (R08-D9).
-    'beta' => [
-        'label' => 'Beta',
+    // The footer on every page (R08-D9).
+    'footer' => [
         'known_issues' => 'Known issues',
     ],
 

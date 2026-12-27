@@ -17,8 +17,8 @@
 
 ---
 
-> [!WARNING]
-> **Zimam is early software, in a public beta.** [Known issues](docs/known-issues.md) lists what to expect. v0.9.2 is the current release. It covers install, sites with extra domains, PHP versions, certificates, monitoring, security settings and logs, Git deploys and Laravel sites, MySQL and Valkey, queue workers, the scheduler and cron jobs, Node.js, encrypted backups, restoring the panel from a backup, notifications, firewall, SSH, fail2ban and Cloudflare settings, OS updates, and upgrades of Zimam from the panel. Many features a production panel needs are still missing (see [Not yet](#not-yet)). Try it on a fresh server you can throw away, not on one that matters.
+> [!IMPORTANT]
+> v1.0.0 is the current release. It covers install, sites with extra domains, PHP versions, certificates, monitoring, security settings and logs, Git deploys and Laravel sites, MySQL and Valkey, queue workers, the scheduler and cron jobs, Node.js, encrypted backups, restoring the panel from a backup, notifications, firewall, SSH, fail2ban and Cloudflare settings, OS updates, and upgrades of Zimam from the panel. Some features are still missing (see [Not yet](#not-yet)). Keep backups you have tried to restore, and read the [known issues](docs/known-issues.md) before you rely on a server.
 
 ## What is Zimam?
 
@@ -126,8 +126,9 @@ It has two parts:
 - Roll back one step to the release the upgrade kept, within the same minor version, from the Updates screen or with `sudo zimam-agent rollback`.
 - Automatic patch updates, off by default: once a day, inside a window you set (from 03:00 for 2 hours unless you change it), the server moves to the newest patch of its minor version. A failed automatic patch turns them off.
 - After an upgrade the new agent runs `zimam-agent bootstrap --repair`, which brings the server back in line with its settings, brings fail2ban's jails up to date with your settings kept, and re-renders each site's config files when the release fixes a security issue in their templates. A site whose new files fail their test, or whose job is still running, keeps its old ones until the next repair.
+- Release channel: a server is offered stable releases only, unless you choose pre-releases too on the Updates screen.
 - Signed releases: each release's manifest is signed with Ed25519 and lists every file's SHA-256, and the installer and the agent check both before they run anything they downloaded. They carry the release keys named in `release/keys/active` (`zimam-2027` from v0.7.1) and refuse a manifest signed by any other key.
-- A server never moves to a release older than the newest one it has run. A release can also name the oldest release that may upgrade to it (`release/min-upgrade-from`; `0.7.1` for v0.9.2).
+- A server never moves to a release older than the newest one it has run. A release can also name the oldest release that may upgrade to it (`release/min-upgrade-from`; `0.7.1` for v1.0.0).
 
 ### Databases and cache: limits to know
 
@@ -190,11 +191,11 @@ Open the link within 60 minutes, then set your email and password. After your fi
 
 ### Upgrading
 
-- **From v0.7.1 or later:** open the panel's Updates screen and pick the release, or run `sudo zimam-agent upgrade 0.9.2` over SSH.
-- **From v0.7.0:** upgrade to v0.7.2 first, the same way, then to v0.9.2. v0.9.2 accepts upgrades only from v0.7.1 or later.
+- **From v0.7.1 or later:** open the panel's Updates screen and pick the release, or run `sudo zimam-agent upgrade 1.0.0` over SSH.
+- **From v0.7.0:** upgrade to v0.7.2 first, the same way, then to v1.0.0. v1.0.0 accepts upgrades only from v0.7.1 or later.
 - **From v0.6.0 or older:** these releases can't upgrade themselves. Run the install command above again, with the same `--panel-domain`. It moves the server to the latest release and keeps its sites and settings.
 - Upgrading from v0.6.0 or older re-renders every site's config files. PHP-FPM pool sockets are then owned by root, so a site's own cron jobs and workers can no longer talk FastCGI to the pool; use the PHP CLI instead. A password-protected site with a certificate also starts redirecting HTTP to HTTPS.
-- Upgrading to v0.9.2 re-renders every site's config files. If a site's PHP-FPM socket still belongs to the site's user, that PHP version's PHP-FPM restarts once, and the PHP requests it is running at that moment fail. See [Upgrades](docs/guide/upgrades.md).
+- Upgrading from v0.9.1 or older re-renders every site's config files. If a site's PHP-FPM socket still belongs to the site's user, that PHP version's PHP-FPM restarts once, and the PHP requests it is running at that moment fail. See [Upgrades](docs/guide/upgrades.md).
 
 ## Security model
 
@@ -211,7 +212,7 @@ Found a security issue? Please report it privately, not in a public issue. See t
 
 ## Not yet
 
-These are planned but not in v0.9.2:
+These are planned but not in v1.0.0:
 
 - Backups to Google Drive or Dropbox.
 - Wildcard certificates and DNS-01.

@@ -9,10 +9,10 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 /**
- * Every panel page carries a small footer that says this is a beta and
- * links to the public known-issues page (R08-D9).
+ * Every panel page carries a small footer that links to the public
+ * known-issues page (R08-D9) and no longer calls Zimam a beta.
  */
-final class BetaNoticeTest extends TestCase
+final class FooterTest extends TestCase
 {
     use RefreshDatabase;
 
@@ -26,13 +26,13 @@ final class BetaNoticeTest extends TestCase
         $this->actingAs($user);
     }
 
-    public function testFooterShowsBetaAndKnownIssuesLink(): void
+    public function testFooterShowsTheKnownIssuesLinkAndNoBeta(): void
     {
         $this->signIn();
 
         $this->get('/admin')->assertOk()
-            ->assertSee('<strong>Beta</strong>', false)
-            ->assertSee('href="'.self::KNOWN_ISSUES.'"', false);
+            ->assertSee('href="'.self::KNOWN_ISSUES.'"', false)
+            ->assertDontSee('Beta');
     }
 
     public function testFooterAlsoShowsOnSignInPage(): void
@@ -40,7 +40,8 @@ final class BetaNoticeTest extends TestCase
         $this->app->instance(AgentClient::class, new FakeAgentClient);
 
         $this->get('/admin/login')->assertOk()
-            ->assertSee('href="'.self::KNOWN_ISSUES.'"', false);
+            ->assertSee('href="'.self::KNOWN_ISSUES.'"', false)
+            ->assertDontSee('Beta');
     }
 
     public function testFooterStringsComeFromLang(): void
@@ -48,13 +49,10 @@ final class BetaNoticeTest extends TestCase
         $this->signIn();
         app()->setLocale('xx');
         app('translator')->addLines([
-            'zimam.beta.label' => 'Probe label',
-            'zimam.beta.known_issues' => 'Probe link text',
+            'zimam.footer.known_issues' => 'Probe link text',
         ], 'xx');
 
         $this->get('/admin')->assertOk()
-            ->assertSee('Probe link text')
-            ->assertSee('<strong>Probe label</strong>', false)
-            ->assertDontSee('<strong>Beta</strong>', false);
+            ->assertSee('Probe link text');
     }
 }

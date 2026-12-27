@@ -82,7 +82,7 @@ final class MetricChartTest extends TestCase
 
     /**
      * Filament's chart script writes options.animation.duration, which throws
-     * on `false` and leaves every canvas empty (v0.8.0 to v0.9.2).
+     * on `false` and leaves every canvas empty (v0.7.0 to v0.9.2).
      */
     public function testAnimationIsOffTheWayFilamentReadsIt(): void
     {

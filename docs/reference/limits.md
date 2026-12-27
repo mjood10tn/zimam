@@ -1,6 +1,6 @@
 # Limits
 
-Every limit below is checked by the agent or the panel, and each row names the constant or the file that sets it. Values come from the code at v0.9.2; those under [AI access](#ai-access), from v1.1.0. For the exact rules on each command's parameters, see [Agent commands](commands.md).
+Every limit below is checked by the agent or the panel, and each row names the constant or the file that sets it. Values come from the code at v1.0.0; those under [AI access](#ai-access), from v1.1.0. For the exact rules on each command's parameters, see [Agent commands](commands.md).
 
 ## Requests
 
@@ -193,4 +193,4 @@ Over the limit on requests, on calls at once, on bad tokens or on registrations,
 | Login and 2FA attempts | 5 a minute for each email and IP address | `rateLimit(5)`, `panel/app/Filament/Pages/Auth/Login.php` |
 | Wrong password confirmations | 5 a minute | `ConfirmsPassword::MAX_ATTEMPTS`, `panel/app/Filament/Actions/ConfirmsPassword.php` |
 
-Last checked against v0.9.2.
+Last checked against v1.0.0.
