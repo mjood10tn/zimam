@@ -48,10 +48,11 @@ final class Health
         $metrics = MetricsReading::current();
         $warnings = array_filter(self::warnings($status, $metrics), fn (array $warning): bool => $sees(self::row($warning['key'])));
         $problems = array_map(self::problem(...), $warnings);
+        // First of all: what the warnings below say may be old then.
+        $agent = $sees(Row::Status) ? self::agent($status, $metrics) : [];
         foreach (self::ROWS as $row) {
             if ($sees($row)) {
                 array_push($problems, ...match ($row) {
-                    Row::Status => self::agent($status, $metrics),
                     Row::Checks => self::checks(array_column($warnings, 'key')),
                     Row::Jobs => self::jobs($hours),
                     Row::Backups => self::backups(),
@@ -60,6 +61,7 @@ final class Health
             }
         }
         usort($problems, fn (array $a, array $b): int => ($b['severity'] === 'critical') <=> ($a['severity'] === 'critical'));
+        $problems = [...$agent, ...$problems];
         $left = array_filter(self::ROWS, fn (Row $row): bool => ! $sees($row));
 
         return [

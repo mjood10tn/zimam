@@ -23,6 +23,7 @@ use App\Models\SiteRepository;
 use App\Models\SiteWorker;
 use App\Models\User;
 use App\Settings\PanelSettings;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\PendingCommand;
 use Laravel\Passport\ClientRepository;
@@ -692,6 +693,23 @@ final class AfterRestoreTest extends BackupsTestCase
         $this->assertSame([1, 1], [BackupDestination::count(), BackupPlan::count()]);
     }
 
+    /** The agent shows the first line only, so a sync's note must not come before what failed the restore. */
+    public function testWhatFailedIsSaidBeforeWhatWasLeftAsRestored(): void
+    {
+        $this->plan($this->destination());
+        $this->agent->respond('backup.plans', new AgentException('reading plans.json: permission denied'));
+        $access = Mockery::mock(AiAccess::class, [app(PanelSettings::class)])->makePartial();
+        $access->shouldReceive('cutOffAll')->andThrow(new RuntimeException('disk full'));
+        $this->app->instance(AiAccess::class, $access);
+
+        $this->withoutMockingConsoleOutput();
+        $this->assertSame(1, $this->artisan('zimam:after-restore', ['job' => self::JOB, '--kept' => self::KEPT, '--backup' => self::BACKUP]));
+        $said = Artisan::output();
+
+        $this->assertStringStartsWith('AI tools could not be disconnected: disk full', $said);
+        $this->assertStringContainsString('Left as restored: backup destinations and plans', $said);
+    }
+
     public function testNoChangesStillRecordsRestore(): void
     {
         app(SyncPhpVersions::class)->run();
@@ -815,10 +833,13 @@ final class AfterRestoreTest extends BackupsTestCase
         $this->assertFalse($this->unread('docs'));
     }
 
-    public function testByHandWithAnUnreadableKeptDatabaseMarksEveryRepository(): void
+    /** An empty file opens as a database with nothing in it, not as one from before AI access. */
+    #[TestWith([''])]
+    #[TestWith(['not a database, but longer than the header of one, which SQLite reads first to tell what the file is.'])]
+    public function testByHandWithAnUnreadableKeptDatabaseMarksEveryRepository(string $contents): void
     {
         $this->secrets($this->site(), []);
-        file_put_contents($this->kept(), str_repeat('not a database ', 100));
+        file_put_contents($this->kept(), $contents);
 
         $this->byHand()->assertSuccessful();
 

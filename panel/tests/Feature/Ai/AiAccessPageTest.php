@@ -210,7 +210,10 @@ final class AiAccessPageTest extends AiTestCase
     {
         $c = $this->connection(['sites' => 'read']);
 
-        $this->confirm($this->page()->set("boxes.{$c->id}.sites.write", true)->call('mountAction', 'addAccess', ['connection' => $c->id]));
+        $page = $this->page()->set("boxes.{$c->id}.sites.write", true)->call('mountAction', 'addAccess', ['connection' => $c->id]);
+        // It would read "Add access for " and name no tool.
+        $page->assertActionNotMounted();
+        $this->confirm($page);
 
         $this->assertSame(['sites' => 'read'], $c->refresh()->permissions);
         $this->expectException(CannotUpdateLockedPropertyException::class);

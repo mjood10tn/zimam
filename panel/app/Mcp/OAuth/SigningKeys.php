@@ -42,6 +42,10 @@ final class SigningKeys
                 throw new RuntimeException("Could not write {$path}.");
             }
         } finally {
+            // Still there only when the chmod or the rename failed: it holds the key.
+            if (is_file($temporary)) {
+                unlink($temporary);
+            }
             umask($mask);
         }
     }

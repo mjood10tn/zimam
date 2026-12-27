@@ -40,6 +40,7 @@ final class HealthTest extends AiTestCase
 
         return [
             'a service' => [$metrics('services', [['unit' => 'nginx.service', 'active_state' => 'failed', 'unit_file_state' => 'enabled']]), Row::Status, 'critical', 'nginx.service is failed', null],
+            'a disk' => [$metrics('disks', [['mount' => '/srv', 'used_bytes' => 9, 'available_bytes' => 1]]), Row::Status, 'warning', '/srv', '/admin/logs'],
             'a worker' => [fn (self $t) => $t->site() && $metrics('workers', [['site' => 'shop', 'worker' => 'mail', 'restarts' => 9, 'failing' => true, 'failed' => true]])($t), Row::Workers, 'critical', 'shop', '/admin/sites/1'],
             'a failed site' => [fn (self $t) => $site($t)->update(['status' => Site::FAILED, 'last_error' => "No room.\nMore."]), Row::Sites, 'critical', 'shop', '/admin/sites/1'],
             'a certificate' => [fn (self $t) => $site($t)->certificate()->create(['status' => Certificate::ISSUED, 'expires_at' => now()->subDay()]), Row::Domains, 'critical', 'shop', '/admin/sites/1'],
@@ -232,7 +233,11 @@ final class HealthTest extends AiTestCase
         $this->agent->respond('agent.version', new AgentUnavailable('gone'));
         $this->site()->update(['status' => Site::FAILED, 'last_error' => 'No room.']);
 
-        $this->assertCount(2, Health::for(Permissions::defaults())['problems']);
+        $problems = Health::for(Permissions::defaults())['problems'];
+
+        $this->assertCount(2, $problems);
+        // Before the site's: both are critical, and what the panel knows may be old.
+        $this->assertSame(__('zimam.agent.banner.heading'), $problems[0]['title']);
     }
 
     private function job(string $status, int $hoursAgo): AgentJob

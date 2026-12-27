@@ -64,11 +64,15 @@ final class AfterRestore extends Command
 
     protected $description = 'Bring a restored panel database in line with the server';
 
+    /** @var list<string> what the syncs left as restored: said after what failed, as the agent shows the first line only */
+    private array $left = [];
+
     /** The agent's names for kept databases: before-<UTC time>[-n].sqlite. */
     private const KEPT_PATTERN = '/^before-[0-9]{8}T[0-9]{6}Z(-[0-9]+)?\.sqlite\z/';
 
     public function handle(ReconcileSites $sites, PanelSettings $settings, AiAccess $ai): int
     {
+        $this->left = [];
         $job = (string) $this->argument('job');
         $backup = (string) $this->option('backup');
         $kept = (string) $this->option('kept');
@@ -147,6 +151,7 @@ final class AfterRestore extends Command
             'changes' => $changes,
             'kept' => $kept,
         ]);
+        $this->sayLeft();
         $this->line('Reconciled: '.count($changes).' changes.');
 
         return self::SUCCESS;
@@ -197,17 +202,26 @@ final class AfterRestore extends Command
         foreach ([$first, ...$also] as $line) {
             $this->line($line);
         }
+        $this->sayLeft();
 
         return self::FAILURE;
+    }
+
+    private function sayLeft(): void
+    {
+        foreach ($this->left as $line) {
+            $this->line($line);
+        }
     }
 
     /**
      * Marks as unread the code of each site that an AI tool may have chosen
      * since the backup (D7): those in setup, then or now, those the database
      * of just before had marked, and a repository that the reconcile had to
-     * make (with --by-hand, any repository) although that database knew the site with another one. When that
-     * database can't be read, every repository made new: a wrong note costs
-     * one click, a missing one can cost the secrets. Never clears a mark.
+     * make (with --by-hand, any repository) although that database knew the
+     * site with another one. When that database can't be read, every
+     * repository made new: a wrong note costs one click, a missing one can
+     * cost the secrets. Never clears a mark.
      *
      * @param  list<int>  $inSetup  the sites in setup in the restored data
      * @param  list<int>  $rows  the repository rows it had; none with --by-hand
@@ -236,7 +250,8 @@ final class AfterRestore extends Command
     /**
      * What the database of just before says of each site's code, by name: its
      * repository and the two AI marks. Empty for one from before AI access,
-     * null when it can't be read.
+     * null when it can't be read, as when it has no repository table at all:
+     * an empty file opens without an error.
      *
      * @return array<string, stdClass>|null
      */
@@ -244,8 +259,9 @@ final class AfterRestore extends Command
     {
         try {
             $db = RestoreConnection::open($path, readOnly: true);
-            if (! Schema::connection($db)->hasColumn('site_repositories', 'ai_changed_at')) {
-                return [];
+            $schema = Schema::connection($db);
+            if (! $schema->hasColumn('site_repositories', 'ai_changed_at')) {
+                return $schema->hasTable('site_repositories') ? [] : null;
             }
 
             return DB::connection($db)->table('sites')
@@ -318,10 +334,10 @@ final class AfterRestore extends Command
     {
         try {
             if ($sync() === false) {
-                $this->line("Left as restored, the agent couldn't read them: {$what}.");
+                $this->left[] = "Left as restored, the agent couldn't read them: {$what}.";
             }
         } catch (AgentException $e) {
-            $this->line("Left as restored: {$what}: ".$e->getMessage());
+            $this->left[] = "Left as restored: {$what}: ".$e->getMessage();
         }
     }
 }

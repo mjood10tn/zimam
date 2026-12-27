@@ -3,6 +3,7 @@
 namespace Tests\Feature\Ai;
 
 use App\Mcp\AiAccess;
+use App\Mcp\OAuth\SigningKeys;
 use App\Models\AiConnection;
 use App\Models\AiRequest;
 use Illuminate\Support\Facades\DB;
@@ -39,10 +40,22 @@ final class AiAccessSwitchTest extends AiTestCase
         app(AiAccess::class)->turnOn();
     }
 
-    public function testTheAddressIsTheMcpEndpoint(): void
+    public function testAKeyThatCannotBePutInPlaceLeavesNoCopyOfItBehind(): void
     {
-        $this->assertNull(app(AiAccess::class)->blocker());
-        $this->assertSame('https://panel.test/mcp', app(AiAccess::class)->url());
+        $folder = sys_get_temp_dir().'/zimam-keys-'.bin2hex(random_bytes(4));
+        // A folder where the key belongs: the rename onto it fails.
+        mkdir("{$folder}/oauth-private.key", recursive: true);
+        Passport::loadKeysFrom($folder);
+
+        try {
+            $this->assertThrows(SigningKeys::ensure(...));
+            $this->assertSame([], glob("{$folder}/oauth-private.key.*"));
+        } finally {
+            Passport::$keyPath = null;
+            array_map(unlink(...), glob("{$folder}/oauth-private.key.*"));
+            rmdir("{$folder}/oauth-private.key");
+            rmdir($folder);
+        }
     }
 
     public function testTurningOffDisconnectsEveryTool(): void

@@ -17,6 +17,7 @@ use Filament\Actions\Action;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
+use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -183,6 +184,14 @@ class AiAccess extends Page
     public function addAccessAction(): Action
     {
         return ConfirmsPassword::apply(Action::make('addAccess'))
+            // Mounted by hand there may be no tool to name: then no window opens. Asked here and not in
+            // visible(), so that a tool which goes while the window is open is still told at the password.
+            ->mountUsing(function (Action $action, ?Schema $schema): void {
+                if (self::tool($this->asked['id'] ?? null) === null) {
+                    $action->cancel();
+                }
+                $schema?->fill();
+            })
             ->modalHeading(fn (): HtmlString => self::naming('zimam.ai.page.add_access_heading', $this->asked['id'] ?? null))
             ->modalDescription(fn (): string => $this->added())
             ->modalSubmitActionLabel(__('zimam.ai.page.add_access'))
