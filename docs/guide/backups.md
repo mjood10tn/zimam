@@ -110,7 +110,7 @@ Restore what you need first. A new destination is for new backups only. The ones
 
 To restore one of them later:
 
-1. Press **Edit** on the plan. Choose the old destination, and in the same save set **Keep the last** to more than the number of backups there. Otherwise the plan's next runs delete the oldest ones.
+1. Press **Edit** on the plan. Choose the old destination, and in the same save set **Keep the last** to 365, the most it takes. With a lower number, the plan's next runs can delete the backup you want.
 2. If the backup isn't under **Runs**, wait until after 04:30 UTC. The panel then reads the destination and lists it again, as **Found on the destination**.
 3. Restore it, then set the plan to the new destination again, with the keeps you had.
 
