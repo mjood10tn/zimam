@@ -104,7 +104,7 @@ A plan must back up at least one site, database or the panel's database. The rul
 
 Press **Run now** to start a run at once. **Edit** changes a plan and asks for your panel password, because a plan that keeps fewer backups deletes the older ones at its next run. **Delete** asks for the password too, and stops the plan. Its backups stay on the destination, but the panel can't restore them afterwards. Restore what you need first.
 
-If you changed a plan's destination before v1.1.0, the plan still sends to the old one until you press **Edit** on it and **Save plan**. See [Upgrades](upgrades.md).
+**Changing a plan's destination** affects new backups only. The ones made so far stay at the old destination, and the panel can't restore them while the plan uses the new one. After a while it stops listing them. Restore what you need first, or set the plan back to the old destination to restore one later. If you changed a destination before v1.1.0, the plan still sends to the old one: see [Upgrades](upgrades.md#v110).
 
 ### Read the runs
 
