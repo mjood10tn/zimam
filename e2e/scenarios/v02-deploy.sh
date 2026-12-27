@@ -2,10 +2,11 @@
 # v0.2.0's deploys (done-when 1 to 7), outside the browser: e2e/browser/
 # deploy.spec.ts drives the panel and calls these steps for what only the
 # server, the Git host (e2e/githost) or GitHub's side can see. The site is
-# the Laravel site "laravel", deploying zimam-e2e/laravel-app from the Git
+# the Laravel site "laravel" (V02_SITE names another, as ai-access.spec.ts does), deploying zimam-e2e/laravel-app from the Git
 # host; each commit's release.txt holds a marker (v1, v2, ...) the app
 # prints, with E2E_GREETING from its configuration.
 #   v02-deploy.sh authorize         the site's deploy key, made as the site user, may fetch
+#   v02-deploy.sh revoke            the Git host forgets that key again
 #   v02-deploy.sh commit <marker>   a new commit on main with that marker
 #   v02-deploy.sh mark              remember the newest agent job
 #   v02-deploy.sh wait <command> <status> [trigger]
@@ -27,7 +28,9 @@
 source "$(dirname "$0")/../scripts/common.sh"
 load_state
 
-site=laravel
+site=${V02_SITE:-laravel}
+# It goes into paths and commands: a site name and nothing else.
+[[ $site =~ ^[a-z][a-z0-9-]{1,23}$ ]] || die "V02_SITE is not a site name"
 user=s_$site
 host=$site.$E2E_DOMAIN
 dir=$E2E_WORK/v02
@@ -63,10 +66,15 @@ get() {
 	in_c curl -fsS -m 10 --resolve "$host:80:127.0.0.1" "http://$host/${1:-}"
 }
 
+# deploy_key prints the public key the panel holds for the site.
+deploy_key() {
+	panel_sql 'select r.deploy_key_public as k from site_repositories r join sites s on s.id = r.site_id where s.name = ?' "$site" |
+		python3 -I -c 'import json, sys; print(json.load(sys.stdin)[0]["k"] or "")'
+}
+
 case ${1:-} in
 authorize)
-	key=$(panel_sql 'select r.deploy_key_public as k from site_repositories r join sites s on s.id = r.site_id where s.name = ?' "$site" |
-		python3 -I -c 'import json, sys; print(json.load(sys.stdin)[0]["k"] or "")')
+	key=$(deploy_key)
 	[[ $key == ssh-ed25519\ * ]] || die "FAIL done-when 1: the panel has no deploy key for $site: $key"
 	# Done-when 1: the key was made as the site user, in its home, and only
 	# its public half reached the panel.
@@ -76,6 +84,9 @@ authorize)
 		die "FAIL done-when 1: the panel's key isn't the private key's public half"
 	pass "done-when 1: the deploy key is $user's (0600), and the panel holds only its public half"
 	bash "$githost" authorize "$key"
+	;;
+revoke)
+	bash "$githost" revoke "$(deploy_key)"
 	;;
 commit)
 	marker=${2:?usage: commit <marker>}
@@ -242,5 +253,5 @@ log)
 	echo "$word" >"$E2E_WORK/v02-log-word"
 	pass "done-when 7: the app wrote 'zimam-e2e $word' to its Laravel log"
 	;;
-*) die "usage: v02-deploy.sh authorize | commit | mark | wait | serves | env | loop | webhook | deploy-url | log" ;;
+*) die "usage: v02-deploy.sh authorize | revoke | commit | mark | wait | serves | env | loop | webhook | deploy-url | log" ;;
 esac

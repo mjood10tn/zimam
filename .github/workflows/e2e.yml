@@ -121,6 +121,9 @@ jobs:
       - name: v0.3.0, MySQL and Valkey from the panel, two sites with their own users, a rotation, and a site deleted with its databases, in the browser
         if: matrix.part == 'deploys'
         run: bash e2e/scripts/browser.sh --project v03-databases
+      - name: v1.1.0, an AI tool connected over OAuth, a site deployed through it, a deletion approved and the tool disconnected, in the browser
+        if: matrix.part == 'deploys'
+        run: bash e2e/scripts/browser.sh --project v11-ai
       - name: v0.4.0, Node.js installed, changed and removed, a deploy that builds with npm, queue workers, the scheduler and a cron job, restarts on deploy and PHP switch, and a site deleted with them
         if: matrix.part == 'workers'
         run: bash e2e/scenarios/v04-workers.sh

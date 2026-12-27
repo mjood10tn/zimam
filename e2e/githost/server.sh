@@ -8,6 +8,7 @@
 #                               here, and the repository seeded from
 #                               /root/fixture; prints the ed25519 host key
 #   server.sh authorize <key>   let one OpenSSH public key fetch
+#   server.sh revoke <key>      take that back
 #   server.sh commit <marker>   release.txt = <marker>, committed and pushed
 #                               to main; prints the commit
 set -Eeuo pipefail
@@ -60,6 +61,10 @@ authorize)
 	# restrict: no forwarding, no terminal; git-shell runs only git's own commands.
 	grep -qxF "restrict $key" /home/git/.ssh/authorized_keys || echo "restrict $key" >>/home/git/.ssh/authorized_keys
 	;;
+revoke)
+	key=${2:?usage: server.sh revoke <key>}
+	sed -i "\\#^restrict ${key}\$#d" /home/git/.ssh/authorized_keys
+	;;
 commit)
 	marker=${2:?usage: server.sh commit <marker>}
 	echo "$marker" | as_git tee "$work/release.txt" >/dev/null
@@ -68,7 +73,7 @@ commit)
 	git_in_work rev-parse HEAD
 	;;
 *)
-	echo "usage: server.sh setup | authorize <key> | commit <marker>" >&2
+	echo "usage: server.sh setup | authorize <key> | revoke <key> | commit <marker>" >&2
 	exit 2
 	;;
 esac

@@ -38,4 +38,4 @@ cd "$E2E_ROOT/e2e/browser" || exit
 # playwright install below.
 npm ci --ignore-scripts --no-audit --no-fund
 npx playwright install --with-deps chromium
-E2E_WORK=$E2E_WORK E2E_DOMAIN=$E2E_DOMAIN E2E_TARGET=$E2E_TARGET npx playwright test "$@"
+E2E_WORK=$E2E_WORK E2E_DOMAIN=$E2E_DOMAIN E2E_TARGET=$E2E_TARGET E2E_CA=$E2E_CA npx playwright test "$@"
