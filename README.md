@@ -118,7 +118,7 @@ It has two parts:
 
 **AI access**
 - Off until you turn it on. An AI app connects to the panel over MCP, and you approve it with your two-factor sign-in and password, ticking a Read and a Write box for each part of the panel.
-- Risky changes wait for your approval in Zimam. The exception is a site the tool has just created, until that site is set up.
+- Most risky changes wait for your approval in Zimam. Deploys, backup runs and job cancels run at once, and a site the tool has just created needs less approval until it is set up.
 - What the tool reads goes to the AI's provider. Not tried with real AI apps yet. See [AI access](docs/guide/ai-access.md).
 
 **Upgrades and releases**

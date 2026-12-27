@@ -178,13 +178,13 @@ These apply to [AI access](../guide/ai-access.md).
 | Request body | 256 KiB | `LimitAiBody::MAX_BYTES`, `panel/app/Http/Middleware/Ai/LimitAiBody.php` |
 | Connected tools | 20 | `AiAccess::MAX_TOOLS`, `panel/app/Mcp/AiAccess.php` |
 | Open approval requests of one tool | 10, each open for 1 hour | `Approvals::MAX_WAITING`, `Approvals::HOURS`, `panel/app/Mcp/Approvals.php` |
-| Backups a tool starts | One an hour for each plan; a run that left no backup doesn't count | `RunBackup::ranWithinTheHour`, `panel/app/Mcp/Tools/RunBackup.php` |
+| Backups a tool starts | One an hour for each plan; any run of the plan that left a backup counts, also a scheduled one or yours | `RunBackup::ranWithinTheHour`, `panel/app/Mcp/Tools/RunBackup.php` |
 | Backup plans after which a tool adds none | 20 | `CreateBackupPlan::MAX_PLANS`, `panel/app/Mcp/Tools/CreateBackupPlan.php` |
 | `connect_database` and `connect_cache` | 15 seconds | `ConnectService::SECONDS`, `panel/app/Actions/ConnectService.php` |
 | One log answer | 200 lines or 64 KiB; a line 4 KiB | `LogText::MAX_LINES`, `MAX_BYTES`, `LINE_BYTES`, `panel/app/Mcp/LogText.php` |
-| Lines a search goes through, in a log that can hold tokens | The newest 2,000 | `ReadLog::WINDOW_LINES`, `ReadLog::WINDOWS`, `panel/app/Mcp/Tools/ReadLog.php` |
+| Lines a search goes through, in a log that can hold tokens | At most the newest 2,000; long lines mean fewer | `ReadLog::WINDOW_LINES`, `ReadLog::WINDOWS`, `panel/app/Mcp/Tools/ReadLog.php` |
 
-A request over a rate limit or the two calls at once gets HTTP 429. A body over the limit gets 413.
+Over the limit on requests, on calls at once, on bad tokens or on registrations, the answer is HTTP 429. A body over the limit gets 413. Over the limit on calls that change something, deploys, backups, backup plans or open requests, the tool answers with its own error.
 
 ## Sign-in
 

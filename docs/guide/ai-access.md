@@ -11,7 +11,7 @@ The panel serves an MCP (Model Context Protocol) address, `https://<your panel's
 - AI access is **off** until you turn it on. While it is off, the addresses AI apps use answer 404.
 - It needs HTTPS on the panel.
 - A tool sees only what you ticked. An action you didn't tick isn't offered to it, and a call to it is refused.
-- Risky changes wait for your approval in Zimam, even when **Write** is ticked. The one exception is a [site that the tool has just created](#set-up-a-new-site-from-a-repository).
+- Most risky changes wait for your approval in Zimam, even when **Write** is ticked. Some run at once, such as `deploy`, `run_backup` and `cancel_job`: the [boxes table](#choose-the-boxes) shows which. A [site that the tool has just created](#while-the-site-is-being-set-up) needs less approval while it is set up.
 - What a tool reads leaves your server and goes to that AI app's provider. See [What leaves your server](../security/model.md#what-leaves-your-server).
 
 Before you connect one, read [AI tools](../security/model.md#ai-tools) in the security model.
@@ -28,7 +28,7 @@ Before you connect one, read [AI tools](../security/model.md#ai-tools) in the se
 
 Claude offers custom connectors on [Free, Pro, Max, Ultra, Team and Enterprise](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp). Free allows one.
 
-On Free, Pro or Max:
+On Free, Pro, Max or Ultra:
 
 1. Open [claude.ai/customize/connectors](https://claude.ai/customize/connectors).
 2. Press **+ Add**, then **Add custom connector**.
@@ -102,14 +102,15 @@ Things to know before you tick:
 - **Read also shows deploy scripts, worker commands and cron commands.** Keep passwords out of them.
 - **Logs, job errors, deploy scripts, worker commands and cron commands can hold passwords** that a program or you wrote there. Zimam masks only the tokens in setup links and deploy URLs, and the SMTP username where a mail server's refusal names it. Everything else reaches the AI app as it stands.
 - **Write for Repository and deploys lets a tool read a site's `.env`** through the code it deploys, although no tool returns the values. The same holds for anything else the site's user can read. If the tool can also push to your GitHub repository, leave this **Write** off.
-- **`cancel_job` works on every job**, also one that you approved, such as a restore.
+- **`cancel_job` works on every job**, also one that you approved, such as a restore. It runs at once.
+- **`run_backup` runs at once**, up to once an hour for each plan, and each run deletes what the plan no longer keeps. With **Keep the last** 7 and no daily, weekly or monthly keeps, seven hours of runs can push out every older backup. Give the plan such keeps, or leave **Write** for Backups off.
 - A backup plan that a tool makes gets `-` and four random characters after its name. A deleted plan's backups stay on the destination under its name, and a new plan with the same name that keeps fewer would delete them.
 - `test_channel` and `set_channel_events` never show a channel's address or token. Adding channels, backup destinations and password-protection users stays in the panel, because they need secrets.
 - No tool can change your sign-in, two-factor authentication, the IP allowlist, panel settings, AI access or setup links, or restore the panel's database.
 
 ### Approve a request
 
-For an action in the last column, the tool answers with a link to `https://<your panel's domain>/admin/ai-requests/<id>`. Open it from the AI app, or from **Waiting for you** on the **AI access** page. The menu shows how many requests wait.
+Actions in the middle column of the table, such as `deploy`, `run_backup` and `cancel_job`, run at once. For an action in the last column, the tool answers with a link to `https://<your panel's domain>/admin/ai-requests/<id>`. Open it from the AI app, or from **Waiting for you** on the **AI access** page. The menu shows how many requests wait.
 
 1. Sign in, if you aren't already.
 2. Read **What will change**. It shows the old and the new values where something is replaced. Zimam writes this page. Text in a box may be the AI tool's own.
@@ -161,20 +162,20 @@ Setup ends for good at the first of:
 
 #### After setup: check the code
 
-A repository or deploy script that a tool set without asking stays, runs at every later deploy, and can read the `.env`. So the site's **Environment** tab, and the page of a `set_env_values` request, show **Code that an AI tool chose**: the repository, the branch, the whole script and what the site's deploys ran before. Read it before you put a password or key into the `.env`.
+A repository or deploy script that a tool set without asking stays, runs at every later deploy, and can read the `.env`. So the site's **Environment** tab, and the page of a `set_env_values` request, show **Code that an AI tool chose**: the repository, the branch and the whole script. It also shows the 10 newest other versions that the site's deploys ran before, and counts the rest. Read it before you put a password or key into the `.env`.
 
 Press **I checked it** when you have read it. The note goes away, and from then on tools ask before they change this site's repository or deploy script.
 
 - Code that already ran may have left something in the site's folders that later deploys run, whatever the script says now. Zimam can't find it. If you don't trust it, delete the site and create it again. That is the only sure way.
-- Zimam also can't see a script that points `site/current` at its own copy of the code. Its releases list then doesn't show what the site serves.
+- Zimam also can't see a script that points `site/current` at its own copy of the code. Its releases list then doesn't show what the site serves. Such a site can serve visitors while it is still in setup, and the tool goes on without asking. Opening the site's `.env` in the panel, or pressing **I checked it**, ends setup.
 
 ### Scheduled health checks
 
-`get_health` answers "is anything wrong?" from what the panel knows: the Dashboard's warnings, an agent that doesn't answer, jobs that failed in the last 24 hours (or up to 7 days), backup plans whose newest run failed, and failing security checks. It covers only the rows you let the tool read, and names the others under `not_checked`.
+`get_health` answers "is anything wrong?" from what the panel knows: the Dashboard's warnings, an agent that doesn't answer, jobs that failed in the last 24 hours (or up to 7 days), backup plans whose newest run failed, and failing security checks. It covers only the rows you let the tool read. `not_checked` names the rows it would cover that you didn't tick. Security checks that were inconclusive aren't in its answer: `get_security_checks` shows them.
 
 For a check on a schedule, connect the tool with **Read** only. Claude runs [scheduled tasks](https://support.claude.com/en/articles/13854387-schedule-recurring-tasks-in-claude-cowork) on paid plans. Describe the task and how often it should run, then press **Schedule**. If one of the connector's tools is set to **Always ask**, a run may wait for your answer or finish without it. A prompt to start from:
 
-> Every morning, call Zimam's `get_health`. If `ok` is true and `not_checked` is empty, answer only "All good". Otherwise list each problem with its severity and link, and say what was not checked. Don't change anything.
+> Every morning, call Zimam's `get_health` and `get_security_checks`. If `ok` is true, `not_checked` is empty and no security check is inconclusive, answer only "All good". Otherwise list each problem with its severity and link, name the inconclusive checks, and say what was not checked. Don't change anything.
 
 ### Manage connected tools
 
@@ -182,18 +183,22 @@ Each tool is under **Connected tools**, with where it returns to, when it was la
 
 - **What it may do** opens its boxes. Press **Save access**. Adding access asks for your password; removing access works at once.
 - **Rename** changes the name shown for it. **Jobs** shows that name beside the jobs it started.
-- **Disconnect** works at once, with no password. It also ends the tool's open requests and the setup of its sites. A job that already started runs on; cancel it under **Jobs**.
+- **Disconnect** works at once, with no password. It also ends the tool's open requests and the setup of its sites.
 - **Turn off AI access** disconnects every tool. Turning it on again brings none of them back.
+
+Disconnecting, turning AI access off and an account recovery don't undo anything. Jobs that already run, or still wait to start, go on: cancel them under **Jobs**. What a tool set up stays, such as a repository, a deploy script, workers, cron jobs and backup plans. If you don't trust the tool, check those.
+
+A connected tool works from any address, without your panel's password or two-factor code, so protect your account at the AI provider and look at **Last used**.
 
 Also disconnecting:
 
-- **Account recovery.** Using a setup link from `zimam-agent panel setup-link` to reset your account disconnects every tool. Only printing the link changes nothing. See [Recovery](recovery.md#get-a-new-setup-link).
-- **A panel restore** disconnects every tool and ends every open request. It also brings back whether AI access was on at the backup's day. If the restore fails and the database from before comes back, its tools stay connected, so check **Connected tools**. A restore done [by hand](recovery.md#restore-the-panels-database-by-hand) disconnects nothing: turn AI access off yourself.
+- **Account recovery.** Using a setup link from `zimam-agent panel setup-link` to reset your account disconnects every tool. AI access stays on. Only printing the link changes nothing. See [Recovery](recovery.md#get-a-new-setup-link).
+- **A panel restore**, and **Undo restore**, disconnect every tool and end every open request. AI access is then on or off as in the database that was put in place. If the restore fails and the database from before comes back, its tools may stay connected, so check **Connected tools**. A restore [by hand](recovery.md#restore-the-panels-database-by-hand) disconnects them with a command in its steps.
 
 ## What Zimam changes on the server
 
 - The first time you turn AI access on, the panel makes a signing key pair in `/home/zimam/panel/shared/storage`, readable only by `zimam`. Upgrades keep it.
-- The panel's database stores each connected tool (name, return host, boxes, last use and address) and its requests. No secret is stored with a request.
+- The panel's database stores each connected tool (name, return host, boxes, last use and address) and its requests. What the tool sent with a request, such as a script or a command, is stored as it stands. What you type on the request's page isn't stored.
 - Jobs that a tool starts are ordinary jobs: the agent does them as it does the panel's, and its audit log records them as the panel's.
 - The nightly clean-up deletes finished requests and disconnected tools after the audit log's retention. See [Settings](../reference/settings.md#ai-access).
 - The addresses AI apps call are open to every address, also with the panel's IP allowlist on: `/mcp`, `/oauth/register`, `/oauth/token` and the three under `/.well-known/`. The page where you approve a connection, `/oauth/authorize`, and the request pages stay behind the allowlist.
@@ -204,8 +209,8 @@ Also disconnecting:
 - 20 connected tools. 10 open requests for each tool, each open for 1 hour.
 - An access token lasts 1 hour. The app renews it by itself. A tool unused for 90 days must connect again.
 - 10 new app registrations an hour for each address. Everyone who comes from the AI provider's addresses shares them.
-- One `run_backup` an hour for each plan. A run that left no backup doesn't count. A tool makes no new plan once there are 20.
-- A log answer has at most 200 lines or 64 KiB. A search goes through the newest 2,000 lines of a log. The site's Nginx access log, the kernel and SSH journals, and the Certbot, APT history and unattended-upgrades logs are searched whole; if such a search can't finish, it too covers only the newest lines. The answer's `stopped` says `recent` when older lines were not searched.
+- One `run_backup` an hour for each plan. Any run of the plan that left a backup counts, also a scheduled one or yours. A tool makes no new plan once there are 20.
+- A log answer has at most 200 lines or 64 KiB. A search goes through at most the newest 2,000 lines of a log; long lines mean fewer. The site's Nginx access log, the kernel and SSH journals, and the Certbot, APT history and unattended-upgrades logs are searched whole; if such a search can't finish, it too covers only the newest lines. The answer's `stopped` says `recent` when older lines were not searched.
 
 All limits, with where each is set, are on the [limits page](../reference/limits.md#ai-access).
 

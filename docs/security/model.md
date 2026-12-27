@@ -63,8 +63,8 @@ Zimam splits a server into parts that trust each other as little as they can. Th
 [AI access](../guide/ai-access.md) lets an AI app work on the server over MCP. It is off until you turn it on, and then:
 
 - **How a tool gets in.** You approve it on a page in the panel, behind your sign-in, two-factor code and password. Registration (OAuth with PKCE S256) stores nothing until you approve. Access tokens last 1 hour; a tool unused for 90 days must connect again. Every request checks that the tool is still connected, so **Disconnect** works at once. The signing keys are in `/home/zimam/panel/shared/storage`, readable only by `zimam`.
-- **What it may do.** Only the rows you ticked. Destructive and security-related changes wait for your approval with your password. The page is written by Zimam, shows what would change, and runs exactly that or nothing. The agent is unchanged: tools go through the panel, with its checks, and get no power the panel lacks.
-- **One exception to approval.** On a site it has just created, a tool may connect the repository, set the deploy script and connect the database and cache without asking, until the site is [set up](../guide/ai-access.md#while-the-site-is-being-set-up).
+- **What it may do.** Only the rows you ticked. Most destructive and security-related changes wait for your approval with your password. Some run at once, such as `deploy`, `run_backup` and `cancel_job`. The page is written by Zimam, shows what would change, and runs exactly that or nothing. The agent is unchanged: tools go through the panel, with its checks, and get no power the panel lacks.
+- **Less approval on a new site.** On a site it has just created, a tool may connect the repository, set the deploy script and connect the database and cache without asking, until the site is [set up](../guide/ai-access.md#while-the-site-is-being-set-up).
 - **Reachable from anywhere.** With an IP allowlist, `/mcp`, `/oauth/register`, `/oauth/token` and the `/.well-known/` metadata still answer every address, like the deploy hooks, because AI apps call from their providers' addresses. The pages where you approve stay behind the allowlist.
 
 Know these before you connect one:
@@ -74,6 +74,8 @@ Know these before you connect one:
 - **Read shows more than status.** It includes deploy scripts, worker commands and cron commands. Those, logs and job errors can hold passwords that a program or you wrote there. Zimam masks only the tokens in setup links and deploy URLs, and the SMTP username where a mail server's refusal names it.
 - **A link to the connect page can come from someone else**, for their own AI account. Connect only what you started yourself.
 - **Text in logs can try to steer an AI.** Visitors can write into logs. Approval limits the damage, but actions that run at once remain possible. `cancel_job` is one: it stops any job, also one you approved, such as a restore.
+- **A tool can push out old backups.** `run_backup` runs at once, up to once an hour for each plan, and each run deletes what the plan no longer keeps. With **Keep the last** 7 and no daily, weekly or monthly keeps, seven hours of runs can replace every older backup. Give the plan such keeps, or leave **Write** for Backups off.
+- **A connected tool's access works from any address**, without the panel's password or two-factor code. Whoever gets into your account at the AI provider has it. Protect that account, and look at when and from where each tool was last used on the **AI access** page.
 
 ### A panel database from a backup
 

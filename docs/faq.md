@@ -77,7 +77,7 @@ Yes. In Cloudflare, turn on the proxy for each of your sites' names and for the 
 
 ### Can an AI assistant manage my server?
 
-Yes, if you turn it on. [AI access](guide/ai-access.md) lets an AI app connect to the panel over MCP and work with the access you give it. It is off by default, and risky changes wait for your approval. It has not been tried with real AI apps yet. Read [what it can see and do](security/model.md#ai-tools) first.
+Yes, if you turn it on. [AI access](guide/ai-access.md) lets an AI app connect to the panel over MCP and work with the access you give it. It is off by default, and most risky changes wait for your approval; deploys, backup runs and job cancels run at once. It has not been tried with real AI apps yet. Read [what it can see and do](security/model.md#ai-tools) first.
 
 ### Where are my backups kept?
 
