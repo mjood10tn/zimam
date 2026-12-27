@@ -116,6 +116,11 @@ It has two parts:
 - Cloudflare mode: Nginx takes the visitor's real address from Cloudflare's header, only on connections from Cloudflare's address ranges, which are refreshed weekly. Proxy every name on the server first, the panel's too. You can also open ports 80 and 443 to Cloudflare only; the panel first lists every site that would stop answering.
 - OS updates: turn Ubuntu's automatic security updates on or off, with an optional automatic reboot at a set time. Install pending updates now with the live log, then reboot, schedule a reboot within 24 hours or cancel one.
 
+**AI access**
+- Off until you turn it on. An AI app connects to the panel over MCP, and you approve it with your two-factor sign-in and password, ticking a Read and a Write box for each part of the panel.
+- Risky changes wait for your approval in Zimam. The exception is a site the tool has just created, until that site is set up.
+- What the tool reads goes to the AI's provider. Not tried with real AI apps yet. See [AI access](docs/guide/ai-access.md).
+
 **Upgrades and releases**
 - Upgrade Zimam from the panel's Updates screen, which lists newer releases with their notes, or over SSH with `sudo zimam-agent upgrade <version>`. The new panel is unpacked and migrated beside the live one, then the agent and the panel are swapped together and checked. If anything fails after the swap, both are swapped back. The dashboard shows a warning when a newer release is out.
 - Roll back one step to the release the upgrade kept, within the same minor version, from the Updates screen or with `sudo zimam-agent rollback`.

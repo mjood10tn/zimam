@@ -146,6 +146,7 @@ Use the panel's own **Restore the panel** when the panel opens: see [Backups](ba
    The first prints `Accepted.` or a line that names the refusal: `zimam.panel_restore.foreign` (another install's database, or one that isn't the panel's), `.no_2fa`, `.no_admin` or `.corrupt`. Don't go on after a refusal. The second prints `Prepared.`. It may leave `by-hand.sqlite-wal` and `by-hand.sqlite-shm` beside the file.
 5. Swap it in. Follow steps 4 to 7 of [Clear a panel restore that didn't finish](#clear-a-panel-restore-that-didnt-finish), with `restore/by-hand.sqlite` as the chosen file. Step 5 there moves the live database aside, with its `-wal` and `-shm` files, as `restore/before-<time>.sqlite`: that is your copy of the database from before. Step 6 moves `by-hand.sqlite`, and any `-wal` or `-shm` beside it, in its place. Skip steps 1 to 3 there: they are for a restore that is pending, and none is. The maintenance timer that step 7 starts is already running, so that start changes nothing.
 6. Log in with the password and the 2FA code you had at the time of the backup. If you can't, run `sudo zimam-agent panel setup-link`.
+7. A restore by hand disconnects no [AI tool](ai-access.md), so one that you disconnected after the backup is connected again. If **AI access** is on, press **Turn off AI access**, which disconnects every tool.
 
 The panel now shows the sites, databases and services of the backup's day. The server did not change, and the panel doesn't read it. Each site's webhook secret, deploy URL and password users are the backup's too: if you replaced or removed one after the backup, do it again. When the panel works again and the **Backups** page lists that backup, press **Restore the panel** on it once more: the panel then takes everything from the server, and **Undo restore** works.
 
@@ -206,7 +207,7 @@ The files you moved aside stay in `restore/` until the next panel restore succee
 3. Set up two-factor authentication again when the panel asks.
 4. If you cleared the allowlist, add your addresses again under **Settings**. If the server runs 0.8.0, include `127.0.0.1`.
 
-Resetting access sets a new email and password, signs out every session, removes the old 2FA secret and recovery codes, and asks for two-factor authentication again.
+Resetting access sets a new email and password, signs out every session, removes the old 2FA secret and recovery codes, and asks for two-factor authentication again. It also disconnects every [AI tool](ai-access.md) and ends their open requests. Only printing a setup link changes none of this.
 
 For a guarded change that is still waiting, the panel shows a dialog with **Keep** and **Revert now**. If you can reach the panel, use that instead of the command. See [Server security](server-security.md).
 
