@@ -139,4 +139,4 @@ A new password closes the connections made with the old one. Put the new passwor
 **"The restart wasn't started" or "The workers weren't saved".**
 The site is busy with another job, or the agent is not reachable. Wait for the job to finish and try again.
 
-Last checked against v0.9.2.
+Last checked against v1.0.0.

@@ -78,4 +78,4 @@ Open the site's **Jobs** tab and read the log. The warning at the top of the **O
 
 More: [Troubleshooting](troubleshooting.md).
 
-Last checked against v0.9.2.
+Last checked against v1.0.0.

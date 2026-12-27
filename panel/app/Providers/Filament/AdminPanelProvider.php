@@ -84,8 +84,8 @@ class AdminPanelProvider extends PanelProvider
             ->renderHook(PanelsRenderHook::CONTENT_START, fn (): string => auth()->check() && app(PanelSettings::class)->panelRestore() !== null
                 ? Blade::render('<livewire:panel-restore-banner />')
                 : '')
-            // A beta label and a link to the known issues, on every page (R08-D9).
-            ->renderHook(PanelsRenderHook::FOOTER, fn (): string => view('filament.beta-footer')->render())
+            // A link to the known issues, on every page (R08-D9).
+            ->renderHook(PanelsRenderHook::FOOTER, fn (): string => view('filament.known-issues-footer')->render())
             ->middleware([
                 NoStorePanelPages::class,
                 EncryptCookies::class,

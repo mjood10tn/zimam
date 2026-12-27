@@ -156,4 +156,4 @@ If you are stuck, ask on [GitHub Discussions](https://github.com/mjood10tn/zimam
 
 Remove passwords, tokens, keys and setup links from anything you paste. Don't report a security problem in a public issue. Follow the [security policy](../../SECURITY.md), or use the [private report form](https://github.com/mjood10tn/zimam/security/advisories/new).
 
-Last checked against v0.9.2.
+Last checked against v1.0.0.

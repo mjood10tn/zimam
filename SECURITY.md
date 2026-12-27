@@ -2,14 +2,7 @@
 
 ## Supported versions
 
-During the beta, only the latest minor release gets security fixes.
-
-| Version | Supported |
-| --- | --- |
-| 0.9.x | Yes |
-| Older | No |
-
-If you run an older release, upgrade. See [Upgrades](docs/guide/upgrades.md).
+Security fixes go into the newest release only. If you run an older release, upgrade. See [Upgrades](docs/guide/upgrades.md).
 
 ## Report a vulnerability
 
@@ -40,9 +33,9 @@ We credit you if you want us to.
 
 ## Fixes
 
-A fix ships as a patch release of the supported minor release, for example 0.9.3.
+A fix ships in a new release, for example 1.0.1.
 
-- Servers with [automatic patch updates](docs/guide/upgrades.md#automatic-patch-updates) turned on get it inside their update window.
+- Servers with [automatic patch updates](docs/guide/upgrades.md#automatic-patch-updates) turned on get it inside their update window when it is a patch of the minor release they run.
 - Other servers upgrade from the panel's **Updates** page, or with `sudo zimam-agent upgrade <version>`.
 
 ## Scope
