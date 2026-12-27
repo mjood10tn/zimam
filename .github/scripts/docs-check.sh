@@ -148,6 +148,12 @@ for f in "${files[@]}"; do
 		# the word names a product. Every other attribution is still refused.
 		[[ $f == docs/guide/ai-access.md && $w == Claude ]] || leak "$f" 'AI attribution' -iF "$w"
 	done
+	# What only that word caught there: a credit, a local folder or branch, a no-reply address.
+	if [[ $f == docs/guide/ai-access.md ]]; then
+		leak "$f" 'AI attribution' -iE '(generated|written|made|created|co-authored)[ -](with|by)[^.]{0,40}claude' 'a credit to Claude'
+		leak "$f" 'local-only name' -iF 'claude/'
+		leak "$f" 'AI attribution' -iF 'noreply@'
+	fi
 	leak "$f" 'AI attribution' -F 'Generated with'
 done
 

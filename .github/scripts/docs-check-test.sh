@@ -93,13 +93,22 @@ rejects v6-after-colon 'IP address' "IPv6:$(ip6 2606 4700 1111)"
 guide=docs/guide/ai-access.md
 r=$(repo guide-names-claude)
 mkdir -p "$r/docs/guide"
-printf '%s\n' 'Connect Claude at claude.ai.' >"$r/$guide"
+printf '%s\n' 'Connect Claude at [claude.ai](https://claude.ai/customize/connectors).' \
+	'See [Claude Code](https://code.claude.com/docs/en/mcp).' >"$r/$guide"
 git -C "$r" add "$guide"
 run "$r" || fail 'the AI access guide may name Claude'
 printf 'ok    guide-names-claude\n'
 rejects guide-co-author 'AI attribution' 'Co-Authored-By: someone' "$guide"
 rejects guide-noreply 'AI attribution' 'noreply@anthropic.com' "$guide"
 rejects guide-generated-with 'AI attribution' 'Generated with a tool' "$guide"
+rejects guide-credit-generated 'AI attribution' 'generated with Claude' "$guide"
+rejects guide-credit-written 'AI attribution' 'Written by Claude.' "$guide"
+rejects guide-credit-made 'AI attribution' 'MADE WITH [Claude Code](x)' "$guide"
+rejects guide-credit-created 'AI attribution' 'Created by claude' "$guide"
+rejects guide-credit-co-authored 'AI attribution' 'Co-authored with Claude' "$guide"
+rejects guide-local-folder 'local-only name' 'See .Claude/rules' "$guide"
+rejects guide-branch 'local-only name' 'On claude/some-branch' "$guide"
+rejects guide-noreply-other 'AI attribution' 'mail NoReply@example.com' "$guide"
 rejects similar-name 'AI attribution' 'Connect Claude.' docs/guide/ai-access-2.md
 rejects same-name-elsewhere 'AI attribution' 'Connect Claude.' docs/other/ai-access.md
 
