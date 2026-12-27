@@ -167,7 +167,7 @@ v1.1.0 adds tables and columns to the panel's database and changes nothing in si
 
 If you changed a backup plan's destination before this upgrade, the panel shows the new one, but the plan still sends to the old one until you save it again:
 
-1. Restore what you need from the plan's backups. The ones made so far stay at the old destination, and the panel can't restore them while the plan uses the new one. After a while it stops listing them. To restore one later, set the plan back to the old destination first.
+1. Restore what you need from the plan's backups. The ones made so far stay at the old destination, and the panel can't restore them while the plan uses the new one. After a while it stops listing them. To restore one later, see [Change a plan's destination](backups.md#change-a-plans-destination).
 2. Open **Backups** and, under **Plans**, press **Edit** on that plan. Enter your **Current password** and press **Save plan**. You don't need to change a field.
 3. Press **Run now**, and check that the backup is at the new destination.
 
