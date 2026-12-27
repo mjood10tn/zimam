@@ -657,22 +657,14 @@ a.fi-in-entry-content,
     }
 }
 
-/* The beta footer: quiet ink, a text link as DESIGN.md draws it. */
-.zimam-beta-footer {
+/* The footer: a text link as DESIGN.md draws it. */
+.zimam-footer {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    column-gap: 8px;
     /* The box of .fi-main. */
     width: 100%;
     max-width: 2000px;
     padding: 0 var(--z-gutter) 24px;
-    color: var(--z-ink-3);
     font-size: 0.9375rem;
-
-    & strong {
-        color: var(--z-ink);
-    }
 
     & a {
         display: inline-flex;
@@ -686,7 +678,7 @@ a.fi-in-entry-content,
 }
 
 /* Under the form on the sign-in and setup pages. */
-.fi-simple-layout .zimam-beta-footer {
+.fi-simple-layout .zimam-footer {
     justify-content: center;
 }
 
