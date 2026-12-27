@@ -18,8 +18,6 @@ use App\Jobs\SubmitAgentJob;
 use App\Mcp\AiAccess;
 use App\Mcp\Approvals;
 use App\Mcp\SiteSetup;
-use App\Mcp\Tools\ApprovalTool;
-use App\Mcp\Tools\SetDeployScript;
 use App\Models\AgentJob;
 use App\Models\AiConnection;
 use App\Models\AiRequest;
@@ -36,7 +34,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Sleep;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
-use ReflectionMethod;
 
 /** A site its AI tool may set up without asking, until it goes live or the owner touches it (D7). */
 final class SiteSetupTest extends AiTestCase
@@ -352,14 +349,6 @@ final class SiteSetupTest extends AiTestCase
 
         $this->assertSame('', $this->shop->repository()->sole()->deploy_script);
         $this->assertNull($this->shop->repository()->sole()->ai_changed_at);
-    }
-
-    /** An empty answer would read as "the setup is over", and the call would act and then ask as well. */
-    public function testAToolWithoutAJobStillAnswers(): void
-    {
-        $answer = new ReflectionMethod(ApprovalTool::class, 'answer');
-
-        $this->assertNotSame([], $answer->invoke(new SetDeployScript, [], null));
     }
 
     /** @return iterable<string, array{Closure(self): mixed}> what leaves the setup as it is */

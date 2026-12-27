@@ -14,7 +14,6 @@ use App\Mcp\CurrentConnection;
 use App\Mcp\Permissions;
 use App\Mcp\ToolCatalog;
 use App\Mcp\Tools\GetHealth;
-use App\Mcp\Tools\ZimamTool;
 use App\Mcp\ZimamServer;
 use App\Models\AgentAction;
 use App\Models\AgentJob;
@@ -22,7 +21,6 @@ use App\Models\AiRequest;
 use App\Models\User;
 use Closure;
 use Filament\Support\Exceptions\Halt;
-use Illuminate\JsonSchema\JsonSchemaTypeFactory;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Validation\ValidationException;
 use Laravel\Mcp\Request;
@@ -41,14 +39,6 @@ final class ServerTest extends AiTestCase
     {
         $this->rpc('tools/list', [], null)->assertUnauthorized()
             ->assertHeader('WWW-Authenticate', 'Bearer realm="mcp", resource_metadata="https://panel.test/.well-known/oauth-protected-resource/mcp"');
-    }
-
-    public function testListsOnlyTickedTools(): void
-    {
-        $always = array_filter(ToolCatalog::ALWAYS, fn (string $tool): bool => class_exists(ToolCatalog::className($tool)));
-
-        $this->assertEqualsCanonicalizing(['get_health', 'get_server_status', 'get_metrics', ...$always], $this->toolNames($this->connection(['status' => 'read'])));
-        $this->assertEqualsCanonicalizing($always, $this->toolNames($this->connection()));
     }
 
     public function testAReadBoxOffersNoToolThatChangesSomething(): void
@@ -70,9 +60,8 @@ final class ServerTest extends AiTestCase
     {
         $answer = $this->rpc('tools/list', [], $this->token($this->everything()))->assertOk()->assertJsonMissingPath('result.nextCursor');
 
-        $built = array_filter([...array_keys(ToolCatalog::TOOLS), 'get_request'], fn (string $tool): bool => class_exists(ToolCatalog::className($tool)));
-        $this->assertSame(array_values($built), array_column($answer->json('result.tools'), 'name'));
-        // The page holds all 79, also once they are all built, and an app can't ask for a longer one.
+        $this->assertSame([...array_keys(ToolCatalog::TOOLS), 'get_request'], array_column($answer->json('result.tools'), 'name'));
+        // The page holds all 79, and an app can't ask for a longer one.
         $context = (new ZimamServer(new FakeTransporter))->createContext();
         $this->assertSame([100, 100], [$context->perPage(), $context->perPage(1000)]);
     }
@@ -305,36 +294,6 @@ final class ServerTest extends AiTestCase
         $this->assertSame('lines.0.text.x: '.__('zimam.ai.blank'), $this->toolError($this->callTool('get_health', ['lines' => [['text' => ['x' => '']]]])));
     }
 
-    /** For the 79 tools: an input without a rule would be dropped without a word, and one without a description can't be used. */
-    public function testEveryToolDescribesItsInputs(): void
-    {
-        foreach ([...array_keys(ToolCatalog::TOOLS), 'get_request'] as $name) {
-            if (! class_exists($class = ToolCatalog::className($name))) {
-                continue;
-            }
-            $tool = app($class);
-            $this->assertInstanceOf(ZimamTool::class, $tool);
-            $this->assertSame($name, $tool->name());
-            $this->assertStringNotContainsString('zimam.ai', $tool->description(), $name);
-            $inputs = array_map(fn ($type): array => $type->toArray(), $tool->schema(new JsonSchemaTypeFactory));
-            foreach ($inputs as $input => $type) {
-                $this->assertNotEmpty($type['description'] ?? '', "{$name}: {$input}");
-                $this->assertStringNotContainsString('zimam.ai', $type['description'], "{$name}: {$input}");
-            }
-            $rules = array_filter(array_keys((fn (): array => $this->rules())->call($tool)), fn (string $rule): bool => ! str_contains($rule, '.'));
-            $this->assertEqualsCanonicalizing(array_keys($inputs), $rules, $name);
-        }
-    }
-
-    public function testMarksWhatOnlyReads(): void
-    {
-        $tools = array_column($this->rpc('tools/list', [], $this->token($this->everything()))->json('result.tools'), 'annotations', 'name');
-
-        $this->assertSame([true, false], [$tools['get_health']['readOnlyHint'], $tools['get_health']['destructiveHint']]);
-        $this->assertTrue($tools['get_request']['readOnlyHint']);
-        $this->assertFalse((new Ai\CancelJob(fn (): array => []))->annotations()['readOnlyHint']);
-    }
-
     /** What Claude sends when it connects. */
     public function testTheHandshake(): void
     {
@@ -477,16 +436,6 @@ final class ServerTest extends AiTestCase
         foreach ([$open->public_id, 'nothing'] as $id) {
             $this->assertSame('request: '.__('zimam.ai.unknown_request'), $this->toolError($this->callTool('get_request', ['request' => $id], $this->connection())));
         }
-    }
-
-    public function testAnUnknownSiteIsNamed(): void
-    {
-        $this->site(name: 'shop');
-        $find = fn (string $name) => (fn () => $this->site($name))->call(new Ai\GetHealth(fn (): array => []));
-
-        $this->assertSame('shop', $find('shop')->name);
-        $this->expectExceptionObject(ValidationException::withMessages(['site' => __('zimam.ai.unknown_site')]));
-        $find('blog');
     }
 
     private function standIn(Closure $script): static

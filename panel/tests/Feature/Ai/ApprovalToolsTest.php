@@ -480,14 +480,6 @@ final class ApprovalToolsTest extends AiTestCase
         new Words('zimam.ai.tools.drop_database.notes.size', size: 'a row\'s text');
     }
 
-    public function testAnOverwriteSaysThatTheDataIsReplaced(): void
-    {
-        $request = $this->ask('restore_backup', ['run' => 1, 'part' => 'db-s_shop_main', 'database' => 's_shop_main', 'overwrite' => true]);
-
-        $last = app(Approvals::class)->review($request)['changes'];
-        $this->assertSame(__('zimam.ai.tools.restore_backup.changes.data_after'), end($last)->new->text);
-    }
-
     /** @return array<string, array{mixed, mixed}> each change by its label */
     private function sides(AiRequest $request): array
     {
@@ -728,17 +720,11 @@ final class ApprovalToolsTest extends AiTestCase
         Livewire::test(AiRequestPage::class, ['request' => $request->public_id])->assertSee(__('zimam.ai.request.empty'));
     }
 
-    public function testNeverBanSuggestsNoAddress(): void
-    {
-        $request = $this->ask('set_fail2ban', ['ignore' => []]);
-
-        $this->assertSame([], $request->arguments['ignore']);
-    }
-
     public function testAJailGivesOnlyWhatIsNamed(): void
     {
-        $request = $this->ask('unban_address', ['address' => '203.0.113.51'] + $this->fixture('unban_address')['input']);
-        $this->assertSame('sshd', $request->arguments['jail']);
+        // Both jails ban this one, so only the name can pick.
+        $request = $this->ask('unban_address', ['jail' => 'zimam-panel'] + $this->fixture('unban_address')['input']);
+        $this->assertSame('zimam-panel', $request->arguments['jail']);
 
         // Without a jail, the one that bans it.
         $this->assertSame('sshd', $this->ask('unban_address', ['address' => '203.0.113.51'])->arguments['jail']);

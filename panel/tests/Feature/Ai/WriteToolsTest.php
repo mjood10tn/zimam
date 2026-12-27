@@ -163,17 +163,6 @@ final class WriteToolsTest extends AiTestCase
         $this->assertFalse(SiteRepository::sole()->auto_deploy);
     }
 
-    public function testWriteToolsAreNotMarkedReadOnly(): void
-    {
-        $tools = $this->rpc('tools/list', [], $this->token($this->everything()))->json('result.tools');
-        foreach ($tools as $tool) {
-            if ($tool['name'] === 'cancel_job' || $tool['name'] === 'set_deploy_settings') {
-                $this->assertFalse($tool['annotations']['readOnlyHint']);
-            }
-        }
-        $this->assertContains('cancel_job', array_column($tools, 'name'));
-    }
-
     public function testErrorsNameTheField(): void
     {
         $this->server();

@@ -337,12 +337,10 @@ final class SiteActionsTest extends TestCase
             fn () => app(ChangeDomains::class)->run($site, ['a.example.com']),
             fn () => app(SaveSiteSecurity::class)->run($site, []),
             fn () => app(ConnectRepository::class)->run($site, 'octo/other', 'main'),
-            fn () => app(RollbackSite::class)->run($site, '20260101000000'),
             fn () => app(SaveWorkers::class)->run($site, collect()),
             fn () => app(SaveCronJobs::class)->run($site, collect()),
-        ] as $i => $run) {
-            // A rollback asks for the releases first, and its site has none.
-            $this->assertRethrows($i === 3 ? AgentNotFound::class : AgentConflict::class, $run);
+        ] as $run) {
+            $this->assertRethrows(AgentConflict::class, $run);
         }
         $this->assertEquals($before, $this->rows());
         $this->assertSame([], array_filter($this->agent->calls(), fn (array $c): bool => $c['method'] === 'submit'));

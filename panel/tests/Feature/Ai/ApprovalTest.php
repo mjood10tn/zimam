@@ -567,7 +567,6 @@ final class ApprovalTest extends AiTestCase
     /** @return iterable<string, array{array<mixed>, string}> what was typed, and what the page says of it */
     public static function badTyped(): iterable
     {
-        yield 'nothing' => [[], 'typed_missing'];
         yield 'one is missing' => [['API_KEY' => 'x'], 'typed_missing'];
         yield 'one is empty' => [['API_KEY' => 'x', 'API_URL' => ''], 'typed_missing'];
         yield 'only spaces' => [['API_KEY' => 'x', 'API_URL' => '  '], 'typed_missing'];

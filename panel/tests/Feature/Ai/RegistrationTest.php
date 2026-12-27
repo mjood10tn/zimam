@@ -15,7 +15,9 @@ use Laravel\Passport\Bridge\Client;
 use Laravel\Passport\Bridge\ClientRepository;
 use Laravel\Passport\Bridge\User;
 use Laravel\Passport\ClientRepository as Clients;
+use Laravel\Passport\Passport;
 use League\OAuth2\Server\AuthorizationServer;
+use League\OAuth2\Server\CryptTrait;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -221,15 +223,39 @@ final class RegistrationTest extends AiTestCase
         $this->post('/oauth/token', $refresh)->assertBadRequest()->assertJsonPath('error', 'invalid_grant');
     }
 
-    /** The same with the id that registering gave, which the owner's approval stored. */
-    public function testAnApprovedRegistrationGetsTokens(): void
+    /**
+     * D3: a tool left unused keeps its way back for 90 days. The library reads
+     * the real clock, which a test's travels don't reach, so each token's end
+     * is moved back instead.
+     */
+    public function testARefreshTokenLastsNinetyDays(): void
     {
-        $id = $this->register([self::CLAUDE])->json('client_id');
-        $clients = app(ClientRepository::class);
-        $clients->persistClientEntity($clients->getClientEntity($id));
+        $crypt = new class
+        {
+            use CryptTrait;
 
-        $refresh = $this->post('/oauth/token', $this->codeRequest($id))->assertOk()->json('refresh_token');
-        $this->post('/oauth/token', ['grant_type' => 'refresh_token', 'client_id' => $id, 'refresh_token' => $refresh])->assertOk();
+            /** @return array<string, mixed> */
+            public function read(string $token): array
+            {
+                return json_decode($this->decrypt($token), true);
+            }
+
+            public function daysOld(string $token, int $days): string
+            {
+                $data = $this->read($token);
+                $data['expire_time'] -= $days * 86400;
+
+                return $this->encrypt(json_encode($data));
+            }
+        };
+        $crypt->setEncryptionKey(Passport::tokenEncryptionKey(app('encrypter')));
+        $refresh = fn (string $token): TestResponse => $this->post('/oauth/token', ['grant_type' => 'refresh_token', 'client_id' => $this->clientId, 'refresh_token' => $token]);
+        $lasts = fn (string $token) => $this->assertEqualsWithDelta(time() + 90 * 86400, $crypt->read($token)['expire_time'], 60);
+        $first = $this->post('/oauth/token', $this->codeRequest())->assertOk()->json('refresh_token');
+        $lasts($first);
+
+        $refresh($crypt->daysOld($first, 91))->assertBadRequest()->assertJsonPath('error', 'invalid_grant');
+        $lasts($refresh($crypt->daysOld($first, 89))->assertOk()->json('refresh_token'));
     }
 
     /**

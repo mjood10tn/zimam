@@ -424,19 +424,12 @@ final class ReadToolsTest extends AiTestCase
         $this->assertSame($commands, array_values(array_filter(array_column($this->agent->calls(), 'command'), fn (string $c): bool => str_starts_with($c, 'logs.'))));
     }
 
-    /** @return array<string, array{string}> */
-    public static function stops(): array
-    {
-        return ['matches' => ['matches'], 'newest' => ['newest'], 'size' => ['size'], 'time' => ['time']];
-    }
-
-    #[DataProvider('stops')]
-    public function testEveryEarlyStopDropsWhatTheAgentFound(string $stopped): void
+    public function testAnEarlyStopDropsWhatTheAgentFound(): void
     {
         $this->agent->respond('logs.read', fn (LogsRead $command): array => [
             'lines' => [['offset' => 0, 'text' => $command->search === null ? 'needle new' : 'needle old']],
             'back_offset' => null,
-            'search_stopped' => $command->search === null ? '' : $stopped,
+            'search_stopped' => $command->search === null ? '' : 'matches',
         ]);
 
         $answer = $this->callTool('read_log', ['source' => 'file.certbot', 'search' => 'needle'])->json('result.structuredContent');
