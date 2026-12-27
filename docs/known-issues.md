@@ -1,6 +1,6 @@
 # Known issues
 
-Zimam is in a public beta. This page lists what you may meet, what you see when you do, and what to do about it. It covers limits and rough edges, not every bug. To report one, see [Report a problem](#report-a-problem).
+This page lists what you may meet, what you see when you do, and what to do about it. It covers limits and rough edges, not every bug. To report one, see [Report a problem](#report-a-problem).
 
 Accepted security trade-offs, such as sites sharing one Valkey, are on the [security model](security/model.md#accepted-risks) page.
 
@@ -92,7 +92,7 @@ The panel's database holds values sealed with the panel's own key, which no back
 **Email connects only to the first address of the mail server's name, IPv4 before IPv6.**
 The panel doesn't try the other addresses. A server without outgoing IPv4 can't send if its mail host has both IPv4 and IPv6 addresses, because the panel picks the IPv4 one. In **Email server**, type the host's IPv6 address, or use a host name that has only an IPv6 address. The mail server's certificate is checked against what you type, so an IPv6 address works only if the certificate is valid for that address. An IPv6 address that stands only in `/etc/hosts` isn't found, so type the address itself.
 
-## Beta limits
+## Limits of testing
 
 **Backups were tested only against test servers.**
 The tests ran against an S3-compatible server and an OpenSSH server that belong to Zimam's test setup. Zimam has not been run against a real provider's S3 service, such as AWS S3 or Backblaze B2, so a provider's quirks may show up. Before you rely on a backup plan, add the destination, press **Test**, run a backup, and restore it into a new database or a scratch folder.
@@ -106,4 +106,4 @@ The end-to-end suite runs on Hetzner Cloud servers, amd64 and arm64. The upgrade
 - A question or an idea: use [Discussions](https://github.com/mjood10tn/zimam/discussions).
 - A security problem: don't open a public issue. Follow the [security policy](../SECURITY.md).
 
-Last checked against v0.9.2.
+Last checked against v1.0.0.

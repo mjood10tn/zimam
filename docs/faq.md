@@ -83,11 +83,11 @@ On storage you choose: S3-compatible storage or an SFTP server. Zimam encrypts t
 
 In the audit log, under **Logs**. It records every change, every call that carries a secret and every rejected call. Passwords are redacted. See [Logs](guide/logs.md).
 
-## Beta status
+## Releases and limits
 
 ### Is it ready for production?
 
-Not yet. Zimam is early software in a public beta. Try it on a fresh server you can throw away, not on one that matters. [Known issues](known-issues.md) lists what to expect.
+v1.0.0 is the first stable release. Keep backups you have tried to restore, and read [Known issues](known-issues.md) before you rely on a server. The [stability policy](reference/policy.md) says what a new release may change.
 
 ### What is tested?
 
@@ -101,9 +101,9 @@ These are planned, and not available now:
 - wildcard certificates and DNS-01;
 - teams, with more than one admin account.
 
-See [Known issues](known-issues.md) for limits of the beta.
+See [Known issues](known-issues.md) for limits and rough edges.
 
-### Will upgrades keep working during the beta?
+### Which releases can upgrade to a new one?
 
 Each release says in its notes which older release may upgrade to it, and Zimam refuses an upgrade from anything older. Servers on v0.6 or older upgrade by running the latest installer again. See [Upgrades](guide/upgrades.md).
 
@@ -119,4 +119,4 @@ Privately, not in a public issue. Follow the [security policy](../SECURITY.md).
 
 Yes. See [Contributing](../CONTRIBUTING.md). Zimam is licensed under the Apache License 2.0.
 
-Last checked against v0.9.2.
+Last checked against v1.0.0.
