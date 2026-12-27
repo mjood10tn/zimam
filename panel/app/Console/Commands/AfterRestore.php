@@ -48,13 +48,19 @@ use Throwable;
  * that can't read its part leaves it as restored, and its page or the
  * minute's sync reads it again later. The restore is then recorded for the
  * banner (D7) and as the job's own row, which the restored copy never had.
+ *
+ * With --by-hand the owner runs it, from the recovery guide, after putting a
+ * database in place themselves while the panel is down. It then does the two
+ * AI steps on that database and nothing else: no job, and nothing is asked of
+ * the agent.
  */
 final class AfterRestore extends Command
 {
     protected $signature = 'zimam:after-restore
-        {job : the panel.restore job\'s id}
+        {job? : the panel.restore job\'s id; none with --by-hand}
         {--backup= : the backup restored; none for an undo}
-        {--kept= : the file the database from before is kept in}';
+        {--kept= : the file the database from before is kept in}
+        {--by-hand : only disconnect the AI tools and mark the code they chose}';
 
     protected $description = 'Bring a restored panel database in line with the server';
 
@@ -66,6 +72,9 @@ final class AfterRestore extends Command
         $job = (string) $this->argument('job');
         $backup = (string) $this->option('backup');
         $kept = (string) $this->option('kept');
+        if ($this->option('by-hand')) {
+            return $this->byHand($ai, $kept);
+        }
         if (! preg_match(FileJobLogReader::JOB_ID, $job) || ($backup !== '' && ! preg_match(BackupRun::ID_PATTERN, $backup)) || ! preg_match(self::KEPT_PATTERN, $kept)) {
             $this->line('The job, backup or kept file is not valid.');
 
@@ -143,6 +152,30 @@ final class AfterRestore extends Command
         return self::SUCCESS;
     }
 
+    /** The AI steps alone, for a database the owner put in place (--by-hand). */
+    private function byHand(AiAccess $ai, string $kept): int
+    {
+        if (! preg_match(self::KEPT_PATTERN, $kept)) {
+            $this->line('The kept file is not valid.');
+
+            return self::FAILURE;
+        }
+        $inSetup = [];
+        $failed = [];
+        $this->aiStep($failed, 'AI tools could not be disconnected', function () use ($ai, &$inSetup): void {
+            $inSetup = Site::whereNotNull('ai_setup_connection_id')->pluck('id')->all();
+            $ai->cutOffAll();
+        });
+        // No reconcile made any row here, so every repository is looked at.
+        $this->aiStep($failed, 'AI code notes could not be set', fn () => self::markUnread(self::keptPath($kept), $inSetup, []));
+        if ($failed !== []) {
+            return $this->failure(array_shift($failed), $failed);
+        }
+        $this->line('Every AI tool is disconnected.');
+
+        return self::SUCCESS;
+    }
+
     /**
      * Runs one AI step. One that fails skips nothing that comes after it, and
      * is told at the end: the agent shows the first line only.
@@ -172,12 +205,12 @@ final class AfterRestore extends Command
      * Marks as unread the code of each site that an AI tool may have chosen
      * since the backup (D7): those in setup, then or now, those the database
      * of just before had marked, and a repository that the reconcile had to
-     * make although that database knew the site with another one. When that
+     * make (with --by-hand, any repository) although that database knew the site with another one. When that
      * database can't be read, every repository made new: a wrong note costs
      * one click, a missing one can cost the secrets. Never clears a mark.
      *
      * @param  list<int>  $inSetup  the sites in setup in the restored data
-     * @param  list<int>  $rows  the repository rows it had
+     * @param  list<int>  $rows  the repository rows it had; none with --by-hand
      */
     private static function markUnread(string $path, array $inSetup, array $rows): void
     {

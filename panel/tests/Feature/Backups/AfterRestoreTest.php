@@ -4,7 +4,10 @@ namespace Tests\Feature\Backups;
 
 use App\Actions\SyncPhpVersions;
 use App\Agent\Exceptions\AgentException;
+use App\Mcp\AiAccess;
 use App\Models\AgentJob;
+use App\Models\AiConnection;
+use App\Models\AiRequest;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
 use App\Models\BackupRun;
@@ -18,11 +21,16 @@ use App\Models\SiteCredential;
 use App\Models\SiteCronJob;
 use App\Models\SiteRepository;
 use App\Models\SiteWorker;
+use App\Models\User;
 use App\Settings\PanelSettings;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\PendingCommand;
+use Laravel\Passport\ClientRepository;
+use Laravel\Passport\Passport;
+use Mockery;
 use PDO;
 use PHPUnit\Framework\Attributes\TestWith;
+use RuntimeException;
 
 /** zimam:after-restore brings a restored panel database in line with the server (D9 step 7, D10). */
 final class AfterRestoreTest extends BackupsTestCase
@@ -751,6 +759,91 @@ final class AfterRestoreTest extends BackupsTestCase
         $this->assertSame(1, Site::count());
         $this->assertNull(app(PanelSettings::class)->panelRestore());
         $this->assertSame(0, AgentJob::where('agent_job_id', self::JOB)->count());
+    }
+
+    /** The by-hand steps of the recovery guide: no agent job, the panel is down (D3). */
+    private function byHand(): PendingCommand
+    {
+        return $this->artisan('zimam:after-restore', ['--by-hand' => true, '--kept' => self::KEPT]);
+    }
+
+    public function testByHandCutsAiToolsOffAndDoesNothingElse(): void
+    {
+        $shop = $this->site();
+        $this->secrets($shop, []);
+        $userId = User::factory()->create()->id;
+        $client = app(ClientRepository::class)->createAuthorizationCodeGrantClient('Claude', ['https://claude.ai/api/mcp/auth_callback'], confidential: false);
+        $tool = AiConnection::create([
+            'oauth_client_id' => $client->getKey(), 'user_id' => $userId, 'name' => 'Claude',
+            'return_host' => 'claude.ai', 'permissions' => [], 'approved_at' => now(),
+        ]);
+        Passport::token()->forceFill(['id' => 'token', 'user_id' => $userId, 'client_id' => $client->getKey(), 'revoked' => false, 'expires_at' => now()->addHour()])->save();
+        $request = $tool->requests()->create(['tool' => 'delete_site', 'arguments' => [], 'status' => AiRequest::OPEN, 'expires_at' => now()->addHour()]);
+        $shop->update(['ai_setup_connection_id' => $tool->id]);
+
+        $this->byHand()->assertSuccessful();
+
+        $this->assertNotNull($tool->fresh()->disconnected_at);
+        $this->assertSame(0, Passport::token()->newQuery()->where('revoked', false)->count());
+        $this->assertSame(AiRequest::ENDED, $request->fresh()->status);
+        $this->assertNull($shop->fresh()->ai_setup_connection_id);
+        // In setup in the chosen database, though the kept one doesn't say so (D7).
+        $this->assertTrue($this->unread('shop'));
+        $this->assertSame(0, AgentJob::count());
+        $this->assertNull(app(PanelSettings::class)->panelRestore());
+        $this->assertSame([], $this->agent->calls());
+    }
+
+    public function testByHandCarriesTheKeptDatabasesNotesOver(): void
+    {
+        $shop = $this->site();
+        $this->secrets($shop, []);
+        $shop->repository()->update(['ai_changed_at' => now()]);
+        $blog = $this->site(name: 'blog');
+        $this->secrets($blog, [], 'octo/other');
+        $docs = $this->site(name: 'docs');
+        $this->secrets($docs, []);
+        $this->keep();
+        // The chosen database: no mark, and another repository for blog.
+        $shop->repository()->update(['ai_changed_at' => null]);
+        $this->secrets($blog, []);
+
+        $this->byHand()->assertSuccessful();
+
+        $this->assertTrue($this->unread('shop'));
+        $this->assertTrue($this->unread('blog'));
+        $this->assertFalse($this->unread('docs'));
+    }
+
+    public function testByHandWithAnUnreadableKeptDatabaseMarksEveryRepository(): void
+    {
+        $this->secrets($this->site(), []);
+        file_put_contents($this->kept(), str_repeat('not a database ', 100));
+
+        $this->byHand()->assertSuccessful();
+
+        $this->assertTrue($this->unread('shop'));
+    }
+
+    public function testByHandThatCannotCutOffFailsAndStillSetsTheNotes(): void
+    {
+        $shop = $this->site();
+        $this->secrets($shop, []);
+        $shop->update(['ai_setup_connection_id' => 7]);
+        $access = Mockery::mock(AiAccess::class, [app(PanelSettings::class)])->makePartial();
+        $access->shouldReceive('cutOffAll')->andThrow(new RuntimeException('disk full'));
+        $this->app->instance(AiAccess::class, $access);
+
+        $this->byHand()->expectsOutputToContain('disk full')->assertFailed();
+
+        $this->assertTrue($this->unread('shop'));
+    }
+
+    public function testTheAgentsCallStillNeedsAJob(): void
+    {
+        $this->artisan('zimam:after-restore', ['--kept' => self::KEPT])->assertFailed();
+        $this->artisan('zimam:after-restore', ['--by-hand' => true, '--kept' => '../database.sqlite'])->assertFailed();
+        $this->assertSame([], $this->agent->calls());
     }
 
     public function testInvalidArgumentsFail(): void

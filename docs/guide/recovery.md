@@ -144,9 +144,8 @@ Use the panel's own **Restore the panel** when the panel opens: see [Backups](ba
    ```
 
    The first prints `Accepted.` or a line that names the refusal: `zimam.panel_restore.foreign` (another install's database, or one that isn't the panel's), `.no_2fa`, `.no_admin` or `.corrupt`. Don't go on after a refusal. The second prints `Prepared.`. It may leave `by-hand.sqlite-wal` and `by-hand.sqlite-shm` beside the file.
-5. Swap it in. Follow steps 4 to 7 of [Clear a panel restore that didn't finish](#clear-a-panel-restore-that-didnt-finish), with `restore/by-hand.sqlite` as the chosen file. Step 5 there moves the live database aside, with its `-wal` and `-shm` files, as `restore/before-<time>.sqlite`: that is your copy of the database from before. Step 6 moves `by-hand.sqlite`, and any `-wal` or `-shm` beside it, in its place. Skip steps 1 to 3 there: they are for a restore that is pending, and none is. The maintenance timer that step 7 starts is already running, so that start changes nothing.
+5. Swap it in. Follow steps 4 to 8 of [Clear a panel restore that didn't finish](#clear-a-panel-restore-that-didnt-finish), with `restore/by-hand.sqlite` as the chosen file. Step 5 there moves the live database aside, with its `-wal` and `-shm` files, as `restore/before-<time>.sqlite`: that is your copy of the database from before. Step 6 moves `by-hand.sqlite`, and any `-wal` or `-shm` beside it, in its place. Skip steps 1 to 3 there: they are for a restore that is pending, and none is. The maintenance timer that step 8 starts is already running, so that start changes nothing.
 6. Log in with the password and the 2FA code you had at the time of the backup. If you can't, run `sudo zimam-agent panel setup-link`.
-7. A restore by hand disconnects no [AI tool](ai-access.md), so one that you disconnected after the backup is connected again. If **AI access** is on, press **Turn off AI access**, which disconnects every tool.
 
 The panel now shows the sites, databases and services of the backup's day. The server did not change, and the panel doesn't read it. Each site's webhook secret, deploy URL and password users are the backup's too: if you replaced or removed one after the backup, do it again. When the panel works again and the **Backups** page lists that backup, press **Restore the panel** on it once more: the panel then takes everything from the server, and **Undo restore** works.
 
@@ -189,7 +188,14 @@ While `/var/lib/zimam/panel-restore.json` says `"outcome": "pending"`, a restore
    ```
 
    `ls -l` must show `-rw------- zimam zimam`. For a `restore/<chosen>-wal` or `-shm` file, move it to `database.sqlite-wal` or `database.sqlite-shm` the same way.
-7. Bring the panel up, start its queue and scheduler, reload its PHP, and start maintenance again:
+7. While the panel is still down, disconnect the [AI tools](ai-access.md). Do this if AI access was ever turned on: without it, a tool that you disconnected later than the chosen database is connected again. It does no harm otherwise, except that it can ask you to check a site's code once. In the same shell as step 5, so that `$n` still holds that name:
+
+   ```bash
+   cd / && sudo -u zimam /usr/bin/php<panel_php> /home/zimam/panel/current/artisan zimam:after-restore --by-hand --kept=$n
+   ```
+
+   It prints `Every AI tool is disconnected.` AI access itself stays on or off as in the chosen database. It also marks, for you to check, code that an AI tool may have chosen, by comparing with the database from step 5. If that file can't be read or step 5 found no database to move, it marks every site's repository.
+8. Bring the panel up, start its queue and scheduler, reload its PHP, and start maintenance again:
 
    ```bash
    cd / && sudo -u zimam /usr/bin/php<panel_php> /home/zimam/panel/current/artisan up
