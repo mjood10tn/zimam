@@ -143,7 +143,11 @@ for f in "${files[@]}"; do
 	for w in "${LOCAL_ONLY[@]}"; do leak "$f" 'local-only name' -iF "$w"; done
 	# ".ai/" is matched only as a path, so "https://example.ai/" passes.
 	leak "$f" 'local-only name' -iE '(^|[^[:alnum:]_.-])\.ai/' .ai/
-	for w in "${ATTRIBUTION[@]}"; do leak "$f" 'AI attribution' -iF "$w"; done
+	for w in "${ATTRIBUTION[@]}"; do
+		# The AI access guide tells the owner how to connect Claude, so there
+		# the word names a product. Every other attribution is still refused.
+		[[ $f == docs/guide/ai-access.md && $w == Claude ]] || leak "$f" 'AI attribution' -iF "$w"
+	done
 	leak "$f" 'AI attribution' -F 'Generated with'
 done
 
