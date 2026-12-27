@@ -10,7 +10,7 @@ The panel serves an MCP (Model Context Protocol) address, `https://<your panel's
 
 - AI access is **off** until you turn it on. While it is off, the addresses AI apps use answer 404.
 - It needs HTTPS on the panel.
-- A tool sees only what you ticked. An action you didn't tick isn't offered to it, and a call to it is refused.
+- A tool sees only what you ticked. An action you didn't tick isn't offered to it, and a call to it is refused. One exception: `get_site` also shows that site's own problems that belong to other rows, such as its certificate, its workers and its failing security checks.
 - Most risky changes wait for your approval in Zimam, even when **Write** is ticked. Some run at once, such as `deploy`, `run_backup` and `cancel_job`: the [boxes table](#choose-the-boxes) shows which. A [site that the tool has just created](#while-the-site-is-being-set-up) needs less approval while it is set up.
 - What a tool reads leaves your server and goes to that AI app's provider. See [What leaves your server](../security/model.md#what-leaves-your-server).
 

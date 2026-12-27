@@ -178,7 +178,7 @@ While `/var/lib/zimam/panel-restore.json` says `"outcome": "pending"`, a restore
    ls database.sqlite*
    ```
 
-   `ls` must find no file. If one is still there, a file with the new name existed: wait one second and run the loop again.
+   `ls` must find no file. If one is still there, a file with the new name existed: wait one second and run the whole block again, which sets `$n` to a new name.
 6. Move the chosen file in place, with its `-wal` and `-shm` files if it has any, and check its mode and owner:
 
    ```bash
@@ -194,7 +194,9 @@ While `/var/lib/zimam/panel-restore.json` says `"outcome": "pending"`, a restore
    cd / && sudo -u zimam /usr/bin/php<panel_php> /home/zimam/panel/current/artisan zimam:after-restore --by-hand --kept=$n
    ```
 
-   It prints `Every AI tool is disconnected.` AI access itself stays on or off as in the chosen database. It also marks, for you to check, code that an AI tool may have chosen, by comparing with the database from step 5. If that file can't be read or step 5 found no database to move, it marks every site's repository.
+   It prints `Every AI tool is disconnected.` Don't go on to step 8 until you see that line. AI access itself stays on or off as in the chosen database. The command also marks, for you to check, code that an AI tool may have chosen, by comparing with the database from step 5. If that file can't be read or step 5 found no database to move, it marks every site's repository.
+
+   If it prints `The kept file is not valid.`, `$n` is empty, for example in a new shell, and nothing was disconnected. Find the name from step 5, the newest `before-<time>.sqlite`, with `sudo ls /home/zimam/panel/shared/restore/`. Set it again with `n=before-<time>.sqlite` and run the command again. If it prints anything else, the line says what failed: fix that and run the command again.
 8. Bring the panel up, start its queue and scheduler, reload its PHP, and start maintenance again:
 
    ```bash
