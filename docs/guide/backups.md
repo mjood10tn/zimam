@@ -104,6 +104,8 @@ A plan must back up at least one site, database or the panel's database. The rul
 
 Press **Run now** to start a run at once. **Edit** changes a plan and asks for your panel password, because a plan that keeps fewer backups deletes the older ones at its next run. **Delete** asks for the password too, and stops the plan. Its backups stay on the destination, but the panel can't restore them afterwards. Restore what you need first.
 
+If you changed a plan's destination before v1.1.0, the plan still sends to the old one until you press **Edit** on it and **Save plan**. See [Upgrades](upgrades.md).
+
 ### Read the runs
 
 The **Runs** table shows each run's **Plan**, **Status**, **Size** and **Started** time. The status is **Running**, **Succeeded** or **Failed**. A run is **Failed** when any part of it failed. The text under the status names the failed parts first, then says why. A run says whether it was started **On schedule** or **Started here**, or that the backup was **Found on the destination** (it has no run record). Press **Log** to read the end of the run's log.
@@ -323,4 +325,4 @@ Without the keys, nobody can read those backups, Zimam included. While the serve
 **You want to know when a backup fails.**
 Add a channel for the **Backups** event: see [Notifications](notifications.md).
 
-Last checked against v1.0.0.
+Last checked against v1.1.0.

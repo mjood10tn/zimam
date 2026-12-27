@@ -98,7 +98,7 @@ The panel doesn't try the other addresses. A server without outgoing IPv4 can't 
 The tests ran against an S3-compatible server and an OpenSSH server that belong to Zimam's test setup. Zimam has not been run against a real provider's S3 service, such as AWS S3 or Backblaze B2, so a provider's quirks may show up. Before you rely on a backup plan, add the destination, press **Test**, run a backup, and restore it into a new database or a scratch folder.
 
 **One provider is tested.**
-The end-to-end suite runs on Hetzner Cloud servers, amd64 and arm64. The upgrade and rollback scenario runs there on amd64 only. Backups and automatic patches are tested only in a container, not on a Hetzner server. Other providers may work. See [Providers](reference/providers.md).
+The end-to-end suite runs on Hetzner Cloud servers, amd64 and arm64. The upgrade and rollback scenario runs there on amd64 only. Backups, automatic patches and the end-to-end test of AI access run only in a container, not on a Hetzner server. Other providers may work. See [Providers](reference/providers.md).
 
 ## Report a problem
 
@@ -106,4 +106,4 @@ The end-to-end suite runs on Hetzner Cloud servers, amd64 and arm64. The upgrade
 - A question or an idea: use [Discussions](https://github.com/mjood10tn/zimam/discussions).
 - A security problem: don't open a public issue. Follow the [security policy](../SECURITY.md).
 
-Last checked against v1.0.0.
+Last checked against v1.1.0.

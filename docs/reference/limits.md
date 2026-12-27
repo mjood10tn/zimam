@@ -1,6 +1,6 @@
 # Limits
 
-Every limit below is checked by the agent or the panel, and each row names the constant or the file that sets it. Values come from the code at v1.0.0; those under [AI access](#ai-access), from v1.1.0. For the exact rules on each command's parameters, see [Agent commands](commands.md).
+Every limit below is checked by the agent or the panel, and each row names the constant or the file that sets it. Values come from the code at v1.1.0. For the exact rules on each command's parameters, see [Agent commands](commands.md).
 
 ## Requests
 
@@ -88,7 +88,7 @@ Each job runs in its own systemd unit with a memory limit and a run-time limit. 
 | Releases kept per site | 1 to 20, 5 until a deploy says otherwise | `minKeepReleases`, `maxKeepReleases`, `DefaultKeepReleases`, `agent/contract/deploy.go` |
 | One release's export | 1 GiB unpacked, 200,000 files, and a 1 GiB archive from Git | `extractLimits`, `maxArchiveBytes`, `agent/internal/deploy/pipeline.go` |
 | Time to remove a failed release | 5 minutes | `cleanupTimeout`, `agent/internal/deploy/pipeline.go` |
-| Deploys a hook may start for one site | 6 a minute, both hooks together | `HookGate::PER_SITE_PER_MINUTE`, `panel/app/Http/Controllers/Hooks/HookGate.php` |
+| Deploys a hook may start for one site | 6 a minute, both hooks together; deploys by an AI tool count towards it | `HookGate::PER_SITE_PER_MINUTE`, `panel/app/Http/Controllers/Hooks/HookGate.php` |
 | Authenticated hook requests for one site | 60 a minute | `HookGate::AUTHENTICATED_PER_MINUTE` |
 | Failed hook requests from one address for one site name | 30 a minute | `HookGate::FAILURES_PER_MINUTE` |
 | Failed hook requests from one address | 120 a minute | `HookGate::ADDRESS_FAILURES_PER_MINUTE` |
@@ -193,4 +193,4 @@ Over the limit on requests, on calls at once, on bad tokens or on registrations,
 | Login and 2FA attempts | 5 a minute for each email and IP address | `rateLimit(5)`, `panel/app/Filament/Pages/Auth/Login.php` |
 | Wrong password confirmations | 5 a minute | `ConfirmsPassword::MAX_ATTEMPTS`, `panel/app/Filament/Actions/ConfirmsPassword.php` |
 
-Last checked against v1.0.0.
+Last checked against v1.1.0.

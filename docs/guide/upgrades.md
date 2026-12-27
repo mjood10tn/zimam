@@ -161,6 +161,8 @@ v0.9.2 re-renders every site's config files again: each site gets a log of its o
 
 From v0.9.2, the repair also restarts a PHP version's PHP-FPM once if one of its site sockets still belongs to a site's user, because a reload doesn't change that. PHP requests that are running at that moment on that version fail.
 
+v1.1.0 adds tables and columns to the panel's database and changes nothing in site files. There is no rollback from 1.1 to 1.0, because a rollback stays [within a minor release](#roll-back-one-step). If you changed a backup plan's destination before this upgrade, the panel shows the new one, but the plan still sends to the old one. Open **Backups** and, under **Plans**, press **Edit** on that plan, enter your **Current password** and press **Save plan**. You don't need to change anything else.
+
 ## Limits and defaults
 
 | Setting | Value |
@@ -218,4 +220,4 @@ The Updates page, automatic patches and `zimam-agent upgrade` apply all of these
 
 **You can't reach the panel after an upgrade.** Over SSH, run `sudo zimam-agent rollback`, or `sudo zimam-agent bootstrap --repair`. See [Recovery](recovery.md) and [Troubleshooting](troubleshooting.md).
 
-Last checked against v1.0.0.
+Last checked against v1.1.0.

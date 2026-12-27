@@ -128,4 +128,4 @@ The version and key should be the ones you checked above. Only then does it inst
 
 The installer of v0.7.2 and older makes the same checks, but only after it has installed its packages from Ubuntu and created the `zimam` user, and it prints no such line.
 
-Last checked against v1.0.0.
+Last checked against v1.1.0.

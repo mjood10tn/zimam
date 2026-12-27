@@ -117,7 +117,7 @@ It has two parts:
 - OS updates: turn Ubuntu's automatic security updates on or off, with an optional automatic reboot at a set time. Install pending updates now with the live log, then reboot, schedule a reboot within 24 hours or cancel one.
 
 **AI access**
-- Off until you turn it on. An AI app connects to the panel over MCP, and you approve it with your two-factor sign-in and password, ticking a Read and a Write box for each part of the panel.
+- New in v1.1.0. Off until you turn it on. An AI app connects to the panel over MCP, and you approve it with your two-factor sign-in and password, ticking a Read and a Write box for each part of the panel.
 - Most risky changes wait for your approval in Zimam. Deploys, backup runs and job cancels run at once, and a site the tool has just created needs less approval until it is set up.
 - What the tool reads goes to the AI's provider. Not tried with real AI apps yet. See [AI access](docs/guide/ai-access.md).
 

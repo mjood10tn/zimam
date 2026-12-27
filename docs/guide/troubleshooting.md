@@ -94,6 +94,8 @@ If the units are wrong, `sudo zimam-agent bootstrap --repair` checks them and wr
 
 The message "The panel stopped checking this job, so its result is unknown. Check the server over SSH." means the panel gave up following the job. Look at the job's log in `/var/log/zimam/jobs/`, or at **Zimam agent and jobs** under **Logs**.
 
+A job that an [AI tool](ai-access.md) started can say "The agent didn’t answer when this was sent, so it isn’t known whether it ran." Check the site before you try again.
+
 ### "... programs that read files as s_<site> wait for a file system that doesn't answer"
 
 Something is mounted in the site's home, such as a remote folder over `sshfs`, and its server doesn't answer. A program that reads it can't be stopped until it does, so Zimam starts no more programs that read this site's files. Other sites are not affected. Over SSH, find the mount and unmount it:
@@ -156,4 +158,4 @@ If you are stuck, ask on [GitHub Discussions](https://github.com/mjood10tn/zimam
 
 Remove passwords, tokens, keys and setup links from anything you paste. Don't report a security problem in a public issue. Follow the [security policy](../../SECURITY.md), or use the [private report form](https://github.com/mjood10tn/zimam/security/advisories/new).
 
-Last checked against v1.0.0.
+Last checked against v1.1.0.

@@ -40,4 +40,4 @@ A server is offered pre-releases only when you [choose that channel](../guide/up
 
 After its end date, a PHP version or a Node.js major can't be installed any more. A site that already runs on it keeps running, and the panel warns you before and after the date.
 
-Last checked against v1.0.0.
+Last checked against v1.1.0.
