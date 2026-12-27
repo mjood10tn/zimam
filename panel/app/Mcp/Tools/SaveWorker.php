@@ -8,7 +8,6 @@ use App\Mcp\Tools\Concerns\ShowsWorkers;
 use App\Mcp\Tools\Concerns\TargetsSite;
 use App\Mcp\Words;
 use App\Models\AgentJob;
-use App\Models\Site;
 use App\Models\SiteWorker;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Validation\ValidationException;

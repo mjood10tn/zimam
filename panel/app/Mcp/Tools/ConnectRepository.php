@@ -8,7 +8,6 @@ use App\Agent\Commands\SiteList;
 use App\Mcp\Change;
 use App\Mcp\Tools\Concerns\TargetsSite;
 use App\Models\AgentJob;
-use App\Models\Site;
 use App\Models\SiteRepository;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Validation\ValidationException;
