@@ -2,9 +2,10 @@
 # v0.2.0's deploys (done-when 1 to 7), outside the browser: e2e/browser/
 # deploy.spec.ts drives the panel and calls these steps for what only the
 # server, the Git host (e2e/githost) or GitHub's side can see. The site is
-# the Laravel site "laravel" (V02_SITE names another, as ai-access.spec.ts does), deploying zimam-e2e/laravel-app from the Git
-# host; each commit's release.txt holds a marker (v1, v2, ...) the app
-# prints, with E2E_GREETING from its configuration.
+# the Laravel site "laravel" (V02_SITE names another, as ai-access.spec.ts
+# does), deploying zimam-e2e/laravel-app from the Git host; each commit's
+# release.txt holds a marker (v1, v2, ...) the app prints, with E2E_GREETING
+# from its configuration.
 #   v02-deploy.sh authorize         the site's deploy key, made as the site user, may fetch
 #   v02-deploy.sh revoke            the Git host forgets that key again
 #   v02-deploy.sh commit <marker>   a new commit on main with that marker
@@ -30,7 +31,7 @@ load_state
 
 site=${V02_SITE:-laravel}
 # It goes into paths and commands: a site name and nothing else.
-[[ $site =~ ^[a-z][a-z0-9-]{1,23}$ ]] || die "V02_SITE is not a site name"
+[[ $site =~ ^[a-z][a-z0-9-]{0,22}[a-z0-9]$ ]] || die "V02_SITE is not a site name"
 user=s_$site
 host=$site.$E2E_DOMAIN
 dir=$E2E_WORK/v02

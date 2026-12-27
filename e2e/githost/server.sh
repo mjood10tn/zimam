@@ -63,6 +63,10 @@ authorize)
 	;;
 revoke)
 	key=${2:?usage: server.sh revoke <key>}
+	grep -qxF "restrict $key" /home/git/.ssh/authorized_keys || {
+		echo "server.sh: no such key to revoke: $key" >&2
+		exit 1
+	}
 	sed -i "\\#^restrict ${key}\$#d" /home/git/.ssh/authorized_keys
 	;;
 commit)

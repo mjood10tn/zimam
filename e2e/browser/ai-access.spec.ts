@@ -10,8 +10,8 @@
 // No token, code verifier or code is printed, put in a command line or written
 // to a file: an assertion about one says only whether it held. A failed run's
 // trace holds the pages, and they never show a token. It can hold the return
-// address with its code, which by then has been exchanged: a code works once,
-// and only with the verifier that stays in this process.
+// address with its code, exchanged or not: without the verifier, which stays
+// in this process, the code is worth nothing.
 //
 // It takes screenshots of the connect and the approval page at 400 and 1280 px
 // into $E2E_WORK/screens, which aren't checked.
@@ -21,7 +21,7 @@ import { mkdirSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
-import { expect, type BrowserContext, type Page } from '@playwright/test';
+import { expect, type BrowserContext, type Page, type Request } from '@playwright/test';
 import {
   code,
   confirm,
@@ -53,6 +53,8 @@ let page: Page;
 let clientId = '';
 let token = '';
 let refreshToken = '';
+// Every token the app was given, which no log may hold.
+const issued: string[] = [];
 let calls = 0;
 
 test.beforeAll(async ({ browser }) => {
@@ -123,6 +125,24 @@ async function job(id: number, timeout = 10 * minutes): Promise<void> {
     expect(Date.now(), `job ${id} (${state.title}) is still ${state.status}`).toBeLessThan(end);
     await new Promise((resolve) => setTimeout(resolve, 5_000));
   }
+}
+
+// exchange asks the token address, as the app does for its code and for a new
+// pair. From a 200 the calls use the new tokens.
+async function exchange(form: Record<string, string>): Promise<{ status: number; error?: string; expiresIn?: number }> {
+  const answer = await panelRequest(`${panel}/oauth/token`, {
+    method: 'POST',
+    headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: clientId, ...form }).toString(),
+  });
+  const body = JSON.parse(answer.body);
+  if (answer.status === 200) {
+    token = body.access_token ?? '';
+    refreshToken = body.refresh_token ?? '';
+    expect(token !== '' && refreshToken !== '', 'the answer holds both tokens').toBe(true);
+    issued.push(token, refreshToken);
+  }
+  return { status: answer.status, error: body.error, expiresIn: body.expires_in };
 }
 
 const listed = async () => (await tool<{ sites: any[] }>('list_sites')).sites.find((s) => s.name === site);
@@ -253,28 +273,20 @@ test('an AI app registers, the owner signs in with 2FA and connects it, and the 
     page.off('request', count);
     expect(posts, 'Connect pressed twice sends one form').toBe(1);
 
-    expect(returned).toHaveLength(1);
+    // Not the addresses themselves: a failure would print the code.
+    expect(returned.length).toBe(1);
     expect(returned[0].searchParams.get('state') === state, 'the state comes back').toBe(true);
     const grant = returned[0].searchParams.get('code') ?? '';
     expect(grant !== '', 'the return address got a code').toBe(true);
 
-    const exchanged = await panelRequest(`${panel}/oauth/token`, {
-      method: 'POST',
-      headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        grant_type: 'authorization_code',
-        client_id: clientId,
-        redirect_uri: redirect,
-        code: grant,
-        code_verifier: verifier,
-      }).toString(),
+    const exchanged = await exchange({
+      grant_type: 'authorization_code',
+      redirect_uri: redirect,
+      code: grant,
+      code_verifier: verifier,
     });
     expect(exchanged.status).toBe(200);
-    const tokens = JSON.parse(exchanged.body);
-    token = tokens.access_token ?? '';
-    refreshToken = tokens.refresh_token ?? '';
-    expect(token !== '' && refreshToken !== '', 'the answer holds both tokens').toBe(true);
-    expect(tokens.expires_in).toBeLessThanOrEqual(3600);
+    expect(exchanged.expiresIn).toBeLessThanOrEqual(3600);
   } finally {
     listener.closeAllConnections();
     listener.close();
@@ -312,6 +324,11 @@ test('the app sets up a new site, with a database and a certificate, and deploys
   const plain = await served('http');
   expect(plain.status).toBe(200);
   expect(plain.body).toContain(`${app} release=`);
+  // The connection connect_database wrote works: the app keeps a row with it.
+  const word = `ai-${Date.now()}`;
+  const row = await panelRequest(`http://${host}/?db=${word}`, { timeout: 15_000 });
+  expect(row.status, row.body).toBe(200);
+  expect(row.body).toBe(`database=${database} user=s_${site} row=${word}\n`);
 
   await job((await tool('issue_certificate', { site })).job);
   const secure = await served('https');
@@ -339,8 +356,12 @@ test('deleting the site asks, and happens when the owner approves in the browser
 
   await page.getByLabel('Password').fill(loadAdmin().password);
   let approvals = 0;
-  const count = (request: { method(): string; postData(): string | null }) => {
-    approvals += request.method() === 'POST' && (request.postData() ?? '').includes('"method":"approve"') ? 1 : 0;
+  // The calls themselves: one request can carry two.
+  const count = (request: Request) => {
+    if (request.method() === 'POST' && /\/livewire[^/]*\/update/.test(request.url())) {
+      const { components } = request.postDataJSON() as { components: { calls: { method: string }[] }[] };
+      approvals += components.flatMap((c) => c.calls).filter((c) => c.method === 'approve').length;
+    }
   };
   page.on('request', count);
   await settle(page);
@@ -354,38 +375,50 @@ test('deleting the site asks, and happens when the owner approves in the browser
   await job(approved.job);
   expect(await listed()).toBeUndefined();
   expect((await tool<{ databases: { name: string }[] }>('list_databases')).databases.map((d) => d.name)).not.toContain(database);
-  const gone = await served('http').then((answer) => answer.body, () => '');
+  // Over HTTPS: port 80 only redirects, so its answer never held the app.
+  const gone = await served('https').then((answer) => answer.body, () => '');
   expect(gone).not.toContain(app);
+  scenario('v03-databases.sh', 'gone', site);
   await names(false);
 });
 
 test('Disconnect ends the tokens at once, and no log holds one', async () => {
+  // A new pair for the refresh token, as after an hour.
+  const first = refreshToken;
+  expect((await exchange({ grant_type: 'refresh_token', refresh_token: first })).status).toBe(200);
+  expect(refreshToken !== first, 'the refresh token is new').toBe(true);
+
   await page.goto(`${panel}/admin/ai-access`);
   expect((await mcp('tools/list', {})).status).toBe(200);
   await page.getByRole('button', { name: `Disconnect ${app}`, exact: true }).click();
   await expect(page.getByText('Tool disconnected')).toBeVisible();
   expect((await mcp('tools/list', {})).status).toBe(401);
-  const refreshed = await panelRequest(`${panel}/oauth/token`, {
-    method: 'POST',
-    headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ grant_type: 'refresh_token', client_id: clientId, refresh_token: refreshToken }).toString(),
+  // The app itself is refused now, before its newest refresh token is read.
+  expect(await exchange({ grant_type: 'refresh_token', refresh_token: refreshToken })).toMatchObject({
+    status: 401,
+    error: 'invalid_client',
   });
-  expect(refreshed.status).toBeGreaterThanOrEqual(400);
 
   // The panel's log, Nginx's logs and the journal. The tokens go in on stdin,
-  // to a shell builtin, so they are in no command line.
-  expect(token !== '' && refreshToken !== '').toBe(true);
+  // to a shell builtin, so they are in no command line. The panel may have
+  // logged nothing, but its log folder is there and the journal has lines.
+  expect(issued.length === 4 && issued.every((t) => t !== ''), 'both pairs are searched for').toBe(true);
   const found = asRoot(
     [
       'bash',
       '-c',
       `patterns=$(cat)
-      logs() { zcat -f /var/log/nginx/*log* /home/zimam/panel/shared/storage/logs/* 2>/dev/null; journalctl --no-pager; }
-      echo "$(logs | grep -c -F -f <(printf '%s\\n' "$patterns")) $(logs | grep -c -F /oauth/token)"`,
+      folder=/home/zimam/panel/shared/storage/logs
+      journal() { journalctl -a --no-pager; }
+      logs() { zcat -f /var/log/nginx/*log* "$folder"/* 2>/dev/null; journal; }
+      there=0; [[ -d $folder ]] && there=1
+      echo "$(logs | grep -c -F -f <(printf '%s\\n' "$patterns")) $(logs | grep -c -F /oauth/token) $there $(journal | wc -l)"`,
     ],
-    `${token}\n${refreshToken}\n`,
+    `${issued.join('\n')}\n`,
   );
-  const [leaked, seen] = found.trim().split(' ').map(Number);
+  const [leaked, seen, folder, journal] = found.trim().split(' ').map(Number);
+  expect(folder, "the panel's log folder is there").toBe(1);
+  expect(journal, 'the journal gave lines').toBeGreaterThan(1);
   expect(seen, 'the search reads the logs of these calls').toBeGreaterThan(0);
   expect(leaked, 'lines with a token in the logs').toBe(0);
 
