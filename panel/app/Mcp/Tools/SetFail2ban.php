@@ -6,6 +6,7 @@ use App\Actions\SubmitAgentCommand;
 use App\Agent\Commands\Fail2banConfig;
 use App\Agent\Commands\Fail2banStatus;
 use App\Mcp\Change;
+use App\Mcp\Tools\Concerns\AboutServer;
 use App\Mcp\Words;
 use App\Models\AgentJob;
 use App\Models\Fail2banJail;
@@ -22,6 +23,8 @@ use SensitiveParameter;
  */
 final class SetFail2ban extends ApprovalTool
 {
+    use AboutServer;
+
     private const SETTINGS = ['enabled', 'max_retry', 'find_minutes', 'ban_minutes'];
 
     /** @var array<string, mixed>|null fail2ban.status, asked once by check() */
@@ -97,11 +100,6 @@ final class SetFail2ban extends ApprovalTool
         return ['jails' => $jails, 'ignore' => $ignore];
     }
 
-    public function target(array $arguments): null
-    {
-        return null;
-    }
-
     public function changes(array $arguments): array
     {
         $status = $this->now ?? $this->ask(new Fail2banStatus) ?? throw new Halt;
@@ -138,11 +136,6 @@ final class SetFail2ban extends ApprovalTool
             $this->text('notes.always'),
             ...(app(PanelSettings::class)->cloudflare()['enabled'] ? [new Words('zimam.server_security.fail2ban.cloudflare_note')] : []),
         ];
-    }
-
-    public function aboutServer(): bool
-    {
-        return true;
     }
 
     public function perform(array $arguments, #[SensitiveParameter] array $typed = []): ?AgentJob

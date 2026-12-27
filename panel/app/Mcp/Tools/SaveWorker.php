@@ -5,6 +5,7 @@ namespace App\Mcp\Tools;
 use App\Actions\SaveWorkers;
 use App\Mcp\Change;
 use App\Mcp\Tools\Concerns\ShowsWorkers;
+use App\Mcp\Tools\Concerns\TargetsSite;
 use App\Mcp\Words;
 use App\Models\AgentJob;
 use App\Models\Site;
@@ -16,7 +17,7 @@ use SensitiveParameter;
 /** The Workers tab's Add and Edit: a worker the site has under that name is replaced whole. */
 final class SaveWorker extends ApprovalTool
 {
-    use ShowsWorkers;
+    use ShowsWorkers, TargetsSite;
 
     private const QUEUE_FIELDS = ['connection', 'queues', 'tries', 'timeout', 'sleep', 'max_time', 'backoff'];
 
@@ -91,11 +92,6 @@ final class SaveWorker extends ApprovalTool
         }
 
         return ['site' => $site->name] + $data;
-    }
-
-    public function target(array $arguments): ?Site
-    {
-        return Site::where('name', $arguments['site'])->first();
     }
 
     public function changes(array $arguments): array

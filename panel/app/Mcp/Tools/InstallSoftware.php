@@ -9,6 +9,7 @@ use App\Actions\SyncPhpVersions;
 use App\Agent\Commands\NodeInstall;
 use App\Agent\ServerStatus;
 use App\Mcp\Change;
+use App\Mcp\Tools\Concerns\AboutServer;
 use App\Mcp\Words;
 use App\Models\AgentJob;
 use App\Models\PhpVersion;
@@ -21,6 +22,8 @@ use SensitiveParameter;
 /** The Install of the PHP versions, Databases, Cache and Node.js pages. */
 final class InstallSoftware extends ApprovalTool
 {
+    use AboutServer;
+
     /** The page that words each one's state. */
     private const SERVICES = [ServerService::MYSQL => 'databases', ServerService::VALKEY => 'cache'];
 
@@ -55,11 +58,6 @@ final class InstallSoftware extends ApprovalTool
         $name === 'php' ? $this->checkPhp($version) : $this->checkNode($version);
 
         return ['name' => $name, 'version' => $version];
-    }
-
-    public function target(array $arguments): null
-    {
-        return null;
     }
 
     public function changes(array $arguments): array
@@ -105,11 +103,6 @@ final class InstallSoftware extends ApprovalTool
         $node = ServerStatus::current()?->data['node'] ?? [];
 
         return $arguments['name'] === 'node' && ($node['installed'] ?? false) && $node['major'] !== $arguments['version'];
-    }
-
-    public function aboutServer(): bool
-    {
-        return true;
     }
 
     public function perform(array $arguments, #[SensitiveParameter] array $typed = []): ?AgentJob

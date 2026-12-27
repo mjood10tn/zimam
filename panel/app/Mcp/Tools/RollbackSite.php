@@ -6,8 +6,8 @@ use App\Actions\RollbackSite as Rollback;
 use App\Agent\AgentClient;
 use App\Agent\Commands\SiteReleases;
 use App\Mcp\Change;
+use App\Mcp\Tools\Concerns\TargetsSite;
 use App\Models\AgentJob;
-use App\Models\Site;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Validation\ValidationException;
 use SensitiveParameter;
@@ -15,6 +15,8 @@ use SensitiveParameter;
 /** The Deployments tab's Roll back. */
 final class RollbackSite extends ApprovalTool
 {
+    use TargetsSite;
+
     public function schema(JsonSchema $schema): array
     {
         return [...$this->siteSchema($schema), 'release' => $schema->string()->required()->description(__('zimam.ai.tools.rollback_site.release'))];
@@ -41,11 +43,6 @@ final class RollbackSite extends ApprovalTool
         $live = collect($releases['releases'])->firstWhere('active', true)['id'] ?? null;
 
         return ['site' => $site->name, 'release' => $input['release'], 'live' => $live];
-    }
-
-    public function target(array $arguments): ?Site
-    {
-        return Site::where('name', $arguments['site'])->first();
     }
 
     public function changes(array $arguments): array

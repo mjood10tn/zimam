@@ -4,6 +4,7 @@ namespace App\Mcp\Tools;
 
 use App\Actions\ChangeZimamVersion;
 use App\Mcp\Change;
+use App\Mcp\Tools\Concerns\AboutServer;
 use App\Mcp\Tools\Concerns\ReadsReleases;
 use App\Mcp\Tools\Concerns\ReadsServer;
 use App\Models\AgentJob;
@@ -12,7 +13,7 @@ use SensitiveParameter;
 /** The Updates page's "Roll back" (R07-D9): one step, to what the last upgrade replaced. */
 final class RollbackZimam extends ApprovalTool
 {
-    use ReadsReleases, ReadsServer;
+    use AboutServer, ReadsReleases, ReadsServer;
 
     public function check(array $input): array
     {
@@ -22,11 +23,6 @@ final class RollbackZimam extends ApprovalTool
         }
 
         return [];
-    }
-
-    public function target(array $arguments): null
-    {
-        return null;
     }
 
     public function changes(array $arguments): array
@@ -46,11 +42,6 @@ final class RollbackZimam extends ApprovalTool
     public function notes(array $arguments): array
     {
         return [$this->text('notes.away'), $this->text('notes.back'), $this->text('notes.auto_patch')];
-    }
-
-    public function aboutServer(): bool
-    {
-        return true;
     }
 
     public function perform(array $arguments, #[SensitiveParameter] array $typed = []): ?AgentJob

@@ -6,6 +6,7 @@ use App\Actions\SubmitAgentCommand;
 use App\Agent\Commands\SystemRebootCancel;
 use App\Agent\ServerStatus;
 use App\Mcp\Change;
+use App\Mcp\Tools\Concerns\AboutServer;
 use App\Mcp\Tools\Concerns\ReadsServer;
 use App\Models\AgentJob;
 use SensitiveParameter;
@@ -13,7 +14,7 @@ use SensitiveParameter;
 /** Server security's "Cancel reboot", offered while one is booked. */
 final class CancelReboot extends ApprovalTool
 {
-    use ReadsServer;
+    use AboutServer, ReadsServer;
 
     public function check(array $input): array
     {
@@ -23,11 +24,6 @@ final class CancelReboot extends ApprovalTool
         }
 
         return [];
-    }
-
-    public function target(array $arguments): null
-    {
-        return null;
     }
 
     public function changes(array $arguments): array
@@ -40,11 +36,6 @@ final class CancelReboot extends ApprovalTool
     public function notes(array $arguments): array
     {
         return [$this->text('notes.again')];
-    }
-
-    public function aboutServer(): bool
-    {
-        return true;
     }
 
     public function perform(array $arguments, #[SensitiveParameter] array $typed = []): ?AgentJob

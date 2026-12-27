@@ -3,13 +3,13 @@
 namespace App\Mcp\Tools;
 
 use App\Actions\SaveBackupPlan;
+use App\Mcp\Tools\Concerns\ChecksPlanFields;
 use App\Models\AiConnection;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
 use App\Models\Database;
 use App\Models\Site;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -19,6 +19,8 @@ use Illuminate\Validation\ValidationException;
  */
 final class CreateBackupPlan extends ZimamTool
 {
+    use ChecksPlanFields;
+
     private const SUFFIX = 'abcdefghijklmnopqrstuvwxyz0123456789';
 
     /** A key has at most 24 characters, and the suffix takes 5. */
@@ -40,7 +42,7 @@ final class CreateBackupPlan extends ZimamTool
             'sites' => $schema->array()->items($schema->string())->description($text('sites')),
             'databases' => $schema->array()->items($schema->string())->description($text('databases')),
             'include_panel' => $schema->boolean()->description($text('include_panel')),
-            'frequency' => $schema->string()->enum(['hourly', 'daily', 'weekly'])->required()->description($text('frequency')),
+            'frequency' => $schema->string()->enum(BackupPlan::FREQUENCIES)->required()->description($text('frequency')),
             'day' => $schema->string()->enum(BackupPlan::DAYS)->description($text('day')),
             'time' => $schema->string()->description($text('time')),
             'keep_last' => $count('keep_last', 1)->required(),
@@ -75,12 +77,7 @@ final class CreateBackupPlan extends ZimamTool
     protected function run(array $input, AiConnection $connection): array
     {
         $frequency = $input['frequency'];
-        if (isset($input['day']) && in_array($frequency, ['hourly', 'daily'], true)) {
-            $this->refuse('day', 'day_without_weekly');
-        }
-        if (isset($input['time']) && $frequency === 'hourly') {
-            $this->refuse('time', 'time_with_hourly');
-        }
+        $this->needsFieldsOfFrequency($input, $frequency);
 
         // Counted and made with no other call in between.
         return $this->alone('plans', fn (): array => $this->create($input));
@@ -119,21 +116,5 @@ final class CreateBackupPlan extends ZimamTool
         }
 
         return $this->started(app(SaveBackupPlan::class)->run(new BackupPlan(['key' => $key]), $data)) + ['plan' => $key];
-    }
-
-    /**
-     * @param  Builder<Site>|Builder<Database>  $active
-     * @param  list<string>  $names
-     * @return list<int>
-     */
-    private function ids(string $field, Builder $active, array $names): array
-    {
-        $ids = $active->whereIn('name', $names)->pluck('id', 'name')->all();
-        $unknown = array_diff($names, array_keys($ids));
-        if ($unknown !== []) {
-            $this->refuse($field, "unknown_{$field}", ['names' => implode(', ', $unknown)]);
-        }
-
-        return array_values($ids);
     }
 }

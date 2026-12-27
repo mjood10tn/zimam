@@ -8,6 +8,7 @@ use App\Actions\SyncPhpVersions;
 use App\Agent\Commands\NodeUninstall;
 use App\Agent\ServerStatus;
 use App\Mcp\Change;
+use App\Mcp\Tools\Concerns\AboutServer;
 use App\Models\AgentJob;
 use App\Models\PhpVersion;
 use Filament\Support\Exceptions\Halt;
@@ -18,6 +19,8 @@ use SensitiveParameter;
 /** The Uninstall of the PHP versions and Node.js pages. MySQL and Valkey have none. */
 final class UninstallSoftware extends ApprovalTool
 {
+    use AboutServer;
+
     public function schema(JsonSchema $schema): array
     {
         return [
@@ -55,11 +58,6 @@ final class UninstallSoftware extends ApprovalTool
         return ['name' => $name, 'version' => $version];
     }
 
-    public function target(array $arguments): null
-    {
-        return null;
-    }
-
     public function changes(array $arguments): array
     {
         $status = ServerStatus::current();
@@ -78,11 +76,6 @@ final class UninstallSoftware extends ApprovalTool
     public function notes(array $arguments): array
     {
         return $arguments['name'] === 'php' ? [$this->text('notes.php')] : [$this->text('notes.node'), $this->text('notes.node_waits')];
-    }
-
-    public function aboutServer(): bool
-    {
-        return true;
     }
 
     public function perform(array $arguments, #[SensitiveParameter] array $typed = []): ?AgentJob

@@ -4,6 +4,7 @@ namespace App\Mcp\Tools;
 
 use App\Actions\ChangeDomains;
 use App\Mcp\Change;
+use App\Mcp\Tools\Concerns\TargetsSite;
 use App\Mcp\Words;
 use App\Models\AgentJob;
 use App\Models\Certificate;
@@ -16,6 +17,8 @@ use SensitiveParameter;
 /** The Domains tab's Remove. */
 final class RemoveDomain extends ApprovalTool
 {
+    use TargetsSite;
+
     /** @var Collection<int, Domain>|null the site's names, read once: what is shown is what is sent */
     private ?Collection $names = null;
 
@@ -41,11 +44,6 @@ final class RemoveDomain extends ApprovalTool
         }
 
         return ['site' => $site->name, 'domain' => $domain];
-    }
-
-    public function target(array $arguments): ?Site
-    {
-        return Site::where('name', $arguments['site'])->first();
     }
 
     public function changes(array $arguments): array

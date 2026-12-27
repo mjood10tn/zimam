@@ -38,6 +38,8 @@ class BackupPlan extends Model
 
     public const TIME_PATTERN = '/^([01][0-9]|2[0-3]):[0-5][0-9]\z/';
 
+    public const FREQUENCIES = ['hourly', 'daily', 'weekly'];
+
     public const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
     /** R05-D8's bound on every retention count. */
@@ -88,7 +90,7 @@ class BackupPlan extends Model
             'sites' => ['bail', 'nullable', 'array', 'max:'.self::MAX_SITES, $listed(Site::query()->where('status', Site::ACTIVE))],
             'databases' => ['bail', 'nullable', 'array', 'max:'.self::MAX_DATABASES, $listed(Database::query()->where('status', Database::ACTIVE))],
             'include_panel' => ['bail', 'nullable', 'boolean'],
-            'frequency' => ['bail', 'required', 'string', Rule::in(['hourly', 'daily', 'weekly'])],
+            'frequency' => ['bail', 'required', 'string', Rule::in(self::FREQUENCIES)],
         ];
         if ($frequency === 'weekly') {
             $rules['day'] = ['bail', 'required', 'string', Rule::in(self::DAYS)];

@@ -5,6 +5,7 @@ namespace App\Mcp\Tools;
 use App\Actions\SubmitAgentCommand;
 use App\Agent\Commands\FirewallRules;
 use App\Mcp\Change;
+use App\Mcp\Tools\Concerns\AboutServer;
 use App\Mcp\Words;
 use App\Models\AgentJob;
 use App\Models\FirewallRule;
@@ -18,6 +19,8 @@ use SensitiveParameter;
 /** The owner's whole list of firewall rules, as the firewall's page sends it. The locked rules stay the agent's. */
 final class SetFirewallRules extends ApprovalTool
 {
+    use AboutServer;
+
     /** The agent's cap on the sources of all rules together; "anywhere" counts as one. */
     private const MAX_SOURCES = 200;
 
@@ -115,11 +118,6 @@ final class SetFirewallRules extends ApprovalTool
         return ['rules' => $rules];
     }
 
-    public function target(array $arguments): null
-    {
-        return null;
-    }
-
     /** One for each rule in the old list or the new one, those that stay as they are too: the list is sent whole. */
     public function changes(array $arguments): array
     {
@@ -143,11 +141,6 @@ final class SetFirewallRules extends ApprovalTool
     public function danger(array $arguments): bool
     {
         return array_diff(array_column($this->now(), 'id'), array_column($arguments['rules'], 'id')) !== [];
-    }
-
-    public function aboutServer(): bool
-    {
-        return true;
     }
 
     public function guarded(array $arguments): bool

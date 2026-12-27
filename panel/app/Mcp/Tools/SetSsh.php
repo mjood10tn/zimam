@@ -6,6 +6,7 @@ use App\Actions\SubmitAgentCommand;
 use App\Agent\Commands\SshSettings;
 use App\Agent\Commands\SshStatus;
 use App\Mcp\Change;
+use App\Mcp\Tools\Concerns\AboutServer;
 use App\Mcp\Tools\Concerns\ReadsServer;
 use App\Mcp\Words;
 use App\Models\AgentJob;
@@ -17,7 +18,7 @@ use SensitiveParameter;
 /** Server security's SSH form: all five settings, as a guarded change (R06-D4). */
 final class SetSsh extends ApprovalTool
 {
-    use ReadsServer;
+    use AboutServer, ReadsServer;
 
     private const FIELDS = ['password_auth', 'root_login', 'ports', 'max_auth_tries', 'login_grace_seconds'];
 
@@ -75,11 +76,6 @@ final class SetSsh extends ApprovalTool
         ];
     }
 
-    public function target(array $arguments): null
-    {
-        return null;
-    }
-
     public function changes(array $arguments): array
     {
         $now = $this->now ?? $this->ask(new SshStatus) ?? throw ValidationException::withMessages(['ports' => __('zimam.server_security.ssh.unknown')]);
@@ -105,11 +101,6 @@ final class SetSsh extends ApprovalTool
             $this->text('notes.keys'),
             $this->text('notes.approve'),
         ];
-    }
-
-    public function aboutServer(): bool
-    {
-        return true;
     }
 
     public function guarded(array $arguments): bool

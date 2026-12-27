@@ -97,7 +97,7 @@ final class Approvals
             try {
                 $arguments = $tool->check($arguments);
             } catch (Throwable $e) {
-                $reason = self::words($tool, $e, 'unreadable');
+                $reason = self::reasonText($tool, $e, 'unreadable');
             }
             // Read once: what is hashed is what is shown.
             $changes = $tool->changes($arguments);
@@ -111,7 +111,7 @@ final class Approvals
                 'danger' => $tool->danger($arguments),
             ];
         } catch (Throwable $e) {
-            return ['changes' => [], 'notes' => [], 'typed' => [], 'danger' => false, 'shown' => null, 'reason' => $tool === null ? __('zimam.ai.request.no_access') : self::words($tool, $e, 'unreadable')];
+            return ['changes' => [], 'notes' => [], 'typed' => [], 'danger' => false, 'shown' => null, 'reason' => $tool === null ? __('zimam.ai.request.no_access') : self::reasonText($tool, $e, 'unreadable')];
         }
     }
 
@@ -180,7 +180,7 @@ final class Approvals
             // Asked before it runs: afterwards the server may already have what was asked for.
             $guarded = $tool->guarded($arguments);
         } catch (Throwable $e) {
-            throw ValidationException::withMessages(['request' => self::words($tool, $e, 'unreadable')]);
+            throw ValidationException::withMessages(['request' => self::reasonText($tool, $e, 'unreadable')]);
         }
         // check() may have waited for the agent, and the owner isn't held by the lock.
         $this->ready($request->refresh());
@@ -206,7 +206,7 @@ final class Approvals
             $job = $this->current->during($request->aiConnection, fn (): ?AgentJob => $tool->perform($arguments, $typed));
         } catch (Throwable $e) {
             // A lost agent may have got the command, and what nobody expected may have come after it.
-            $error = $e instanceof Halt || $e instanceof AgentUnavailable ? __('zimam.ai.request.outcome_unknown') : self::words($tool, $e, 'outcome_unknown');
+            $error = $e instanceof Halt || $e instanceof AgentUnavailable ? __('zimam.ai.request.outcome_unknown') : self::reasonText($tool, $e, 'outcome_unknown');
             $request->update(['status' => AiRequest::FAILED, 'error' => Str::limit($error, self::MAX_ERROR)]);
 
             return;
@@ -238,7 +238,7 @@ final class Approvals
         try {
             return $tool->target($request->arguments);
         } catch (Throwable $e) {
-            throw ValidationException::withMessages(['request' => self::words($tool, $e, 'unreadable')]);
+            throw ValidationException::withMessages(['request' => self::reasonText($tool, $e, 'unreadable')]);
         }
     }
 
@@ -276,7 +276,7 @@ final class Approvals
     }
 
     /** Why, for the owner; $unexpected is the text under zimam.ai.request for what nobody expected. */
-    private static function words(ApprovalTool $tool, Throwable $e, string $unexpected): string
+    private static function reasonText(ApprovalTool $tool, Throwable $e, string $unexpected): string
     {
         $reasons = $tool->reasons($e);
 

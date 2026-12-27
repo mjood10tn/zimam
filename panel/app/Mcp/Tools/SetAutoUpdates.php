@@ -7,6 +7,7 @@ use App\Agent\Commands\SystemReboot;
 use App\Agent\Commands\UpdatesAuto;
 use App\Agent\ServerStatus;
 use App\Mcp\Change;
+use App\Mcp\Tools\Concerns\AboutServer;
 use App\Mcp\Tools\Concerns\ReadsServer;
 use App\Mcp\Words;
 use App\Models\AgentJob;
@@ -17,7 +18,7 @@ use SensitiveParameter;
 /** Server security's automatic updates form. What is left out stays as the server has it. */
 final class SetAutoUpdates extends ApprovalTool
 {
-    use ReadsServer;
+    use AboutServer, ReadsServer;
 
     /** @var array{auto: array<string, mixed>|null}|null the server's settings, read once: what is shown is what is sent */
     private ?array $read = null;
@@ -60,11 +61,6 @@ final class SetAutoUpdates extends ApprovalTool
         return $arguments;
     }
 
-    public function target(array $arguments): null
-    {
-        return null;
-    }
-
     public function changes(array $arguments): array
     {
         $now = $this->now();
@@ -91,11 +87,6 @@ final class SetAutoUpdates extends ApprovalTool
         ]));
 
         return array_map(fn (string $key): Words => $this->text("notes.{$key}"), $keys);
-    }
-
-    public function aboutServer(): bool
-    {
-        return true;
     }
 
     public function perform(array $arguments, #[SensitiveParameter] array $typed = []): ?AgentJob

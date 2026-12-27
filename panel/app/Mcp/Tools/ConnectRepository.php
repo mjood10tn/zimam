@@ -6,6 +6,7 @@ use App\Actions\ConnectRepository as Connect;
 use App\Agent\AgentClient;
 use App\Agent\Commands\SiteList;
 use App\Mcp\Change;
+use App\Mcp\Tools\Concerns\TargetsSite;
 use App\Models\AgentJob;
 use App\Models\Site;
 use App\Models\SiteRepository;
@@ -16,6 +17,8 @@ use SensitiveParameter;
 /** The Deployments tab's repository form, without a new key. The webhook secret and the deploy URL stay in the panel. */
 final class ConnectRepository extends ApprovalTool
 {
+    use TargetsSite;
+
     /** @var array<string, array{string|null, string|null}> each site's repository and branch on the server, read once with the check */
     private array $now = [];
 
@@ -48,11 +51,6 @@ final class ConnectRepository extends ApprovalTool
         $this->now[$site->name] = $this->onServer($site->name);
 
         return $arguments;
-    }
-
-    public function target(array $arguments): ?Site
-    {
-        return Site::where('name', $arguments['site'])->first();
     }
 
     public function changes(array $arguments): array

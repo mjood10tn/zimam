@@ -11,6 +11,7 @@ use App\Agent\Exceptions\AgentUnavailable;
 use App\Mcp\Change;
 use App\Mcp\SiteCode;
 use App\Mcp\SiteSetup;
+use App\Mcp\Tools\Concerns\TargetsSite;
 use App\Mcp\Words;
 use App\Models\AgentJob;
 use App\Models\Site;
@@ -25,6 +26,8 @@ use SensitiveParameter;
  */
 final class SetEnvValues extends ApprovalTool
 {
+    use TargetsSite;
+
     private const MAX_KEYS = 50;
 
     private const KEY_PATTERN = '/^[A-Za-z_][A-Za-z0-9_]{0,127}\z/';
@@ -60,11 +63,6 @@ final class SetEnvValues extends ApprovalTool
         $this->mustBeWritable($site);
 
         return ['site' => $site->name, 'keys' => $keys];
-    }
-
-    public function target(array $arguments): ?Site
-    {
-        return Site::where('name', $arguments['site'])->first();
     }
 
     public function changes(array $arguments): array

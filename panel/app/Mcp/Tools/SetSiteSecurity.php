@@ -4,6 +4,7 @@ namespace App\Mcp\Tools;
 
 use App\Actions\SaveSiteSecurity;
 use App\Mcp\Change;
+use App\Mcp\Tools\Concerns\TargetsSite;
 use App\Mcp\Words;
 use App\Models\AgentJob;
 use App\Models\Certificate;
@@ -20,6 +21,8 @@ use SensitiveParameter;
  */
 final class SetSiteSecurity extends ApprovalTool
 {
+    use TargetsSite;
+
     /** The settings in the form's order. */
     private const SETTINGS = [
         'force_https', 'hsts_max_age', 'hsts_include_subdomains', 'headers_preset', 'block_risky_functions',
@@ -102,11 +105,6 @@ final class SetSiteSecurity extends ApprovalTool
         return ['site' => $site->name] + $given;
     }
 
-    public function target(array $arguments): ?Site
-    {
-        return Site::where('name', $arguments['site'])->first();
-    }
-
     public function changes(array $arguments): array
     {
         $site = $this->read($arguments['site']);
@@ -182,7 +180,7 @@ final class SetSiteSecurity extends ApprovalTool
 
     /**
      * The settings as SaveSiteSecurity sends them, with $given over the stored
-     * ones: a setting that needs a certificate, HSTS or PHP is off without it.
+     * ones.
      *
      * @param  array<string, mixed>  $given
      * @return array<string, mixed>
@@ -193,14 +191,11 @@ final class SetSiteSecurity extends ApprovalTool
         foreach (self::SETTINGS as $setting) {
             $state[$setting] = array_key_exists($setting, $given) ? $given[$setting] : $site->securitySettings->{$setting};
         }
-        $state['hsts_max_age'] = (int) $state['hsts_max_age'] ?: null;
-        $state['force_https'] = $state['force_https'] && $site->certificate?->status === Certificate::ISSUED;
-        $state['hsts_include_subdomains'] = $state['hsts_include_subdomains'] && $state['hsts_max_age'] !== null;
         foreach (self::LISTS as $list) {
-            $state[$list] = IpEntry::lines(implode("\n", $state[$list] ?? []));
+            $state[$list] = implode("\n", $state[$list] ?? []);
         }
 
-        return $state;
+        return SaveSiteSecurity::normalised($site, $state);
     }
 
     /** @param list<string> $given */

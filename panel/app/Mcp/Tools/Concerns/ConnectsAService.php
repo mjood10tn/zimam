@@ -20,13 +20,10 @@ use Closure;
  */
 trait ConnectsAService
 {
+    use TargetsSite;
+
     /** SiteCredential::MYSQL or VALKEY. */
     abstract private static function kind(): string;
-
-    public function target(array $arguments): ?Site
-    {
-        return Site::where('name', $arguments['site'])->first();
-    }
 
     /**
      * The check counts too: with a slow agent it could take minutes by itself,

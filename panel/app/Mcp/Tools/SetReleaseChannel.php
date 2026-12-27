@@ -5,6 +5,7 @@ namespace App\Mcp\Tools;
 use App\Actions\SubmitAgentCommand;
 use App\Agent\Commands\ZimamChannel;
 use App\Mcp\Change;
+use App\Mcp\Tools\Concerns\AboutServer;
 use App\Mcp\Tools\Concerns\ReadsReleases;
 use App\Mcp\Words;
 use App\Models\AgentJob;
@@ -14,7 +15,7 @@ use SensitiveParameter;
 /** The Updates page's "Change channel" (R10-D9). */
 final class SetReleaseChannel extends ApprovalTool
 {
-    use ReadsReleases;
+    use AboutServer, ReadsReleases;
 
     public function schema(JsonSchema $schema): array
     {
@@ -33,11 +34,6 @@ final class SetReleaseChannel extends ApprovalTool
         return ['channel' => $input['channel']];
     }
 
-    public function target(array $arguments): null
-    {
-        return null;
-    }
-
     public function changes(array $arguments): array
     {
         $name = fn (string $channel): Words => new Words("zimam.upgrades.channel.options.{$channel}");
@@ -52,11 +48,6 @@ final class SetReleaseChannel extends ApprovalTool
             $this->text('notes.check'),
             $this->text('notes.auto_patch'),
         ];
-    }
-
-    public function aboutServer(): bool
-    {
-        return true;
     }
 
     public function perform(array $arguments, #[SensitiveParameter] array $typed = []): ?AgentJob

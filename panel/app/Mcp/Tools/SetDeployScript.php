@@ -7,8 +7,8 @@ use App\Mcp\Change;
 use App\Mcp\CurrentConnection;
 use App\Mcp\LogText;
 use App\Mcp\SiteSetup;
+use App\Mcp\Tools\Concerns\TargetsSite;
 use App\Models\AgentJob;
-use App\Models\Site;
 use App\Models\SiteRepository;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Facades\DB;
@@ -18,6 +18,8 @@ use SensitiveParameter;
 /** The deploy script, kept in the panel and sent with each deploy, so the panel's row is what will run. */
 final class SetDeployScript extends ApprovalTool
 {
+    use TargetsSite;
+
     public function schema(JsonSchema $schema): array
     {
         return [
@@ -47,11 +49,6 @@ final class SetDeployScript extends ApprovalTool
         }
 
         return ['site' => $site->name, 'script' => $input['script']];
-    }
-
-    public function target(array $arguments): ?Site
-    {
-        return Site::where('name', $arguments['site'])->first();
     }
 
     public function changes(array $arguments): array

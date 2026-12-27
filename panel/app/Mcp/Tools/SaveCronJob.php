@@ -5,6 +5,7 @@ namespace App\Mcp\Tools;
 use App\Actions\SaveCronJobs;
 use App\Mcp\Change;
 use App\Mcp\Tools\Concerns\SendsWholeLists;
+use App\Mcp\Tools\Concerns\TargetsSite;
 use App\Mcp\Words;
 use App\Models\AgentJob;
 use App\Models\Site;
@@ -16,7 +17,7 @@ use SensitiveParameter;
 /** The Schedule tab's Add and Edit: a job the site has under that name is replaced whole. */
 final class SaveCronJob extends ApprovalTool
 {
-    use SendsWholeLists;
+    use SendsWholeLists, TargetsSite;
 
     public function schema(JsonSchema $schema): array
     {
@@ -62,11 +63,6 @@ final class SaveCronJob extends ApprovalTool
         }
 
         return ['site' => $site->name] + $data;
-    }
-
-    public function target(array $arguments): ?Site
-    {
-        return Site::where('name', $arguments['site'])->first();
     }
 
     public function changes(array $arguments): array

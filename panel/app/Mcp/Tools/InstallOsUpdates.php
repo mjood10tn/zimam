@@ -5,6 +5,7 @@ namespace App\Mcp\Tools;
 use App\Actions\InstallOsUpdates as Install;
 use App\Agent\ServerStatus;
 use App\Mcp\Change;
+use App\Mcp\Tools\Concerns\AboutServer;
 use App\Mcp\Tools\Concerns\ReadsServer;
 use App\Mcp\Words;
 use App\Models\AgentJob;
@@ -19,7 +20,7 @@ use SensitiveParameter;
  */
 final class InstallOsUpdates extends ApprovalTool
 {
-    use ReadsServer;
+    use AboutServer, ReadsServer;
 
     public function schema(JsonSchema $schema): array
     {
@@ -40,11 +41,6 @@ final class InstallOsUpdates extends ApprovalTool
         $this->freshStatus();
 
         return ['scope' => $input['scope']];
-    }
-
-    public function target(array $arguments): null
-    {
-        return null;
     }
 
     public function changes(array $arguments): array
@@ -82,11 +78,6 @@ final class InstallOsUpdates extends ApprovalTool
         $keys = [$arguments['scope'], 'list', 'reboot'];
 
         return array_map(fn (string $key): Words => $this->text("notes.{$key}"), $keys);
-    }
-
-    public function aboutServer(): bool
-    {
-        return true;
     }
 
     public function perform(array $arguments, #[SensitiveParameter] array $typed = []): ?AgentJob

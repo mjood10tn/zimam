@@ -6,6 +6,7 @@ use App\Actions\SubmitAgentCommand;
 use App\Agent\Commands\CloudflareMode;
 use App\Agent\Commands\FirewallStatus;
 use App\Mcp\Change;
+use App\Mcp\Tools\Concerns\AboutServer;
 use App\Mcp\Tools\Concerns\ReadsServer;
 use App\Mcp\Words;
 use App\Models\AgentJob;
@@ -24,7 +25,7 @@ use SensitiveParameter;
  */
 final class SetCloudflare extends ApprovalTool
 {
-    use ReadsServer;
+    use AboutServer, ReadsServer;
 
     private ?bool $restricted = null;
 
@@ -55,11 +56,6 @@ final class SetCloudflare extends ApprovalTool
         $this->restricted = $this->webRestricted() ?? throw new Halt;
 
         return ['enabled' => $input['enabled']] + array_intersect_key($input, ['restrict_origin' => true]);
-    }
-
-    public function target(array $arguments): null
-    {
-        return null;
     }
 
     public function changes(array $arguments): array
@@ -94,11 +90,6 @@ final class SetCloudflare extends ApprovalTool
         ]));
 
         return array_map(fn (string $key): Words => $this->text("notes.{$key}"), $keys);
-    }
-
-    public function aboutServer(): bool
-    {
-        return true;
     }
 
     /** Only a change of the origin restriction has a countdown, as in the agent. */

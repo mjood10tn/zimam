@@ -5,6 +5,7 @@ namespace App\Mcp\Tools;
 use App\Actions\SubmitAgentCommand;
 use App\Agent\Commands\ZimamAutoPatch;
 use App\Mcp\Change;
+use App\Mcp\Tools\Concerns\AboutServer;
 use App\Mcp\Tools\Concerns\ReadsReleases;
 use App\Mcp\Tools\Concerns\ReadsServer;
 use App\Mcp\Words;
@@ -16,7 +17,7 @@ use SensitiveParameter;
 /** The Updates page's automatic patch form (R07-D10). A window input left out stays as it is. */
 final class SetAutoPatch extends ApprovalTool
 {
-    use ReadsReleases, ReadsServer;
+    use AboutServer, ReadsReleases, ReadsServer;
 
     public function schema(JsonSchema $schema): array
     {
@@ -51,11 +52,6 @@ final class SetAutoPatch extends ApprovalTool
             + (isset($input['window_hours']) ? ['window_hours' => (int) $input['window_hours']] : []);
     }
 
-    public function target(array $arguments): null
-    {
-        return null;
-    }
-
     public function changes(array $arguments): array
     {
         $now = $this->releases()['auto_patch'] ?? [];
@@ -74,11 +70,6 @@ final class SetAutoPatch extends ApprovalTool
         return $arguments['enabled']
             ? [new Words('zimam.upgrades.auto.description'), $this->text('notes.soon'), $this->text('notes.away')]
             : [$this->text('notes.off')];
-    }
-
-    public function aboutServer(): bool
-    {
-        return true;
     }
 
     public function perform(array $arguments, #[SensitiveParameter] array $typed = []): ?AgentJob

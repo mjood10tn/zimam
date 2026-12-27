@@ -5,6 +5,7 @@ namespace App\Mcp\Tools;
 use App\Actions\ReconcileBackupPlans;
 use App\Actions\SaveBackupPlan;
 use App\Mcp\Change;
+use App\Mcp\Tools\Concerns\ChecksPlanFields;
 use App\Mcp\Tools\Concerns\FindsBackupPlans;
 use App\Mcp\Words;
 use App\Models\AgentJob;
@@ -13,14 +14,13 @@ use App\Models\BackupPlan;
 use App\Models\Database;
 use App\Models\Site;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Validation\ValidationException;
 use SensitiveParameter;
 
 /** The Edit plan form. What isn't given stays as the plan has it. */
 final class EditBackupPlan extends ApprovalTool
 {
-    use FindsBackupPlans;
+    use ChecksPlanFields, FindsBackupPlans;
 
     private const KEEP = ['keep_last', 'keep_daily', 'keep_weekly', 'keep_monthly'];
 
@@ -41,7 +41,7 @@ final class EditBackupPlan extends ApprovalTool
             'sites' => $schema->array()->items($schema->string())->description($text('sites')),
             'databases' => $schema->array()->items($schema->string())->description($text('databases')),
             'include_panel' => $schema->boolean()->description($text('include_panel')),
-            'frequency' => $schema->string()->enum(['hourly', 'daily', 'weekly'])->description($text('frequency')),
+            'frequency' => $schema->string()->enum(BackupPlan::FREQUENCIES)->description($text('frequency')),
             'day' => $schema->string()->enum(BackupPlan::DAYS)->description($text('day')),
             'time' => $schema->string()->description($text('time')),
             'keep_last' => $count('keep_last', 1),
@@ -74,12 +74,7 @@ final class EditBackupPlan extends ApprovalTool
     {
         $plan = $this->idlePlan($input['plan']);
         $frequency = $input['frequency'] ?? $plan->formData()['frequency'];
-        if (isset($input['day']) && in_array($frequency, ['hourly', 'daily'], true)) {
-            $this->refuse('day', 'day_without_weekly');
-        }
-        if (isset($input['time']) && $frequency === 'hourly') {
-            $this->refuse('time', 'time_with_hourly');
-        }
+        $this->needsFieldsOfFrequency($input, $frequency);
         foreach (self::KEEP as $keep) {
             if (isset($input[$keep])) {
                 $input[$keep] = (int) $input[$keep];
@@ -133,7 +128,7 @@ final class EditBackupPlan extends ApprovalTool
         if ($server !== null && $server['destination'] !== $sent['destination']) {
             $changes[] = $change('old_destination');
         }
-        if (self::older($server, $sent)) {
+        if (self::prunesSooner($server, $sent)) {
             $changes[] = $change('older');
         }
         if ($plan->status === BackupPlan::FAILED) {
@@ -155,7 +150,7 @@ final class EditBackupPlan extends ApprovalTool
     {
         $plan = $this->target($arguments) ?? $this->refuse('plan', 'unknown_plan');
 
-        return self::older($arguments['server'], self::sending($this->fields($plan, $arguments)));
+        return self::prunesSooner($arguments['server'], self::sending($this->fields($plan, $arguments)));
     }
 
     public function perform(array $arguments, #[SensitiveParameter] array $typed = []): ?AgentJob
@@ -206,7 +201,7 @@ final class EditBackupPlan extends ApprovalTool
      * @param  array<string, mixed>|null  $server
      * @param  array<string, mixed>  $sent
      */
-    private static function older(?array $server, array $sent): bool
+    private static function prunesSooner(?array $server, array $sent): bool
     {
         if ($server === null) {
             return true;
@@ -274,21 +269,5 @@ final class EditBackupPlan extends ApprovalTool
             'schedule' => $schedule,
             ...array_map(intval(...), $keep),
         ];
-    }
-
-    /**
-     * @param  Builder<Site>|Builder<Database>  $active
-     * @param  list<string>  $names
-     * @return list<int>
-     */
-    private function ids(string $field, Builder $active, array $names): array
-    {
-        $ids = $active->whereIn('name', $names)->pluck('id', 'name')->all();
-        $unknown = array_diff($names, array_keys($ids));
-        if ($unknown !== []) {
-            $this->refuse($field, "unknown_{$field}", ['names' => implode(', ', $unknown)]);
-        }
-
-        return array_values($ids);
     }
 }

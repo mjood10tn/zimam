@@ -6,6 +6,7 @@ use App\Actions\SubmitAgentCommand;
 use App\Agent\Commands\SystemReboot;
 use App\Agent\ServerStatus;
 use App\Mcp\Change;
+use App\Mcp\Tools\Concerns\AboutServer;
 use App\Mcp\Tools\Concerns\ReadsServer;
 use App\Mcp\Words;
 use App\Models\AgentJob;
@@ -16,7 +17,7 @@ use SensitiveParameter;
 /** Server security's "Reboot now" and "Schedule reboot" (R06-D14). */
 final class Reboot extends ApprovalTool
 {
-    use ReadsServer;
+    use AboutServer, ReadsServer;
 
     public function schema(JsonSchema $schema): array
     {
@@ -37,11 +38,6 @@ final class Reboot extends ApprovalTool
         $this->freshStatus();
 
         return ['at' => $input['at']];
-    }
-
-    public function target(array $arguments): null
-    {
-        return null;
     }
 
     public function changes(array $arguments): array
@@ -66,11 +62,6 @@ final class Reboot extends ApprovalTool
     public function danger(array $arguments): bool
     {
         return $arguments['at'] === 'now';
-    }
-
-    public function aboutServer(): bool
-    {
-        return true;
     }
 
     public function perform(array $arguments, #[SensitiveParameter] array $typed = []): ?AgentJob

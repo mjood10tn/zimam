@@ -6,6 +6,7 @@ use App\Actions\SubmitAgentCommand;
 use App\Agent\Commands\Fail2banStatus;
 use App\Agent\Commands\Fail2banUnban;
 use App\Mcp\Change;
+use App\Mcp\Tools\Concerns\AboutServer;
 use App\Mcp\Tools\Concerns\ReadsServer;
 use App\Mcp\Words;
 use App\Models\AgentJob;
@@ -22,7 +23,7 @@ use SensitiveParameter;
  */
 final class UnbanAddress extends ApprovalTool
 {
-    use ReadsServer;
+    use AboutServer, ReadsServer;
 
     /** @var list<array<string, mixed>>|null the running jails, asked once by check() */
     private ?array $jails = null;
@@ -68,11 +69,6 @@ final class UnbanAddress extends ApprovalTool
         return ['address' => $address, 'jail' => $jail];
     }
 
-    public function target(array $arguments): null
-    {
-        return null;
-    }
-
     public function changes(array $arguments): array
     {
         $jail = array_column($this->jails ?? $this->running(), null, 'name')[$arguments['jail']] ?? null;
@@ -97,11 +93,6 @@ final class UnbanAddress extends ApprovalTool
     public function notes(array $arguments): array
     {
         return [$this->text('notes.again')];
-    }
-
-    public function aboutServer(): bool
-    {
-        return true;
     }
 
     public function perform(array $arguments, #[SensitiveParameter] array $typed = []): ?AgentJob

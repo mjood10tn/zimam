@@ -23,6 +23,27 @@ final class SaveSiteSecurity
     public function __construct(private readonly SubmitAgentCommand $submit) {}
 
     /**
+     * $state as it is sent: a setting that needs a certificate or HSTS is off
+     * without it, and the lists are one trimmed entry each. An AI tool's
+     * request shows the owner what this gives.
+     *
+     * @param  array<string, mixed>  $state  lists as the form's text
+     * @return array<string, mixed> $state, with those keys normalised
+     */
+    public static function normalised(Site $site, #[SensitiveParameter] array $state): array
+    {
+        $maxAge = (int) ($state['hsts_max_age'] ?? null) ?: null;
+
+        return array_replace($state, [
+            'force_https' => $site->certificate?->status === Certificate::ISSUED && (bool) ($state['force_https'] ?? false),
+            'hsts_max_age' => $maxAge,
+            'hsts_include_subdomains' => $maxAge !== null && (bool) ($state['hsts_include_subdomains'] ?? false),
+            'ip_allow' => IpEntry::lines($state['ip_allow'] ?? ''),
+            'ip_deny' => IpEntry::lines($state['ip_deny'] ?? ''),
+        ]);
+    }
+
+    /**
      * @param  array<string, mixed>  $state
      * @param  list<array{username: string, password_hash: string}>|null  $users
      */
@@ -39,16 +60,17 @@ final class SaveSiteSecurity
                 ->map(fn (SiteBasicAuthUser $u): array => ['username' => $u->username, 'password_hash' => $u->password_hash])
                 ->all(),
         };
+        $state = self::normalised($site, $state);
         $command = new SiteSecurity(
             site: $site->name,
-            forceHttps: $site->certificate?->status === Certificate::ISSUED && (bool) ($state['force_https'] ?? false),
-            hstsMaxAge: filled($state['hsts_max_age'] ?? null) ? (int) $state['hsts_max_age'] : null,
-            hstsIncludeSubdomains: filled($state['hsts_max_age'] ?? null) && (bool) ($state['hsts_include_subdomains'] ?? false),
+            forceHttps: $state['force_https'],
+            hstsMaxAge: $state['hsts_max_age'],
+            hstsIncludeSubdomains: $state['hsts_include_subdomains'],
             headersPreset: (bool) ($state['headers_preset'] ?? false),
             blockRiskyFunctions: (bool) ($state['block_risky_functions'] ?? false),
             restrictToSiteFolder: (bool) ($state['restrict_to_site_folder'] ?? false),
-            ipAllow: IpEntry::lines($state['ip_allow'] ?? ''),
-            ipDeny: IpEntry::lines($state['ip_deny'] ?? ''),
+            ipAllow: $state['ip_allow'],
+            ipDeny: $state['ip_deny'],
             passwordProtection: $protect,
             users: $sent,
         );

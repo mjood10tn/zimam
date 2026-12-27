@@ -4,6 +4,7 @@ namespace App\Mcp\Tools;
 
 use App\Actions\ChangeZimamVersion;
 use App\Mcp\Change;
+use App\Mcp\Tools\Concerns\AboutServer;
 use App\Mcp\Tools\Concerns\ReadsReleases;
 use App\Mcp\Words;
 use App\Models\AgentJob;
@@ -14,7 +15,7 @@ use SensitiveParameter;
 /** The Updates page's Upgrade (R07-D7). */
 final class UpgradeZimam extends ApprovalTool
 {
-    use ReadsReleases;
+    use AboutServer, ReadsReleases;
 
     public function schema(JsonSchema $schema): array
     {
@@ -34,11 +35,6 @@ final class UpgradeZimam extends ApprovalTool
         }
 
         return ['version' => $input['version']];
-    }
-
-    public function target(array $arguments): null
-    {
-        return null;
     }
 
     public function changes(array $arguments): array
@@ -62,11 +58,6 @@ final class UpgradeZimam extends ApprovalTool
     public function notes(array $arguments): array
     {
         return [new Words('zimam.upgrades.upgrade.description'), $this->text('notes.data'), $this->text('notes.away')];
-    }
-
-    public function aboutServer(): bool
-    {
-        return true;
     }
 
     public function perform(array $arguments, #[SensitiveParameter] array $typed = []): ?AgentJob

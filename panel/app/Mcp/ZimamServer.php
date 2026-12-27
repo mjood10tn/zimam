@@ -40,6 +40,6 @@ final class ZimamServer extends Server
     {
         $this->instructions = __('zimam.ai.instructions');
         $names = array_unique([...array_keys(ToolCatalog::TOOLS), ...ToolCatalog::ALWAYS]);
-        $this->tools = array_values(array_filter(array_map(ToolCatalog::className(...), $names), class_exists(...)));
+        $this->tools = array_values(array_map(ToolCatalog::className(...), $names));
     }
 }

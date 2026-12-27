@@ -5,6 +5,7 @@ namespace App\Mcp\Tools;
 use App\Actions\DeleteSite as Delete;
 use App\Actions\SyncMysql;
 use App\Mcp\Change;
+use App\Mcp\Tools\Concerns\TargetsSite;
 use App\Mcp\Words;
 use App\Models\AgentJob;
 use App\Models\BackupPlan;
@@ -19,6 +20,8 @@ use SensitiveParameter;
 /** The site page's Delete, also of a site whose last delete failed. */
 final class DeleteSite extends ApprovalTool
 {
+    use TargetsSite;
+
     public function schema(JsonSchema $schema): array
     {
         return [...$this->siteSchema($schema), 'drop_databases' => $schema->boolean()->default(false)->description(__('zimam.ai.tools.delete_site.drop_databases'))];
@@ -46,11 +49,6 @@ final class DeleteSite extends ApprovalTool
         }
 
         return ['site' => $site->name, 'drop_databases' => $input['drop_databases'] ?? false];
-    }
-
-    public function target(array $arguments): ?Site
-    {
-        return Site::where('name', $arguments['site'])->first();
     }
 
     public function changes(array $arguments): array
