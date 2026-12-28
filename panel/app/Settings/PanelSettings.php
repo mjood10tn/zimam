@@ -117,7 +117,19 @@ class PanelSettings
      */
     public function ssh(): array
     {
-        return (array) $this->get('ssh_settings', []) + self::SSH_DEFAULTS;
+        return $this->savedSsh() ?? self::SSH_DEFAULTS;
+    }
+
+    /**
+     * The same without the defaults: null until the owner keeps a change.
+     *
+     * @return array{password_auth: bool, root_login: string, ports: list<int>, max_auth_tries: int, login_grace_seconds: int}|null
+     */
+    public function savedSsh(): ?array
+    {
+        $saved = (array) $this->get('ssh_settings', []);
+
+        return $saved === [] ? null : $saved + self::SSH_DEFAULTS;
     }
 
     /** @param array<string, mixed> $settings ssh.settings's params, once kept */

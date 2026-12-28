@@ -344,7 +344,7 @@ return [
                 'description' => 'The firewall’s rules. "locked" rules keep SSH and the web reachable. "external" are rules made outside Zimam. "active" null means the server didn’t answer, and the rules are the last known.',
             ],
             'get_ssh' => [
-                'description' => 'The SSH settings. "current" false means the server didn’t answer, and these are the settings last saved in Zimam.',
+                'description' => 'The SSH settings. "current" false means the server didn’t answer, and these are the settings last saved in Zimam, or null when none were saved: they aren’t known.',
             ],
             'get_fail2ban' => [
                 'description' => 'fail2ban: its jails, their limits, the banned addresses and the addresses never banned. null means the server didn’t answer.',

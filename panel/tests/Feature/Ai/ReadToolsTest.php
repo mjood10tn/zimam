@@ -281,6 +281,19 @@ final class ReadToolsTest extends AiTestCase
         $this->assertSame(__('zimam.agent.unavailable.body'), $this->toolError($this->callTool('list_releases', ['site' => 'shop'])));
     }
 
+    /** Ubuntu's defaults may not be what the server has, so only settings once kept are given. */
+    public function testSshSettingsNeverSavedAreNull(): void
+    {
+        $this->prepare();
+        $this->agent->respond('ssh.status', new AgentUnavailable('The agent does not answer.'));
+        $answer = fn (): array => $this->callTool('get_ssh')->assertOk()->json('result.structuredContent');
+
+        $this->assertSame(['current' => false, 'password_auth' => null, 'root_login' => null, 'ports' => null, 'max_auth_tries' => null, 'login_grace_seconds' => null], $answer());
+        $saved = ['password_auth' => false, 'root_login' => 'no', 'ports' => [2222], 'max_auth_tries' => 3, 'login_grace_seconds' => 60];
+        app(PanelSettings::class)->setSsh($saved);
+        $this->assertSame(['current' => false] + $saved, $answer());
+    }
+
     public function testAnEnvThatCantBeListedGivesTheLineOnly(): void
     {
         $this->prepare();
