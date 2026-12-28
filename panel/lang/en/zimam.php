@@ -27,7 +27,7 @@ return [
         'guarded' => [
             'waiting' => ':what waits for the owner’s Keep under Server security. Without it, it goes back at :time.',
             'kept' => ':what was kept.',
-            'reverted' => ':what went back: it wasn’t kept.',
+            'reverted' => ':what wasn’t recorded as kept in time, so it should have gone back. Check the settings as they are now.',
             'what' => [
                 'firewall' => 'The firewall change',
                 'ssh' => 'The SSH change',
@@ -352,7 +352,7 @@ return [
                 'description' => 'fail2ban: its jails, their limits, the banned addresses and those never banned. Limits and "never_ban" are as last saved in Zimam, and null when never saved. Other nulls mean the server didn’t answer.',
             ],
             'get_cloudflare' => [
-                'description' => 'Whether Cloudflare mode is on, whether only Cloudflare may reach the server, and what the last check said of its address ranges.',
+                'description' => 'Whether Cloudflare mode is on, whether only Cloudflare may reach the server, and what the last check said of its address ranges. "enabled" and "restrict_origin" are as last saved in Zimam; get_firewall shows what ports 80 and 443 really allow.',
             ],
             'get_os_updates' => [
                 'description' => 'Pending system updates, automatic updates, a needed or scheduled reboot, and the last installations. null means unknown.',
