@@ -24,7 +24,7 @@ final class LimitsTest extends AiTestCase
         }
 
         $this->rpc('ping', [], $token)->assertTooManyRequests()->assertHeader('Retry-After', 60)->assertHeader('Content-Type', 'application/json')
-            ->assertExactJson(['message' => __('zimam.ai.limits.requests')]);
+            ->assertExactJson(['message' => __('zimam.ai.limits.later')]);
         // Each tool has its own.
         $this->rpc('ping', [], $this->token($this->connection()))->assertOk();
         $this->travel(61)->seconds();
@@ -102,7 +102,7 @@ final class LimitsTest extends AiTestCase
             $this->rpc('ping', [], 'nonsense')->assertUnauthorized();
         }
 
-        $this->rpc('ping', [], 'nonsense')->assertTooManyRequests()->assertHeader('Retry-After', 60)->assertExactJson(['message' => __('zimam.ai.limits.requests')]);
+        $this->rpc('ping', [], 'nonsense')->assertTooManyRequests()->assertHeader('Retry-After', 60)->assertExactJson(['message' => __('zimam.ai.limits.later')]);
         // From the same address: a good token, and an app that doesn't have one yet and needs the 401 to get it.
         $this->rpc('ping', [], $this->token($this->everything()))->assertOk();
         $this->rpc('ping', [], null)->assertUnauthorized()->assertHeader('WWW-Authenticate');

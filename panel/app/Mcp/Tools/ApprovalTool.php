@@ -120,8 +120,8 @@ abstract class ApprovalTool extends ZimamTool
 
     /**
      * What to say after perform() has given $job, and again once that has
-     * ended, or null: for a job that isn't all there is to it. Here, how the
-     * guarded change stands that the job started, if it did (R06-D1).
+     * ended, or null: for a job that isn't all there is to it. By default, how
+     * the guarded change that the job started stands now (R06-D1).
      */
     public function afterwards(AgentJob $job): ?string
     {

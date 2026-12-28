@@ -121,7 +121,7 @@ Actions in the middle column of the table, such as `deploy`, `run_backup` and `c
 - A request ends after 1 hour, when you disconnect the tool, or when you take away its **Write** for that row. Each runs at most once.
 - If the server changed since the page was drawn, nothing runs, and the page shows what would happen now. Read it again.
 - For `set_env_values`, the tool sends only the key names. You type the values on the page. They go straight to the site, and Zimam doesn't keep them or show them to the tool.
-- A firewall, SSH or Cloudflare change that has a countdown keeps it. After you approve, you land on **Server security**, and only you can press **Keep**. Without that, the change reverts. `get_request` tells the tool whether it still waits, was kept or went back. See [Server security](server-security.md).
+- A firewall, SSH or Cloudflare change that has a countdown keeps it. After you approve, you land on **Server security**, and only you can press **Keep**. Without that, the change goes back. `get_request` tells the tool whether it still waits, was kept or went back. See [Server security](server-security.md).
 
 ### Set up a new site from a repository
 
@@ -222,7 +222,7 @@ All limits, with where each is set, are on the [limits page](../reference/limits
 
 **The app gets 404.** AI access is off, or the app isn't using `https`.
 
-**The app gets 403, and the panel is behind Cloudflare.** Cloudflare may be asking the app to prove that it isn't a bot, which an app can't do. The answer then has the header `cf-mitigated: challenge`, and the request never reaches Zimam. In Cloudflare, **Security > Analytics > Events** shows under **Service** which of its products did it. Make an exception there for the AI addresses only, if your plan allows one. Turning that protection off instead takes it away from every site on the domain.
+**The app gets 403, and the panel is behind Cloudflare.** Cloudflare may be asking the app to prove that it isn't a bot, which an app can't do. The answer then has the header `cf-mitigated: challenge`, and the request never reaches Zimam. In Cloudflare, **Security > Analytics > Events** shows under **Service** which of its products did it. Make an exception there for only the addresses AI apps call, if your plan allows one. Turning that protection off instead takes it away from every site on the domain.
 
 **"Zimam can't use the link this tool opened."** The link is incomplete or more than a day old, comes from a tool you disconnected, or asks for something Zimam doesn't offer, such as any scope other than `mcp:use`. Start again in the AI app, or remove Zimam there and add it again.
 

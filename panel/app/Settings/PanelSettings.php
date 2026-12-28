@@ -121,7 +121,7 @@ class PanelSettings
     }
 
     /**
-     * The same without the defaults: null until the owner keeps a change.
+     * The saved settings, or null until the owner keeps a change.
      *
      * @return array{password_auth: bool, root_login: string, ports: list<int>, max_auth_tries: int, login_grace_seconds: int}|null
      */

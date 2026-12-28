@@ -25,7 +25,7 @@ return [
         'error' => 'Something went wrong in Zimam, not in your call. The panel’s log says what.',
         // What get_request and the request's page say of a change with a countdown.
         'guarded' => [
-            'waiting' => ':what waits for the owner’s Keep under Server security. Without it, it goes back at :time.',
+            'waiting' => ':what waits for the owner’s Keep under Server security. Unless the owner keeps it, it goes back at :time.',
             'kept' => ':what was kept.',
             'reverted' => ':what wasn’t recorded as kept in time, so it should have gone back. Check the settings as they are now.',
             'what' => [
@@ -36,8 +36,7 @@ return [
         ],
         'limits' => [
             'later' => 'Too many calls in a short time. Wait a minute, then try again.',
-            'requests' => 'Too many requests in a minute. Wait a moment, then try again.',
-            'busy' => 'AI tools are already running as many calls at once as the panel takes. Try again in a moment.',
+            'busy' => 'The panel is already running as many AI tool calls at once as it allows. Try again in a moment.',
         ],
         'unknown_argument' => 'This tool has no such input.',
         'blank' => 'This can’t be empty. Give a value, or leave it out if it isn’t required.',
@@ -346,7 +345,7 @@ return [
                 'description' => 'The firewall’s rules. "locked" rules keep SSH and the web reachable. "external" are rules made outside Zimam. "active" null means the server didn’t answer, and the rules are the last known.',
             ],
             'get_ssh' => [
-                'description' => 'The SSH settings. "current" false means the server didn’t answer, and these are the settings last saved in Zimam, or null when none were saved: they aren’t known.',
+                'description' => 'The SSH settings. "current" false means the server didn’t answer, and these are the settings last saved in Zimam. If none were saved, they are null: not known.',
             ],
             'get_fail2ban' => [
                 'description' => 'fail2ban: its jails, their limits, the banned addresses and those never banned. Limits and "never_ban" are as last saved in Zimam, and null when never saved. Other nulls mean the server didn’t answer.',

@@ -21,7 +21,7 @@ final class BadTokens
     {
         $key = 'ai:bad-tokens:'.AddressKey::of($request);
         if (RateLimiter::tooManyAttempts($key, self::PER_MINUTE)) {
-            abort(429, __('zimam.ai.limits.requests'), ['Retry-After' => RateLimiter::availableIn($key)]);
+            abort(429, __('zimam.ai.limits.later'), ['Retry-After' => RateLimiter::availableIn($key)]);
         }
         RateLimiter::hit($key, 60);
     }
