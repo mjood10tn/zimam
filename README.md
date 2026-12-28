@@ -119,7 +119,7 @@ It has two parts:
 **AI access**
 - New in v1.1.0. Off until you turn it on. An AI app connects to the panel over MCP, and you approve it with your two-factor sign-in and password, ticking a Read and a Write box for each part of the panel.
 - Most risky changes wait for your approval in Zimam. Deploys, backup runs and job cancels run at once, and a site the tool has just created needs less approval until it is set up.
-- What the tool reads goes to the AI's provider. [AI access](docs/guide/ai-access.md) says which apps it was tested with, and which not.
+- What the tool reads goes to the AI's provider. [AI access](docs/guide/ai-access.md) says which apps it was tested with. ChatGPT was not.
 
 **Upgrades and releases**
 - Upgrade Zimam from the panel's Updates screen, which lists newer releases with their notes, or over SSH with `sudo zimam-agent upgrade <version>`. The new panel is unpacked and migrated beside the live one, then the agent and the panel are swapped together and checked. If anything fails after the swap, both are swapped back. The dashboard shows a warning when a newer release is out.

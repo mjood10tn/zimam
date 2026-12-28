@@ -2,7 +2,7 @@
 
 Connect an AI app such as Claude or ChatGPT to your server. It can then answer questions about the server and do work on it, within the access you give it.
 
-> **What was tested.** Claude on the web, the Claude phone app and Claude Code were connected to one server, with its panel behind Cloudflare, on a release candidate of v1.1.0. They read the server's state and its logs. Claude on the web and Claude Code were also disconnected and connected again. A firewall change from Claude Code waited for approval and went back when nobody kept it. An hourly Claude task ran for 8 hours without a new sign-in. The other tools, such as setting up a site, were not tried with a real AI app. ChatGPT was not tested at all: its steps below follow its own documentation. Try AI access on a server you can throw away first.
+> **What was tested.** Claude on the web, the Claude phone app and Claude Code were connected to one server, with its panel behind Cloudflare, on a release candidate of v1.1.0. All three read the server's state. Claude on the web and Claude Code also read its logs. Claude on the web and Claude Code were also disconnected and connected again. A firewall change from Claude Code waited for approval and went back when nobody kept it. An hourly Claude task ran for 8 hours without a new sign-in. The other tools, such as setting up a site, were not tried with a real AI app. ChatGPT was not tested at all: its steps below follow its own documentation. Try AI access on a server you can throw away first.
 
 ## What it does
 
