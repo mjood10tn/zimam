@@ -349,7 +349,7 @@ return [
                 'description' => 'The SSH settings. "current" false means the server didn’t answer, and these are the settings last saved in Zimam, or null when none were saved: they aren’t known.',
             ],
             'get_fail2ban' => [
-                'description' => 'fail2ban: its jails, their limits, the banned addresses and the addresses never banned. null means the server didn’t answer.',
+                'description' => 'fail2ban: its jails, their limits, the banned addresses and those never banned. Limits and "never_ban" are as last saved in Zimam, and null when never saved. Other nulls mean the server didn’t answer.',
             ],
             'get_cloudflare' => [
                 'description' => 'Whether Cloudflare mode is on, whether only Cloudflare may reach the server, and what the last check said of its address ranges.',
@@ -856,7 +856,7 @@ return [
             ],
             'set_fail2ban' => [
                 'title' => 'Change the fail2ban settings',
-                'description' => 'Sets the jails that ban addresses after failed sign-ins, and the list of addresses never banned. get_fail2ban shows them, with its times in seconds; this tool takes minutes. A jail or a setting you leave out stays as it is.',
+                'description' => 'Sets the jails that ban addresses after failed sign-ins, and the never-ban list. get_fail2ban shows both, times in seconds; this tool takes minutes. What you leave out stays as it is, or gets Zimam’s default where get_fail2ban gives null. Then ask the owner whom never to ban.',
                 'jails' => 'The jails to change.',
                 'name' => 'sshd, zimam-panel or zimam-site-auth.',
                 'enabled' => 'Whether the jail is on.',

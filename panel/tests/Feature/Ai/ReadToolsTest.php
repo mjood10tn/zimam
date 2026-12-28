@@ -20,6 +20,7 @@ use App\Models\BackupDestination;
 use App\Models\BackupPlan;
 use App\Models\BackupRun;
 use App\Models\Database;
+use App\Models\Fail2banJail;
 use App\Models\FirewallRule;
 use App\Models\NotificationChannel;
 use App\Models\PhpVersion;
@@ -255,13 +256,21 @@ final class ReadToolsTest extends AiTestCase
         $this->assertSame(['2026-12-27T03:00:00+00:00', '2026-12-28T03:00:00+00:00', '2026-12-29T03:00:00+00:00'], $cron);
     }
 
-    public function testFail2banWithNothingSavedBansNoAddressLess(): void
+    /** Zimam's defaults may not be what the server has, so only what was saved is given. */
+    public function testFail2banSettingsNeverSavedAreNull(): void
     {
-        $never = fn (): array => $this->callTool('get_fail2ban')->json('result.structuredContent.never_ban');
+        $answer = fn (): array => $this->callTool('get_fail2ban')->assertOk()->json('result.structuredContent');
+        $settings = fn (): array => array_map(fn (array $jail): array => [$jail['enabled'], $jail['max_retry'], $jail['find_time_seconds'], $jail['ban_time_seconds']], array_column($answer()['jails'], null, 'name'));
+        $unknown = [null, null, null, null];
 
-        $this->assertSame([], $never());
-        app(PanelSettings::class)->setFail2banIgnore(['10.0.0.0/8']);
-        $this->assertSame(['10.0.0.0/8'], $never());
+        $this->assertNull($answer()['never_ban']);
+        $this->assertSame(['sshd' => $unknown, 'zimam-panel' => $unknown, 'zimam-site-auth' => $unknown], $settings());
+
+        Fail2banJail::create(['name' => 'sshd', 'enabled' => false, 'max_retry' => 3, 'find_time' => 60, 'ban_time' => 120]);
+        app(PanelSettings::class)->setFail2banIgnore([]);
+
+        $this->assertSame([], $answer()['never_ban']);
+        $this->assertSame(['sshd' => [false, 3, 60, 120], 'zimam-panel' => $unknown, 'zimam-site-auth' => $unknown], $settings());
     }
 
     public function testWhatTheAgentDoesNotAnswerIsUnknown(): void

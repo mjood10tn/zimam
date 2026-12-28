@@ -14,9 +14,14 @@ final class GetFail2ban extends ZimamTool
     {
         $status = $this->ask(new Fail2banStatus);
         $running = array_column($status['jails'] ?? [], null, 'name');
+        // A jail never saved has only the form's defaults, which the server may not have.
+        $saved = Fail2banJail::query()->pluck('name')->all();
         $jails = [];
         foreach (Fail2banJail::settings() as $name => $jail) {
             $banned = $running[$name]['banned'] ?? [];
+            if (! in_array($name, $saved, true)) {
+                $jail = array_fill_keys(array_keys($jail), null);
+            }
             $jails[] = [
                 'name' => $name,
                 'enabled' => $jail['enabled'],
@@ -33,8 +38,8 @@ final class GetFail2ban extends ZimamTool
             'installed' => $status['installed'] ?? null,
             'running' => $status['running'] ?? null,
             'jails' => $jails,
-            // As saved. The form offers the visitor's own address while nothing is, and here that would be the AI provider's (D4).
-            'never_ban' => app(PanelSettings::class)->fail2banIgnore() ?? [],
+            // As saved, else null. The form offers the visitor's own address then, and here that would be the AI provider's (D4).
+            'never_ban' => app(PanelSettings::class)->fail2banIgnore(),
             'cloudflare' => app(PanelSettings::class)->cloudflare()['enabled'],
         ];
     }
