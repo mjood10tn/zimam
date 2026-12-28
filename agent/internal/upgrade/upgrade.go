@@ -224,7 +224,12 @@ func (u *run) record(ctx context.Context) error {
 		return err
 	}
 	u.st = st
-	u.Logf("Release %s installed; %s is kept for a rollback", u.to, from)
+	// The same test as rollback.verify: a rollback stays within a minor.
+	if release.Minor(from) == release.Minor(string(u.to)) {
+		u.Logf("Release %s installed; %s is kept for a rollback", u.to, from)
+	} else {
+		u.Logf("Release %s installed; %s is kept, but a rollback to it isn't offered because it is from an older minor release", u.to, from)
+	}
 	pruneKept(u.Deps, from)
 	return nil
 }
