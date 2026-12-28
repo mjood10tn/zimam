@@ -121,7 +121,7 @@ Actions in the middle column of the table, such as `deploy`, `run_backup` and `c
 - A request ends after 1 hour, when you disconnect the tool, or when you take away its **Write** for that row. Each runs at most once.
 - If the server changed since the page was drawn, nothing runs, and the page shows what would happen now. Read it again.
 - For `set_env_values`, the tool sends only the key names. You type the values on the page. They go straight to the site, and Zimam doesn't keep them or show them to the tool.
-- A firewall, SSH or Cloudflare change that has a countdown keeps it. After you approve, you land on **Server security**, and only you can press **Keep**. Without that, the change goes back. `get_request` tells the tool whether it still waits, was kept or went back. See [Server security](server-security.md).
+- A firewall, SSH or Cloudflare change that has a countdown keeps it. After you approve, you land on **Server security**, and only you can press **Keep**. Without that, the change goes back. `get_request` tells the tool whether it still waits, was kept, or wasn't recorded as kept in time. See [Server security](server-security.md).
 
 ### Set up a new site from a repository
 

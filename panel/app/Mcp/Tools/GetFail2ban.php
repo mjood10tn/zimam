@@ -15,19 +15,17 @@ final class GetFail2ban extends ZimamTool
         $status = $this->ask(new Fail2banStatus);
         $running = array_column($status['jails'] ?? [], null, 'name');
         // A jail never saved has only the form's defaults, which the server may not have.
-        $saved = Fail2banJail::query()->pluck('name')->all();
+        $saved = Fail2banJail::query()->get()->keyBy('name');
         $jails = [];
-        foreach (Fail2banJail::settings() as $name => $jail) {
+        foreach (array_keys(Fail2banJail::DEFAULTS) as $name) {
+            $jail = $saved->get($name);
             $banned = $running[$name]['banned'] ?? [];
-            if (! in_array($name, $saved, true)) {
-                $jail = array_fill_keys(array_keys($jail), null);
-            }
             $jails[] = [
                 'name' => $name,
-                'enabled' => $jail['enabled'],
-                'max_retry' => $jail['max_retry'],
-                'find_time_seconds' => $jail['find_time'],
-                'ban_time_seconds' => $jail['ban_time'],
+                'enabled' => $jail?->enabled,
+                'max_retry' => $jail?->max_retry,
+                'find_time_seconds' => $jail?->find_time,
+                'ban_time_seconds' => $jail?->ban_time,
                 'banned' => $status === null ? null : array_map(fn (array $ban): array => ['address' => $ban['address'], 'until' => self::time($ban['until'])], $banned),
                 // The agent lists the newest only.
                 'banned_total' => $status === null ? null : ($running[$name]['total'] ?? count($banned)),
