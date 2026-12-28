@@ -39,7 +39,7 @@ final class ReconcileBackupPlans
      */
     public function run(): array
     {
-        [$destinations, $plans] = self::lists(app(AgentClient::class)->call(new BackupPlans)->data);
+        [$destinations, $plans] = self::read();
         $this->changes = [];
         DB::transaction(function () use ($destinations, $plans): void {
             $planKeys = array_column($plans, 'id');
@@ -61,6 +61,18 @@ final class ReconcileBackupPlans
         });
 
         return $this->changes;
+    }
+
+    /**
+     * The server's destinations and plans, without writing anything.
+     *
+     * @return array{list<array<string, mixed>>, list<array<string, mixed>>}
+     *
+     * @throws AgentException
+     */
+    public static function read(): array
+    {
+        return self::lists(app(AgentClient::class)->call(new BackupPlans)->data);
     }
 
     /** @param array<string, mixed> $server */

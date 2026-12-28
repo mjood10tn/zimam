@@ -132,6 +132,14 @@ final class ServerStatus
         return $zone;
     }
 
+    /** The reboot that is booked, if one is. */
+    public function rebootScheduled(): ?CarbonImmutable
+    {
+        $at = $this->data['reboot_scheduled'] ?? null;
+
+        return is_string($at) ? CarbonImmutable::parse($at) : null;
+    }
+
     /** When the next answer is due, for the bulletin's "Next" time. */
     public function nextAt(): CarbonImmutable
     {

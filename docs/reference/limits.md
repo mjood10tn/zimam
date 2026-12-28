@@ -1,6 +1,6 @@
 # Limits
 
-Every limit below is checked by the agent or the panel, and each row names the constant or the file that sets it. Values come from the code at v1.0.0. For the exact rules on each command's parameters, see [Agent commands](commands.md).
+Every limit below is checked by the agent or the panel, and each row names the constant or the file that sets it. Values come from the code at v1.1.0. For the exact rules on each command's parameters, see [Agent commands](commands.md).
 
 ## Requests
 
@@ -88,7 +88,7 @@ Each job runs in its own systemd unit with a memory limit and a run-time limit. 
 | Releases kept per site | 1 to 20, 5 until a deploy says otherwise | `minKeepReleases`, `maxKeepReleases`, `DefaultKeepReleases`, `agent/contract/deploy.go` |
 | One release's export | 1 GiB unpacked, 200,000 files, and a 1 GiB archive from Git | `extractLimits`, `maxArchiveBytes`, `agent/internal/deploy/pipeline.go` |
 | Time to remove a failed release | 5 minutes | `cleanupTimeout`, `agent/internal/deploy/pipeline.go` |
-| Deploys a hook may start for one site | 6 a minute, both hooks together | `HookGate::PER_SITE_PER_MINUTE`, `panel/app/Http/Controllers/Hooks/HookGate.php` |
+| Deploys a hook may start for one site | 6 a minute, both hooks together; deploys by an AI tool count towards it | `HookGate::PER_SITE_PER_MINUTE`, `panel/app/Http/Controllers/Hooks/HookGate.php` |
 | Authenticated hook requests for one site | 60 a minute | `HookGate::AUTHENTICATED_PER_MINUTE` |
 | Failed hook requests from one address for one site name | 30 a minute | `HookGate::FAILURES_PER_MINUTE` |
 | Failed hook requests from one address | 120 a minute | `HookGate::ADDRESS_FAILURES_PER_MINUTE` |
@@ -158,6 +158,34 @@ A hook over a limit gets HTTP 429. The two limits for failed requests hold back 
 | Ports a site's programs can't listen on | 3306 and 6379 (MySQL's and Valkey's) | `agent/internal/templates/files/systemd/site-ports.conf.tmpl` |
 | fail2ban bans listed | the newest 500 of each jail | `maxBans`, `agent/internal/fail2ban/fail2ban.go` |
 
+## AI access
+
+These apply to [AI access](../guide/ai-access.md).
+
+| Limit | Value | Where it is set |
+| --- | --- | --- |
+| Requests of one tool | 60 a minute | `ThrottleAiConnection::PER_MINUTE`, `panel/app/Http/Middleware/Ai/ThrottleAiConnection.php` |
+| Calls of one tool that change something | 10 a minute | `ZimamTool::WRITES_PER_MINUTE`, `panel/app/Mcp/Tools/ZimamTool.php` |
+| Calls running at once, all tools together | 2; a slot whose process died is freed after 120 seconds | `ThrottleAiConnection::SLOTS`, `ThrottleAiConnection::SLOT_SECONDS` |
+| Deploys of one site by a tool | 6 a minute, counted together with the deploy hooks | `HookGate::PER_SITE_PER_MINUTE`, `panel/app/Http/Controllers/Hooks/HookGate.php` |
+| Requests with a bad token or code from one address | 60 a minute | `BadTokens::PER_MINUTE`, `panel/app/Mcp/OAuth/BadTokens.php` |
+| New app registrations from one address | 10 an hour | `ai-register` limiter, `panel/app/Providers/AppServiceProvider.php` |
+| A registration that isn't approved | Its id stops working after 24 hours | `Passport::statelessClientsExpireIn`, `panel/app/Providers/AppServiceProvider.php` |
+| Return addresses of one app | 1 to 5, each at most 255 characters | `RegisterController::MAX_ADDRESSES`, `ReturnAddress::MAX_LENGTH` |
+| A tool's name | 64 characters | `RegisterController::MAX_NAME_LENGTH`, `panel/app/Http/Controllers/Ai/RegisterController.php` |
+| Access token | 1 hour | `Passport::tokensExpireIn`, `AppServiceProvider` |
+| Refresh token | 90 days from its last use | `Passport::refreshTokensExpireIn`, `AppServiceProvider` |
+| Request body | 256 KiB | `LimitAiBody::MAX_BYTES`, `panel/app/Http/Middleware/Ai/LimitAiBody.php` |
+| Connected tools | 20 | `AiAccess::MAX_TOOLS`, `panel/app/Mcp/AiAccess.php` |
+| Open approval requests of one tool | 10, each open for 1 hour | `Approvals::MAX_WAITING`, `Approvals::HOURS`, `panel/app/Mcp/Approvals.php` |
+| Backups a tool starts | One an hour for each plan; any run of the plan that left a backup counts, also a scheduled one or yours | `RunBackup::ranWithinTheHour`, `panel/app/Mcp/Tools/RunBackup.php` |
+| Backup plans after which a tool adds none | 20 | `CreateBackupPlan::MAX_PLANS`, `panel/app/Mcp/Tools/CreateBackupPlan.php` |
+| `connect_database` and `connect_cache` | 15 seconds | `ConnectService::SECONDS`, `panel/app/Actions/ConnectService.php` |
+| One log answer | 200 lines or 64 KiB; a line 4 KiB | `LogText::MAX_LINES`, `MAX_BYTES`, `LINE_BYTES`, `panel/app/Mcp/LogText.php` |
+| Lines a search goes through, in a log that can hold tokens | At most the newest 2,000; long lines mean fewer | `ReadLog::WINDOW_LINES`, `ReadLog::WINDOWS`, `panel/app/Mcp/Tools/ReadLog.php` |
+
+Over the limit on requests, on calls at once, on bad tokens or on registrations, the answer is HTTP 429. A body over the limit gets 413. Over the limit on calls that change something, deploys, backups, backup plans or open requests, the tool answers with its own error.
+
 ## Sign-in
 
 | Limit | Value | Where it is set |
@@ -165,4 +193,4 @@ A hook over a limit gets HTTP 429. The two limits for failed requests hold back 
 | Login and 2FA attempts | 5 a minute for each email and IP address | `rateLimit(5)`, `panel/app/Filament/Pages/Auth/Login.php` |
 | Wrong password confirmations | 5 a minute | `ConfirmsPassword::MAX_ATTEMPTS`, `panel/app/Filament/Actions/ConfirmsPassword.php` |
 
-Last checked against v1.0.0.
+Last checked against v1.1.0.

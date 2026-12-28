@@ -107,6 +107,19 @@ final class PlansTest extends BackupsTestCase
         $this->assertSame([$blog->id], $plan->sites()->pluck('sites.id')->all());
     }
 
+    public function testEditSendsTheNewDestination(): void
+    {
+        $plan = $this->plan($this->destination(), sites: [$this->site()]);
+        $other = $this->destination('mirror');
+
+        Livewire::test(PlansTable::class)
+            ->callTableAction('edit', $plan, ['destination' => $other->id, 'current_password' => self::PASSWORD])
+            ->assertHasNoTableActionErrors();
+
+        $this->assertSame('mirror', $this->submitted('backup.plan')[0]['destination']);
+        $this->assertSame($other->id, $plan->fresh()->backup_destination_id);
+    }
+
     /** Lower keeps delete backups at the next run, so an edit asks for the password as Delete does. */
     #[TestWith([[], 'required'])]
     #[TestWith([['current_password' => 'a wrong password'], null])]

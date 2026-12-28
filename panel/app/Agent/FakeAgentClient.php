@@ -909,17 +909,21 @@ final class FakeAgentClient implements AgentClient
 
     /**
      * db.list's data: every database, or the site's, as the agent reads them
-     * from MySQL.
+     * from MySQL. A site without a state file, such as one whose setup failed,
+     * is not_found; without MySQL the list is empty.
      *
      * @param  array<string, mixed>  $params
      * @return array{databases: list<array{name: string, site: string, size_bytes: int}>}
      */
     private function dbList(array $params): array
     {
-        if (! $this->systemStatus['services']['mysql']['installed']) {
-            throw new AgentConflict("MySQL isn't installed. Install it first.");
+        if (isset($params['site']) && ! isset($this->sites[$params['site']]) && ! in_array($params['site'], array_column($this->databases, 'site'), true)) {
+            throw new AgentNotFound("Site {$params['site']} doesn't exist.");
         }
         $list = [];
+        if (! $this->systemStatus['services']['mysql']['installed']) {
+            return ['databases' => $list];
+        }
         foreach ($this->databases as $name => $database) {
             if (! isset($params['site']) || $params['site'] === $database['site']) {
                 $list[] = ['name' => $name, 'site' => $database['site'], 'size_bytes' => $database['size_bytes']];

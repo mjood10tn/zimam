@@ -116,6 +116,7 @@ These live in `/run`, so a reboot clears them.
 | `/home/zimam/panel/current` | The running panel release. |
 | `/home/zimam/panel/shared/` | Files that stay across panel releases. |
 | `/home/zimam/panel/shared/database.sqlite` | The panel's database. |
+| `/home/zimam/panel/shared/storage/oauth-private.key` and `oauth-public.key` | The key pair that signs [AI tools'](../guide/ai-access.md) access tokens (zimam only). Made the first time you turn AI access on. |
 | `/home/zimam/panel/shared/restore/` | A panel restore's work folder (zimam only): `<backup id>/` holds the downloaded copy while it is checked, and `before-<time>.sqlite` is the database from before the last restore, which **Undo restore** puts back. A restore that fails keeps the database it took out of use there too, under the same kind of name, so nothing that was live is lost. A restore that succeeds clears everything but its own kept database. |
 
 ## Per site
@@ -142,4 +143,4 @@ A site's home is `/home/s_<name>/`. Only the site's own user and the agent's hel
 | `/etc/cron.d/zimam-<name>` | The site's cron jobs. |
 | `/etc/zimam/logrotate.d/site-<name>.conf` | The site's log rotation rules. |
 
-Last checked against v1.0.0.
+Last checked against v1.1.0.

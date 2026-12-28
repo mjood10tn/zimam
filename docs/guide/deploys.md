@@ -111,7 +111,7 @@ The script runs with `bash -eo pipefail`, in the new release's folder, as the si
 | Deploy script | UTF-8 text, at most 64 KiB (65,536 bytes), no NUL characters. |
 | One release | At most 1 GiB and 200,000 files. |
 | Run time | A deploy stops after 30 minutes and may use up to 2 GiB of memory. Connecting a repository stops after 10 minutes. |
-| Deploys from hooks | At most 6 a minute for each site, for the webhook and the deploy URL together. |
+| Deploys from hooks | At most 6 a minute for each site, for the webhook and the deploy URL together. Deploys by an [AI tool](ai-access.md) count towards it. |
 | Authenticated hook requests | At most 60 a minute for each site. |
 | Failed hook requests | At most 30 a minute for each address and site name, and 120 a minute for each address in all. Over either limit, a request with a wrong signature or token gets 429. A request with the right one is never held back by failures. |
 | Webhook payload | At most 1 MiB. For a larger push, use **Deploy now** or the deploy URL. |
@@ -137,4 +137,4 @@ Open **Show log** for the deploy, or the site's **Jobs** tab.
 
 More: [Troubleshooting](troubleshooting.md), [Logs](logs.md).
 
-Last checked against v1.0.0.
+Last checked against v1.1.0.

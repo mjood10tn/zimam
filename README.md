@@ -18,7 +18,7 @@
 ---
 
 > [!IMPORTANT]
-> v1.0.0 is the current release. It covers install, sites with extra domains, PHP versions, certificates, monitoring, security settings and logs, Git deploys and Laravel sites, MySQL and Valkey, queue workers, the scheduler and cron jobs, Node.js, encrypted backups, restoring the panel from a backup, notifications, firewall, SSH, fail2ban and Cloudflare settings, OS updates, and upgrades of Zimam from the panel. Some features are still missing (see [Not yet](#not-yet)). Keep backups you have tried to restore, and read the [known issues](docs/known-issues.md) before you rely on a server.
+> v1.1.0 is the current release. It covers install, sites with extra domains, PHP versions, certificates, monitoring, security settings and logs, Git deploys and Laravel sites, MySQL and Valkey, queue workers, the scheduler and cron jobs, Node.js, encrypted backups, restoring the panel from a backup, notifications, firewall, SSH, fail2ban and Cloudflare settings, OS updates, access for AI apps over MCP, and upgrades of Zimam from the panel. Some features are still missing (see [Not yet](#not-yet)). Keep backups you have tried to restore, and read the [known issues](docs/known-issues.md) before you rely on a server.
 
 ## What is Zimam?
 
@@ -116,6 +116,11 @@ It has two parts:
 - Cloudflare mode: Nginx takes the visitor's real address from Cloudflare's header, only on connections from Cloudflare's address ranges, which are refreshed weekly. Proxy every name on the server first, the panel's too. You can also open ports 80 and 443 to Cloudflare only; the panel first lists every site that would stop answering.
 - OS updates: turn Ubuntu's automatic security updates on or off, with an optional automatic reboot at a set time. Install pending updates now with the live log, then reboot, schedule a reboot within 24 hours or cancel one.
 
+**AI access**
+- New in v1.1.0. Off until you turn it on. An AI app connects to the panel over MCP, and you approve it with your two-factor sign-in and password, ticking a Read and a Write box for each part of the panel.
+- Most risky changes wait for your approval in Zimam. Deploys, backup runs and job cancels run at once, and a site the tool has just created needs less approval until it is set up.
+- What the tool reads goes to the AI's provider. [AI access](docs/guide/ai-access.md) says which apps it was tested with. ChatGPT was not.
+
 **Upgrades and releases**
 - Upgrade Zimam from the panel's Updates screen, which lists newer releases with their notes, or over SSH with `sudo zimam-agent upgrade <version>`. The new panel is unpacked and migrated beside the live one, then the agent and the panel are swapped together and checked. If anything fails after the swap, both are swapped back. The dashboard shows a warning when a newer release is out.
 - Roll back one step to the release the upgrade kept, within the same minor version, from the Updates screen or with `sudo zimam-agent rollback`.
@@ -123,7 +128,7 @@ It has two parts:
 - After an upgrade the new agent runs `zimam-agent bootstrap --repair`, which brings the server back in line with its settings, brings fail2ban's jails up to date with your settings kept, and re-renders each site's config files when the release fixes a security issue in their templates. A site whose new files fail their test, or whose job is still running, keeps its old ones until the next repair.
 - Release channel: a server is offered stable releases only, unless you choose pre-releases too on the Updates screen.
 - Signed releases: each release's manifest is signed with Ed25519 and lists every file's SHA-256, and the installer and the agent check both before they run anything they downloaded. They carry the release keys named in `release/keys/active` (`zimam-2027` from v0.7.1) and refuse a manifest signed by any other key.
-- A server never moves to a release older than the newest one it has run. A release can also name the oldest release that may upgrade to it (`release/min-upgrade-from`; `0.7.1` for v1.0.0).
+- A server never moves to a release older than the newest one it has run. A release can also name the oldest release that may upgrade to it (`release/min-upgrade-from`; `0.7.1` for v1.1.0).
 
 ### Databases and cache: limits to know
 
@@ -186,8 +191,8 @@ Open the link within 60 minutes, then set your email and password. After your fi
 
 ### Upgrading
 
-- **From v0.7.1 or later:** open the panel's Updates screen and pick the release, or run `sudo zimam-agent upgrade 1.0.0` over SSH.
-- **From v0.7.0:** upgrade to v0.7.2 first, the same way, then to v1.0.0. v1.0.0 accepts upgrades only from v0.7.1 or later.
+- **From v0.7.1 or later:** open the panel's Updates screen and pick the release, or run `sudo zimam-agent upgrade 1.1.0` over SSH.
+- **From v0.7.0:** upgrade to v0.7.2 first, the same way, then to v1.1.0. v1.1.0 accepts upgrades only from v0.7.1 or later.
 - **From v0.6.0 or older:** these releases can't upgrade themselves. Run the install command above again, with the same `--panel-domain`. It moves the server to the latest release and keeps its sites and settings.
 - Upgrading from v0.6.0 or older re-renders every site's config files. PHP-FPM pool sockets are then owned by root, so a site's own cron jobs and workers can no longer talk FastCGI to the pool; use the PHP CLI instead. A password-protected site with a certificate also starts redirecting HTTP to HTTPS.
 - Upgrading from v0.9.1 or older re-renders every site's config files. If a site's PHP-FPM socket still belongs to the site's user, that PHP version's PHP-FPM restarts once, and the PHP requests it is running at that moment fail. See [Upgrades](docs/guide/upgrades.md).
@@ -207,7 +212,7 @@ Found a security issue? Please report it privately, not in a public issue. See t
 
 ## Not yet
 
-These are planned but not in v1.0.0:
+These are planned but not in v1.1.0:
 
 - Backups to Google Drive or Dropbox.
 - Wildcard certificates and DNS-01.

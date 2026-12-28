@@ -61,6 +61,8 @@ final class PrepareRestoreTest extends TestCase
             [__('zimam.panel_restore.lost_job'), __('zimam.panel_restore.lost_job'), null],
             $this->fromCopy($path, 'SELECT error_message FROM agent_jobs ORDER BY id'),
         );
+        // Nobody will hear how they ended, and a sent one may have run (SiteCode reads this).
+        $this->assertSame([AgentJob::LOST, AgentJob::LOST, null], $this->fromCopy($path, 'SELECT error_code FROM agent_jobs ORDER BY id'));
         $this->assertSame([str_repeat('b', 64)], $this->fromCopy($path, 'SELECT token_hash FROM setup_tokens'));
     }
 
@@ -120,8 +122,8 @@ final class PrepareRestoreTest extends TestCase
         $this->artisan('zimam:prepare-restore', ['path' => $path])->assertSuccessful();
 
         $this->assertSame(
-            DB::table('migrations')->orderBy('id')->pluck('migration')->all(),
-            $this->fromCopy($path, 'SELECT migration FROM migrations ORDER BY id'),
+            DB::table('migrations')->orderBy('migration')->pluck('migration')->all(), // by name: the one run again gets the last id
+            $this->fromCopy($path, 'SELECT migration FROM migrations ORDER BY migration'),
         );
         $this->assertContains('redirect_aliases', $this->fromCopy($path, "SELECT name FROM pragma_table_info('sites')"));
     }

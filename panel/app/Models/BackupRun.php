@@ -68,6 +68,33 @@ class BackupRun extends Model
         $query->where('status', self::FAILED)->whereJsonLength('parts', 0);
     }
 
+    /**
+     * The site a part restores into: a files part's own site; for a database
+     * part, the site that owns the database now, or by the longest name
+     * prefix when it is gone (the agent decides; R03-D1).
+     */
+    public static function siteOf(string $part): ?Site
+    {
+        if (str_starts_with($part, 'files-')) {
+            return Site::where('name', substr($part, 6))->first();
+        }
+        $name = substr($part, 3);
+        if (($database = Database::where('name', $name)->first()) !== null) {
+            return $database->site;
+        }
+
+        return Site::all()
+            ->filter(fn (Site $site): bool => str_starts_with($name, Database::prefixFor($site->name)))
+            ->sortByDesc(fn (Site $site): int => strlen($site->name))
+            ->first();
+    }
+
+    /** @return list<string> what can be restored from it now: nothing while it still runs */
+    public function restorable(): array
+    {
+        return $this->status === self::RUNNING ? [] : $this->restorableParts();
+    }
+
     /** Whether the run saved the panel's own database, which panel.restore can put back. */
     public function hasPanelPart(): bool
     {

@@ -12,15 +12,23 @@ use App\Actions\SyncValkey;
 use App\Agent\Commands\PanelRestore;
 use App\Agent\Exceptions\AgentException;
 use App\Agent\FileJobLogReader;
+use App\Mcp\AiAccess;
+use App\Mcp\OAuth\SigningKeys;
 use App\Models\AgentJob;
 use App\Models\BackupPlan;
 use App\Models\BackupRun;
 use App\Models\PhpVersion;
 use App\Models\ServerService;
+use App\Models\Site;
+use App\Models\SiteRepository;
 use App\Settings\PanelSettings;
 use App\Support\FirstLine;
+use App\Support\RestoreConnection;
 use Closure;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use stdClass;
 use Throwable;
 
 /**
@@ -31,49 +39,79 @@ use Throwable;
  * reach the agent. A non-zero exit makes the agent put the database from
  * before back.
  *
- * The sites come first and must succeed. The existing syncs follow; one
+ * First no AI tool keeps its access (D3): what was disconnected since the
+ * backup must not come back. When that fails, the rest still runs and the
+ * exit says so. Which code an AI tool chose and the owner never read (D7)
+ * is carried over from the database of just before, by the site's name.
+ *
+ * Then the sites, which must succeed. The existing syncs follow; one
  * that can't read its part leaves it as restored, and its page or the
  * minute's sync reads it again later. The restore is then recorded for the
  * banner (D7) and as the job's own row, which the restored copy never had.
+ *
+ * With --by-hand the owner runs it, from the recovery guide, after putting a
+ * database in place themselves while the panel is down. It then does the two
+ * AI steps on that database and nothing else: no job, and nothing is asked of
+ * the agent.
  */
 final class AfterRestore extends Command
 {
     protected $signature = 'zimam:after-restore
-        {job : the panel.restore job\'s id}
+        {job? : the panel.restore job\'s id; none with --by-hand}
         {--backup= : the backup restored; none for an undo}
-        {--kept= : the file the database from before is kept in}';
+        {--kept= : the file the database from before is kept in}
+        {--by-hand : only disconnect the AI tools and mark the code they chose}';
 
     protected $description = 'Bring a restored panel database in line with the server';
+
+    /** @var list<string> what the syncs left as restored: said after what failed, as the agent shows the first line only */
+    private array $left = [];
 
     /** The agent's names for kept databases: before-<UTC time>[-n].sqlite. */
     private const KEPT_PATTERN = '/^before-[0-9]{8}T[0-9]{6}Z(-[0-9]+)?\.sqlite\z/';
 
-    public function handle(ReconcileSites $sites, PanelSettings $settings): int
+    public function handle(ReconcileSites $sites, PanelSettings $settings, AiAccess $ai): int
     {
+        $this->left = [];
         $job = (string) $this->argument('job');
         $backup = (string) $this->option('backup');
         $kept = (string) $this->option('kept');
+        if ($this->option('by-hand')) {
+            return $this->byHand($ai, $kept);
+        }
         if (! preg_match(FileJobLogReader::JOB_ID, $job) || ($backup !== '' && ! preg_match(BackupRun::ID_PATTERN, $backup)) || ! preg_match(self::KEPT_PATTERN, $kept)) {
             $this->line('The job, backup or kept file is not valid.');
 
             return self::FAILURE;
         }
+        // Read before the cut-off, which ends every site's setup, and before the reconcile, which makes rows.
+        $inSetup = [];
+        $rows = [];
+        $failed = [];
+        $this->aiStep($failed, 'AI tools could not be disconnected', function () use ($ai, &$inSetup, &$rows): void {
+            $inSetup = Site::whereNotNull('ai_setup_connection_id')->pluck('id')->all();
+            $rows = SiteRepository::pluck('id')->all();
+            $ai->cutOffAll();
+        });
         try {
             $changes = $sites->run($backup === '' ? null : self::keptPath($kept));
         } catch (Throwable $e) {
-            $this->line('The sites could not be taken from the server: '.FirstLine::of($e));
-
-            return self::FAILURE;
+            return $this->failure('The sites could not be taken from the server: '.FirstLine::of($e), $failed);
         }
+        // After the reconcile, which can make the repository's row.
+        $this->aiStep($failed, 'AI code notes could not be set', fn () => self::markUnread(self::keptPath($kept), $inSetup, $rows));
         // A sync that can't reach its part is left for later (attempt());
         // anything else is a fault, and the exit says so, so the agent puts
         // the database from before back.
         try {
             $changes = [...$changes, ...$this->syncs()];
         } catch (Throwable $e) {
-            $this->line('The panel could not be brought in line with the server: '.FirstLine::of($e));
+            return $this->failure('The panel could not be brought in line with the server: '.FirstLine::of($e), $failed);
+        }
 
-            return self::FAILURE;
+        // The agent then puts the database from before back: better that than a tool which keeps its access.
+        if ($failed !== []) {
+            return $this->failure(array_shift($failed), $failed);
         }
 
         $now = now()->utc();
@@ -82,17 +120,29 @@ final class AfterRestore extends Command
         if ($backup === '') {
             $undone = AgentJob::where('command', PanelRestore::NAME)->where('agent_job_id', '!=', $job)->orderByDesc('id')->first();
             if ($undone !== null && (! $undone->isFinished() || $undone->error_message === __('zimam.panel_restore.lost_job'))) {
-                $undone->update(['status' => AgentJob::SUCCEEDED, 'error_message' => null, 'finished_at' => $now]);
+                $undone->update(['status' => AgentJob::SUCCEEDED, 'error_code' => null, 'error_message' => null, 'finished_at' => $now]);
             }
         }
         AgentJob::updateOrCreate(['agent_job_id' => $job], [
             'command' => PanelRestore::NAME,
             'subject' => PanelRestore::SUBJECT,
             'status' => AgentJob::SUCCEEDED,
+            'error_code' => null,
+            'error_message' => null,
             'params' => $backup === '' ? ['undo' => true] : ['backup' => $backup],
             'result' => ($backup === '' ? [] : ['backup' => $backup]) + ['kept' => $kept],
             'finished_at' => $now,
         ]);
+        // Restored on another server, AI access can be on without keys. Last, and reported: the agent drops the
+        // output of a restore that succeeds, and nothing else makes the keys until AI access is turned on again.
+        try {
+            if ($ai->enabled()) {
+                SigningKeys::ensure();
+            }
+        } catch (Throwable $e) {
+            report($e);
+            $changes[] = __('zimam.panel_restore.change.ai_keys');
+        }
         $settings->setPanelRestore([
             'job' => $job,
             'backup' => $backup === '' ? null : $backup,
@@ -101,9 +151,128 @@ final class AfterRestore extends Command
             'changes' => $changes,
             'kept' => $kept,
         ]);
+        $this->sayLeft();
         $this->line('Reconciled: '.count($changes).' changes.');
 
         return self::SUCCESS;
+    }
+
+    /** The AI steps alone, for a database the owner put in place (--by-hand). */
+    private function byHand(AiAccess $ai, string $kept): int
+    {
+        if (! preg_match(self::KEPT_PATTERN, $kept)) {
+            $this->line('The kept file is not valid.');
+
+            return self::FAILURE;
+        }
+        $inSetup = [];
+        $failed = [];
+        $this->aiStep($failed, 'AI tools could not be disconnected', function () use ($ai, &$inSetup): void {
+            $inSetup = Site::whereNotNull('ai_setup_connection_id')->pluck('id')->all();
+            $ai->cutOffAll();
+        });
+        // No reconcile made any row here, so every repository is looked at.
+        $this->aiStep($failed, 'AI code notes could not be set', fn () => self::markUnread(self::keptPath($kept), $inSetup, []));
+        if ($failed !== []) {
+            return $this->failure(array_shift($failed), $failed);
+        }
+        $this->line('Every AI tool is disconnected.');
+
+        return self::SUCCESS;
+    }
+
+    /**
+     * Runs one AI step. One that fails skips nothing that comes after it, and
+     * is told at the end: the agent shows the first line only.
+     *
+     * @param  list<string>  $failed
+     */
+    private function aiStep(array &$failed, string $what, Closure $step): void
+    {
+        try {
+            $step();
+        } catch (Throwable $e) {
+            $failed[] = "{$what}: ".FirstLine::of($e);
+        }
+    }
+
+    /** @param  list<string>  $also */
+    private function failure(string $first, array $also): int
+    {
+        foreach ([$first, ...$also] as $line) {
+            $this->line($line);
+        }
+        $this->sayLeft();
+
+        return self::FAILURE;
+    }
+
+    private function sayLeft(): void
+    {
+        foreach ($this->left as $line) {
+            $this->line($line);
+        }
+    }
+
+    /**
+     * Marks as unread the code of each site that an AI tool may have chosen
+     * since the backup (D7): those in setup, then or now, those the database
+     * of just before had marked, and a repository that the reconcile had to
+     * make (with --by-hand, any repository) although that database knew the
+     * site with another one. When that database can't be read, every
+     * repository made new: a wrong note costs one click, a missing one can
+     * cost the secrets. Never clears a mark.
+     *
+     * @param  list<int>  $inSetup  the sites in setup in the restored data
+     * @param  list<int>  $rows  the repository rows it had; none with --by-hand
+     */
+    private static function markUnread(string $path, array $inSetup, array $rows): void
+    {
+        $before = self::codeHistory($path);
+        $names = [];
+        foreach ($before ?? [] as $site) {
+            if (($site->ai_changed_at ?? $site->ai_setup_connection_id ?? null) !== null) {
+                $names[] = $site->name;
+            }
+        }
+        $made = [];
+        foreach (SiteRepository::whereNotIn('id', $rows)->with('site')->get() as $row) {
+            $knew = $before === null ? null : ($before[$row->site->name] ?? null)?->repository;
+            if ($before === null || $knew !== null && $knew !== $row->repository) {
+                $made[] = $row->id;
+            }
+        }
+        SiteRepository::whereNull('ai_changed_at')
+            ->where(fn ($query) => $query->whereIn('site_id', [...$inSetup, ...Site::whereIn('name', $names)->pluck('id')->all()])->orWhereIn('id', $made))
+            ->update(['ai_changed_at' => now()]);
+    }
+
+    /**
+     * What the database of just before says of each site's code, by name: its
+     * repository and the two AI marks. Empty for one from before AI access,
+     * null when it can't be read, as when it has no repository table at all:
+     * an empty file opens without an error.
+     *
+     * @return array<string, stdClass>|null
+     */
+    private static function codeHistory(string $path): ?array
+    {
+        try {
+            $db = RestoreConnection::open($path, readOnly: true);
+            $schema = Schema::connection($db);
+            if (! $schema->hasColumn('site_repositories', 'ai_changed_at')) {
+                return $schema->hasTable('site_repositories') ? [] : null;
+            }
+
+            return DB::connection($db)->table('sites')
+                ->leftJoin('site_repositories', 'site_repositories.site_id', '=', 'sites.id')
+                ->get(['sites.name', 'sites.ai_setup_connection_id', 'site_repositories.repository', 'site_repositories.ai_changed_at'])
+                ->keyBy('name')->all();
+        } catch (Throwable) {
+            return null;
+        } finally {
+            DB::purge(RestoreConnection::NAME);
+        }
     }
 
     /** The kept database: the agent keeps it in restore/ beside the live one, which a release has only a link to. */
@@ -165,10 +334,10 @@ final class AfterRestore extends Command
     {
         try {
             if ($sync() === false) {
-                $this->line("Left as restored, the agent couldn't read them: {$what}.");
+                $this->left[] = "Left as restored, the agent couldn't read them: {$what}.";
             }
         } catch (AgentException $e) {
-            $this->line("Left as restored: {$what}: ".$e->getMessage());
+            $this->left[] = "Left as restored: {$what}: ".$e->getMessage();
         }
     }
 }

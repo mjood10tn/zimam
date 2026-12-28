@@ -5,6 +5,7 @@ namespace App\Actions;
 use App\Agent\AgentClient;
 use App\Agent\Commands\DbList;
 use App\Agent\Exceptions\AgentException;
+use App\Agent\Exceptions\AgentNotFound;
 use App\Agent\Exceptions\AgentUnavailable;
 use App\Agent\ServerStatus;
 use App\Models\AgentJob;
@@ -62,6 +63,15 @@ final class SyncMysql
     {
         try {
             $listed = app(AgentClient::class)->call($command)->data['databases'];
+        } catch (AgentNotFound $e) {
+            if ($scope === null) {
+                // Not a list of the whole server's databases, so no row goes for it.
+                report($e);
+
+                return false;
+            }
+            // The agent has no state of the site, as after a failed setup, and a database belongs to the site whose state lists it.
+            $listed = [];
         } catch (AgentException $e) {
             if (! $e instanceof AgentUnavailable) {
                 report($e);

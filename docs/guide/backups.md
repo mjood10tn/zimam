@@ -104,6 +104,18 @@ A plan must back up at least one site, database or the panel's database. The rul
 
 Press **Run now** to start a run at once. **Edit** changes a plan and asks for your panel password, because a plan that keeps fewer backups deletes the older ones at its next run. **Delete** asks for the password too, and stops the plan. Its backups stay on the destination, but the panel can't restore them afterwards. Restore what you need first.
 
+#### Change a plan's destination
+
+Restore what you need first. A new destination is for new backups only. The ones made so far stay at the old destination, and the panel can't restore them while the plan uses the new one. After a while it stops listing them.
+
+To restore one of them later:
+
+1. Press **Edit** on the plan. Choose the old destination, and in the same save set **Keep the last** to 365, the most it takes. With a lower number, the plan's next runs can delete the backup you want.
+2. If the backup isn't under **Runs**, wait until after 04:30 UTC. The panel then reads the destination and lists it again, as **Found on the destination**.
+3. Restore it, then set the plan to the new destination again, with the keeps you had.
+
+If you changed a destination before v1.1.0, the plan still sends to the old one: see [Upgrades](upgrades.md#v110).
+
 ### Read the runs
 
 The **Runs** table shows each run's **Plan**, **Status**, **Size** and **Started** time. The status is **Running**, **Succeeded** or **Failed**. A run is **Failed** when any part of it failed. The text under the status names the failed parts first, then says why. A run says whether it was started **On schedule** or **Started here**, or that the backup was **Found on the destination** (it has no run record). Press **Log** to read the end of the run's log.
@@ -140,7 +152,7 @@ A run whose plan included the panel's database has a `panel` part. On **Backups*
 3. A progress page follows the job's log. When the swap is done it shows **The panel is restarting…** and opens the login page as soon as the panel answers.
 4. Log in with the password and the two-factor code you had **at the time of the backup**. Every session ends, yours too, and so does every login that **Remember me** kept. If you no longer have that password or device, see [Recovery](recovery.md#get-a-new-setup-link).
 
-**What comes back, and what doesn't.** The panel's own data goes back to how it was: settings, notification channels, deploy history, your account, password and 2FA. The server is not touched. Sites, databases, PHP versions, services, backup destinations, backup plans and backup runs stay as they are on the server now, and the panel takes them from the server, so a site or plan made after the backup is there and one deleted since is gone. A plan's sites and databases are the server's too. The panel never held a destination's access keys or encryption keys: they stay on the server, so a destination taken from the server works as it is, and **Show keys again** still shows its keys. The panel's job queue, cache and sessions start empty.
+**What comes back, and what doesn't.** The panel's own data goes back to how it was: settings, notification channels, deploy history, your account, password and 2FA. The server is not touched. Sites, databases, PHP versions, services, backup destinations, backup plans and backup runs stay as they are on the server now, and the panel takes them from the server, so a site or plan made after the backup is there and one deleted since is gone. A plan's sites and databases are the server's too. The panel never held a destination's access keys or encryption keys: they stay on the server, so a destination taken from the server works as it is, and **Show keys again** still shows its keys. The panel's job queue, cache and sessions start empty. Every [AI tool](ai-access.md) is disconnected, and AI access is on or off as it was at the time of the backup.
 
 Each site's webhook secret, deploy URL and password users stay the ones from just before the restore, so one you replaced or removed after the backup doesn't come back. Zimam compares the two databases by site name. A site made, or first connected to its repository, after the backup also keeps its deploy key and deploy settings, if the database from just before the restore has it with the repository the server has. Two cases differ. If the database from just before the restore can't be read, the backup's ones are used, and the banner says so. If the site's repository on the server is neither the one in the backup nor the one in the database from just before the restore, the site gets a new webhook secret and deploy URL. So does a site with no repository in the backup, unless that database has it with the server's repository. That can happen when that database can't be read, and after an undo.
 
@@ -156,7 +168,7 @@ Each site's webhook secret, deploy URL and password users stay the ones from jus
 - A PHP version or a service that was added or removed to match the server, and how many backup runs were taken from the server.
 - A backup destination or plan added from the server, removed because it isn't on the server any more, or updated to match the server.
 
-**Undo.** The banner has **Undo restore**. Zimam keeps the panel's database from just before the restore as `before-<time>.sqlite` in the panel's restore folder (see [Paths](../reference/paths.md)). **Undo restore** asks for your password and puts that database back, with the same offline minute and the same reconcile with the server. Log in with the password and 2FA that were in use just before the restore. An undo compares nothing: the webhook secrets, deploy URLs and password users are the ones in the database it puts back. If you replaced or removed one between the restore and the undo, do it again. After an undo the banner offers **Undo restore** again, and pressing it goes forward to the database you restored. Only one database is kept, so an undo works until the next restore, which replaces the kept database.
+**Undo.** The banner has **Undo restore**. Zimam keeps the panel's database from just before the restore as `before-<time>.sqlite` in the panel's restore folder (see [Paths](../reference/paths.md)). **Undo restore** asks for your password and puts that database back, with the same offline minute and the same reconcile with the server. It disconnects every [AI tool](ai-access.md) too, and AI access is on or off as in that database. Log in with the password and 2FA that were in use just before the restore. An undo compares nothing: the webhook secrets, deploy URLs and password users are the ones in the database it puts back. If you replaced or removed one between the restore and the undo, do it again. After an undo the banner offers **Undo restore** again, and pressing it goes forward to the database you restored. Only one database is kept, so an undo works until the next restore, which replaces the kept database.
 
 **What Zimam checks first.** All of this happens before the panel stops. If a check fails, nothing changes.
 
@@ -323,4 +335,4 @@ Without the keys, nobody can read those backups, Zimam included. While the serve
 **You want to know when a backup fails.**
 Add a channel for the **Backups** event: see [Notifications](notifications.md).
 
-Last checked against v1.0.0.
+Last checked against v1.1.0.

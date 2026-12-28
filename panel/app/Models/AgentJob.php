@@ -3,7 +3,9 @@
 namespace App\Models;
 
 use App\Agent\AgentJobStatus;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Support\Str;
 
@@ -26,11 +28,31 @@ class AgentJob extends Model
     /** The error code of a waiting deploy that a newer one took the place of. */
     public const SUPERSEDED = 'superseded';
 
+    /** The error code of a job that was sent and never answered. */
+    public const LOST = 'unavailable';
+
+    /**
+     * Error codes that a job gets when nobody heard how it really ended, so it
+     * may have done all of its work: no answer to its submit, or the panel gave
+     * up on it after the agent had it. `not_found` is a job's own answer, such
+     * as a deploy's for a branch that isn't there. Before v1.1.0 the panel gave
+     * it too, but only sites that an AI tool made since then ask this.
+     */
+    public const UNHEARD = [self::LOST, 'untracked'];
+
+    /**
+     * What the agent says of a job whose process it lost (reconcile.go):
+     * "unit gone", or systemd's one word for it, such as timeout or oom-kill.
+     * It may have done its work first. "never started" isn't one of them, and
+     * neither is a job's own failure, which has a sentence.
+     */
+    private const PROCESS_LOST = '/^(unit gone|[a-z]+(-[a-z]+)*)\z/';
+
     public const FINISHED = [self::SUCCEEDED, self::FAILED, self::CANCELLED];
 
     protected $fillable = [
         'agent_job_id', 'command', 'subject', 'status', 'error_code', 'error_message', 'created_by',
-        'runtime_max_seconds', 'queued_at', 'started_at', 'finished_at', 'params', 'result',
+        'runtime_max_seconds', 'queued_at', 'started_at', 'finished_at', 'params', 'result', 'ai_connection_id',
     ];
 
     /**
@@ -50,6 +72,7 @@ class AgentJob extends Model
     {
         return [
             'created_by' => 'integer',
+            'ai_connection_id' => 'integer',
             'runtime_max_seconds' => 'integer',
             'queued_at' => 'immutable_datetime',
             'started_at' => 'immutable_datetime',
@@ -85,9 +108,64 @@ class AgentJob extends Model
         return $this->morphTo();
     }
 
+    /** The AI tool that started it, also when it has been disconnected since (D8). */
+    public function aiConnection(): BelongsTo
+    {
+        return $this->belongsTo(AiConnection::class);
+    }
+
+    /**
+     * The jobs whose outcome updates the site: its own, its certificate's and
+     * its databases'.
+     */
+    public function scopeOfSite(Builder $query, Site $site): void
+    {
+        $query->where(fn (Builder $query) => $query
+            ->whereMorphedTo('related', $site)
+            ->orWhere(fn (Builder $query) => $query
+                ->where('related_type', (new Certificate)->getMorphClass())
+                ->whereIn('related_id', Certificate::query()->where('site_id', $site->id)->select('id')))
+            ->orWhere(fn (Builder $query) => $query
+                ->where('related_type', (new Database)->getMorphClass())
+                ->whereIn('related_id', Database::query()->where('site_id', $site->id)->select('id'))));
+    }
+
+    /** With what title() and siteName() read, for a list of jobs. */
+    public function scopeWithSubject(Builder $query): void
+    {
+        $query->with(['related' => fn (MorphTo $related) => $related->morphWith([Certificate::class => ['site'], Database::class => ['site']])]);
+    }
+
+    /** The name of the site the job is about, or null when it is about none or the site is gone. */
+    public function siteName(): ?string
+    {
+        return match (true) {
+            $this->related instanceof Site => $this->related->name,
+            $this->related instanceof Certificate, $this->related instanceof Database => $this->related->site?->name,
+            default => null,
+        };
+    }
+
+    /** Whether a Node.js install or uninstall is under way. */
+    public static function nodeWorking(): bool
+    {
+        return self::whereIn('command', ['node.install', 'node.uninstall'])->whereNotIn('status', self::FINISHED)->exists();
+    }
+
     public function isFinished(): bool
     {
         return in_array($this->status, self::FINISHED, true);
+    }
+
+    /** Whether it ended failed, but nobody heard how it really ended: it may have done all of its work. */
+    public function unheard(): bool
+    {
+        if ($this->status !== self::FAILED) {
+            return false;
+        }
+
+        return in_array($this->error_code, self::UNHEARD, true)
+            || $this->error_code === 'internal' && ! $this->result && preg_match(self::PROCESS_LOST, (string) $this->error_message) === 1;
     }
 
     /** How long it has run so far, in seconds, or null unless it runs. */
@@ -102,14 +180,28 @@ class AgentJob extends Model
         $this->update(['agent_job_id' => $agentJobId, 'status' => self::QUEUED, 'queued_at' => now()]);
     }
 
-    /** The agent reports the job queued or running. */
+    /**
+     * The row of a job that hasn't ended, for a write that must not touch one
+     * that has: this copy of the row may be older than its outcome.
+     *
+     * @return Builder<self>
+     */
+    public static function unfinished(self $job): Builder
+    {
+        return self::whereKey($job->id)->whereNotIn('status', self::FINISHED);
+    }
+
+    /** The agent reports the job queued or running, unless its end was heard meanwhile. */
     public function markRunning(AgentJobStatus $status): void
     {
-        $this->update([
+        $changed = self::unfinished($this)->update([
             'status' => $status->status === self::QUEUED ? self::QUEUED : self::RUNNING,
-            'subject' => $status->subject ?: $this->subject,
-            'started_at' => $status->startedAt ?? $this->started_at,
-        ]);
+        ] + array_filter(['subject' => $status->subject ?: null, 'started_at' => $status->startedAt]));
+        $this->refresh();
+        // One UPDATE on the table fires no model event, which is what moves a deploy's row.
+        if ($changed > 0 && $this->command === 'site.deploy') {
+            Deployment::follow($this);
+        }
     }
 
     /** The agent reports the job ended. */

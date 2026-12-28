@@ -9,6 +9,7 @@ use App\Agent\Commands\PanelRestore;
 use App\Agent\Exceptions\AgentException;
 use App\Filament\Actions\ConfirmsPassword;
 use App\Filament\Pages\PanelRestoring;
+use App\Mcp\SiteSetup;
 use App\Models\BackupRun;
 use App\Models\Database;
 use App\Models\Site;
@@ -51,27 +52,6 @@ class RunsTable extends Component implements HasActions, HasSchemas, HasTable
     #[Locked]
     public ?Site $site = null;
 
-    /**
-     * The site a part restores into: a files part's own site; for a database
-     * part, the site that owns the database now, or by the longest name
-     * prefix when it is gone (the agent decides; R03-D1).
-     */
-    public static function siteOf(string $part): ?Site
-    {
-        if (str_starts_with($part, 'files-')) {
-            return Site::where('name', substr($part, 6))->first();
-        }
-        $name = substr($part, 3);
-        if (($database = Database::where('name', $name)->first()) !== null) {
-            return $database->site;
-        }
-
-        return Site::all()
-            ->filter(fn (Site $site): bool => str_starts_with($name, Database::prefixFor($site->name)))
-            ->sortByDesc(fn (Site $site): int => strlen($site->name))
-            ->first();
-    }
-
     /** @return array<string, string> the parts as options, labelled in words */
     private static function partOptions(BackupRun $run, bool $databasesOnly = false): array
     {
@@ -90,7 +70,7 @@ class RunsTable extends Component implements HasActions, HasSchemas, HasTable
     public function table(Table $table): Table
     {
         // A failed run keeps the parts that didn't fail (BackupRun::$parts).
-        $restorable = fn (BackupRun $record): bool => $record->status !== BackupRun::RUNNING && $record->restorableParts() !== [];
+        $restorable = fn (BackupRun $record): bool => $record->restorable() !== [];
 
         return $table
             ->query(BackupRun::query()->with('plan')->when($this->site !== null, fn (Builder $q) => $q->whereHas('plan.sites', fn (Builder $s) => $s->whereKey($this->site->id))))
@@ -143,13 +123,13 @@ class RunsTable extends Component implements HasActions, HasSchemas, HasTable
                             TextInput::make('suffix')
                                 ->label(__('zimam.backups.restore.new_database'))
                                 ->helperText(__('zimam.backups.restore.new_database_help'))
-                                ->prefix(fn (Get $get): string => Database::prefixFor(self::siteOf((string) $get('part'))?->name ?? '…'))
+                                ->prefix(fn (Get $get): string => Database::prefixFor(BackupRun::siteOf((string) $get('part'))?->name ?? '…'))
                                 ->visible(fn (Get $get): bool => str_starts_with((string) $get('part'), 'db-'))
                                 ->required(fn (Get $get): bool => str_starts_with((string) $get('part'), 'db-'))
                                 ->regex(Database::SUFFIX_PATTERN)
                                 ->validationMessages(['regex' => __('zimam.databases.validation.suffix')])
                                 ->rule(fn (Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get): void {
-                                    $site = self::siteOf((string) $get('part'));
+                                    $site = BackupRun::siteOf((string) $get('part'));
                                     if (! is_string($value) || $site === null) {
                                         return;
                                     }
@@ -164,7 +144,7 @@ class RunsTable extends Component implements HasActions, HasSchemas, HasTable
                                 : ''),
                         ])
                         ->action(function (BackupRun $record, array $data): void {
-                            $site = self::siteOf($data['part']);
+                            $site = BackupRun::siteOf($data['part']);
                             $database = str_starts_with($data['part'], 'db-') && $site !== null ? Database::prefixFor($site->name).$data['suffix'] : null;
                             $this->restore($record, $data['part'], $site, $database, false);
                         }),
@@ -178,7 +158,7 @@ class RunsTable extends Component implements HasActions, HasSchemas, HasTable
                             ->modalHeading(fn (BackupRun $record): string => __('zimam.backups.restore.overwrite_heading', ['backup' => $record->backup_id]))
                             ->modalDescription(__('zimam.backups.restore.overwrite_description'))
                             ->modalSubmitActionLabel(__('zimam.backups.restore.overwrite_submit'))
-                            ->action(fn (BackupRun $record, array $data) => $this->restore($record, $data['part'], self::siteOf($data['part']), $data['database'], true)),
+                            ->action(fn (BackupRun $record, array $data) => $this->restore($record, $data['part'], BackupRun::siteOf($data['part']), $data['database'], true)),
                         [
                             Select::make('part')
                                 ->label(__('zimam.backups.restore.part'))
@@ -188,8 +168,8 @@ class RunsTable extends Component implements HasActions, HasSchemas, HasTable
                                 ->live(),
                             Select::make('database')
                                 ->label(__('zimam.backups.restore.existing_database'))
-                                ->options(fn (Get $get): array => ($site = self::siteOf((string) $get('part'))) === null ? [] : $site->databases()->where('status', Database::ACTIVE)->orderBy('name')->pluck('name', 'name')->all())
-                                ->in(fn (Get $get): array => ($site = self::siteOf((string) $get('part'))) === null ? [] : $site->databases()->where('status', Database::ACTIVE)->pluck('name')->all())
+                                ->options(fn (Get $get): array => ($site = BackupRun::siteOf((string) $get('part'))) === null ? [] : $site->databases()->where('status', Database::ACTIVE)->orderBy('name')->pluck('name', 'name')->all())
+                                ->in(fn (Get $get): array => ($site = BackupRun::siteOf((string) $get('part'))) === null ? [] : $site->databases()->where('status', Database::ACTIVE)->pluck('name')->all())
                                 ->required(),
                         ],
                     ),
@@ -229,6 +209,8 @@ class RunsTable extends Component implements HasActions, HasSchemas, HasTable
 
             return;
         }
+        // The backup may bring back the owner's data, so an AI tool that sets the site up asks from here on (v1.1.0, D7).
+        SiteSetup::end($site);
         try {
             app(SubmitAgentCommand::class)->run(new BackupRestore($run->plan->key, $run->backup_id, $part, $site->name, $database, $overwrite), $site);
         } catch (Halt) {

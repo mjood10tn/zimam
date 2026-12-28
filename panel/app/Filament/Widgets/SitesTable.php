@@ -3,6 +3,7 @@
 namespace App\Filament\Widgets;
 
 use App\Agent\AgentHealth;
+use App\Agent\MetricsReading;
 use App\Agent\ServerStatus;
 use App\Models\AgentJob;
 use App\Models\Certificate;
@@ -35,7 +36,7 @@ class SitesTable extends Widget
             'more' => $count > self::LIMIT,
             'sites' => $count === 0 ? [] : $this->sites(),
             // One primary button a screen: the first warning's, when there is one.
-            'primary' => $count === 0 && ($status === null || Warnings::inForce($status) === []),
+            'primary' => $count === 0 && ($status === null || Warnings::inForce($status, MetricsReading::current()) === []),
         ];
     }
 

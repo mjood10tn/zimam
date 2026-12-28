@@ -5,6 +5,7 @@ namespace Tests\Feature\Access;
 use App\Actions\IssueSetupLink;
 use App\Settings\PanelSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /** The optional panel IP allowlist guards every route, the setup page included (§7.2). */
@@ -85,6 +86,57 @@ final class AllowlistTest extends TestCase
             ->withHeaders(['X-Forwarded-For' => '127.0.0.1', 'X-Real-IP' => '127.0.0.1', 'Forwarded' => 'for=127.0.0.1'])
             ->get('/up')
             ->assertForbidden();
+    }
+
+    /** @return list<array{string, string}> */
+    public static function aiPaths(): array
+    {
+        return [
+            ['POST', '/mcp'],
+            ['GET', '/.well-known/oauth-protected-resource'],
+            ['GET', '/.well-known/oauth-protected-resource/mcp'],
+            ['GET', '/.well-known/oauth-authorization-server'],
+            ['POST', '/oauth/register'],
+            ['POST', '/oauth/token'],
+        ];
+    }
+
+    /** AI apps call from their provider's addresses, not the owner's (D3). */
+    #[DataProvider('aiPaths')]
+    public function testAiPathsSkipTheAllowlist(string $method, string $path): void
+    {
+        app(PanelSettings::class)->setPanelIpAllowlist(['203.0.113.0/24']);
+
+        foreach ([true, false] as $on) {
+            app(PanelSettings::class)->setAiAccess($on);
+            $status = $this->fromIp('198.51.100.7')->call($method, 'https://localhost'.$path)->status();
+            $this->assertNotSame(403, $status);
+        }
+    }
+
+    /** The approval page is for the owner's browser. */
+    public function testAuthorizeKeepsTheAllowlist(): void
+    {
+        app(PanelSettings::class)->setPanelIpAllowlist(['203.0.113.0/24']);
+        app(PanelSettings::class)->setAiAccess(true);
+
+        foreach (['GET', 'POST', 'DELETE'] as $method) {
+            $this->fromIp('198.51.100.7')->call($method, 'https://localhost/oauth/authorize')->assertForbidden();
+        }
+        $this->assertNotSame(403, $this->fromIp('203.0.113.9')->get('https://localhost/oauth/authorize')->status());
+    }
+
+    /** The exempt paths are exact. */
+    public function testNearbyPathsKeepTheAllowlist(): void
+    {
+        app(PanelSettings::class)->setPanelIpAllowlist(['203.0.113.0/24']);
+        app(PanelSettings::class)->setAiAccess(true);
+
+        foreach (['/mcp/x', '/MCP', '/oauth/token/x', '/oauth/register2', '/oauth', '/.well-known/oauth-protected-resource/x', '/.well-known/x', '/oauth/token/../authorize', '/oauth/token%2F..%2Fauthorize'] as $path) {
+            foreach (['GET', 'POST'] as $method) {
+                $this->fromIp('198.51.100.7')->call($method, 'https://localhost'.$path)->assertForbidden();
+            }
+        }
     }
 
     /** Requests from $ip: what REMOTE_ADDR, the TCP peer, says. */

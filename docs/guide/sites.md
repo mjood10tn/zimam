@@ -165,4 +165,4 @@ See [Limits](../reference/limits.md).
 
 More: [Troubleshooting](troubleshooting.md).
 
-Last checked against v1.0.0.
+Last checked against v1.1.0.

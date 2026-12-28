@@ -4,7 +4,10 @@ namespace Tests\Feature\Backups;
 
 use App\Actions\SyncPhpVersions;
 use App\Agent\Exceptions\AgentException;
+use App\Mcp\AiAccess;
 use App\Models\AgentJob;
+use App\Models\AiConnection;
+use App\Models\AiRequest;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
 use App\Models\BackupRun;
@@ -18,11 +21,17 @@ use App\Models\SiteCredential;
 use App\Models\SiteCronJob;
 use App\Models\SiteRepository;
 use App\Models\SiteWorker;
+use App\Models\User;
 use App\Settings\PanelSettings;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\PendingCommand;
+use Laravel\Passport\ClientRepository;
+use Laravel\Passport\Passport;
+use Mockery;
 use PDO;
 use PHPUnit\Framework\Attributes\TestWith;
+use RuntimeException;
 
 /** zimam:after-restore brings a restored panel database in line with the server (D9 step 7, D10). */
 final class AfterRestoreTest extends BackupsTestCase
@@ -440,6 +449,113 @@ final class AfterRestoreTest extends BackupsTestCase
         $this->assertSame($contents !== null, is_file($this->kept()));
     }
 
+    /** The note that a site's code came from an AI tool and was never read (D7), as the database from before had it. */
+    private function unread(string $name): bool
+    {
+        return Site::where('name', $name)->sole()->repository()->sole()->ai_changed_at !== null;
+    }
+
+    public function testAnUndoKeepsTheUnreadMark(): void
+    {
+        $shop = $this->site();
+        $this->onServer('shop');
+        $this->secrets($shop, []);
+        $shop->repository()->update(['ai_changed_at' => now()]);
+        $this->keep();
+        // The database put back has neither.
+        $shop->delete();
+
+        $this->afterRestore(null)->assertSuccessful();
+
+        $this->assertTrue($this->unread('shop'));
+    }
+
+    public function testASiteMadeAgainUnderItsNameTakesTheUnreadMark(): void
+    {
+        $shop = $this->site();
+        $this->onServer('shop');
+        $this->secrets($shop, []);
+        $shop->repository()->update(['ai_changed_at' => now()]);
+        $this->keep();
+        $shop->repository()->update(['ai_changed_at' => null]);
+
+        $this->afterRestore()->assertSuccessful();
+
+        $this->assertTrue($this->unread('shop'));
+    }
+
+    public function testASiteInSetupBeforeTheRestoreIsMarked(): void
+    {
+        $shop = $this->site();
+        $this->onServer('shop');
+        $shop->update(['ai_setup_connection_id' => 7]);
+        $this->keep();
+        $shop->update(['ai_setup_connection_id' => null]);
+
+        $this->afterRestore()->assertSuccessful();
+
+        $this->assertTrue($this->unread('shop'));
+    }
+
+    /** As after a connect nobody heard the end of: the server has what no database names. */
+    public function testARepositoryOtherThanTheKeptOneIsMarked(): void
+    {
+        $shop = $this->site();
+        $this->onServer('shop');
+        $this->secrets($shop, [], 'octo/other');
+        $this->keep();
+        $shop->repository()->delete();
+
+        $this->afterRestore()->assertSuccessful();
+
+        $this->assertTrue($this->unread('shop'));
+    }
+
+    public function testAnUnreadableKeptDatabaseMarksTheRepositoriesMadeNew(): void
+    {
+        $shop = $this->site();
+        $this->onServer('shop');
+        $blog = $this->site(name: 'blog');
+        $this->onServer('blog');
+        $this->secrets($blog, []);
+        file_put_contents($this->kept(), str_repeat('not a database ', 100));
+
+        $this->afterRestore()->assertSuccessful();
+
+        $this->assertTrue($this->unread('shop'));
+        $this->assertFalse($this->unread('blog'));
+    }
+
+    /** As v1.0.0 keeps one. */
+    public function testAKeptDatabaseWithoutTheColumnsMarksNothing(): void
+    {
+        $shop = $this->site();
+        $this->onServer('shop');
+        $this->secrets($shop, [], 'octo/other');
+        $this->keep();
+        $pdo = new PDO('sqlite:'.$this->kept());
+        $pdo->exec('ALTER TABLE sites DROP COLUMN ai_setup_connection_id');
+        $pdo->exec('ALTER TABLE site_repositories DROP COLUMN ai_changed_at');
+        unset($pdo);
+        $shop->repository()->delete();
+
+        $this->afterRestore()->assertSuccessful();
+
+        $this->assertFalse($this->unread('shop'));
+    }
+
+    public function testASiteWithoutAiHistoryGetsNoMark(): void
+    {
+        $shop = $this->site();
+        $this->onServer('shop');
+        $this->secrets($shop, []);
+        $this->keep();
+
+        $this->afterRestore()->assertSuccessful();
+
+        $this->assertFalse($this->unread('shop'));
+    }
+
     /** An undo puts a whole database back, with its own secrets. */
     public function testUndoComparesWithNothing(): void
     {
@@ -577,6 +693,23 @@ final class AfterRestoreTest extends BackupsTestCase
         $this->assertSame([1, 1], [BackupDestination::count(), BackupPlan::count()]);
     }
 
+    /** The agent shows the first line only, so a sync's note must not come before what failed the restore. */
+    public function testWhatFailedIsSaidBeforeWhatWasLeftAsRestored(): void
+    {
+        $this->plan($this->destination());
+        $this->agent->respond('backup.plans', new AgentException('reading plans.json: permission denied'));
+        $access = Mockery::mock(AiAccess::class, [app(PanelSettings::class)])->makePartial();
+        $access->shouldReceive('cutOffAll')->andThrow(new RuntimeException('disk full'));
+        $this->app->instance(AiAccess::class, $access);
+
+        $this->withoutMockingConsoleOutput();
+        $this->assertSame(1, $this->artisan('zimam:after-restore', ['job' => self::JOB, '--kept' => self::KEPT, '--backup' => self::BACKUP]));
+        $said = Artisan::output();
+
+        $this->assertStringStartsWith('AI tools could not be disconnected: disk full', $said);
+        $this->assertStringContainsString('Left as restored: backup destinations and plans', $said);
+    }
+
     public function testNoChangesStillRecordsRestore(): void
     {
         app(SyncPhpVersions::class)->run();
@@ -594,11 +727,12 @@ final class AfterRestoreTest extends BackupsTestCase
     /** The row of the restore being undone is still running in the file the undo puts back. */
     public function testUndoFinishesTheEarlierRestoresRow(): void
     {
-        AgentJob::forceCreate(['agent_job_id' => '01JBX7Q3A1B2C3D4E5F6G7H8JA', 'command' => 'panel.restore', 'subject' => 'panel', 'status' => AgentJob::FAILED, 'error_message' => __('zimam.panel_restore.lost_job'), 'params' => []]);
+        AgentJob::forceCreate(['agent_job_id' => '01JBX7Q3A1B2C3D4E5F6G7H8JA', 'command' => 'panel.restore', 'subject' => 'panel', 'status' => AgentJob::FAILED, 'error_message' => __('zimam.panel_restore.lost_job'), 'error_code' => AgentJob::LOST, 'params' => []]);
 
         $this->afterRestore(backup: null)->assertSuccessful();
 
         $this->assertSame(AgentJob::SUCCEEDED, AgentJob::where('agent_job_id', '01JBX7Q3A1B2C3D4E5F6G7H8JA')->value('status'));
+        $this->assertNull(AgentJob::where('agent_job_id', '01JBX7Q3A1B2C3D4E5F6G7H8JA')->value('error_code'));
     }
 
     /** Only the newest restore row is the one being undone; an older lost one stays failed. */
@@ -643,6 +777,94 @@ final class AfterRestoreTest extends BackupsTestCase
         $this->assertSame(1, Site::count());
         $this->assertNull(app(PanelSettings::class)->panelRestore());
         $this->assertSame(0, AgentJob::where('agent_job_id', self::JOB)->count());
+    }
+
+    /** The by-hand steps of the recovery guide: no agent job, the panel is down (D3). */
+    private function byHand(): PendingCommand
+    {
+        return $this->artisan('zimam:after-restore', ['--by-hand' => true, '--kept' => self::KEPT]);
+    }
+
+    public function testByHandCutsAiToolsOffAndDoesNothingElse(): void
+    {
+        $shop = $this->site();
+        $this->secrets($shop, []);
+        $userId = User::factory()->create()->id;
+        $client = app(ClientRepository::class)->createAuthorizationCodeGrantClient('Claude', ['https://claude.ai/api/mcp/auth_callback'], confidential: false);
+        $tool = AiConnection::create([
+            'oauth_client_id' => $client->getKey(), 'user_id' => $userId, 'name' => 'Claude',
+            'return_host' => 'claude.ai', 'permissions' => [], 'approved_at' => now(),
+        ]);
+        Passport::token()->forceFill(['id' => 'token', 'user_id' => $userId, 'client_id' => $client->getKey(), 'revoked' => false, 'expires_at' => now()->addHour()])->save();
+        $request = $tool->requests()->create(['tool' => 'delete_site', 'arguments' => [], 'status' => AiRequest::OPEN, 'expires_at' => now()->addHour()]);
+        $shop->update(['ai_setup_connection_id' => $tool->id]);
+
+        $this->byHand()->assertSuccessful();
+
+        $this->assertNotNull($tool->fresh()->disconnected_at);
+        $this->assertSame(0, Passport::token()->newQuery()->where('revoked', false)->count());
+        $this->assertSame(AiRequest::ENDED, $request->fresh()->status);
+        $this->assertNull($shop->fresh()->ai_setup_connection_id);
+        // In setup in the chosen database, though the kept one doesn't say so (D7).
+        $this->assertTrue($this->unread('shop'));
+        $this->assertSame(0, AgentJob::count());
+        $this->assertNull(app(PanelSettings::class)->panelRestore());
+        $this->assertSame([], $this->agent->calls());
+    }
+
+    public function testByHandCarriesTheKeptDatabasesNotesOver(): void
+    {
+        $shop = $this->site();
+        $this->secrets($shop, []);
+        $shop->repository()->update(['ai_changed_at' => now()]);
+        $blog = $this->site(name: 'blog');
+        $this->secrets($blog, [], 'octo/other');
+        $docs = $this->site(name: 'docs');
+        $this->secrets($docs, []);
+        $this->keep();
+        // The chosen database: no mark, and another repository for blog.
+        $shop->repository()->update(['ai_changed_at' => null]);
+        $this->secrets($blog, []);
+
+        $this->byHand()->assertSuccessful();
+
+        $this->assertTrue($this->unread('shop'));
+        $this->assertTrue($this->unread('blog'));
+        $this->assertFalse($this->unread('docs'));
+    }
+
+    /** An empty file opens as a database with nothing in it, not as one from before AI access. */
+    #[TestWith([''])]
+    #[TestWith(['not a database, but longer than the header of one, which SQLite reads first to tell what the file is.'])]
+    public function testByHandWithAnUnreadableKeptDatabaseMarksEveryRepository(string $contents): void
+    {
+        $this->secrets($this->site(), []);
+        file_put_contents($this->kept(), $contents);
+
+        $this->byHand()->assertSuccessful();
+
+        $this->assertTrue($this->unread('shop'));
+    }
+
+    public function testByHandThatCannotCutOffFailsAndStillSetsTheNotes(): void
+    {
+        $shop = $this->site();
+        $this->secrets($shop, []);
+        $shop->update(['ai_setup_connection_id' => 7]);
+        $access = Mockery::mock(AiAccess::class, [app(PanelSettings::class)])->makePartial();
+        $access->shouldReceive('cutOffAll')->andThrow(new RuntimeException('disk full'));
+        $this->app->instance(AiAccess::class, $access);
+
+        $this->byHand()->expectsOutputToContain('disk full')->assertFailed();
+
+        $this->assertTrue($this->unread('shop'));
+    }
+
+    public function testTheAgentsCallStillNeedsAJob(): void
+    {
+        $this->artisan('zimam:after-restore', ['--kept' => self::KEPT])->assertFailed();
+        $this->artisan('zimam:after-restore', ['--by-hand' => true, '--kept' => '../database.sqlite'])->assertFailed();
+        $this->assertSame([], $this->agent->calls());
     }
 
     public function testInvalidArgumentsFail(): void

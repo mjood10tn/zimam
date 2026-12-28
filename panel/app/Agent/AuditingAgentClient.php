@@ -6,6 +6,7 @@ use App\Agent\Commands\JobFollow;
 use App\Agent\Commands\JobStatus;
 use App\Agent\Exceptions\AgentException;
 use App\Agent\Exceptions\AgentUnavailable;
+use App\Mcp\CurrentConnection;
 use App\Models\AgentAction;
 use Closure;
 use Throwable;
@@ -74,10 +75,15 @@ final class AuditingAgentClient implements AgentClient
     /** A row that can't be written is reported, never put in place of the agent's answer. */
     private function record(AgentCommand $command, string $outcome, int $start): void
     {
+        if (app(AuditRepeats::class)->isRepeat($command->name(), $outcome)) {
+            return;
+        }
         try {
             AgentAction::create([
                 'command' => $command->name(),
                 'actor_id' => auth()->id(),
+                // Asked for each time: this client outlives a request in the queue worker.
+                'ai_connection_id' => app(CurrentConnection::class)->id(),
                 'params' => $command->redactedParams(),
                 'outcome' => $outcome,
                 'duration_ms' => intdiv(hrtime(true) - $start, 1_000_000),

@@ -2,10 +2,9 @@
 
 namespace App\Filament\Pages;
 
-use App\Actions\SubmitAgentCommand;
+use App\Actions\RunSecurityChecks;
 use App\Agent\AgentHealth;
 use App\Agent\Exceptions\AgentException;
-use App\Console\Commands\RunSecurityChecks;
 use App\Filament\NavigationGroup;
 use App\Filament\Widgets\TimeLine;
 use App\Filament\Widgets\Warnings;
@@ -18,7 +17,6 @@ use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
-use Illuminate\Support\Collection;
 use UnitEnum;
 
 /**
@@ -71,16 +69,14 @@ class Security extends Page
     /** Submits the server's checks and every active site's; the outcomes store the findings. */
     private function runChecks(): void
     {
-        foreach (RunSecurityChecks::commands() as $command) {
-            try {
-                app(SubmitAgentCommand::class)->run($command, $command->site === null ? null : Site::query()->where('name', $command->site)->first());
-            } catch (Halt) {
-                return;
-            } catch (AgentException $e) {
-                Notification::make()->title($e->getMessage())->danger()->send();
+        try {
+            app(RunSecurityChecks::class)->run();
+        } catch (Halt) {
+            return;
+        } catch (AgentException $e) {
+            Notification::make()->title($e->getMessage())->danger()->send();
 
-                return;
-            }
+            return;
         }
         Notification::make()->title(__('zimam.checks.submitted'))->body(__('zimam.php.submitted_body'))->success()->send();
     }
@@ -89,13 +85,13 @@ class Security extends Page
     protected function getViewData(): array
     {
         $sites = Site::query()->with(['primaryDomain', 'securitySettings', 'certificate', 'securityFindings'])->orderBy('name')->get();
-        $server = $this->inOrder(SecurityFinding::query()->where('scope', 'server')->get(), SecurityFinding::SERVER_CHECKS);
+        $server = SecurityFinding::inOrder(SecurityFinding::query()->where('scope', 'server')->get(), SecurityFinding::SERVER_CHECKS);
         $rows = [];
         foreach ($server as $finding) {
             $rows[] = self::failing($finding);
         }
         foreach ($sites as $site) {
-            foreach ($this->inOrder($site->securityFindings, SecurityFinding::SITE_CHECKS) as $finding) {
+            foreach (SecurityFinding::inOrder($site->securityFindings, SecurityFinding::SITE_CHECKS) as $finding) {
                 $rows[] = self::failing($finding, $site);
             }
         }
@@ -166,16 +162,6 @@ class Security extends Page
         usort($rows, fn (array $a, array $b): int => array_search($a['status'], $order, true) <=> array_search($b['status'], $order, true));
 
         return $rows;
-    }
-
-    /**
-     * @param  Collection<int, SecurityFinding>  $findings
-     * @param  list<string>  $checks
-     * @return Collection<int, SecurityFinding>
-     */
-    private function inOrder(Collection $findings, array $checks): Collection
-    {
-        return $findings->sortBy(fn (SecurityFinding $f): int|false => array_search($f->check, $checks, true))->values();
     }
 
     /** @return array<string, mixed> */

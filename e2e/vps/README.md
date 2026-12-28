@@ -73,4 +73,5 @@ The `test` job runs `e2e/scripts/install-published.sh` (`e2e/README.md`, "A publ
 - **A real domain** is one variable away: set `E2E_DOMAIN` to a zone whose records point at the server.
 - **Automatic patches and the upgrade's refusal probes (v0.7.0).** `v07-upgrade.sh` and `probes/upgrade.sh` run only in LXD.
 - **The Server security page in the browser (v0.6.0).** The `v06-security` spec runs only in LXD; `v06-security.sh` runs on both.
+- **AI access (v1.1.0).** The `v11-ai` spec runs only in LXD: its site's name gets its DNS answer from challtestsrv.
 - **Backups and notifications (v0.5.0).** The sinks (`e2e/sinks`: S3, SFTP and SMTP) run only in LXD, so `v05-backups.sh`, the `v05-backups` spec, `probes/backups.sh` and `probes/restore-dump.sh` skip on a VPS with that reason, and `audit.sh` asks for no backup command. Real S3 and SFTP over the internet are left to the owner's own check before a release.

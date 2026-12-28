@@ -80,4 +80,4 @@ zimam-agent rollback
 
 `upgrade` takes one argument, a release version. `rollback` takes none. Both run the same code as the panel's Updates page and print progress on standard error. Both wait while a panel restore runs, and are refused after one that didn't finish. See [Upgrades](../guide/upgrades.md#what-to-do-when-it-fails).
 
-Last checked against v1.0.0.
+Last checked against v1.1.0.

@@ -2,9 +2,8 @@
 
 namespace App\Filament\Resources\SiteResource\Pages;
 
-use App\Actions\SubmitAgentCommand;
+use App\Actions\SaveSiteSecurity;
 use App\Agent\AgentHealth;
-use App\Agent\Commands\SiteSecurity;
 use App\Agent\Exceptions\AgentException;
 use App\Agent\Exceptions\AgentValidationFailed;
 use App\Models\Certificate;
@@ -184,21 +183,8 @@ class SecurityTab extends Component implements HasActions, HasSchemas
         $state = $this->form->getState();
         $protect = (bool) ($state['password_protection'] ?? false);
         $users = $protect ? $this->hashUsers($state['users'] ?? []) : [];
-        $command = new SiteSecurity(
-            site: $this->site->name,
-            forceHttps: $this->hasCertificate() && (bool) ($state['force_https'] ?? false),
-            hstsMaxAge: filled($state['hsts_max_age'] ?? null) ? (int) $state['hsts_max_age'] : null,
-            hstsIncludeSubdomains: filled($state['hsts_max_age'] ?? null) && (bool) ($state['hsts_include_subdomains'] ?? false),
-            headersPreset: (bool) ($state['headers_preset'] ?? false),
-            blockRiskyFunctions: (bool) ($state['block_risky_functions'] ?? false),
-            restrictToSiteFolder: (bool) ($state['restrict_to_site_folder'] ?? false),
-            ipAllow: IpEntry::lines($state['ip_allow'] ?? ''),
-            ipDeny: IpEntry::lines($state['ip_deny'] ?? ''),
-            passwordProtection: $protect,
-            users: $users,
-        );
         try {
-            $job = app(SubmitAgentCommand::class)->run($command, $this->site);
+            app(SaveSiteSecurity::class)->run($this->site, $state, $users);
         } catch (Halt) {
             return;
         } catch (AgentValidationFailed $e) {
@@ -217,14 +203,11 @@ class SecurityTab extends Component implements HasActions, HasSchemas
             return;
         }
         if ($protect) {
-            // Stored by the outcome once the agent has written htpasswd (R07-D15).
-            SiteBasicAuthUser::holdForJob($job, $users);
             // The typed passwords leave the page's state.
             foreach (array_keys($this->data['users'] ?? []) as $key) {
                 $this->data['users'][$key]['password'] = null;
             }
         }
-        $this->site->update(['last_error' => null]);
         Notification::make()->title(__('zimam.security.submitted', ['name' => $this->site->name]))->body(__('zimam.php.submitted_body'))->success()->send();
     }
 

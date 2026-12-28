@@ -42,6 +42,12 @@ return [
             'driver' => 'session',
             'provider' => 'users',
         ],
+
+        // AI tools' bearer tokens, on the MCP address only.
+        'ai' => [
+            'driver' => 'passport',
+            'provider' => 'users',
+        ],
     ],
 
     /*

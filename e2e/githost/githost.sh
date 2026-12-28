@@ -14,6 +14,7 @@
 # githost_e2e.go). Everything else a deploy does is the release build's.
 #   githost.sh up               start it, seed the repository, point the server at it
 #   githost.sh authorize <key>  let a site's deploy key fetch
+#   githost.sh revoke <key>     take that back
 #   githost.sh commit <marker>  commit release.txt = <marker> on main; prints the commit
 #   githost.sh down             remove it, and the tunnel
 # shellcheck source=../scripts/common.sh
@@ -128,10 +129,15 @@ authorize)
 	server authorize "$2"
 	log "the Git host lets ${2:0:40}… fetch"
 	;;
+revoke)
+	[[ -n ${2:-} ]] || die "usage: githost.sh revoke <ssh-ed25519 key>"
+	server revoke "$2"
+	log "the Git host no longer lets ${2:0:40}… fetch"
+	;;
 commit)
 	[[ -n ${2:-} ]] || die "usage: githost.sh commit <marker>"
 	server commit "$2" | tail -n 1
 	;;
 down) down_quietly ;;
-*) die "usage: githost.sh up | authorize <key> | commit <marker> | down" ;;
+*) die "usage: githost.sh up | authorize <key> | revoke <key> | commit <marker> | down" ;;
 esac

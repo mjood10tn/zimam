@@ -99,18 +99,8 @@ class Fail2banForm extends Component implements HasActions, HasSchemas
                 ->helperText(fn (): string => __('zimam.server_security.fail2ban.fields.ignore_help', ['address' => request()->ip()]))
                 ->rows(3)
                 ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
-                    $lines = IpEntry::lines(is_string($value) ? $value : '');
-                    if (count($lines) > IpEntry::MAX_ENTRIES) {
-                        $fail(__('zimam.server_security.fail2ban.validation.too_many'));
-
-                        return;
-                    }
-                    foreach ($lines as $i => $line) {
-                        if (($error = IpEntry::error($line)) !== null) {
-                            $fail(__('zimam.server_security.fail2ban.validation.ignore', ['line' => $i + 1, 'error' => $error]));
-
-                            return;
-                        }
+                    if (($error = Fail2banJail::ignoreError(IpEntry::lines(is_string($value) ? $value : ''))) !== null) {
+                        $fail($error);
                     }
                 }),
         ]);
@@ -187,8 +177,7 @@ class Fail2banForm extends Component implements HasActions, HasSchemas
                         ->trim()
                         ->required()
                         ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
-                            // fail2ban bans single addresses, never a prefix.
-                            if (! is_string($value) || str_contains($value, '/') || IpEntry::error($value) !== null) {
+                            if (! Fail2banJail::isAddress($value)) {
                                 $fail(__('zimam.server_security.fail2ban.validation.address'));
                             }
                         }),

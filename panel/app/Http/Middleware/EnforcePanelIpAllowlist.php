@@ -10,6 +10,20 @@ use Symfony\Component\HttpFoundation\Response;
 
 final class EnforcePanelIpAllowlist
 {
+    /**
+     * The addresses AI apps call, from their provider's addresses (v1.1.0
+     * D3). Exact paths, no wildcard. /oauth/authorize isn't one: the owner's
+     * browser opens it.
+     */
+    public const AI_PATHS = [
+        'mcp',
+        '.well-known/oauth-protected-resource',
+        '.well-known/oauth-protected-resource/mcp',
+        '.well-known/oauth-authorization-server',
+        'oauth/register',
+        'oauth/token',
+    ];
+
     private const LOOPBACK = ['127.0.0.0/8', '::1'];
 
     public function __construct(private PanelSettings $settings) {}
@@ -20,6 +34,11 @@ final class EnforcePanelIpAllowlist
         // addresses, and authenticate by signature or token, with a
         // throttle instead (R02-D11, OQ2). Settings says so.
         if ($request->is('hooks/*')) {
+            return $next($request);
+        }
+
+        // They answer 404 while AI access is off, and have limits of their own.
+        if (in_array($request->path(), self::AI_PATHS, true)) {
             return $next($request);
         }
 

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\IpEntry;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -24,6 +25,27 @@ class Fail2banJail extends Model
     public const FIND_TIME = [60, 86400];
 
     public const BAN_TIME = [60, 2592000];
+
+    /** @param list<string> $entries the never-ban list: why it can't be saved, or null */
+    public static function ignoreError(array $entries): ?string
+    {
+        if (count($entries) > IpEntry::MAX_ENTRIES) {
+            return __('zimam.server_security.fail2ban.validation.too_many');
+        }
+        foreach ($entries as $i => $entry) {
+            if (($error = IpEntry::error($entry)) !== null) {
+                return __('zimam.server_security.fail2ban.validation.ignore', ['line' => $i + 1, 'error' => $error]);
+            }
+        }
+
+        return null;
+    }
+
+    /** fail2ban bans single addresses, never a prefix. */
+    public static function isAddress(mixed $value): bool
+    {
+        return is_string($value) && ! str_contains($value, '/') && IpEntry::error($value) === null;
+    }
 
     protected $fillable = ['name', 'enabled', 'max_retry', 'find_time', 'ban_time'];
 

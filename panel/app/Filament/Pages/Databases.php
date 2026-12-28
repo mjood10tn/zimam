@@ -2,13 +2,11 @@
 
 namespace App\Filament\Pages;
 
-use App\Actions\SubmitAgentCommand;
+use App\Actions\CreateDatabase;
+use App\Actions\DropDatabase;
+use App\Actions\InstallService;
 use App\Actions\SyncMysql;
-use App\Agent\AgentCommand;
 use App\Agent\AgentHealth;
-use App\Agent\Commands\DbCreate;
-use App\Agent\Commands\DbDrop;
-use App\Agent\Commands\MysqlInstall;
 use App\Agent\Exceptions\AgentException;
 use App\Agent\Exceptions\AgentValidationFailed;
 use App\Agent\ServerStatus;
@@ -30,7 +28,6 @@ use Filament\Schemas\Components\EmbeddedTable;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
-use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
@@ -74,10 +71,7 @@ class Databases extends Page implements HasTable
     /** Whether MySQL is on the server, as the agent last said. */
     public function mysqlInstalled(): bool
     {
-        $status = ServerStatus::current();
-
-        return $status?->service(ServerService::MYSQL)['installed']
-            ?? ServerService::named(ServerService::MYSQL)?->status === ServerService::INSTALLED;
+        return ServerService::isInstalled(ServerService::MYSQL);
     }
 
     /** Whether the agent couldn't say if MySQL is installed, and the panel has no row that does. */
@@ -189,13 +183,8 @@ class Databases extends Page implements HasTable
                                 if (! is_string($value) || ! is_string($get('site')) || $get('site') === '') {
                                     return;
                                 }
-                                $name = Database::prefixFor($get('site')).$value;
-                                $error = Database::nameError($name);
-                                if ($error === null && Database::where('name', $name)->where('status', '!=', Database::FAILED)->exists()) {
-                                    $error = 'taken';
-                                }
-                                if ($error !== null) {
-                                    $fail(__("zimam.databases.validation.{$error}"));
+                                if (($error = Database::newNameError(Database::prefixFor($get('site')).$value)) !== null) {
+                                    $fail($error);
                                 }
                             }),
                     ])
@@ -206,58 +195,31 @@ class Databases extends Page implements HasTable
 
     private function install(): void
     {
-        $row = ServerService::firstOrNew(['name' => ServerService::MYSQL]);
-        $previous = $row->exists ? $row->only(['status', 'last_error']) : null;
-        $row->fill(['status' => ServerService::INSTALLING, 'last_error' => null])->save();
-        $this->submit(
-            new MysqlInstall,
-            $row,
-            __('zimam.databases.install.submitted'),
-            fn () => $previous === null ? $row->delete() : $row->update($previous),
-        );
+        $this->submit(fn () => app(InstallService::class)->run(ServerService::MYSQL), __('zimam.databases.install.submitted'));
     }
 
     private function create(string $siteName, string $suffix): void
     {
         $site = Site::where('name', $siteName)->firstOrFail();
         $name = Database::prefixFor($siteName).$suffix;
-        // A failed create left a row behind: trying again takes it over.
-        $row = Database::firstOrNew(['name' => $name]);
-        $row->fill(['site_id' => $site->id, 'size_bytes' => 0, 'status' => Database::CREATING, 'last_error' => null])->save();
-        $this->submit(
-            new DbCreate($siteName, $name),
-            $row,
-            __('zimam.databases.create.submitted', ['name' => $name]),
-            fn () => $row->delete(),
-        );
+        $this->submit(fn () => app(CreateDatabase::class)->run($site, $suffix), __('zimam.databases.create.submitted', ['name' => $name]));
     }
 
     private function drop(Database $row): void
     {
-        $row->update(['status' => Database::DROPPING, 'last_error' => null]);
-        $this->submit(
-            new DbDrop($row->site->name, $row->name),
-            $row,
-            __('zimam.databases.drop.submitted', ['name' => $row->name]),
-            fn () => $row->update(['status' => Database::ACTIVE]),
-        );
+        $this->submit(fn () => app(DropDatabase::class)->run($row), __('zimam.databases.drop.submitted', ['name' => $row->name]));
     }
 
     /**
-     * Submits a job for $row. A refusal runs $undo and shows the agent's
-     * words; an unreachable agent runs $undo and halts, after
-     * SubmitAgentCommand has told the user.
+     * Runs an action that submits a job. A refusal shows the agent's words; an
+     * unreachable agent halts, after SubmitAgentCommand has told the user. The
+     * action has already undone its rows.
      */
-    private function submit(AgentCommand $command, ServerService|Database $row, string $submitted, Closure $undo): void
+    private function submit(Closure $run, string $submitted): void
     {
         try {
-            app(SubmitAgentCommand::class)->run($command, $row);
-        } catch (Halt $e) {
-            $undo();
-
-            throw $e;
+            $run();
         } catch (AgentException $e) {
-            $undo();
             Notification::make()
                 ->title($e instanceof AgentValidationFailed && $e->fields() !== [] ? implode(' ', $e->fields()) : $e->getMessage())
                 ->danger()

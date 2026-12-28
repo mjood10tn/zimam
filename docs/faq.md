@@ -75,6 +75,10 @@ Several, from the sury packages. You install them from the panel, and each site 
 
 Yes. In Cloudflare, turn on the proxy for each of your sites' names and for the panel's own name. Then turn on Cloudflare mode, so that logs, fail2ban and the panel's sign-in limits see your visitors' real addresses. See [Cloudflare](guide/cloudflare.md).
 
+### Can an AI assistant manage my server?
+
+Yes, from v1.1.0, if you turn it on. [AI access](guide/ai-access.md) lets an AI app connect to the panel over MCP and work with the access you give it. It is off by default, and most risky changes wait for your approval; deploys, backup runs and job cancels run at once. The guide says which apps it was tested with. ChatGPT was not. Read [what it can see and do](security/model.md#ai-tools) first.
+
 ### Where are my backups kept?
 
 On storage you choose: S3-compatible storage or an SFTP server. Zimam encrypts them on the server before they leave. See [Backups](guide/backups.md).
@@ -119,4 +123,4 @@ Privately, not in a public issue. Follow the [security policy](../SECURITY.md).
 
 Yes. See [Contributing](../CONTRIBUTING.md). Zimam is licensed under the Apache License 2.0.
 
-Last checked against v1.0.0.
+Last checked against v1.1.0.

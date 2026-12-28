@@ -3,6 +3,7 @@
 namespace App\Agent;
 
 use App\Agent\Exceptions\AgentUnavailable;
+use SensitiveParameter;
 
 /** The agent's socket, /run/zimam/agent.sock on a server (§5.1). */
 final class UnixSocketTransport implements AgentTransport
@@ -19,7 +20,7 @@ final class UnixSocketTransport implements AgentTransport
         private readonly float $connectTimeout = 2.0,
     ) {}
 
-    public function send(string $line, ?int $readTimeout)
+    public function send(#[SensitiveParameter] string $line, ?int $readTimeout)
     {
         $socket = @stream_socket_client('unix://'.$this->path, $errno, $error, $this->connectTimeout);
         if ($socket === false) {

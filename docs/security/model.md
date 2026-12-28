@@ -55,8 +55,27 @@ Zimam splits a server into parts that trust each other as little as they can. Th
 
 - The admin account is created through a one-time setup link that lasts 60 minutes. The panel stores only its hash.
 - Two-factor authentication is required. Sign-in is throttled.
-- An optional IP allowlist covers every panel page. Two things are outside it: the deploy hooks under `/hooks/`, because GitHub must reach them, and `GET /up` from the server itself (loopback only), which returns no data and is what the upgrade health check asks.
+- An optional IP allowlist covers every panel page. Three things are outside it: the deploy hooks under `/hooks/`, because GitHub must reach them; `GET /up` from the server itself (loopback only), which returns no data and is what the upgrade health check asks; and, while [AI access](#ai-tools) is on, the addresses AI apps call.
 - The deploy hooks need either GitHub's HMAC-SHA256 signature or the deploy URL's token. They are throttled.
+
+### AI tools
+
+[AI access](../guide/ai-access.md) lets an AI app work on the server over MCP. It is off until you turn it on, and then:
+
+- **How a tool gets in.** You approve it on a page in the panel, behind your sign-in, two-factor code and password. Registration (OAuth with PKCE S256) stores nothing until you approve. Access tokens last 1 hour; a tool unused for 90 days must connect again. Every request checks that the tool is still connected, so **Disconnect** works at once. The signing keys are in `/home/zimam/panel/shared/storage`, readable only by `zimam`.
+- **What it may do.** Only the rows you ticked. Most destructive and security-related changes wait for your approval with your password. Some run at once, such as `deploy`, `run_backup` and `cancel_job`. The page is written by Zimam, shows what would change, and runs exactly that or nothing. The agent is unchanged: tools go through the panel, with its checks, and get no power the panel lacks.
+- **Less approval on a new site.** On a site it has just created, a tool may connect the repository, set the deploy script and connect the database and cache without asking, until the site is [set up](../guide/ai-access.md#while-the-site-is-being-set-up).
+- **Reachable from anywhere.** With an IP allowlist, `/mcp`, `/oauth/register`, `/oauth/token` and the `/.well-known/` metadata still answer every address, like the deploy hooks, because AI apps call from their providers' addresses. The pages where you approve stay behind the allowlist.
+
+Know these before you connect one:
+
+- **A tool that can deploy can read that site's secrets.** Deployed code runs beside `.env`. With **Write** for repository and deploys, a tool can read the `.env`, and anything else the site's user can, through the code it deploys, although no tool returns the values. If the tool can also push to your GitHub repository, leave that **Write** off.
+- **A deploy script that a tool wrote outlives the site's setup.** It runs at every later deploy. The panel shows it beside the `.env` until you press **I checked it**. Code that already ran may have left something in the site's folders that Zimam can't find, and Zimam can't see a script that points `site/current` at its own copy. Deleting the site is the only sure way.
+- **Read shows more than status.** It includes deploy scripts, worker commands and cron commands. Those, logs and job errors can hold passwords that a program or you wrote there. Zimam masks only the tokens in setup links and deploy URLs, and the SMTP username where a mail server's refusal names it.
+- **A link to the connect page can come from someone else**, for their own AI account. Connect only what you started yourself.
+- **Text in logs can try to steer an AI.** Visitors can write into logs. Approval limits the damage, but actions that run at once remain possible. `cancel_job` is one: it stops any job, also one you approved, such as a restore.
+- **A tool can push out old backups.** `run_backup` runs at once, up to once an hour for each plan, and each run deletes what the plan no longer keeps. With **Keep the last** 7 and no daily, weekly or monthly keeps, seven hours of runs can replace every older backup. Give the plan such keeps, or leave **Write** for Backups off.
+- **A connected tool's access works from any address**, without the panel's password or two-factor code. Whoever gets into your account at the AI provider has it. Protect that account, and look at when and from where each tool was last used on the **AI access** page.
 
 ### A panel database from a backup
 
@@ -101,7 +120,7 @@ They can't:
 - remove Zimam's own SSH, HTTP and HTTPS firewall rules, add deny or rate-limit rules that together cover every IPv4 or every IPv6 address on those ports, move SSH to a port a deny rule already closes to every address, or set `PermitRootLogin yes`;
 - install a release that isn't signed, or go back further than one step.
 
-The panel asks for your password again before destructive actions, before it shows a site's `.env`, before it connects or changes a site's repository, before it adds or edits a backup destination, before it edits a backup plan, and before it saves a changed deploy script, a worker or a cron job. That check is in the panel, not in the agent, so it doesn't stop a compromised panel.
+The panel asks for your password again before destructive actions, before it shows a site's `.env`, before it connects or changes a site's repository, before it adds or edits a backup destination, before it edits a backup plan, and before it saves a changed deploy script, a worker or a cron job. It asks too before it turns [AI access](#ai-tools) on, connects an AI tool, adds to a tool's access or runs a tool's request. That check is in the panel, not in the agent, so it doesn't stop a compromised panel.
 
 ### A compromised site
 
@@ -175,10 +194,12 @@ Zimam has no telemetry. It sends no usage data, crash reports or analytics, and 
 
 `apt-get update` asks every APT source on the server for its package lists, so Ubuntu's archive, sury and, once Node.js is installed, NodeSource are asked together. It runs during the install, before each package Zimam installs, when you install updates from the panel, after each weekly key download, and once a day while automatic security updates are on, which is the default on a new install.
 
+While [AI access](#ai-tools) is on and a tool is connected, what the tool reads, such as site names, status, logs, deploy scripts and commands, is sent to the tool in answer to its calls, and so reaches that AI's provider. Zimam opens no connection for this: the AI app calls the panel. With AI access off, nothing is sent.
+
 DNS lookups go to the server's own resolver. Services that come with Ubuntu, such as time sync, keep their own defaults. Your site code, deploy scripts, workers and cron jobs make whatever connections you write.
 
 ## Reporting a vulnerability
 
 Don't report a security problem in a public issue. Follow the [security policy](../../SECURITY.md) to report it privately on GitHub.
 
-Last checked against v1.0.0.
+Last checked against v1.1.0.

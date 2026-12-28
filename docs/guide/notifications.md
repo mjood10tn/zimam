@@ -107,7 +107,7 @@ Defaults and timing:
 ## What to do when it fails
 
 **The channel says "Last send failed".**
-Read the reason after it. Press **Send test** to try again.
+Read the reason after it. Press **Send test** to try again. For email, Zimam shows `[redacted]` for the username in a refused sign-in, and for a username or password of 6 or more characters that the mail server repeats. The panel's log gets the same text.
 
 **"The provider answered HTTP *status*."**
 Slack, Discord or Telegram refused the message. A 4xx answer often means the webhook or token was revoked or is wrong. Press **Edit**, put in a new one, and press **Send test**.
@@ -145,4 +145,4 @@ Check that the channel is **On**, that it has the event ticked, and that the pan
 **You get too many messages.**
 Untick events you do not need, or switch the channel **Off**.
 
-Last checked against v1.0.0.
+Last checked against v1.1.0.

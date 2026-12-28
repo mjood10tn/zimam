@@ -134,4 +134,4 @@ The site has a job that has not finished. Wait for it. The button's hint reads "
 **"Zimam could not read whether MySQL is installed."**
 The agent did not answer. Try again in a moment. If it keeps happening, see [Troubleshooting](troubleshooting.md).
 
-Last checked against v1.0.0.
+Last checked against v1.1.0.

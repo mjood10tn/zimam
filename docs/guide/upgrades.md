@@ -78,7 +78,7 @@ An upgrade does what an installer repair run does, without SSH. The steps are:
 5. **swap.** Writes the swap into `/var/lib/zimam/release.json` first, then replaces the agent binary, repoints `/home/zimam/panel/current` to the new release, and restarts the agent and the panel.
 6. **repair.** Runs the new agent's `zimam-agent bootstrap --repair`. Units, templates and the log policy converge to the new release.
 7. **health.** The new agent must answer `agent.version` with the new version, the panel must answer `GET /up` with 200 over HTTPS (or HTTP before it has a certificate), and a maintenance run must succeed. A problem in a site's own log folders is only logged there, so it doesn't fail the run. The health check asks `GET /up` from the server itself, and the panel's IP allowlist lets that one request through, so an allowlist without `127.0.0.1` does not fail it.
-8. **record.** The new release becomes the installed one. The old one is kept for one rollback, and only that one old agent binary is kept. If an older binary can't be deleted, the upgrade still succeeds and its log names the file.
+8. **record.** The new release becomes the installed one. The old one is kept, with its agent binary, and no older one. You can roll back to it only if it is from the same minor release. If an older binary can't be deleted, the upgrade still succeeds and its log names the file.
 
 A failure in verify, download or stage-panel changes nothing that is live. A failure from stage-agent on swaps the agent and the panel back to the installed release and restarts it. That includes a `release.json` that can't be written in the record step, for example because the disk is full. It also includes an upgrade that is stopped or runs out of time: the steps end two minutes before the job's limit, which leaves time to swap back, and a stopped job gets 150 seconds to do it.
 
@@ -109,10 +109,10 @@ A window may run past midnight. A busy server or a failed channel refresh leaves
 Run it as root:
 
 ```bash
-sudo zimam-agent upgrade 1.0.0
+sudo zimam-agent upgrade 1.1.0
 ```
 
-It takes one argument, a version such as `1.0.0` with no `v`. It prints its progress to standard error and, when it finishes, `Zimam <version> is installed (was <version>).` It is audited as `cli:root`. See [Command line](../reference/cli.md).
+It takes one argument, a version such as `1.1.0` with no `v`. It prints its progress to standard error and, when it finishes, `Zimam <version> is installed (was <version>).` It is audited as `cli:root`. See [Command line](../reference/cli.md).
 
 ### Roll back one step
 
@@ -160,6 +160,16 @@ A site whose new files fail their test keeps its old files and tries again at th
 v0.9.2 re-renders every site's config files again: each site gets a log of its own for wrong passwords, which fail2ban reads. The repair also brings fail2ban's jails up to date and keeps your settings. If the new jails fail their test, the old ones are put back and run, and the upgrade goes on. The audit entry of the `fail2ban` step then starts with `error:internal`, and the maintenance run (every 15 minutes) tries again. Until it succeeds, the old jails do the counting, and wrong passwords on a site that you create meanwhile are not counted. The old jails also stay if `zimam.local` was edited by hand and can't be read back: then [save the fail2ban settings](server-security.md#fail2ban) once.
 
 From v0.9.2, the repair also restarts a PHP version's PHP-FPM once if one of its site sockets still belongs to a site's user, because a reload doesn't change that. PHP requests that are running at that moment on that version fail.
+
+### v1.1.0
+
+v1.1.0 adds tables and columns to the panel's database and changes nothing in site files. There is no rollback from 1.1 to 1.0, because a rollback stays [within a minor release](#roll-back-one-step).
+
+If you changed a backup plan's destination before this upgrade, the panel shows the new one, but the plan still sends to the old one until you save it again:
+
+1. Restore what you need from the plan's backups. The ones made so far stay at the old destination, and the panel can't restore them while the plan uses the new one. After a while it stops listing them. To restore one later, see [Change a plan's destination](backups.md#change-a-plans-destination).
+2. Open **Backups** and, under **Plans**, press **Edit** on that plan. Enter your **Current password** and press **Save plan**. You don't need to change a field.
+3. Press **Run now**, and check that the backup is at the new destination.
 
 ## Limits and defaults
 
@@ -218,4 +228,4 @@ The Updates page, automatic patches and `zimam-agent upgrade` apply all of these
 
 **You can't reach the panel after an upgrade.** Over SSH, run `sudo zimam-agent rollback`, or `sudo zimam-agent bootstrap --repair`. See [Recovery](recovery.md) and [Troubleshooting](troubleshooting.md).
 
-Last checked against v1.0.0.
+Last checked against v1.1.0.

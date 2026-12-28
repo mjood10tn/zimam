@@ -45,8 +45,8 @@ class Warnings extends Widget
     {
         $reachable = app(AgentHealth::class)->isReachable();
         $status = ServerStatus::current();
-        $warnings = $status === null ? [] : self::inForce($status);
         $reading = MetricsReading::current();
+        $warnings = $status === null ? [] : self::inForce($status, $reading);
 
         return [
             'headline' => $this->headline($reachable, $warnings),
@@ -125,7 +125,7 @@ class Warnings extends Widget
     }
 
     /** @return list<array{key: string, severity: 'critical'|'warning', title: string, detail: string, at: string, action?: array{label: string, url: string}}> */
-    public static function inForce(ServerStatus $status): array
+    public static function inForce(ServerStatus $status, ?MetricsReading $metrics): array
     {
         $warnings = self::siteWarnings(null);
         if ($status->data['reboot_required'] ?? false) {
@@ -162,7 +162,6 @@ class Warnings extends Widget
             ];
         }
         array_push($warnings, ...self::certificateWarnings());
-        $metrics = MetricsReading::current();
         if ($metrics !== null) {
             array_push($warnings, ...self::withActions(MetricWarnings::from($metrics->data, $metrics->at)));
         }

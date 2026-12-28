@@ -35,7 +35,8 @@ export default defineConfig({
   // (--project m3-settings), on the sites milestone 2 left. v0.2.0's deploys
   // (--project v02-deploy) need the Git host (e2e/githost) and PHP 8.4, and so do
   // v0.3.0's databases and cache users (--project v03-databases), which install
-  // MySQL and Valkey. v0.4.0's workers, cron jobs and Node.js page (--project
+  // MySQL and Valkey. v1.1.0's AI access (--project v11-ai) needs the Git host
+  // and the MySQL those leave. v0.4.0's workers, cron jobs and Node.js page (--project
   // v04-workers) use v0.2.0's site "laravel" and the Node.js that
   // e2e/scenarios/v04-workers.sh leaves installed. v0.5.0's Backups page
   // (--project v05-backups) needs the sinks (e2e/sinks). v0.6.0's Server
@@ -55,6 +56,7 @@ export default defineConfig({
     { name: 'm3-settings', testMatch: 'settings.spec.ts', dependencies: ['m3-security'] },
     { name: 'v02-deploy', testMatch: 'deploy.spec.ts' },
     { name: 'v03-databases', testMatch: 'databases.spec.ts' },
+    { name: 'v11-ai', testMatch: 'ai-access.spec.ts' },
     { name: 'v04-workers', testMatch: 'workers.spec.ts' },
     { name: 'v05-backups', testMatch: 'backups.spec.ts' },
     { name: 'v06-security', testMatch: 'server-security.spec.ts' },

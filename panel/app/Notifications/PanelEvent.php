@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Mcp\LogText;
 use App\Models\NotificationChannel;
 use App\Notifications\Channels\WebhookChannel;
 use App\Settings\PanelSettings;
@@ -125,6 +126,23 @@ class PanelEvent extends Notification implements ShouldQueue
         }
     }
 
+    /** Shorter than this is no key, and taking it out everywhere would garble the text. */
+    private const MIN_SECRET = 6;
+
+    /**
+     * A mail server's error without the sign-in (v1.1.0, D9): at some
+     * providers the username is the key itself. Symfony's sentence loses it
+     * whatever it is; a server's own echo only when it is long enough to tell.
+     */
+    public static function redact(string $text): string
+    {
+        // Settings that can't be read must not turn a failed send into another error.
+        $smtp = rescue(fn (): array => app(PanelSettings::class)->smtp(), [], false);
+        $secrets = array_filter([$smtp['username'] ?? '', $smtp['password'] ?? ''], fn (string $secret): bool => strlen($secret) >= self::MIN_SECRET);
+
+        return LogText::mask(str_replace($secrets, '[redacted]', $text));
+    }
+
     /**
      * Why a send failed, for the owner: Symfony's text for missing TLS doesn't
      * say which setting to change. When EHLO itself failed, Symfony adds the
@@ -134,10 +152,10 @@ class PanelEvent extends Notification implements ShouldQueue
     public static function reason(Throwable $e): string
     {
         if (! $e instanceof TransportExceptionInterface || ! str_contains($e->getMessage(), 'TLS required but neither')) {
-            return $e->getMessage();
+            return self::redact($e->getMessage());
         }
 
-        return $e->getPrevious()?->getMessage() ?? __('zimam.notify.smtp.no_starttls');
+        return self::redact($e->getPrevious()?->getMessage() ?? __('zimam.notify.smtp.no_starttls'));
     }
 
     /** The last try failed: the channel shows why. */

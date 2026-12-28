@@ -42,9 +42,6 @@ class SshForm extends Component implements HasActions, HasSchemas
     use InteractsWithActions;
     use InteractsWithSchemas;
 
-    /** sshd accepts at most four of Zimam's ports (the agent's maxSSHPorts). */
-    public const MAX_PORTS = 4;
-
     /** @var array<string, mixed> */
     public ?array $data = [];
 
@@ -87,10 +84,7 @@ class SshForm extends Component implements HasActions, HasSchemas
     /** @return array<string, string> the only two values the agent takes (R06-D4) */
     public function rootLoginOptions(): array
     {
-        return [
-            'no' => __('zimam.server_security.ssh.fields.root_login_options.no'),
-            'prohibit-password' => __('zimam.server_security.ssh.fields.root_login_options.prohibit-password'),
-        ];
+        return array_combine(SshSettings::ROOT_LOGINS, array_map(fn (string $v): string => __("zimam.server_security.ssh.fields.root_login_options.{$v}"), SshSettings::ROOT_LOGINS));
     }
 
     public function form(Schema $schema): Schema
@@ -113,7 +107,7 @@ class SshForm extends Component implements HasActions, HasSchemas
                 ->required()
                 ->live(onBlur: true)
                 ->rule(fn () => function (string $attribute, mixed $value, \Closure $fail): void {
-                    if (self::ports(is_string($value) ? $value : '') === null) {
+                    if (SshSettings::ports(is_string($value) ? $value : '') === null) {
                         $fail(__('zimam.server_security.ssh.validation.ports'));
                     }
                 }),
@@ -128,31 +122,9 @@ class SshForm extends Component implements HasActions, HasSchemas
         ]);
     }
 
-    /**
-     * "22, 2222" as distinct ports, or null when it isn't 1 to 4 of them.
-     *
-     * @return list<int>|null
-     */
-    public static function ports(string $text): ?array
-    {
-        $parts = array_map('trim', explode(',', $text));
-        if (count($parts) > self::MAX_PORTS) {
-            return null;
-        }
-        $ports = [];
-        foreach ($parts as $part) {
-            if (! preg_match('/^[1-9][0-9]{0,4}\z/', $part) || (int) $part > 65535 || in_array((int) $part, $ports, true)) {
-                return null;
-            }
-            $ports[] = (int) $part;
-        }
-
-        return $ports;
-    }
-
     private function portsChange(): bool
     {
-        $ports = self::ports((string) ($this->data['ports'] ?? ''));
+        $ports = SshSettings::ports((string) ($this->data['ports'] ?? ''));
         $now = ($this->status ?? app(PanelSettings::class)->ssh())['ports'];
 
         return $ports !== null && (array_diff($ports, $now) !== [] || array_diff($now, $ports) !== []);
@@ -178,7 +150,7 @@ class SshForm extends Component implements HasActions, HasSchemas
                         $this->submit(new SshSettings(
                             (bool) $data['password_auth'],
                             $data['root_login'],
-                            self::ports($data['ports']),
+                            SshSettings::ports($data['ports']),
                             (int) $data['max_auth_tries'],
                             (int) $data['login_grace_seconds'],
                         ));

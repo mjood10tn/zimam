@@ -144,7 +144,7 @@ Use the panel's own **Restore the panel** when the panel opens: see [Backups](ba
    ```
 
    The first prints `Accepted.` or a line that names the refusal: `zimam.panel_restore.foreign` (another install's database, or one that isn't the panel's), `.no_2fa`, `.no_admin` or `.corrupt`. Don't go on after a refusal. The second prints `Prepared.`. It may leave `by-hand.sqlite-wal` and `by-hand.sqlite-shm` beside the file.
-5. Swap it in. Follow steps 4 to 7 of [Clear a panel restore that didn't finish](#clear-a-panel-restore-that-didnt-finish), with `restore/by-hand.sqlite` as the chosen file. Step 5 there moves the live database aside, with its `-wal` and `-shm` files, as `restore/before-<time>.sqlite`: that is your copy of the database from before. Step 6 moves `by-hand.sqlite`, and any `-wal` or `-shm` beside it, in its place. Skip steps 1 to 3 there: they are for a restore that is pending, and none is. The maintenance timer that step 7 starts is already running, so that start changes nothing.
+5. Swap it in. Follow steps 4 to 8 of [Clear a panel restore that didn't finish](#clear-a-panel-restore-that-didnt-finish), with `restore/by-hand.sqlite` as the chosen file. Step 5 there moves the live database aside, with its `-wal` and `-shm` files, as `restore/before-<time>.sqlite`: that is your copy of the database from before. Step 6 moves `by-hand.sqlite`, and any `-wal` or `-shm` beside it, in its place. Skip steps 1 to 3 there: they are for a restore that is pending, and none is. The maintenance timer that step 8 starts is already running, so that start changes nothing.
 6. Log in with the password and the 2FA code you had at the time of the backup. If you can't, run `sudo zimam-agent panel setup-link`.
 
 The panel now shows the sites, databases and services of the backup's day. The server did not change, and the panel doesn't read it. Each site's webhook secret, deploy URL and password users are the backup's too: if you replaced or removed one after the backup, do it again. When the panel works again and the **Backups** page lists that backup, press **Restore the panel** on it once more: the panel then takes everything from the server, and **Undo restore** works.
@@ -178,7 +178,7 @@ While `/var/lib/zimam/panel-restore.json` says `"outcome": "pending"`, a restore
    ls database.sqlite*
    ```
 
-   `ls` must find no file. If one is still there, a file with the new name existed: wait one second and run the loop again.
+   `ls` must find no file. If one is still there, a file with the new name existed: wait one second and run the whole block again, which sets `$n` to a new name.
 6. Move the chosen file in place, with its `-wal` and `-shm` files if it has any, and check its mode and owner:
 
    ```bash
@@ -188,7 +188,16 @@ While `/var/lib/zimam/panel-restore.json` says `"outcome": "pending"`, a restore
    ```
 
    `ls -l` must show `-rw------- zimam zimam`. For a `restore/<chosen>-wal` or `-shm` file, move it to `database.sqlite-wal` or `database.sqlite-shm` the same way.
-7. Bring the panel up, start its queue and scheduler, reload its PHP, and start maintenance again:
+7. While the panel is still down, disconnect the [AI tools](ai-access.md). Do this if AI access was ever turned on: without it, a tool that you disconnected later than the chosen database is connected again. It does no harm otherwise, except that it can ask you to check a site's code once. In the same shell as step 5, so that `$n` still holds that name:
+
+   ```bash
+   cd / && sudo -u zimam /usr/bin/php<panel_php> /home/zimam/panel/current/artisan zimam:after-restore --by-hand --kept=$n
+   ```
+
+   It prints `Every AI tool is disconnected.` Don't go on to step 8 until you see that line. AI access itself stays on or off as in the chosen database. The command also marks, for you to check, code that an AI tool may have chosen, by comparing with the database from step 5. If that file can't be read or step 5 found no database to move, it marks every site's repository.
+
+   If it prints `The kept file is not valid.`, `$n` is empty, for example in a new shell, and nothing was disconnected. Find the name from step 5, the newest `before-<time>.sqlite`, with `sudo ls /home/zimam/panel/shared/restore/`. Set it again with `n=before-<time>.sqlite` and run the command again. If it prints anything else, the line says what failed: fix that and run the command again.
+8. Bring the panel up, start its queue and scheduler, reload its PHP, and start maintenance again:
 
    ```bash
    cd / && sudo -u zimam /usr/bin/php<panel_php> /home/zimam/panel/current/artisan up
@@ -206,14 +215,14 @@ The files you moved aside stay in `restore/` until the next panel restore succee
 3. Set up two-factor authentication again when the panel asks.
 4. If you cleared the allowlist, add your addresses again under **Settings**. If the server runs 0.8.0, include `127.0.0.1`.
 
-Resetting access sets a new email and password, signs out every session, removes the old 2FA secret and recovery codes, and asks for two-factor authentication again.
+Resetting access sets a new email and password, signs out every session, removes the old 2FA secret and recovery codes, and asks for two-factor authentication again. It also disconnects every [AI tool](ai-access.md) and ends their open requests. Only printing a setup link changes none of this.
 
 For a guarded change that is still waiting, the panel shows a dialog with **Keep** and **Revert now**. If you can reach the panel, use that instead of the command. See [Server security](server-security.md).
 
 ## What Zimam changes on the server
 
 - **Setup link.** A new one-time token in the panel's database. Every unused token is replaced. Only a link to the panel's own domain is printed. With `--clear-ip-allowlist`, the panel's allowlist is emptied first.
-- **Audit log.** Every command on this page except the manual `artisan` run records an entry in `/var/log/zimam/audit.log` as `cli:root`. `bootstrap --repair` records one for each step it runs, and none for a step that is already done. A setup-link entry names the flag and the outcome, never the link.
+- **Audit log.** Every command on this page except the manual `artisan` runs records an entry in `/var/log/zimam/audit.log` as `cli:root`. `bootstrap --repair` records one for each step it runs, and none for a step that is already done. A setup-link entry names the flag and the outcome, never the link.
 - **Revert.** The old UFW rules files, the old SSH drop-in or the old web rules go back, and the record in `/var/lib/zimam/changes` is deleted.
 - **Repair.** The steps, in order, are: the agent config, directories, automatic updates, the sury repository, PHP, Nginx, the panel release, the release record, the panel's site, the panel's certificate, Zimam's systemd units, the log policy, the site templates, the owner of the PHP-FPM sockets and fail2ban's jails. On a repair of a finished install, the automatic updates step does nothing (it applies to new installs only), and the setup link is skipped. A first install that failed before the panel was installed counts as a new install when you run it again, so the step turns automatic updates on. It also re-renders any site whose template is older than the last security fix. A site whose new files fail their test, or whose job is still running, keeps its old files: the repair still succeeds, and the step's audit entry says `error:internal` and names the site. If a site's PHP-FPM socket still belongs to the site's user, that PHP version's PHP-FPM is restarted once. The fail2ban step brings the jails up to date and keeps your settings. If the new jails fail their test, the old ones stay, the repair still succeeds, and the step's audit entry says `error:internal`. A repair also brings the systemd units of your backup plans up to date. An upgrade runs this command with the new agent. The panel's domain comes from the settings and can't change.
 - **Rollback.** The kept agent binary and the kept panel release come back, then that release's repair and health check run. See [Upgrades](upgrades.md).
@@ -243,4 +252,4 @@ For a guarded change that is still waiting, the panel shows a dialog with **Keep
 
 **`zimam-agent` says "unknown subcommand".** Check the spelling against the list in [Command line](../reference/cli.md).
 
-Last checked against v1.0.0.
+Last checked against v1.1.0.

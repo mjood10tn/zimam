@@ -41,6 +41,8 @@ Your repository must have a `public/` folder, as Laravel does. A deploy without 
 
 Saving restarts the site's queue workers, so they don't keep running on old credentials. With a cached config, as the preset makes, a change to `.env` applies from the next deploy.
 
+If an AI tool chose the site's repository or deploy script without asking you, the tab shows that code until you have checked it. Read it before you add a password or key. See [After setup: check the code](ai-access.md#after-setup-check-the-code).
+
 ### Other tabs
 
 - **Database**: create a MySQL database and write its `DB_*` keys to the `.env`. See [Databases](databases.md).
@@ -109,4 +111,4 @@ See [Limits](../reference/limits.md).
 
 More: [Troubleshooting](troubleshooting.md).
 
-Last checked against v1.0.0.
+Last checked against v1.1.0.

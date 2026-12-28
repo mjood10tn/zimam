@@ -2,9 +2,9 @@
 
 namespace App\Filament\Pages;
 
+use App\Actions\TestChannel;
 use App\Filament\NavigationGroup;
 use App\Models\NotificationChannel;
-use App\Notifications\PanelEvent;
 use App\Settings\PanelSettings;
 use App\Support\SmtpHost;
 use BackedEnum;
@@ -25,7 +25,6 @@ use Filament\Tables\Table;
 use Illuminate\Support\Arr;
 use Illuminate\Support\HtmlString;
 use SensitiveParameter;
-use Throwable;
 use UnitEnum;
 
 /**
@@ -272,14 +271,9 @@ class Notifications extends Page implements HasTable
             ]);
     }
 
-    /** Sends a test now, not queued, so the owner sees the provider's answer. */
     private function sendTest(NotificationChannel $channel): void
     {
-        try {
-            $channel->notifyNow(new PanelEvent('test', __('zimam.notify.test.title'), __('zimam.notify.test.body')));
-        } catch (Throwable $e) {
-            $reason = PanelEvent::reason($e);
-            $channel->update(['last_error' => mb_substr($reason, 0, 1000)]);
+        if (($reason = app(TestChannel::class)->run($channel)) !== null) {
             Notification::make()->title(__('zimam.notify.test.failed'))->body($reason)->danger()->send();
 
             return;

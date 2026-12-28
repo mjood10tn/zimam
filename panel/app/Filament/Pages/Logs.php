@@ -35,14 +35,19 @@ class Logs extends Page
         return __('zimam.logs.title');
     }
 
+    /** The server's sources that are there on every server. The PHP ones come with what is installed. */
+    public const FIXED_SOURCES = [
+        'journal.system', 'journal.kernel', 'journal.ssh', 'journal.nginx',
+        'journal.zimam-agent', 'journal.zimam-panel', 'file.nginx-error', 'file.certbot', 'file.apt-history', 'file.unattended-upgrades', 'file.zimam-audit', PanelLog::SOURCE,
+    ];
+
     /** @return array<string, string> the server's sources, by id, labelled */
     public static function serverSources(): array
     {
-        $ids = ['journal.system', 'journal.kernel', 'journal.ssh', 'journal.nginx'];
-        foreach (ServerStatus::current()?->data['php']['installed'] ?? [] as $php) {
-            $ids[] = 'journal.php-'.$php['version'];
-        }
-        array_push($ids, 'journal.zimam-agent', 'journal.zimam-panel', 'file.nginx-error', 'file.certbot', 'file.apt-history', 'file.unattended-upgrades', 'file.zimam-audit', PanelLog::SOURCE);
+        $php = array_map(fn (array $php): string => 'journal.php-'.$php['version'], ServerStatus::current()?->data['php']['installed'] ?? []);
+        $ids = self::FIXED_SOURCES;
+        // After Nginx's, before Zimam's own.
+        array_splice($ids, 4, 0, $php);
 
         return array_combine($ids, array_map(fn (string $id): string => self::label($id), $ids));
     }

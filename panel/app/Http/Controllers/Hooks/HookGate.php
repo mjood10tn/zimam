@@ -7,6 +7,7 @@ use App\Agent\Exceptions\AgentException;
 use App\Models\Deployment;
 use App\Models\Site;
 use App\Models\SiteRepository;
+use App\Support\AddressKey;
 use Filament\Support\Exceptions\Halt;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -79,9 +80,25 @@ final class HookGate
     /** Counts a request that is about to start a deploy against its site; call it right before deploy(). */
     public function throttle(SiteRepository $repository): void
     {
+        if (($wait = $this->countDeploy($repository)) !== null) {
+            abort(429, '', ['Retry-After' => $wait]);
+        }
+    }
+
+    /**
+     * throttle() for a caller that words the refusal itself, the AI's deploy
+     * tool: it shares the hooks' six a minute (D9). Counts the deploy and
+     * returns null, or the seconds until there is room, counting nothing.
+     */
+    public function countDeploy(SiteRepository $repository): ?int
+    {
         $key = 'hooks:site:'.$repository->site_id;
-        self::limit($key, self::PER_SITE_PER_MINUTE);
+        if (RateLimiter::tooManyAttempts($key, self::PER_SITE_PER_MINUTE)) {
+            return RateLimiter::availableIn($key);
+        }
         RateLimiter::hit($key, 60);
+
+        return null;
     }
 
     private static function limit(string $key, int $perMinute): void
@@ -124,18 +141,8 @@ final class HookGate
         return 'hooks:failures:'.sha1($request->ip().'|'.$site);
     }
 
-    /**
-     * An IPv6 caller usually holds a whole /64 and can send from any
-     * address in it, so its network is what counts.
-     */
     private function addressKey(Request $request): string
     {
-        $ip = (string) $request->ip();
-        $packed = @inet_pton($ip);
-        if ($packed !== false && strlen($packed) === 16) {
-            $ip = bin2hex(substr($packed, 0, 8));
-        }
-
-        return 'hooks:address:'.sha1($ip);
+        return 'hooks:address:'.AddressKey::of($request);
     }
 }

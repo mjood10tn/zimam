@@ -5,6 +5,8 @@
 // lang/en/zimam.php.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
 import { fileURLToPath } from 'node:url';
 import { test as base, expect, type Locator, type Page, type Response } from '@playwright/test';
 import { generate } from 'otplib';
@@ -19,6 +21,48 @@ export const panel = `https://panel.${domain}`;
 export function readState(): Record<string, string> {
   const text = readFileSync(`${work}/state.env`, 'utf8');
   return Object.fromEntries(text.trim().split('\n').map((line) => line.split('=', 2) as [string, string]));
+}
+
+export type PanelResponse = { status: number; headers: http.IncomingHttpHeaders; body: string };
+
+// panelRequest sends one request to the server from this process, as an AI
+// app would: to CIP, with the URL's host as the TLS server name and as Host,
+// trusting the run's root (E2E_CA). Playwright's `request` can't: only the
+// browser resolves the test names and trusts that root (setup.spec.ts). Not
+// curl either, which would show a token in the process list. Its errors name
+// the path, never the query, the headers or the body.
+export function panelRequest(
+  url: string,
+  options: { method?: string; headers?: Record<string, string>; body?: string; timeout?: number } = {},
+): Promise<PanelResponse> {
+  const { protocol, hostname, pathname, search } = new URL(url);
+  const secure = protocol === 'https:';
+  const { CIP } = readState();
+  const { method = 'GET', headers = {}, body, timeout = 60_000 } = options;
+  return new Promise((resolve, reject) => {
+    const fail = (why: string) => reject(new Error(`${method} ${pathname}: ${why}`));
+    const request = (secure ? https : http).request(
+      {
+        host: CIP,
+        port: secure ? 443 : 80,
+        path: pathname + search,
+        method,
+        headers: { ...headers, host: hostname },
+        ...(secure ? { servername: hostname, ca: readFileSync(process.env.E2E_CA ?? `${work}/pebble-root.pem`) } : {}),
+        signal: AbortSignal.timeout(timeout),
+      },
+      (response) => {
+        const parts: Buffer[] = [];
+        response.on('data', (part: Buffer) => parts.push(part));
+        response.on('error', () => fail('the answer broke off'));
+        response.on('end', () =>
+          resolve({ status: response.statusCode ?? 0, headers: response.headers, body: Buffer.concat(parts).toString('utf8') }),
+        );
+      },
+    );
+    request.on('error', (error: NodeJS.ErrnoException) => fail(error.code ?? 'no answer'));
+    request.end(body);
+  });
 }
 
 // settle waits until the page's Livewire components and its eagerly loaded

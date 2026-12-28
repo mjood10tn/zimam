@@ -27,6 +27,12 @@ final class TrackAgentJob implements ShouldQueue
 
     public function handle(AgentClient $agent, JobOutcomes $outcomes): void
     {
+        if ($this->agentJob->isFinished()) {
+            // Ended before this try: whoever stored the outcome may have failed right after, at telling the owner.
+            $outcomes->tell($this->agentJob);
+
+            return;
+        }
         try {
             $status = $agent->status($this->agentJob->agent_job_id);
         } catch (AgentUnavailable) {
@@ -42,8 +48,9 @@ final class TrackAgentJob implements ShouldQueue
 
                 return;
             }
-            // not_found: the agent no longer knows the job.
-            $outcomes->fail($this->agentJob, $e->agentCode() ?? 'internal', $e->getMessage());
+            // Whatever its code, not_found for a job it no longer knows included,
+            // it answers this question and isn't the job's own end.
+            $outcomes->fail($this->agentJob, 'untracked', $e->getMessage());
 
             return;
         }
@@ -59,9 +66,13 @@ final class TrackAgentJob implements ShouldQueue
         $outcomes->apply($this->agentJob, $status);
     }
 
-    /** From when the agent accepted the job, not when it first met `busy`. */
+    /** From when the agent accepted the job, not when it first met `busy`. One that has ended only needs telling. */
     public function retryUntil(): DateTimeInterface
     {
+        if ($this->agentJob->isFinished()) {
+            return now()->addMinutes(10);
+        }
+
         return ($this->agentJob->queued_at ?? $this->agentJob->created_at)
             ->copy()
             ->addSeconds($this->agentJob->runtime_max_seconds ?? 0)
@@ -76,7 +87,7 @@ final class TrackAgentJob implements ShouldQueue
     public function failed(?Throwable $e): void
     {
         if (! $this->agentJob->refresh()->isFinished()) {
-            app(JobOutcomes::class)->fail($this->agentJob, 'untracked', __('zimam.jobs.untracked'));
+            app(JobOutcomes::class)->giveUp($this->agentJob, 'untracked', __('zimam.jobs.untracked'));
         }
     }
 }

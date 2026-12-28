@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -29,6 +30,24 @@ class SecurityFinding extends Model
     protected function casts(): array
     {
         return ['checked_at' => 'immutable_datetime'];
+    }
+
+    /**
+     * In the order the checks are listed, not the order they were stored.
+     *
+     * @param  Collection<int, self>  $findings
+     * @param  list<string>  $checks  SITE_CHECKS or SERVER_CHECKS
+     * @return Collection<int, self>
+     */
+    public static function inOrder(Collection $findings, array $checks): Collection
+    {
+        return $findings->sortBy(fn (self $f): int => (int) array_search($f->check, $checks, true))->values();
+    }
+
+    /** What the last check said of Cloudflare's address ranges. */
+    public static function cloudflareRanges(): ?string
+    {
+        return self::query()->where('scope', 'server')->where('check', 'cloudflare_ranges_fresh')->value('detail');
     }
 
     public function site(): BelongsTo

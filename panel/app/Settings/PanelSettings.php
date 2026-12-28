@@ -117,7 +117,19 @@ class PanelSettings
      */
     public function ssh(): array
     {
-        return (array) $this->get('ssh_settings', []) + self::SSH_DEFAULTS;
+        return $this->savedSsh() ?? self::SSH_DEFAULTS;
+    }
+
+    /**
+     * The saved settings, or null until the owner keeps a change.
+     *
+     * @return array{password_auth: bool, root_login: string, ports: list<int>, max_auth_tries: int, login_grace_seconds: int}|null
+     */
+    public function savedSsh(): ?array
+    {
+        $saved = (array) $this->get('ssh_settings', []);
+
+        return $saved === [] ? null : $saved + self::SSH_DEFAULTS;
     }
 
     /** @param array<string, mixed> $settings ssh.settings's params, once kept */
@@ -180,6 +192,17 @@ class PanelSettings
     public function setPanelRestore(array $restore): void
     {
         $this->set('panel_restore', $restore);
+    }
+
+    /** AI access over MCP, off until the owner turns it on (D1). */
+    public function aiAccess(): bool
+    {
+        return (bool) $this->get('ai_access', false);
+    }
+
+    public function setAiAccess(bool $on): void
+    {
+        $this->set('ai_access', $on);
     }
 
     private function get(string $key, mixed $default): mixed

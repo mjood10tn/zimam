@@ -2,10 +2,9 @@
 
 namespace App\Filament\Pages;
 
-use App\Actions\SubmitAgentCommand;
+use App\Actions\InstallService;
 use App\Actions\SyncValkey;
 use App\Agent\AgentHealth;
-use App\Agent\Commands\ValkeyInstall;
 use App\Agent\Exceptions\AgentException;
 use App\Agent\Exceptions\AgentValidationFailed;
 use App\Agent\ServerStatus;
@@ -17,7 +16,6 @@ use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Schema;
-use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
 use UnitEnum;
 
@@ -56,7 +54,7 @@ class Cache extends Page
     /** Whether Valkey is on the server, as the agent last said. */
     public function valkeyInstalled(): bool
     {
-        return ServerStatus::current()?->service(ServerService::VALKEY)['installed'] ?? ServerService::named(ServerService::VALKEY)?->status === ServerService::INSTALLED;
+        return ServerService::isInstalled(ServerService::VALKEY);
     }
 
     /** Whether the agent couldn't say if Valkey is installed, and the panel has no row that does. */
@@ -87,25 +85,14 @@ class Cache extends Page
     }
 
     /**
-     * Submits valkey.install for the service row, marked installing until the
-     * outcome. A refusal puts the row back as it was and shows the agent's
-     * words; an unreachable agent does the same and halts, after
-     * SubmitAgentCommand has told the user.
+     * A refusal shows the agent's words; an unreachable agent halts, after
+     * SubmitAgentCommand has told the user. InstallService undoes the row.
      */
     private function install(): void
     {
-        $row = ServerService::firstOrNew(['name' => ServerService::VALKEY]);
-        $previous = $row->exists ? $row->only(['status', 'last_error']) : null;
-        $row->fill(['status' => ServerService::INSTALLING, 'last_error' => null])->save();
-        $undo = fn () => $previous === null ? $row->delete() : $row->update($previous);
         try {
-            app(SubmitAgentCommand::class)->run(new ValkeyInstall, $row);
-        } catch (Halt $e) {
-            $undo();
-
-            throw $e;
+            app(InstallService::class)->run(ServerService::VALKEY);
         } catch (AgentException $e) {
-            $undo();
             Notification::make()
                 ->title($e instanceof AgentValidationFailed && $e->fields() !== [] ? implode(' ', $e->fields()) : $e->getMessage())
                 ->danger()

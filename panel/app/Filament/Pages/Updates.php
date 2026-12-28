@@ -2,22 +2,20 @@
 
 namespace App\Filament\Pages;
 
+use App\Actions\ChangeZimamVersion;
 use App\Actions\SubmitAgentCommand;
-use App\Agent\AgentClient;
 use App\Agent\AgentCommand;
 use App\Agent\AgentHealth;
 use App\Agent\Commands\ZimamAutoPatch;
 use App\Agent\Commands\ZimamChannel;
 use App\Agent\Commands\ZimamRefreshUpdates;
-use App\Agent\Commands\ZimamRollback;
-use App\Agent\Commands\ZimamUpdates;
-use App\Agent\Commands\ZimamUpgrade as ZimamUpgradeCommand;
 use App\Agent\Exceptions\AgentException;
 use App\Filament\Actions\ConfirmsPassword;
 use App\Filament\NavigationGroup;
 use App\Filament\Pages\Backups\DestinationsTable;
 use App\Models\ZimamUpgrade;
 use BackedEnum;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Select;
@@ -79,15 +77,7 @@ class Updates extends Page
     /** @return array<string, mixed> zimam.updates, or nothing while the agent doesn't answer */
     public function updates(): array
     {
-        if ($this->updates === null) {
-            try {
-                $this->updates = app(AgentHealth::class)->isReachable() ? app(AgentClient::class)->call(new ZimamUpdates)->data : [];
-            } catch (AgentException) {
-                $this->updates = [];
-            }
-        }
-
-        return $this->updates;
+        return $this->updates ??= ZimamUpgrade::releases();
     }
 
     /** @return array<string, string> the releases newer than the installed one, which the agent lists */
@@ -170,7 +160,7 @@ class Updates extends Page
                     ->modalDescription(__('zimam.upgrades.upgrade.description'))
                     ->modalSubmitActionLabel(__('zimam.upgrades.upgrade.label'))
                     ->fillForm(fn (): array => ['version' => array_key_first($this->versionOptions())])
-                    ->action(fn (array $data) => $this->start(new ZimamUpgradeCommand($data['version']), $data['version'], __('zimam.upgrades.upgrade.submitted', ['version' => $data['version']]))),
+                    ->action(fn (array $data) => $this->start(fn () => app(ChangeZimamVersion::class)->upgrade($data['version'], $this->updates()), __('zimam.upgrades.upgrade.submitted', ['version' => $data['version']]))),
                 [
                     Select::make('version')
                         ->label(__('zimam.upgrades.upgrade.version'))
@@ -197,32 +187,22 @@ class Updates extends Page
                     ->modalHeading(__('zimam.upgrades.rollback.heading'))
                     ->modalDescription(fn (): string => __('zimam.upgrades.rollback.description', ['version' => $previous()]))
                     ->modalSubmitActionLabel(__('zimam.upgrades.rollback.submit'))
-                    ->action(fn () => $this->start(new ZimamRollback, $previous(), __('zimam.upgrades.rollback.submitted', ['version' => $previous()]))),
+                    ->action(fn () => $this->start(fn () => app(ChangeZimamVersion::class)->rollback($this->updates()), __('zimam.upgrades.rollback.submitted', ['version' => $previous()]))),
             ),
             fn (): ?string => ZimamUpgrade::running() !== null ? __('zimam.upgrades.upgrade.running') : null,
         );
     }
 
-    /** Records the upgrade or rollback in the history, then submits its job. */
-    private function start(AgentCommand $command, string $to, string $submitted): void
+    /** Upgrade or roll back: ChangeZimamVersion records it and undoes the record on a refusal. */
+    private function start(Closure $run, string $submitted): void
     {
-        $upgrade = ZimamUpgrade::create([
-            'from_version' => (string) ($this->updates()['installed'] ?? ''), 'to_version' => $to,
-            'trigger' => ZimamUpgrade::PANEL, 'status' => ZimamUpgrade::RUNNING, 'started_at' => now(),
-        ]);
         try {
-            $job = app(SubmitAgentCommand::class)->run($command, $upgrade);
-        } catch (Halt $e) {
-            $upgrade->delete();
-
-            throw $e;
+            $run();
         } catch (AgentException $e) {
-            $upgrade->delete();
             Notification::make()->title(DestinationsTable::reason($e))->danger()->send();
 
             return;
         }
-        $upgrade->update(['agent_job_id' => $job->id]);
         Notification::make()->title($submitted)->success()->send();
     }
 
@@ -246,7 +226,7 @@ class Updates extends Page
         return [
             'updates' => $this->updates(),
             'running' => ZimamUpgrade::running(),
-            'history' => ZimamUpgrade::query()->latest('id')->limit(10)->get(),
+            'history' => ZimamUpgrade::query()->latest('id')->limit(ZimamUpgrade::LISTED)->get(),
         ];
     }
 }

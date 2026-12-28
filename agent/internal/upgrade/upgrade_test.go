@@ -582,6 +582,23 @@ func TestUpgradeAcrossKeyRotation(t *testing.T) {
 	}
 }
 
+// The log promises a rollback only where rollback.verify would run one.
+func TestUpgradeLogSaysWhetherARollbackIsOffered(t *testing.T) {
+	for target, want := range map[contract.ReleaseVersion]string{
+		to:      "Release " + to + " installed; " + from + " is kept for a rollback\n",
+		"0.8.0": "Release 0.8.0 installed; " + from + " is kept, but a rollback to it isn't offered because it is from an older minor release\n",
+	} {
+		w := newWorld(t)
+		w.publish("0.8.0", nil)
+		if _, err := Run(context.Background(), w.d, target); err != nil {
+			t.Fatalf("%s: %v\n%s", target, err, w.logs)
+		}
+		if !strings.Contains(w.logs.String(), want) {
+			t.Errorf("%s: the log doesn't say %q:\n%s", target, want, w.logs)
+		}
+	}
+}
+
 // A release server may not send the agent on to plain http.
 func TestDownloadRefusesHTTPRedirect(t *testing.T) {
 	w := newWorld(t)
