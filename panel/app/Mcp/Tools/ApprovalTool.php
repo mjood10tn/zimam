@@ -14,7 +14,9 @@ use App\Mcp\Words;
 use App\Models\AgentJob;
 use App\Models\AiConnection;
 use App\Models\BackupPlan;
+use App\Models\GuardedChange;
 use App\Models\Site;
+use App\Support\DisplayTime;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\ValidationException;
@@ -118,11 +120,24 @@ abstract class ApprovalTool extends ZimamTool
 
     /**
      * What to say after perform() has given $job, and again once that has
-     * ended, or null: for a job that isn't all there is to it.
+     * ended, or null: for a job that isn't all there is to it. Here, how the
+     * guarded change stands that the job started, if it did (R06-D1).
      */
     public function afterwards(AgentJob $job): ?string
     {
-        return null;
+        // By the id the agent gave this job, never the latest change: that may be another's.
+        $change = isset($job->result['change']) ? GuardedChange::where('agent_change_id', $job->result['change'])->first() : null;
+        if ($change === null) {
+            return null;
+        }
+        $state = match (true) {
+            $change->status === GuardedChange::CONFIRMED => 'kept',
+            // The page marks a row only when someone looks.
+            $change->status === GuardedChange::PENDING && $change->deadline->isFuture() => 'waiting',
+            default => 'reverted',
+        };
+
+        return __("zimam.ai.guarded.{$state}", ['what' => __("zimam.ai.guarded.what.{$change->kind}"), 'time' => DisplayTime::format($change->deadline, 'H:i T')]);
     }
 
     /**

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Ai;
 
+use App\Support\DisplayTime;
 use App\Actions\SyncMysql;
 use App\Agent\Exceptions\AgentBusy;
 use App\Agent\Exceptions\AgentNotFound;
@@ -698,6 +699,50 @@ final class ApprovalToolsTest extends AiTestCase
             // The next request is refused while this job is under way.
             AgentJob::query()->update(['status' => AgentJob::SUCCEEDED]);
         }
+    }
+
+    /** A guarded change can go back long after its job succeeded, so get_request says how the change stands (R06-D1). */
+    public function testAGuardedChangesRequestSaysHowItStands(): void
+    {
+        $note = fn (AiRequest $request): ?string => $this->callTool('get_request', ['request' => $request->public_id])->json('result.structuredContent.note');
+        $run = function (string $tool, ?array $input = null): AiRequest {
+            $this->travel(61)->seconds();
+            $request = $this->ask($tool, $input ?? $this->fixture($tool)['input']);
+            app(Approvals::class)->approve($request, app(Approvals::class)->review($request)['shown']);
+            $this->assertNull($this->callTool('get_request', ['request' => $request->public_id])->json('result.structuredContent.note'), 'Nothing is applied yet.');
+            $this->trackToTheEnd(AgentJob::latest('id')->first());
+
+            return $request->refresh();
+        };
+        $says = fn (string $state, GuardedChange $change): string => __("zimam.ai.guarded.{$state}", [
+            'what' => __("zimam.ai.guarded.what.{$change->kind}"),
+            'time' => DisplayTime::format($change->deadline, 'H:i T'),
+        ]);
+
+        $firewall = $run('set_firewall_rules');
+        $first = GuardedChange::sole();
+        $this->assertSame($says('waiting', $first), $note($firewall));
+        Livewire::test(AiRequestPage::class, ['request' => $firewall->public_id])->assertSee($says('waiting', $first));
+        $first->update(['status' => GuardedChange::CONFIRMED]);
+        $this->assertSame($says('kept', $first), $note($firewall));
+
+        // A later change doesn't speak for an earlier request, nor the other way round.
+        $ssh = $run('set_ssh');
+        $second = GuardedChange::latest('id')->first();
+        $this->assertSame($says('kept', $first), $note($firewall));
+        $this->assertSame($says('waiting', $second), $note($ssh));
+        // The page marks a row only when someone looks; past its deadline the change is gone all the same.
+        $this->travelTo($second->deadline->addSecond());
+        $this->assertSame(GuardedChange::PENDING, $second->refresh()->status);
+        $this->assertSame($says('reverted', $second), $note($ssh));
+        $second->markReverted();
+        $this->assertSame($says('reverted', $second), $note($ssh));
+        $second->delete();
+        $this->assertNull($note($ssh), 'A change the panel has no row for is unknown.');
+
+        $this->assertNull($note($run('set_cloudflare', ['enabled' => true, 'restrict_origin' => false])), 'No countdown, no note.');
+        $cloudflare = $run('set_cloudflare', ['enabled' => true, 'restrict_origin' => true]);
+        $this->assertSame($says('waiting', GuardedChange::latest('id')->first()), $note($cloudflare));
     }
 
     public function testRestrictingShowsWhatStopsAnswering(): void
