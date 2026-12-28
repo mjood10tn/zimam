@@ -15,13 +15,16 @@ final class LimitsTest extends AiTestCase
 {
     public function testSixtyRequestsAMinute(): void
     {
+        // As on a server: with debug on, Laravel adds the trace to the answer.
+        config(['app.debug' => false]);
         $this->freezeSecond();
         $token = $this->token($this->everything());
         for ($i = 0; $i < 60; $i++) {
             $this->rpc('ping', [], $token)->assertOk();
         }
 
-        $this->rpc('ping', [], $token)->assertTooManyRequests()->assertHeader('Retry-After', 60)->assertHeader('Content-Type', 'application/json');
+        $this->rpc('ping', [], $token)->assertTooManyRequests()->assertHeader('Retry-After', 60)->assertHeader('Content-Type', 'application/json')
+            ->assertExactJson(['message' => __('zimam.ai.limits.requests')]);
         // Each tool has its own.
         $this->rpc('ping', [], $this->token($this->connection()))->assertOk();
         $this->travel(61)->seconds();
@@ -30,6 +33,7 @@ final class LimitsTest extends AiTestCase
 
     public function testTwoCallsAtOnce(): void
     {
+        config(['app.debug' => false]);
         $other = $this->connection(['status' => 'read']);
         $answers = [];
         $this->standIn(function () use (&$answers, $other): array {
@@ -46,7 +50,7 @@ final class LimitsTest extends AiTestCase
         $this->callTool('get_health')->assertOk();
 
         $answers[0]->assertOk();
-        $answers[1]->assertTooManyRequests()->assertHeader('Retry-After');
+        $answers[1]->assertTooManyRequests()->assertHeader('Retry-After', 1)->assertExactJson(['message' => __('zimam.ai.limits.busy')]);
         $this->assertSlotsFree();
     }
 
@@ -92,12 +96,13 @@ final class LimitsTest extends AiTestCase
 
     public function testBadTokens(): void
     {
+        config(['app.debug' => false]);
         $this->freezeSecond();
         for ($i = 0; $i < 60; $i++) {
             $this->rpc('ping', [], 'nonsense')->assertUnauthorized();
         }
 
-        $this->rpc('ping', [], 'nonsense')->assertTooManyRequests()->assertHeader('Retry-After', 60);
+        $this->rpc('ping', [], 'nonsense')->assertTooManyRequests()->assertHeader('Retry-After', 60)->assertExactJson(['message' => __('zimam.ai.limits.requests')]);
         // From the same address: a good token, and an app that doesn't have one yet and needs the 401 to get it.
         $this->rpc('ping', [], $this->token($this->everything()))->assertOk();
         $this->rpc('ping', [], null)->assertUnauthorized()->assertHeader('WWW-Authenticate');

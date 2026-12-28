@@ -36,6 +36,8 @@ return [
         ],
         'limits' => [
             'later' => 'Too many calls in a short time. Wait a minute, then try again.',
+            'requests' => 'Too many requests in a minute. Wait a moment, then try again.',
+            'busy' => 'AI tools are already running as many calls at once as the panel takes. Try again in a moment.',
         ],
         'unknown_argument' => 'This tool has no such input.',
         'blank' => 'This can’t be empty. Give a value, or leave it out if it isn’t required.',

@@ -34,7 +34,7 @@ final class ThrottleAiConnection
     {
         $key = 'ai:requests:'.$this->current->id();
         if (RateLimiter::hit($key, 60) > self::PER_MINUTE) {
-            abort(429, '', ['Retry-After' => RateLimiter::availableIn($key)]);
+            abort(429, __('zimam.ai.limits.requests'), ['Retry-After' => RateLimiter::availableIn($key)]);
         }
         foreach (self::SLOTS as $slot) {
             $lock = Cache::lock($slot, self::SLOT_SECONDS);
@@ -47,6 +47,6 @@ final class ThrottleAiConnection
                 $lock->release();
             }
         }
-        abort(429, '', ['Retry-After' => 1]);
+        abort(429, __('zimam.ai.limits.busy'), ['Retry-After' => 1]);
     }
 }
