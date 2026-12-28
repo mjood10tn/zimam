@@ -38,7 +38,7 @@ On Free, Pro, Max or Ultra:
 
 On Team or Enterprise, an owner adds the connector first, under **Organization settings > Connectors**: **Add**, then **Custom** and **Web**. Each member then opens the connectors page and presses **Connect**. See Claude's [help page](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp).
 
-Claude reaches your panel from Anthropic's servers, so port 443 must be open to the internet.
+Claude reaches your panel from Anthropic's servers, so port 443 must be open to the internet. If the panel is behind Cloudflare, Cloudflare must let them through: see [What to do when it fails](#what-to-do-when-it-fails).
 
 ### Connect Claude Code
 
@@ -48,7 +48,9 @@ Claude reaches your panel from Anthropic's servers, so port 443 must be open to 
    claude mcp add --transport http zimam https://panel.example.com/mcp
    ```
 
-2. Start Claude Code, type `/mcp`, select `zimam` and sign in through your browser.
+2. Start Claude Code, type `/mcp`, select `zimam` and sign in through your browser. You can also sign in from the terminal, with `claude mcp login zimam`.
+
+In the Code tab of the Claude desktop app, `/mcp` may open a page that doesn't list `zimam`. Add `--scope user` to the command in step 1, sign in from the terminal, then start a new session in the app.
 
 See Claude Code's [MCP documentation](https://code.claude.com/docs/en/mcp).
 
@@ -219,6 +221,8 @@ All limits, with where each is set, are on the [limits page](../reference/limits
 **The tool stopped working.** It may have been unused for 90 days, or disconnected: by you, by turning AI access off, by an account recovery or by a panel restore. Connect it again from the AI app. If that doesn't work, remove Zimam there and add it again.
 
 **The app gets 404.** AI access is off, or the app isn't using `https`.
+
+**The app gets 403, and the panel is behind Cloudflare.** Cloudflare may be asking the app to prove that it isn't a bot, which an app can't do. The answer then has the header `cf-mitigated: challenge`, and the request never reaches Zimam. In Cloudflare, **Security > Analytics > Events** shows under **Service** which of its products did it. Make an exception there for the AI addresses only, if your plan allows one. Turning that protection off instead takes it away from every site on the domain.
 
 **"Zimam can't use the link this tool opened."** The link is incomplete or more than a day old, comes from a tool you disconnected, or asks for something Zimam doesn't offer, such as any scope other than `mcp:use`. Start again in the AI app, or remove Zimam there and add it again.
 
