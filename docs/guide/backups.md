@@ -329,6 +329,9 @@ The log on the progress page names the step. Zimam put the database from before 
 **The restore page keeps saying the panel is restarting.**
 Give it a few minutes: the swap, the reconcile and the health check take a while. If the login page never opens, see [Troubleshooting](troubleshooting.md#the-panel-says-it-cant-reach-the-agent) and [Clear a panel restore that didn't finish](recovery.md#clear-a-panel-restore-that-didnt-finish).
 
+**The restore page says the panel doesn't let your address in.**
+The database that the restore or undo put in has its own list under **Allow the panel only from these addresses**, and your address isn't on it. The page keeps trying, because the database from before comes back if the restore stops. If nothing changes within a few minutes, empty the list with `sudo zimam-agent panel setup-link --clear-ip-allowlist` on the server; see [Recovery](recovery.md#get-a-new-setup-link).
+
 **You lost the encryption keys.**
 Without the keys, nobody can read those backups, Zimam included. While the server still has the destination, press **Show keys again** and store the keys safely. If both the keys and the server are gone, the backups cannot be recovered.
 

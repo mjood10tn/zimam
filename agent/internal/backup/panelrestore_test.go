@@ -635,6 +635,11 @@ func TestPanelRestoreOrder(t *testing.T) {
 	if !slices.Equal(f.order, want) {
 		t.Errorf("steps\n%q\nwant\n%q", f.order, want)
 	}
+	if !slices.ContainsFunc(f.run.calls, func(c sysexec.Cmd) bool {
+		return len(c.Args) > 5 && slices.Equal(c.Args[5:], []string{"down", "--refresh=5"})
+	}) {
+		t.Error("the panel went down without telling an open page to refresh")
+	}
 	if res.Kept != kept || res.Backup != panelID {
 		t.Errorf("result %+v", res)
 	}

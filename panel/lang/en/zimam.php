@@ -2912,6 +2912,8 @@ return [
             'restarting' => 'The panel is restarting…',
             'restarting_help' => 'This page opens the login page when the panel answers again. Log in with the password and 2FA you had at the time of the backup.',
             'restarting_help_undo' => 'This page opens the login page when the panel answers again. Log in with the password and 2FA that were in use just before the last restore or undo.',
+            'address_refused' => 'The panel answers, but it doesn’t let your address in.',
+            'address_refused_help' => 'The database put in has its own list of allowed addresses, and yours isn’t on it. This page keeps trying. If nothing changes within a few minutes, run :command on the server to empty the list.',
             'failed' => 'The restore stopped and the panel stays as it was: :error',
             'back' => 'Back to Backups',
             'banner' => [

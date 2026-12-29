@@ -139,6 +139,11 @@ test('v0.9.0: a restore whose after-restore step fails leaves the panel as it wa
     const watched = watch(page);
     await confirm(page, page.getByRole('button', { name: 'Restore the panel' }).first(), new RegExp(`Restore the panel’s database from ${id}\\?`), 'Restore the panel');
     await expect(page).toHaveURL(/\/admin\/panel-restoring\?job=\d+/);
+    // A tab that reloads while the panel is down tries again by itself.
+    await expect(page.getByText('The panel is restarting…')).toBeVisible({ timeout: 2 * minutes });
+    expect(await page.evaluate(async () => (await fetch('/admin')).headers.get('refresh'))).toBe('5');
+    // The database just put in may not allow this address: the page says so and stays.
+    await expect(page.getByText('The panel answers, but it doesn’t let your address in.')).toBeVisible({ timeout: 2 * minutes });
     // The panel answers again with the database from before and the page
     // reloads, still signed in: the owner reads why the restore stopped.
     await expect(page.getByText(/The restore stopped and the panel stays as it was: .*e2e: forced failure/)).toBeVisible({ timeout: 10 * minutes });

@@ -88,7 +88,8 @@ func (r *panelRestore) swapIn(ctx context.Context, in, out string, lenient bool,
 	if err := step("stopping the panel's queue and scheduler", systemctl("stop", "zimam-panel-scheduler.timer", "zimam-panel-scheduler.service", "zimam-panel-queue.service")); err != nil {
 		return err
 	}
-	if err := step("taking the panel down", artisan("down")); err != nil {
+	// A tab that reloads onto the 503 page tries again every 5 s: nothing else on that page would.
+	if err := step("taking the panel down", artisan("down", "--refresh=5")); err != nil {
 		return err
 	}
 	if in != "" {
