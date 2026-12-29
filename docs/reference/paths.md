@@ -105,7 +105,7 @@ These live in `/run`, so a reboot clears them.
 | `/etc/apt/apt.conf.d/21zimam-auto-upgrades` | Automatic OS updates. |
 | `/etc/apt/apt.conf.d/52zimam-unattended-reboot` | Automatic reboot after updates. |
 | `/etc/needrestart/conf.d/50-zimam.conf` | Zimam's needrestart settings. |
-| `/etc/cron.allow` and `/etc/at.allow` | Both hold `root` only, so site users can't use `crontab` or `at`. |
+| `/etc/cron.allow` and `/etc/at.allow` | Both hold `root` and any names you add, never a site user, so site users can't use `crontab` or `at`. |
 
 ### The panel
 

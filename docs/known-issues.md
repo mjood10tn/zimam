@@ -67,8 +67,8 @@ Zimam doesn't remove a rule such as `Nginx Full` or `80,443/tcp`. While one is t
 **Automatic security updates don't cover PHP or Node.js.**
 They install Ubuntu's security updates only, and so does **Security updates only**. PHP from sury and Node.js from NodeSource come in with **All updates**: open **Server security**, press **Install updates now** and choose **All updates**. That runs `apt-get upgrade` over every package source on the server. Node.js also has **Update** on its own page. The PHP page has no update button.
 
-**Only root can use `crontab` and `at`.**
-A non-root login on the server, such as `ubuntu`, can't use them. A name you add to `/etc/cron.allow` or `/etc/at.allow` by hand is lost the next time the installer runs, a repair runs or Zimam upgrades. For a task of the server's own, use root's crontab (`sudo crontab -e`). For a site's work, use a site cron job, which runs as the site's user. See [The scheduler](guide/scheduler.md).
+**Only root can use `crontab` and `at` until you add a name.**
+A non-root login on the server, such as `ubuntu`, can't use them at first. To allow it, add the name to `/etc/cron.allow` or `/etc/at.allow`, for example `sudo sh -c 'echo ubuntu >> /etc/cron.allow'`. The name stays when the installer runs again, a repair runs or Zimam upgrades. A name with a dot or a capital letter is removed. For a task of the server's own, use root's crontab (`sudo crontab -e`). For a site's work, use a site cron job, which runs as the site's user. See [The scheduler](guide/scheduler.md).
 
 ### Backups
 

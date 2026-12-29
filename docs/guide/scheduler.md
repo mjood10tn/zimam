@@ -49,7 +49,7 @@ The table has the columns **Job**, **Schedule**, **Next runs (*zone*)** and the 
 | The scheduler's script | `/home/s_<site>/.zimam/cron/scheduler.sh` |
 | A job's lock file | `/home/s_<site>/.zimam/cron/<job>.lock` |
 | The cron log | `/home/s_<site>/logs/cron.log` |
-| Who may use `crontab` and `at` | `/etc/cron.allow` and `/etc/at.allow`, each holding `root` only |
+| Who may use `crontab` and `at` | `/etc/cron.allow` and `/etc/at.allow`, each holding `root` and any names you add |
 
 The cron file starts with "Managed by Zimam for site *name*. Changes here are overwritten." It sets `SHELL=/bin/sh`, `PATH=/usr/bin:/bin` and `MAILTO=""`, so cron sends no mail. It has one line for each enabled job, and one every-minute line for the scheduler when it is on. Each line runs `/bin/bash` on a script as the site user, `s_<site>`.
 
@@ -62,7 +62,15 @@ A script loads the site's environment (`~/.zimam/site.env.sh`, which puts the si
 
 Cron reads a new or changed file within a minute. Zimam checks the cron file before it keeps it, and puts the old one back if the check fails.
 
-Because `/etc/cron.allow` holds only `root`, the site user cannot make a crontab of its own. All of a site's cron jobs come from this tab.
+Because `/etc/cron.allow` never holds a site user, a site user cannot make a crontab of its own. All of a site's cron jobs come from this tab.
+
+To let another login on the server use `crontab`, add its name to the file:
+
+```bash
+sudo sh -c 'echo ubuntu >> /etc/cron.allow'
+```
+
+Do the same with `/etc/at.allow` for `at`. The names stay when the installer runs again, when a repair runs and when Zimam upgrades. Zimam removes site users (`s_<site>`), `zimam`, and lines that are not a user name of lowercase letters, digits, `_` and `-`.
 
 ## Limits and defaults
 

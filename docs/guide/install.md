@@ -129,7 +129,7 @@ From the sury repository: the PHP packages for the panel's PHP version, and for 
 | `/var/lib/zimam/` | State files, jobs, certificate records and release state. Root only. |
 | `/var/log/zimam/` | The audit log, job logs and site logs. |
 | `/home/zimam/panel/` | The panel: `releases/`, the `current` link and `shared/` (the panel's `.env`, its SQLite database and its storage). |
-| `/etc/cron.allow`, `/etc/at.allow` | Root only, so site users can't use `crontab` or `at`. |
+| `/etc/cron.allow`, `/etc/at.allow` | `root` and any names you add, never a site user, so site users can't use `crontab` or `at`. |
 
 See [Paths](../reference/paths.md) for the full list.
 
