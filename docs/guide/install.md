@@ -145,7 +145,7 @@ See [Paths](../reference/paths.md) for the full list.
 
 ### Firewall
 
-UFW allows the SSH port or ports the installer finds (from `sshd -T` and `ssh.socket`), `80/tcp` and `443/tcp`, then UFW is turned on. With `--skip-firewall` the rules are added and UFW stays off. If the installer finds no SSH port it stops, because turning UFW on could lock you out. Use `--skip-firewall` in that case.
+UFW allows the SSH port or ports the installer finds (from `sshd -T`, both `Port` and `ListenAddress`, and from `ssh.socket`), `80/tcp` and `443/tcp`, then UFW is turned on. With `--skip-firewall` the rules are added and UFW stays off. If the installer finds no SSH port it stops, because turning UFW on could lock you out. Use `--skip-firewall` in that case.
 
 ### Automatic security updates
 

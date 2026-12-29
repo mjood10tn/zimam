@@ -267,12 +267,15 @@ check_disk() {
 
 # collect_ssh_ports finds the ports sshd is configured for (sshd -T), and
 # the ones ssh.socket listens on: after an edit of Port without a restart of
-# ssh.socket the two differ, and the firewall must allow both.
+# ssh.socket the two differ, and the firewall must allow both. sshd -T prints
+# "port 22" even when ListenAddress lines set other ports, so those count too.
 collect_ssh_ports() {
 	SSH_PORTS=()
 	local key value port
-	while read -r key value; do
-		[[ $key == port && $value =~ ^[0-9]+$ ]] && add_ssh_port "$value"
+	while read -r key value _; do # "listenaddress [::]:22 rdomain x"
+		[[ $key == port || $key == listenaddress ]] || continue
+		port=${value##*:}
+		[[ $port =~ ^[0-9]+$ ]] && add_ssh_port "$port"
 	done < <(sshd -T 2>/dev/null || true)
 	while read -r port; do
 		add_ssh_port "$port"
