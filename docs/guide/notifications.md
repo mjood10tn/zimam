@@ -64,6 +64,7 @@ The table shows each channel's **Name**, **Events** and **State** (**On** or **O
 | **Backups** | A backup run succeeds or fails. A run with a failed part counts as failed, and the message names the part. See [Backups](backups.md). |
 | **Certificate problems** | A certificate request fails, or a site's certificate fails its security check. See [Certificates](certificates.md). |
 | **Failed security checks** | A security check fails for a site or the server, other than the certificate check. See [Server security](server-security.md). |
+| **Automatic patches** | An automatic patch updated Zimam. A failed one comes under **Failed jobs**. See [Upgrades](upgrades.md#automatic-patch-updates). |
 
 ## What Zimam changes on the server
 
@@ -98,6 +99,7 @@ See also [Limits](../reference/limits.md) and [Settings](../reference/settings.m
 Defaults and timing:
 
 - A new channel is **On** and gets every event.
+- A channel added before **Automatic patches** existed doesn't get it until you tick it under **Edit**.
 - A warning that lasts is sent once, and again every 24 hours while it lasts. When it clears, one more message says so.
 - An event that never clears, such as a failed job, is sent once.
 - A message is tried up to 3 times, 60 seconds after the first try fails and 300 seconds after the second. A try gives up after 30 seconds. After the last try, the channel keeps the error.

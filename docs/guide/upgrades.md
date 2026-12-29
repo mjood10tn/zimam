@@ -63,7 +63,17 @@ A pre-release, such as 1.0.0-rc.1, is a release candidate for testing. It can ha
 
 ### History
 
-**History** lists the last 10 upgrades with the version change, how it started (**from the panel** or **automatic patch**) and the result (**Running**, **Done** or **Failed**). An upgrade you run over SSH doesn't appear here.
+**History** lists the last 10 upgrades with the version change, how it started (**from the panel**, **automatic patch** or **outside the panel**) and the result (**Running**, **Done** or **Failed**).
+
+**outside the panel** is an upgrade you ran with `zimam-agent upgrade` or by running the installer again. The panel lists it about half an hour later, once the upgrade can no longer be swapped back, and the time shown is when it was listed. These aren't listed:
+
+- an upgrade over SSH that failed. Read the **Zimam audit log** under **Logs**;
+- a rollback over SSH, or an upgrade you roll back before the panel lists it;
+- an upgrade to a release that the newest row already names, such as a second try over SSH after the same upgrade failed from the panel.
+
+A [channel](notifications.md#events) with **Automatic patches** ticked is told when an automatic patch goes in.
+
+After you [restore the panel](backups.md#restore-the-panel) from a backup made before the last upgrade, that upgrade is listed again, now as **outside the panel**. An automatic patch keeps its name, but the channel can be told a second time.
 
 ## What Zimam changes on the server
 

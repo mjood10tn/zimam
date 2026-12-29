@@ -25,6 +25,9 @@ class ZimamUpgrade extends Model
     /** Started by maintenance's automatic patch (R07-D10). */
     public const AUTO = 'auto';
 
+    /** Over SSH or by the installer: found installed, with no job (SyncAutoPatch). */
+    public const OUTSIDE = 'outside';
+
     /** The agent's ReleaseVersion: SemVer 2.0.0's own pattern, at most 64 characters. */
     public const VERSION_PATTERN = '/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?\z/';
 

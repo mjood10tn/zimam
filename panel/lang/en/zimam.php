@@ -3265,6 +3265,7 @@ return [
             'triggers' => [
                 'panel' => 'from the panel',
                 'auto' => 'automatic patch',
+                'outside' => 'outside the panel',
             ],
             'statuses' => [
                 'running' => 'Running',
@@ -3306,6 +3307,7 @@ return [
             'backup' => 'Backups',
             'certificate' => 'Certificate problems',
             'security' => 'Failed security checks',
+            'upgrade' => 'Automatic patches',
         ],
         'fields' => [
             'name' => 'Name',
@@ -3381,6 +3383,10 @@ return [
             'deploy_failed' => [
                 'title' => 'Deploy of :site failed',
                 'body' => ':error',
+            ],
+            'upgrade' => [
+                'title' => 'Zimam was updated to :to',
+                'body' => 'An automatic patch updated Zimam from :from to :to.',
             ],
             'job_failed_job' => [
                 'title' => 'Job :command failed',
