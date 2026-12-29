@@ -48,9 +48,24 @@ type tuple struct {
 // anywhere reports a source of every address in its family.
 func (t tuple) anywhere() bool { return t.From == "0.0.0.0/0" || t.From == "::/0" }
 
+// narrowed reports a rule for one destination, source port or interface.
+func (t tuple) narrowed() bool {
+	return t.To != "0.0.0.0/0" && t.To != "::/0" || t.SPort != "any" || t.Dir != "in"
+}
+
 // blanket reports a TCP rule narrowed by nothing but its port and source.
-func (t tuple) blanket() bool {
-	return t.Proto != "udp" && (t.To == "0.0.0.0/0" || t.To == "::/0") && t.SPort == "any" && t.Dir == "in"
+func (t tuple) blanket() bool { return t.Proto != "udp" && !t.narrowed() }
+
+// String names the rule for the owner: "deny 2222/tcp (My SSH) from 192.0.2.9".
+func (t tuple) String() string {
+	s := t.Action + " " + t.Port + "/" + t.Proto
+	if t.App != "" {
+		s += " (" + t.App + ")"
+	}
+	if !t.anywhere() {
+		s += " from " + t.From
+	}
+	return s
 }
 
 // holds reports whether the rule's ports include port.
@@ -205,22 +220,12 @@ func (s spec) matches(t tuple) bool {
 }
 
 // samePlace reports whether a tuple has this spec's proto, ports and source,
-// whatever its action.
+// whatever its action. UFW keeps one plain rule there, and any app profile's
+// rules beside it.
 func (s spec) samePlace(t tuple) bool {
 	u := s
 	u.Action = contract.FirewallAction(t.Action)
-	return u.matches(t)
-}
-
-// collides reports whether a rule Zimam didn't make decides how this spec is
-// added. UFW keeps one plain rule in a place, so that one is tagged or in the
-// way. It keeps an app profile's rule beside a plain one, so that is in the
-// way only when it closes what an allow or limit rule after it should open.
-func (s spec) collides(t tuple) bool {
-	if t.App != "" && (s.Action == "deny" || t.Action != "deny" && t.Action != "reject") {
-		return false
-	}
-	return s.samePlace(t)
+	return !t.narrowed() && u.matches(t)
 }
 
 // args is the spec as ufw arguments, each a separate argument and never

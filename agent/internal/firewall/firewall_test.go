@@ -175,67 +175,71 @@ func TestExternalRulesUntouched(t *testing.T) {
 	}
 }
 
-// UFW keeps an app profile's rule beside a plain one for the same port, so
-// "ufw limit OpenSSH" is no conflict with the SSH rule.
-func TestAppProfileRuleIsNoConflict(t *testing.T) {
-	tuples := parseTuples([]byte("### tuple ### limit tcp 22 0.0.0.0/0 any 0.0.0.0/0 OpenSSH - in\n"), false)
-	got, err := plan(lockedRules([]contract.TCPPort{22}, tuples)[:1], tuples, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := [][]string{{"allow", "proto", "tcp", "from", "any", "to", "any", "port", "22", "comment", "zimam:ssh-22"}}
-	if !slices.EqualFunc(got, want, slices.Equal) {
-		t.Errorf("plan = %q, want %q", got, want)
-	}
-}
-
-// An app profile's deny or reject comes before a new allow rule and wins, so
-// moving SSH to its port is refused. A narrow allow rule before it gets past
-// CheckNewSSHPorts. Zimam's own deny goes first, so it is no conflict.
-func TestAppProfileDenyConflictsWithAllow(t *testing.T) {
-	for _, action := range []string{"deny", "reject"} {
-		v4 := tupleLine("allow", "tcp", "2222", "10.0.0.1", "") + "### tuple ### " + action + " tcp 2222 0.0.0.0/0 any 0.0.0.0/0 MySSH - in\n"
-		e := newEnv(t, v4, "")
-		if err := os.WriteFile(e.d.Paths.UFWDefaults(), []byte("IPV6=no\n"), 0o644); err != nil {
-			t.Fatal(err)
+// UFW stops at the first rule that matches. It keeps an app profile's rule
+// beside a plain one, and tagging the owner's own plain rule doesn't move it,
+// so a rule that would come after a profile's rule that decides otherwise is
+// refused, in either family. A rule for one interface or destination decides
+// nothing for the others.
+func TestRulesBesideOthers(t *testing.T) {
+	app := func(action, port, src string) string {
+		dst := "0.0.0.0/0"
+		if strings.Contains(src, ":") {
+			dst = "::/0"
 		}
-		err := AddSSHRules(context.Background(), e.d, []contract.TCPPort{2222})
-		var ae *contract.AgentError
-		if !errors.As(err, &ae) || ae.Code != contract.ErrConflict || !strings.Contains(ae.Message, "no effect behind the "+action+" rule of the app profile MySSH") {
-			t.Errorf("AddSSHRules behind an app profile's %s = %v, want a conflict that names the profile", action, err)
-		}
-		block := contract.FirewallRule{ID: "block", Action: "deny", Proto: "tcp", PortFrom: 2222, PortTo: 2222}
-		got, err := plan([]contract.FirewallRule{block}, parseTuples([]byte(v4), false), false)
-		if err != nil || len(got) != 1 || got[0][0] != "prepend" {
-			t.Errorf("Zimam's deny beside an app profile's %s: plan = %q, %v; want one prepend", action, got, err)
-		}
+		return "### tuple ### " + action + " tcp " + port + " " + dst + " any " + src + " My%20App - in\n"
 	}
-}
-
-// Tagging the owner's own deny leaves it where it is, so behind an app
-// profile's allow it would be listed as a deny and close nothing.
-func TestDenyBehindAppProfileAllowRefused(t *testing.T) {
-	block := []contract.FirewallRule{{ID: "block", Action: "deny", Proto: "tcp", PortFrom: 25, PortTo: 25}}
-	deny4, deny6 := tupleLine("deny", "tcp", "25", "0.0.0.0/0", ""), tupleLine("deny", "tcp", "25", "::/0", "")
-	allow4 := "### tuple ### allow tcp 25 0.0.0.0/0 any 0.0.0.0/0 Postfix - in\n"
-	allow6 := "### tuple ### limit tcp 25 ::/0 any ::/0 Postfix - in\n"
+	const v4, v6 = "0.0.0.0/0", "::/0"
+	plain := func(action, src string) string { return tupleLine(action, "tcp", "25", src, "") }
+	eth := func(line string) string { return strings.Replace(line, " in\n", " in_eth9\n", 1) }
+	to := func(line string) string {
+		return strings.Replace(line, "25 0.0.0.0/0 any", "25 192.0.2.1 any", 1)
+	}
+	const added, tagged, refused = "added", "tagged", "refused"
 	for name, tc := range map[string]struct {
-		v4, v6   string
-		ipv6     bool
-		conflict bool
+		action contract.FirewallAction
+		v4, v6 string
+		want   string // for a rule in both families; with v6 empty, IPv6 is off
 	}{
-		"allow first":                      {allow4 + deny4, "", false, true},
-		"deny first":                       {deny4 + allow4, deny6 + allow6, true, false},
-		"limit first in IPv6":              {deny4, allow6 + deny6, true, true},
-		"no deny yet in IPv6":              {deny4, allow6, true, true},
-		"limit first in IPv6, IPv6 is off": {deny4, allow6 + deny6, false, false},
+		"allow, limit profile":                     {"allow", app("limit", "25", v4), "", added},
+		"allow, allow profile":                     {"allow", app("allow", "25", v4), "", added},
+		"allow, deny profile":                      {"allow", app("deny", "25", v4), "", refused},
+		"allow, reject profile":                    {"allow", app("reject", "25", v4), "", refused},
+		"allow, deny profile after a narrow one":   {"allow", plain("allow", "10.0.0.1") + app("deny", "25", v4), "", refused},
+		"own allow after a limit profile":          {"allow", app("limit", "25", v4) + plain("allow", v4), "", tagged},
+		"own allow, deny profile in IPv6":          {"allow", plain("allow", v4), app("deny", "25", v6), refused},
+		"own allow before a deny profile":          {"allow", plain("allow", v4) + app("deny", "25", v4), "", tagged},
+		"limit, limit profile":                     {"limit", app("limit", "25", v4), "", added},
+		"limit, allow profile":                     {"limit", app("allow", "25", v4), "", refused},
+		"limit, deny profile":                      {"limit", app("deny", "25", v4), "", refused},
+		"deny, allow profile":                      {"deny", app("allow", "25", v4), "", added},
+		"deny, reject profile":                     {"deny", app("reject", "25", v4), "", added},
+		"own deny after an allow profile":          {"deny", app("allow", "25", v4) + plain("deny", v4), "", refused},
+		"own deny after a deny profile":            {"deny", app("deny", "25", v4) + plain("deny", v4), "", tagged},
+		"own deny before an allow profile":         {"deny", plain("deny", v4) + app("allow", "25", v4), plain("deny", v6) + app("allow", "25", v6), tagged},
+		"own deny after a limit profile in IPv6":   {"deny", plain("deny", v4), app("limit", "25", v6) + plain("deny", v6), refused},
+		"own deny, only a profile in IPv6":         {"deny", plain("deny", v4), app("limit", "25", v6), refused},
+		"allow, deny on one interface":             {"allow", eth(plain("deny", v4)), "", added},
+		"own allow, deny profile on one interface": {"allow", app("allow", "25", v4) + eth(app("deny", "25", v4)) + plain("allow", v4), "", tagged},
+		"own deny, allow profile on one interface": {"deny", eth(app("allow", "25", v4)) + plain("deny", v4), "", tagged},
+		"deny, own deny on one interface":          {"deny", eth(plain("deny", v4)) + app("allow", "25", v4), "", added},
+		"deny, own deny to one address":            {"deny", to(plain("deny", v4)) + app("allow", "25", v4), "", added},
 	} {
 		t.Run(name, func(t *testing.T) {
 			tuples := append(parseTuples([]byte(tc.v4), false), parseTuples([]byte(tc.v6), true)...)
-			got, err := plan(block, tuples, tc.ipv6)
-			var ae *contract.AgentError
-			if conflict := errors.As(err, &ae) && ae.Code == contract.ErrConflict && strings.Contains(ae.Message, "app profile Postfix"); conflict != tc.conflict {
-				t.Errorf("plan = %q, %v; want conflict %v", got, err, tc.conflict)
+			calls, err := plan([]contract.FirewallRule{{ID: "r", Action: tc.action, Proto: "tcp", PortFrom: 25, PortTo: 25}}, tuples, tc.v6 != "")
+			if tc.want == refused {
+				var ae *contract.AgentError
+				if !errors.As(err, &ae) || ae.Code != contract.ErrConflict || !strings.Contains(ae.Message, "no effect") || !strings.Contains(ae.Message, "(My App)") {
+					t.Fatalf("plan = %q, %v; want a conflict that names the profile", calls, err)
+				}
+				return
+			}
+			want := []string{string(tc.action), "proto", "tcp", "from", "any", "to", "any", "port", "25", "comment", "zimam:r"}
+			if tc.action == "deny" && tc.want == added {
+				want = append([]string{"prepend"}, want...)
+			}
+			if err != nil || len(calls) != 1 || !slices.Equal(calls[0], want) {
+				t.Errorf("plan = %q, %v; want %q", calls, err, want)
 			}
 		})
 	}

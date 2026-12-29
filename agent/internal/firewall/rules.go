@@ -225,12 +225,8 @@ func OpenWebRules(p paths.Paths) ([]string, error) {
 		if t.Action != "allow" && t.Action != "limit" || !t.blanket() || !t.anywhere() || !t.holds(80) && !t.holds(443) || isWebRule(t) {
 			continue
 		}
-		rule := fmt.Sprintf("%s %s/%s", t.Action, t.Port, t.Proto)
-		if t.App != "" {
-			rule += " (" + t.App + ")"
-		}
-		if !slices.Contains(out, rule) {
-			out = append(out, rule)
+		if !slices.Contains(out, t.String()) {
+			out = append(out, t.String())
 		}
 	}
 	return out, nil
@@ -316,47 +312,45 @@ func adds(want []contract.FirewallRule, tuples []tuple, v6 bool) ([][]string, er
 		if present {
 			continue
 		}
-		i := slices.IndexFunc(tuples, func(t tuple) bool { return t.ID == "" && s.collides(t) })
-		switch {
-		case i < 0:
-			out = appendOnce(out, s.args())
-		case tuples[i].Action == string(s.Action):
-			if t, ok := profileBefore(s, tuples, v6); ok {
-				return nil, noEffect(s, t)
+		args := s.args()
+		i := slices.IndexFunc(tuples, func(t tuple) bool { return t.ID == "" && t.App == "" && s.samePlace(t) })
+		if i >= 0 {
+			if tuples[i].Action != string(s.Action) {
+				return nil, &contract.AgentError{Code: contract.ErrConflict, Message: fmt.Sprintf(
+					"Rule %s would replace a %s rule for %s port %s that Zimam didn't make. Remove that rule first.", s.ID, tuples[i].Action, s.Proto, s.port())}
 			}
 			// The installer's rule, or the owner's own: adding the same spec
 			// with a comment tags it in place ("Rule updated", spike).
-			out = appendOnce(out, slices.DeleteFunc(s.args(), func(a string) bool { return a == "prepend" }))
-		case tuples[i].App != "":
-			return nil, noEffect(s, tuples[i])
-		default:
-			return nil, &contract.AgentError{Code: contract.ErrConflict, Message: fmt.Sprintf(
-				"Rule %s would replace a %s rule for %s port %s that Zimam didn't make. Remove that rule first.", s.ID, tuples[i].Action, s.Proto, s.port())}
+			args = slices.DeleteFunc(args, func(a string) bool { return a == "prepend" })
 		}
+		if t, ok := profileBefore(s, tuples, v6); ok && args[0] != "prepend" {
+			return nil, &contract.AgentError{Code: contract.ErrConflict, Message: fmt.Sprintf(
+				"Rule %s would have no effect: UFW's rule %s, which Zimam didn't make, comes before it. Remove that rule first.", s.ID, t)}
+		}
+		out = appendOnce(out, args)
 	}
 	return out, nil
 }
 
-// profileBefore finds an app profile's allow or limit rule that comes first at
-// a deny spec's place in either family. Tagging the owner's own deny doesn't
-// move it, not even with prepend, so behind such a rule it closes nothing.
+// profileBefore finds an app profile's rule that comes first at the spec's
+// place, in either family, and decides otherwise. A limit rule still lets in
+// what an allow rule would.
 func profileBefore(s spec, tuples []tuple, v6 bool) (tuple, bool) {
-	if s.Action != "deny" {
-		return tuple{}, false
-	}
 	for _, ipv6 := range []bool{false, true} {
+		if ipv6 && !v6 {
+			break
+		}
 		i := slices.IndexFunc(tuples, func(t tuple) bool { return t.ID == "" && t.IPv6 == ipv6 && s.samePlace(t) })
-		if i >= 0 && (v6 || !ipv6) && tuples[i].App != "" && (tuples[i].Action == "allow" || tuples[i].Action == "limit") {
-			return tuples[i], true
+		if i < 0 || tuples[i].App == "" {
+			continue
+		}
+		t := tuples[i]
+		opens := t.Action == "allow" || t.Action == "limit"
+		if s.Action == "allow" && !opens || s.Action == "deny" && opens || s.Action == "limit" && t.Action != "limit" {
+			return t, true
 		}
 	}
 	return tuple{}, false
-}
-
-// noEffect refuses a rule that UFW would never reach.
-func noEffect(s spec, t tuple) error {
-	return &contract.AgentError{Code: contract.ErrConflict, Message: fmt.Sprintf(
-		"Rule %s would have no effect behind the %s rule of the app profile %s for %s port %s, which Zimam didn't make. Remove that rule first.", s.ID, t.Action, t.App, s.Proto, s.port())}
 }
 
 func allSpecs(rules []contract.FirewallRule) []spec {
