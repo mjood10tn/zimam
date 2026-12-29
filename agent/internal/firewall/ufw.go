@@ -206,11 +206,15 @@ func (s spec) matches(t tuple) bool {
 
 // samePlace reports whether a tuple has this spec's proto, ports and source,
 // whatever its action: UFW keeps one rule there. It keeps an app profile's
-// rule beside a plain one, so that is never the same place.
+// rule beside a plain one, so that counts only when it is a deny or reject
+// that would leave an allow or limit rule added after it without effect.
 func (s spec) samePlace(t tuple) bool {
+	if t.App != "" && (s.Action == "deny" || t.Action != "deny" && t.Action != "reject") {
+		return false
+	}
 	u := s
 	u.Action = contract.FirewallAction(t.Action)
-	return t.App == "" && u.matches(t)
+	return u.matches(t)
 }
 
 // args is the spec as ufw arguments, each a separate argument and never

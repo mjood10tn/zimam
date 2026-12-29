@@ -189,6 +189,29 @@ func TestAppProfileRuleIsNoConflict(t *testing.T) {
 	}
 }
 
+// An app profile's deny or reject comes before a new allow rule and wins, so
+// moving SSH to its port is refused. A narrow allow rule before it gets past
+// CheckNewSSHPorts. Zimam's own deny goes first, so it is no conflict.
+func TestAppProfileDenyConflictsWithAllow(t *testing.T) {
+	for _, action := range []string{"deny", "reject"} {
+		v4 := tupleLine("allow", "tcp", "2222", "10.0.0.1", "") + "### tuple ### " + action + " tcp 2222 0.0.0.0/0 any 0.0.0.0/0 MySSH - in\n"
+		e := newEnv(t, v4, "")
+		if err := os.WriteFile(e.d.Paths.UFWDefaults(), []byte("IPV6=no\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		err := AddSSHRules(context.Background(), e.d, []contract.TCPPort{2222})
+		var ae *contract.AgentError
+		if !errors.As(err, &ae) || ae.Code != contract.ErrConflict {
+			t.Errorf("AddSSHRules behind an app profile's %s = %v, want conflict", action, err)
+		}
+		block := contract.FirewallRule{ID: "block", Action: "deny", Proto: "tcp", PortFrom: 2222, PortTo: 2222}
+		got, err := plan([]contract.FirewallRule{block}, parseTuples([]byte(v4), false), false)
+		if err != nil || len(got) != 1 || got[0][0] != "prepend" {
+			t.Errorf("Zimam's deny beside an app profile's %s: plan = %q, %v; want one prepend", action, got, err)
+		}
+	}
+}
+
 func TestRulesApplyToBothFamilies(t *testing.T) {
 	// The v4 rule exists, the v6 one doesn't: "from any" adds it (UFW skips
 	// the v4 one).
