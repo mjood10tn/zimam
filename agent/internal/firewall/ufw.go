@@ -205,20 +205,26 @@ func (s spec) matches(t tuple) bool {
 }
 
 // samePlace reports whether a tuple has this spec's proto, ports and source,
-// whatever its action: UFW keeps one rule there. It keeps an app profile's
-// rule beside a plain one, so that counts only when it is a deny or reject
-// that would leave an allow or limit rule added after it without effect.
+// whatever its action.
 func (s spec) samePlace(t tuple) bool {
-	if t.App != "" && (s.Action == "deny" || t.Action != "deny" && t.Action != "reject") {
-		return false
-	}
 	u := s
 	u.Action = contract.FirewallAction(t.Action)
 	return u.matches(t)
 }
 
+// collides reports whether a rule Zimam didn't make decides how this spec is
+// added. UFW keeps one plain rule in a place, so that one is tagged or in the
+// way. It keeps an app profile's rule beside a plain one, so that is in the
+// way only when it closes what an allow or limit rule after it should open.
+func (s spec) collides(t tuple) bool {
+	if t.App != "" && (s.Action == "deny" || t.Action != "deny" && t.Action != "reject") {
+		return false
+	}
+	return s.samePlace(t)
+}
+
 // args is the spec as ufw arguments, each a separate argument and never
-// through a shell (R06-D3). Deny rules go first in their family's list,
+// through a shell (R06-D3). New deny rules go first in their family's list,
 // since UFW stops at the first match and appends by default (spike); allow
 // and limit rules are appended.
 func (s spec) args() []string {

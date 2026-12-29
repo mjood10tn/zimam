@@ -316,20 +316,47 @@ func adds(want []contract.FirewallRule, tuples []tuple, v6 bool) ([][]string, er
 		if present {
 			continue
 		}
-		i := slices.IndexFunc(tuples, func(t tuple) bool { return t.ID == "" && s.samePlace(t) })
+		i := slices.IndexFunc(tuples, func(t tuple) bool { return t.ID == "" && s.collides(t) })
 		switch {
 		case i < 0:
 			out = appendOnce(out, s.args())
 		case tuples[i].Action == string(s.Action):
+			if t, ok := profileBefore(s, tuples, v6); ok {
+				return nil, noEffect(s, t)
+			}
 			// The installer's rule, or the owner's own: adding the same spec
 			// with a comment tags it in place ("Rule updated", spike).
 			out = appendOnce(out, slices.DeleteFunc(s.args(), func(a string) bool { return a == "prepend" }))
+		case tuples[i].App != "":
+			return nil, noEffect(s, tuples[i])
 		default:
 			return nil, &contract.AgentError{Code: contract.ErrConflict, Message: fmt.Sprintf(
 				"Rule %s would replace a %s rule for %s port %s that Zimam didn't make. Remove that rule first.", s.ID, tuples[i].Action, s.Proto, s.port())}
 		}
 	}
 	return out, nil
+}
+
+// profileBefore finds an app profile's allow or limit rule that comes first at
+// a deny spec's place in either family. Tagging the owner's own deny doesn't
+// move it, not even with prepend, so behind such a rule it closes nothing.
+func profileBefore(s spec, tuples []tuple, v6 bool) (tuple, bool) {
+	if s.Action != "deny" {
+		return tuple{}, false
+	}
+	for _, ipv6 := range []bool{false, true} {
+		i := slices.IndexFunc(tuples, func(t tuple) bool { return t.ID == "" && t.IPv6 == ipv6 && s.samePlace(t) })
+		if i >= 0 && (v6 || !ipv6) && tuples[i].App != "" && (tuples[i].Action == "allow" || tuples[i].Action == "limit") {
+			return tuples[i], true
+		}
+	}
+	return tuple{}, false
+}
+
+// noEffect refuses a rule that UFW would never reach.
+func noEffect(s spec, t tuple) error {
+	return &contract.AgentError{Code: contract.ErrConflict, Message: fmt.Sprintf(
+		"Rule %s would have no effect behind the %s rule of the app profile %s for %s port %s, which Zimam didn't make. Remove that rule first.", s.ID, t.Action, t.App, s.Proto, s.port())}
 }
 
 func allSpecs(rules []contract.FirewallRule) []spec {

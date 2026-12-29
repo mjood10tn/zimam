@@ -201,14 +201,43 @@ func TestAppProfileDenyConflictsWithAllow(t *testing.T) {
 		}
 		err := AddSSHRules(context.Background(), e.d, []contract.TCPPort{2222})
 		var ae *contract.AgentError
-		if !errors.As(err, &ae) || ae.Code != contract.ErrConflict {
-			t.Errorf("AddSSHRules behind an app profile's %s = %v, want conflict", action, err)
+		if !errors.As(err, &ae) || ae.Code != contract.ErrConflict || !strings.Contains(ae.Message, "no effect behind the "+action+" rule of the app profile MySSH") {
+			t.Errorf("AddSSHRules behind an app profile's %s = %v, want a conflict that names the profile", action, err)
 		}
 		block := contract.FirewallRule{ID: "block", Action: "deny", Proto: "tcp", PortFrom: 2222, PortTo: 2222}
 		got, err := plan([]contract.FirewallRule{block}, parseTuples([]byte(v4), false), false)
 		if err != nil || len(got) != 1 || got[0][0] != "prepend" {
 			t.Errorf("Zimam's deny beside an app profile's %s: plan = %q, %v; want one prepend", action, got, err)
 		}
+	}
+}
+
+// Tagging the owner's own deny leaves it where it is, so behind an app
+// profile's allow it would be listed as a deny and close nothing.
+func TestDenyBehindAppProfileAllowRefused(t *testing.T) {
+	block := []contract.FirewallRule{{ID: "block", Action: "deny", Proto: "tcp", PortFrom: 25, PortTo: 25}}
+	deny4, deny6 := tupleLine("deny", "tcp", "25", "0.0.0.0/0", ""), tupleLine("deny", "tcp", "25", "::/0", "")
+	allow4 := "### tuple ### allow tcp 25 0.0.0.0/0 any 0.0.0.0/0 Postfix - in\n"
+	allow6 := "### tuple ### limit tcp 25 ::/0 any ::/0 Postfix - in\n"
+	for name, tc := range map[string]struct {
+		v4, v6   string
+		ipv6     bool
+		conflict bool
+	}{
+		"allow first":                      {allow4 + deny4, "", false, true},
+		"deny first":                       {deny4 + allow4, deny6 + allow6, true, false},
+		"limit first in IPv6":              {deny4, allow6 + deny6, true, true},
+		"no deny yet in IPv6":              {deny4, allow6, true, true},
+		"limit first in IPv6, IPv6 is off": {deny4, allow6 + deny6, false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tuples := append(parseTuples([]byte(tc.v4), false), parseTuples([]byte(tc.v6), true)...)
+			got, err := plan(block, tuples, tc.ipv6)
+			var ae *contract.AgentError
+			if conflict := errors.As(err, &ae) && ae.Code == contract.ErrConflict && strings.Contains(ae.Message, "app profile Postfix"); conflict != tc.conflict {
+				t.Errorf("plan = %q, %v; want conflict %v", got, err, tc.conflict)
+			}
+		})
 	}
 }
 
