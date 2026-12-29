@@ -28,12 +28,14 @@
         // answers below then (the job log polls on its own, so the
         // interceptor is global): 503 while the panel is down, 419, 401 or
         // 404 once the new database has no session or job row. Any of them,
-        // or no answer at all, means the restart: wait for /up, then reload
-        // this page. After a restore the old session is gone and the reload
-        // lands on login. After a failed one the database from before is
-        // back with the session and the job row, and the page shows the
-        // failure once the queue has recorded it. Any other error (a 500
-        // before the swap) leaves the restore running.
+        // or no answer at all, means the restart: wait until this page's own
+        // address answers, then reload it. Not /up: Laravel answers it with
+        // 200 while the panel is still down, and the reload would end on the
+        // 503 page, which nothing reloads. After a restore the old session is
+        // gone and the reload lands on login. After a failed one the database
+        // from before is back with the session and the job row, and the page
+        // shows the failure once the queue has recorded it. Any other error
+        // (a 500 before the swap) leaves the restore running.
         const restartStatuses = [401, 404, 419, 503]
         let waiting = false
         const waitForPanel = async () => {
@@ -43,7 +45,7 @@
             for (;;) {
                 await new Promise((resolve) => setTimeout(resolve, 3000))
                 try {
-                    if ((await fetch('/up', { cache: 'no-store' })).ok) {
+                    if ((await fetch(window.location.href, { cache: 'no-store' })).status < 500) {
                         window.location.reload()
                         return
                     }

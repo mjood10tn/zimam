@@ -248,6 +248,8 @@ assert_original() {
 	pass "the database from before: the channel $channel is back, and $new is there"
 }
 
+# The failure waits 10 s first, so the panel stays down for longer than the
+# restore page waits between two looks at whether it is back.
 tamper() {
 	in_c cp -p "$aftercmd" /root/AfterRestore.php.e2e
 	# shellcheck disable=SC2016 # PHP's variables, in Python's
@@ -257,7 +259,7 @@ p = sys.argv[1]
 s = open(p).read()
 old = "$changes = $sites->run("
 assert old in s
-open(p, "w").write(s.replace(old, "throw new \\RuntimeException(\"e2e: forced failure\"); " + old))' "$aftercmd"
+open(p, "w").write(s.replace(old, "sleep(10); throw new \\RuntimeException(\"e2e: forced failure\"); " + old))' "$aftercmd"
 }
 
 untamper() {
