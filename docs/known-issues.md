@@ -62,7 +62,7 @@ If your own `sshd` configuration has a line such as `ListenAddress 203.0.113.10:
 Zimam doesn't remove a rule such as `Nginx Full` or `80,443/tcp`. While one is there, **Open 80 and 443 only to Cloudflare** can't be turned on, and the job names the rule. If you add one later, or had one when you upgraded, the switch still shows on, and the security check **Cloudflare ranges up to date** warns and names the rule. Remove it yourself. See [Cloudflare](guide/cloudflare.md#limits-and-defaults).
 
 **With automatic reboot on, installing security updates can schedule a reboot.**
-**Install updates now** with **Security updates only** runs Ubuntu's unattended upgrades, which follow the automatic reboot setting. The Updates section shows the reboot as scheduled. **Cancel reboot** cancels it.
+**Install updates now** with **Security updates only** runs Ubuntu's unattended upgrades, which follow the automatic reboot setting. The install dialog says so while the setting is on, and the Updates section shows the reboot as scheduled. **Cancel reboot** cancels it.
 
 **Automatic security updates don't cover PHP or Node.js.**
 They install Ubuntu's security updates only, and so does **Security updates only**. PHP from sury and Node.js from NodeSource come in with **All updates**: open **Server security**, press **Install updates now** and choose **All updates**. That runs `apt-get upgrade` over every package source on the server. Node.js also has **Update** on its own page. The PHP page has no update button.

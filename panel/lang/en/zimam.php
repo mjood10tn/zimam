@@ -3121,6 +3121,8 @@ return [
                     'all' => 'All updates',
                 ],
                 'security_help' => 'From Ubuntu’s security archive. Services that use an updated library restart briefly.',
+                'auto_reboot' => 'Automatic reboot is on: if an update needs it, the server restarts right after.',
+                'auto_reboot_at' => 'Automatic reboot is on: if an update needs it, the server restarts at :time.',
                 'all_restarts' => 'All updates also upgrade PHP, Node and the other added packages. These restart when theirs are upgraded, so sites drop for a moment: :services.',
                 'submitted' => 'Installing updates. The log below follows it.',
                 'running' => 'Installing updates…',

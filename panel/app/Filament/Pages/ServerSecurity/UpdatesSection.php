@@ -117,10 +117,24 @@ class UpdatesSection extends Component implements HasActions, HasSchemas
                     Radio::make('scope')
                         ->label(__('zimam.server_security.updates.install.scope'))
                         ->options(array_combine(OsUpdateRun::SCOPES, array_map(fn (string $s): string => __("zimam.server_security.updates.install.scopes.{$s}"), OsUpdateRun::SCOPES)))
-                        ->descriptions(fn (): array => [
-                            'security' => __('zimam.server_security.updates.install.security_help'),
-                            'all' => __('zimam.server_security.updates.install.all_restarts', ['services' => OsUpdateRun::restartingServices($this->status())]),
-                        ])
+                        ->descriptions(function (): array {
+                            // unattended-upgrade, which installs the security updates, reads
+                            // Automatic-Reboot also with automatic updates off; apt-get doesn't.
+                            $auto = $this->status()['auto_updates'] ?? [];
+                            $reboot = match (true) {
+                                ! ($auto['auto_reboot'] ?? false) => null,
+                                isset($auto['reboot_time']) => __('zimam.server_security.updates.install.auto_reboot_at', ['time' => $auto['reboot_time']]),
+                                default => __('zimam.server_security.updates.install.auto_reboot'),
+                            };
+
+                            return [
+                                'security' => implode(' ', array_filter([
+                                    __('zimam.server_security.updates.install.security_help'),
+                                    $reboot,
+                                ])),
+                                'all' => __('zimam.server_security.updates.install.all_restarts', ['services' => OsUpdateRun::restartingServices($this->status())]),
+                            ];
+                        })
                         ->required(),
                 ],
             ),
