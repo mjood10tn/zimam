@@ -34,6 +34,8 @@ You can also use **Edit** and **Delete** on a rule. A delete is a guarded change
 
 The table marks rules Zimam keeps for itself as **Kept by Zimam**. You can't edit them. Rules that Zimam didn't make appear under **Rules Zimam didn't make**. Zimam lists them and doesn't change them, with one exception: a plain rule that allows `80/tcp` or `443/tcp` from anywhere is replaced when you open these ports only to Cloudflare.
 
+UFW uses the first rule that matches. Zimam puts its deny rules first and adds its allow and limit rules at the end. So a rule of your own for the same port, such as `ufw limit OpenSSH`, can come first and leave a Zimam allow or limit rule without effect. To see the order, run `sudo ufw status numbered` over SSH.
+
 If UFW is off, the page says so, and no rule is in force. The installer turns UFW on unless you used `--skip-firewall`.
 
 ### SSH
