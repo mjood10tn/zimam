@@ -3002,6 +3002,7 @@ return [
             'lede' => 'Changes revert after 5 minutes unless you keep them.',
             'unknown_title' => 'These may not be the settings the server uses',
             'unknown' => "Couldn't read the server's SSH settings. Check every field before saving.",
+            'unshown' => "These files hold SSH settings that this form doesn't show. Check them before you save: :files.",
             'fields' => [
                 'password_auth' => 'Allow password login',
                 'password_auth_help' => 'Off means keys only. Make sure your key works first.',

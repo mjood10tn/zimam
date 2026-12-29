@@ -91,6 +91,16 @@ func (p Paths) UFWUser6Rules() string { return p.at("etc/ufw/user6.rules") }
 func (p Paths) UFWConf() string       { return p.at("etc/ufw/ufw.conf") }
 func (p Paths) UFWDefaults() string   { return p.at("etc/default/ufw") }
 
+// SSHDConfig and SSHDropIns are the files sshd reads: its own, and the glob
+// for its drop-ins. Like sshd and systemd, the globs leave out hidden files.
+func (p Paths) SSHDConfig() string { return p.at("etc/ssh/sshd_config") }
+func (p Paths) SSHDropIns() string { return p.at("etc/ssh/sshd_config.d/[^.]*.conf") }
+
+// SSHSocketDropIns is the glob for the owner's own drop-ins of ssh.socket.
+func (p Paths) SSHSocketDropIns() string {
+	return p.at("etc/systemd/system/ssh.socket.d/[^.]*.conf")
+}
+
 // SSHDropIn is Zimam's sshd settings (R06-D4).
 func (p Paths) SSHDropIn() string { return p.at("etc/ssh/sshd_config.d/10-zimam.conf") }
 

@@ -41,6 +41,7 @@ If UFW is off, the page says so, and no rule is in force. The installer turns UF
 1. Open the **SSH** section. It shows the settings `sshd` uses now, whichever file set them. The save applies every value the form shows.
    - If the server allows root login in a way Zimam doesn't offer, such as `yes`, **Root login** is empty and you must choose a setting. If you sign in as root with a password, make sure your key works first.
    - If Zimam can't read the settings, or an SSH change still waits for **Keep**, the section says so and shows the ones you last kept, or built-in defaults. Set every field to what your server really uses before you save, above all **Ports** and **Allow password login**.
+   - If the section names files that hold SSH settings this form doesn't show, read those files before you save. They have a `Match` block, which applies only to some connections, or a port of your own for `ssh.socket`. See [Known issues](../known-issues.md#server-security-and-updates).
 2. Change any of:
    - **Allow password login**: off means keys only. Make sure your key works first.
    - **Root login**: **Not allowed** or **With a key only**. `yes` is never offered.

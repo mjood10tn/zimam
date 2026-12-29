@@ -62,6 +62,8 @@ abstract class AgentClientContract extends TestCase
         $this->assertContainsOnlyInt($ssh['ports']);
         $this->assertIsInt($ssh['max_auth_tries']);
         $this->assertIsInt($ssh['login_grace_seconds']);
+        $this->assertIsList($ssh['match_files']);
+        $this->assertIsList($ssh['socket_files']);
     }
 
     /** What the reconcile after a panel restore reads (v0.9.0, D10): every site, sorted by name, lists never null. */

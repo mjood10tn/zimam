@@ -21,7 +21,8 @@
 #      forged CF-Connecting-IP from an address outside Cloudflare's ranges
 #      is logged with its real peer; the jails ignore Cloudflare's ranges; off
 #      removes the file and the ranges; then ssh.status answers sshd's own
-#      values, as sshd -T prints them;
+#      values, as sshd -T prints them, and names a drop-in with a Match
+#      block and an ssh.socket drop-in with a port;
 #   6. only where UFW is active (the VM and the VPS run): a firewall rule
 #      for 8181 is kept and a listener there answers; one not kept is gone
 #      after 120 s; SSH moves to 2223 alongside 22 and is kept after a login
@@ -217,6 +218,8 @@ pass "Cloudflare mode off removes zimam-realip.conf, and its ranges from the jai
 
 # What the SSH form starts from. sshd -T refuses to run without /run/sshd,
 # which goes when ssh.service stops.
+match=/etc/ssh/sshd_config.d/99-e2e-match.conf socket=/etc/systemd/system/ssh.socket.d
+in_c sh -c "printf 'match user nobody\\n' >$match; mkdir -p $socket; printf '[Socket]\\nListenStream=2226\\n' >$socket/e2e.conf"
 live=$(in_c sh -c 'mkdir -p /run/sshd && sshd -T')
 data ssh.status '{}' | py '
 import json, sys
@@ -228,10 +231,13 @@ want = {
     "ports": sorted({int(l[1].rsplit(":", 1)[1]) for l in lines if l[0] == "listenaddress"}),
     "max_auth_tries": int(live["maxauthtries"]),
     "login_grace_seconds": int(live["logingracetime"]),
+    "match_files": [sys.argv[2]],
+    "socket_files": [sys.argv[3]],
 }
 got["ports"].sort()
-assert got == want, (got, want)' "$live" || die "FAIL ssh.status doesn't match sshd -T"
-pass "ssh.status answers what sshd -T says"
+assert got == want, (got, want)' "$live" "$match" "$socket/e2e.conf" || die "FAIL ssh.status doesn't match sshd -T"
+pass "ssh.status answers what sshd -T says, and names the files with settings it can't show"
+in_c sh -c "rm $match $socket/e2e.conf; rmdir --ignore-fail-on-non-empty $socket"
 
 # 6. Guarded firewall and SSH changes, where UFW is active.
 if ! in_c ufw status | grep -e '^Status: active' >/dev/null; then

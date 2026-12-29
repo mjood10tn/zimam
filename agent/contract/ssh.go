@@ -114,4 +114,8 @@ type SSHStatusResult struct {
 	Ports             []TCPPort `json:"ports"`
 	MaxAuthTries      int       `json:"max_auth_tries"`
 	LoginGraceSeconds int       `json:"login_grace_seconds"`
+	// The configuration files with a Match block, and the owner's ssh.socket
+	// drop-ins that set a port: the values above leave out what these hold.
+	MatchFiles  []string `json:"match_files"`
+	SocketFiles []string `json:"socket_files"`
 }
