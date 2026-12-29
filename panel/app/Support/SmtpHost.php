@@ -20,6 +20,9 @@ class SmtpHost
     /** Loopback, RFC 1918 and unique local addresses: where mail may go without TLS. */
     public const PRIVATE = ['127.0.0.0/8', '::1', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7'];
 
+    /** At 3 s each, this many probes and the send still fit in the notification job's 30 s. */
+    private const MAX_PROBES = 3;
+
     /**
      * The addresses $host is or resolves to now; none when it doesn't resolve.
      *
@@ -46,8 +49,10 @@ class SmtpHost
     /**
      * The address to connect to for $host. One lookup gives both the check and
      * the answer, so a DNS change in between can't slip a refused address in.
+     * Of several addresses, the first that accepts a connection on $port; when
+     * none does, the first, so that the send fails with the real error.
      */
-    public function pinned(string $host): string
+    public function pinned(string $host, int $port): string
     {
         $addresses = $this->addresses($host);
         if ($addresses === []) {
@@ -56,8 +61,29 @@ class SmtpHost
         if (($refusal = $this->refusalOf($addresses)) !== null) {
             throw new RuntimeException($refusal);
         }
+        if (count($addresses) > 1) {
+            foreach (array_slice($addresses, 0, self::MAX_PROBES) as $address) {
+                if ($this->answers($address, $port)) {
+                    return $address;
+                }
+            }
+        }
 
         return $addresses[0];
+    }
+
+    /** Whether $address accepts a TCP connection on $port within 3 s. */
+    protected function answers(string $address, int $port): bool
+    {
+        $host = str_contains($address, ':') ? "[{$address}]" : $address;
+        // A refused or unreachable address is an answer here, not a warning.
+        $socket = @stream_socket_client("tcp://{$host}:{$port}", timeout: 3);
+        if ($socket === false) {
+            return false;
+        }
+        fclose($socket);
+
+        return true;
     }
 
     /** Why Security "none" is refused: no login, and only a private host. Null when it may be used. */

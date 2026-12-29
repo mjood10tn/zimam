@@ -89,8 +89,8 @@ The panel's database holds values sealed with the panel's own key, which no back
 
 ### Notifications
 
-**Email connects only to the first address of the mail server's name, IPv4 before IPv6.**
-The panel doesn't try the other addresses. A server without outgoing IPv4 can't send if its mail host has both IPv4 and IPv6 addresses, because the panel picks the IPv4 one. In **Email server**, type the host's IPv6 address, or use a host name that has only an IPv6 address. The mail server's certificate is checked against what you type, so an IPv6 address works only if the certificate is valid for that address. An IPv6 address that stands only in `/etc/hosts` isn't found, so type the address itself.
+**Email can miss an IPv6 address of the mail server: one that stands only in `/etc/hosts`, or one after the third address.**
+An IPv6 address that stands only in `/etc/hosts` isn't found. The panel also tries only the first three addresses of a name, IPv4 before IPv6, so a server without outgoing IPv4 can't send to a mail host with three or more IPv4 addresses. In both cases, type the IPv6 address itself in **Email server**. The mail server's certificate is checked against what you type, so this works only if the certificate is valid for that address.
 
 ## Limits of testing
 
