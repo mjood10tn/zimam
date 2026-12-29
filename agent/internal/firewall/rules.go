@@ -313,18 +313,26 @@ func adds(want []contract.FirewallRule, tuples []tuple, v6 bool) ([][]string, er
 		if present {
 			continue
 		}
+		others := slices.DeleteFunc(slices.Clone(tuples), func(t tuple) bool {
+			// With IPV6=no UFW neither loads nor lists user6.rules.
+			return t.ID != "" || t.IPv6 && !v6 || !s.samePlace(t)
+		})
 		args := s.args()
-		i := slices.IndexFunc(tuples, func(t tuple) bool { return t.ID == "" && t.App == "" && s.samePlace(t) })
-		if i >= 0 {
-			if tuples[i].Action != string(s.Action) {
+		for _, t := range others {
+			if t.App != "" {
+				continue
+			}
+			if t.Action != string(s.Action) {
 				return nil, &contract.AgentError{Code: contract.ErrConflict, Message: fmt.Sprintf(
-					"Rule %s would replace a %s rule for %s port %s that Zimam didn't make. Remove that rule first.", s.ID, tuples[i].Action, s.Proto, s.port())}
+					"Rule %s would replace a %s rule for %s port %s that Zimam didn't make. Remove that rule first.", s.ID, t.Action, s.Proto, s.port())}
 			}
 			// The installer's rule, or the owner's own: adding the same spec
 			// with a comment tags it in place ("Rule updated", spike).
 			args = slices.DeleteFunc(args, func(a string) bool { return a == "prepend" })
 		}
-		if t, ok := profileBefore(s, tuples, v6); ok && args[0] != "prepend" {
+		// A new deny goes first, so nothing comes before it. A tagged one stays
+		// where it was, even with prepend.
+		if t, ok := profileBefore(s, others); ok && args[0] != "prepend" {
 			return nil, &contract.AgentError{Code: contract.ErrConflict, Message: fmt.Sprintf(
 				"Rule %s would have no effect: UFW's rule %s, which Zimam didn't make, comes before it. Remove that rule first.", s.ID, t)}
 		}
@@ -334,18 +342,15 @@ func adds(want []contract.FirewallRule, tuples []tuple, v6 bool) ([][]string, er
 }
 
 // profileBefore finds an app profile's rule that comes first at the spec's
-// place, in either family, and decides otherwise. A limit rule still lets in
-// what an allow rule would.
-func profileBefore(s spec, tuples []tuple, v6 bool) (tuple, bool) {
+// place, in either family, and decides otherwise. others are the rules there
+// that Zimam didn't make. A limit rule still lets in what an allow rule would.
+func profileBefore(s spec, others []tuple) (tuple, bool) {
 	for _, ipv6 := range []bool{false, true} {
-		if ipv6 && !v6 {
-			break
-		}
-		i := slices.IndexFunc(tuples, func(t tuple) bool { return t.ID == "" && t.IPv6 == ipv6 && s.samePlace(t) })
-		if i < 0 || tuples[i].App == "" {
+		i := slices.IndexFunc(others, func(t tuple) bool { return t.IPv6 == ipv6 })
+		if i < 0 || others[i].App == "" {
 			continue
 		}
-		t := tuples[i]
+		t := others[i]
 		opens := t.Action == "allow" || t.Action == "limit"
 		if s.Action == "allow" && !opens || s.Action == "deny" && opens || s.Action == "limit" && t.Action != "limit" {
 			return t, true

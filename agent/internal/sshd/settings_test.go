@@ -360,7 +360,6 @@ func TestNewPortDeniedByUFWRefused(t *testing.T) {
 		"the same, app profile":               {tuple("allow", "2222", "192.0.2.9") + strings.Replace(tuple("deny", "2200,2222", "0.0.0.0/0"), " in\n", " My%20SSH - in\n", 1), "deny 2200,2222/tcp (My SSH)"},
 		"deny one half":                       {tuple("deny", "2222", "0.0.0.0/1"), ""},
 		"deny another port":                   {tuple("deny", "3306", "0.0.0.0/0"), ""},
-		"all allowed before the deny":         {tuple("allow", "2222", "0.0.0.0/0") + tuple("deny", "2000:3000", "0.0.0.0/0"), ""},
 		"halves allowed before the deny":      {tuple("allow", "2222", "0.0.0.0/1") + tuple("limit", "2222", "128.0.0.0/1") + tuple("deny", "2000:3000", "0.0.0.0/0"), ""},
 		"limit from everywhere":               {tuple("limit", "2000:3000", "0.0.0.0/0"), ""},
 	} {

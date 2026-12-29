@@ -178,20 +178,16 @@ func TestExternalRulesUntouched(t *testing.T) {
 // UFW stops at the first rule that matches. It keeps an app profile's rule
 // beside a plain one, and tagging the owner's own plain rule doesn't move it,
 // so a rule that would come after a profile's rule that decides otherwise is
-// refused, in either family. A rule for one interface or destination decides
-// nothing for the others.
+// refused, in either family. A rule for one interface or destination, or for
+// forwarded traffic, decides nothing for the others.
 func TestRulesBesideOthers(t *testing.T) {
-	app := func(action, port, src string) string {
-		dst := "0.0.0.0/0"
-		if strings.Contains(src, ":") {
-			dst = "::/0"
-		}
-		return "### tuple ### " + action + " tcp " + port + " " + dst + " any " + src + " My%20App - in\n"
-	}
 	const v4, v6 = "0.0.0.0/0", "::/0"
 	plain := func(action, src string) string { return tupleLine(action, "tcp", "25", src, "") }
-	eth := func(line string) string { return strings.Replace(line, " in\n", " in_eth9\n", 1) }
-	to := func(line string) string {
+	app := func(action, src string) string {
+		return strings.Replace(plain(action, src), " in\n", " My%20App - in\n", 1)
+	}
+	onInterface := func(line string) string { return strings.Replace(line, " in\n", " in_eth9\n", 1) }
+	toOneAddress := func(line string) string {
 		return strings.Replace(line, "25 0.0.0.0/0 any", "25 192.0.2.1 any", 1)
 	}
 	const added, tagged, refused = "added", "tagged", "refused"
@@ -200,29 +196,28 @@ func TestRulesBesideOthers(t *testing.T) {
 		v4, v6 string
 		want   string // for a rule in both families; with v6 empty, IPv6 is off
 	}{
-		"allow, limit profile":                     {"allow", app("limit", "25", v4), "", added},
-		"allow, allow profile":                     {"allow", app("allow", "25", v4), "", added},
-		"allow, deny profile":                      {"allow", app("deny", "25", v4), "", refused},
-		"allow, reject profile":                    {"allow", app("reject", "25", v4), "", refused},
-		"allow, deny profile after a narrow one":   {"allow", plain("allow", "10.0.0.1") + app("deny", "25", v4), "", refused},
-		"own allow after a limit profile":          {"allow", app("limit", "25", v4) + plain("allow", v4), "", tagged},
-		"own allow, deny profile in IPv6":          {"allow", plain("allow", v4), app("deny", "25", v6), refused},
-		"own allow before a deny profile":          {"allow", plain("allow", v4) + app("deny", "25", v4), "", tagged},
-		"limit, limit profile":                     {"limit", app("limit", "25", v4), "", added},
-		"limit, allow profile":                     {"limit", app("allow", "25", v4), "", refused},
-		"limit, deny profile":                      {"limit", app("deny", "25", v4), "", refused},
-		"deny, allow profile":                      {"deny", app("allow", "25", v4), "", added},
-		"deny, reject profile":                     {"deny", app("reject", "25", v4), "", added},
-		"own deny after an allow profile":          {"deny", app("allow", "25", v4) + plain("deny", v4), "", refused},
-		"own deny after a deny profile":            {"deny", app("deny", "25", v4) + plain("deny", v4), "", tagged},
-		"own deny before an allow profile":         {"deny", plain("deny", v4) + app("allow", "25", v4), plain("deny", v6) + app("allow", "25", v6), tagged},
-		"own deny after a limit profile in IPv6":   {"deny", plain("deny", v4), app("limit", "25", v6) + plain("deny", v6), refused},
-		"own deny, only a profile in IPv6":         {"deny", plain("deny", v4), app("limit", "25", v6), refused},
-		"allow, deny on one interface":             {"allow", eth(plain("deny", v4)), "", added},
-		"own allow, deny profile on one interface": {"allow", app("allow", "25", v4) + eth(app("deny", "25", v4)) + plain("allow", v4), "", tagged},
-		"own deny, allow profile on one interface": {"deny", eth(app("allow", "25", v4)) + plain("deny", v4), "", tagged},
-		"deny, own deny on one interface":          {"deny", eth(plain("deny", v4)) + app("allow", "25", v4), "", added},
-		"deny, own deny to one address":            {"deny", to(plain("deny", v4)) + app("allow", "25", v4), "", added},
+		"allow, limit profile":                     {"allow", app("limit", v4), "", added},
+		"allow, allow profile":                     {"allow", app("allow", v4), "", added},
+		"allow, deny profile":                      {"allow", app("deny", v4), "", refused},
+		"allow, reject profile":                    {"allow", app("reject", v4), "", refused},
+		"allow, deny profile after a narrow one":   {"allow", plain("allow", "10.0.0.1") + app("deny", v4), "", refused},
+		"own allow after a limit profile":          {"allow", app("limit", v4) + plain("allow", v4), "", tagged},
+		"own allow, deny profile in IPv6":          {"allow", plain("allow", v4), app("deny", v6), refused},
+		"limit, limit profile":                     {"limit", app("limit", v4), "", added},
+		"limit, allow profile":                     {"limit", app("allow", v4), "", refused},
+		"limit, deny profile":                      {"limit", app("deny", v4), "", refused},
+		"deny, allow profile":                      {"deny", app("allow", v4), "", added},
+		"own deny after an allow profile":          {"deny", app("allow", v4) + plain("deny", v4), "", refused},
+		"own deny after a deny profile":            {"deny", app("deny", v4) + plain("deny", v4), "", tagged},
+		"own deny before an allow profile":         {"deny", plain("deny", v4) + app("allow", v4), plain("deny", v6) + app("allow", v6), tagged},
+		"own deny after a limit profile in IPv6":   {"deny", plain("deny", v4), app("limit", v6) + plain("deny", v6), refused},
+		"own deny, only a profile in IPv6":         {"deny", plain("deny", v4), app("limit", v6), refused},
+		"allow, deny on one interface":             {"allow", onInterface(plain("deny", v4)), "", added},
+		"own allow, deny profile on one interface": {"allow", onInterface(app("deny", v4)) + plain("allow", v4), "", tagged},
+		"own deny, allow profile on one interface": {"deny", onInterface(app("allow", v4)) + plain("deny", v4), "", tagged},
+		"deny, own deny on one interface":          {"deny", onInterface(plain("deny", v4)) + app("allow", v4), "", added},
+		"deny, own deny to one address":            {"deny", toOneAddress(plain("deny", v4)) + app("allow", v4), "", added},
+		"allow, route rules":                       {"allow", plain("route:allow", v4) + app("route:deny", v4), "", added},
 	} {
 		t.Run(name, func(t *testing.T) {
 			tuples := append(parseTuples([]byte(tc.v4), false), parseTuples([]byte(tc.v6), true)...)
@@ -242,6 +237,21 @@ func TestRulesBesideOthers(t *testing.T) {
 				t.Errorf("plan = %q, %v; want %q", calls, err, want)
 			}
 		})
+	}
+}
+
+// UFW would replace the owner's own IPv6 rule too, without a word. A rule left
+// in user6.rules with IPV6=no is neither loaded nor listed, so it is ignored.
+func TestOwnIPv6RuleWithAnotherAction(t *testing.T) {
+	tuples := append(parseTuples([]byte(tupleLine("allow", "tcp", "22", "0.0.0.0/0", "")), false),
+		parseTuples([]byte(tupleLine("deny", "tcp", "22", "::/0", "")), true)...)
+	ssh := lockedRules([]contract.TCPPort{22}, nil)[:1]
+	var ae *contract.AgentError
+	if got, err := plan(ssh, tuples, true); !errors.As(err, &ae) || !strings.Contains(ae.Message, "would replace a deny rule") {
+		t.Errorf("IPv6 on: plan = %q, %v; want a conflict", got, err)
+	}
+	if got, err := plan(ssh, tuples, false); err != nil || len(got) != 1 {
+		t.Errorf("IPv6 off: plan = %q, %v; want the tag", got, err)
 	}
 }
 

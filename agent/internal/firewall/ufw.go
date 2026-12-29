@@ -48,9 +48,11 @@ type tuple struct {
 // anywhere reports a source of every address in its family.
 func (t tuple) anywhere() bool { return t.From == "0.0.0.0/0" || t.From == "::/0" }
 
-// narrowed reports a rule for one destination, source port or interface.
+// narrowed reports a rule that isn't for everything sent to this server: one
+// for forwarded traffic ("ufw route"), a destination, a source port or an
+// interface.
 func (t tuple) narrowed() bool {
-	return t.To != "0.0.0.0/0" && t.To != "::/0" || t.SPort != "any" || t.Dir != "in"
+	return strings.HasPrefix(t.Action, "route:") || t.To != "0.0.0.0/0" && t.To != "::/0" || t.SPort != "any" || t.Dir != "in"
 }
 
 // blanket reports a TCP rule narrowed by nothing but its port and source.
