@@ -175,6 +175,20 @@ func TestExternalRulesUntouched(t *testing.T) {
 	}
 }
 
+// UFW keeps an app profile's rule beside a plain one for the same port, so
+// "ufw limit OpenSSH" is no conflict with the SSH rule.
+func TestAppProfileRuleIsNoConflict(t *testing.T) {
+	tuples := parseTuples([]byte("### tuple ### limit tcp 22 0.0.0.0/0 any 0.0.0.0/0 OpenSSH - in\n"), false)
+	got, err := plan(lockedRules([]contract.TCPPort{22}, tuples)[:1], tuples, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := [][]string{{"allow", "proto", "tcp", "from", "any", "to", "any", "port", "22", "comment", "zimam:ssh-22"}}
+	if !slices.EqualFunc(got, want, slices.Equal) {
+		t.Errorf("plan = %q, want %q", got, want)
+	}
+}
+
 func TestRulesApplyToBothFamilies(t *testing.T) {
 	// The v4 rule exists, the v6 one doesn't: "from any" adds it (UFW skips
 	// the v4 one).
