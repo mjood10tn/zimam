@@ -321,7 +321,7 @@ The database in that backup has values sealed with another panel's key, so this 
 Nothing in the backup proves it came from this panel, or it has no account to log in with. Restore a newer backup of the panel.
 
 **"The panel was not restored: ..." right after you press the button.**
-The message says why. Common cases: another job is running (wait for it), an upgrade or rollback is running, an earlier panel restore was cut short and the agent hasn't put the database back yet, or the server has no record of the run (restore a newer backup). It was deleted before v1.1.1, or after the backup or its plan went away, or this server never had one: see [Restore the panel](#restore-the-panel).
+The message says why. Common cases: another job is running (wait for it), an upgrade or rollback is running, an earlier panel restore was cut short and the agent hasn't put the database back yet, or the server has no record of the run: it was deleted before v1.1.1, or when the backup or its plan went away, or this server never had one. Restore a newer backup; see [Restore the panel](#restore-the-panel).
 
 **A panel restore stopped and says the panel stays as it was.**
 The log on the progress page names the step. Zimam put the database from before back. Fix what the log says, such as free disk space, and try again.
@@ -335,4 +335,4 @@ Without the keys, nobody can read those backups, Zimam included. While the serve
 **You want to know when a backup fails.**
 Add a channel for the **Backups** event: see [Notifications](notifications.md).
 
-Last checked against v1.1.0.
+Last checked against v1.1.1.

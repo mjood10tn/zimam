@@ -69,11 +69,12 @@ A pre-release, such as 1.0.0-rc.1, is a release candidate for testing. It can ha
 
 - an upgrade over SSH that failed. Read the **Zimam audit log** under **Logs**;
 - a rollback over SSH, or an upgrade you roll back before the panel lists it;
+- an upgrade that another one follows before the panel lists it;
 - an upgrade to a release that the newest row already names, such as a second try over SSH after the same upgrade failed from the panel.
 
 A [channel](notifications.md#events) with **Automatic patches** ticked is told when an automatic patch goes in.
 
-After you [restore the panel](backups.md#restore-the-panel) from a backup made before the last upgrade, that upgrade is listed again, now as **outside the panel**. An automatic patch keeps its name, but the channel can be told a second time.
+After you [restore the panel](backups.md#restore-the-panel) from a backup made before the last upgrade, that upgrade is listed again. An automatic patch is still listed as **automatic patch**, and the channel can be told a second time. Any other upgrade is listed as **outside the panel**.
 
 ## What Zimam changes on the server
 
@@ -119,10 +120,10 @@ A window may run past midnight. A busy server or a failed channel refresh leaves
 Run it as root:
 
 ```bash
-sudo zimam-agent upgrade 1.1.0
+sudo zimam-agent upgrade 1.1.1
 ```
 
-It takes one argument, a version such as `1.1.0` with no `v`. It prints its progress to standard error and, when it finishes, `Zimam <version> is installed (was <version>).` It is audited as `cli:root`. See [Command line](../reference/cli.md).
+It takes one argument, a version such as `1.1.1` with no `v`. It prints its progress to standard error and, when it finishes, `Zimam <version> is installed (was <version>).` It is audited as `cli:root`. See [Command line](../reference/cli.md).
 
 ### Roll back one step
 
@@ -181,6 +182,15 @@ If you changed a backup plan's destination before this upgrade, the panel shows 
 2. Open **Backups** and, under **Plans**, press **Edit** on that plan. Enter your **Current password** and press **Save plan**. You don't need to change a field.
 3. Press **Run now**, and check that the backup is at the new destination.
 
+### v1.1.1
+
+v1.1.1 is a security release. It updates Livewire, a library the panel is built on, and changes nothing in the panel's database or in site files.
+
+- **Don't roll back to 1.1.0.** The rollback is offered, but it brings the old Livewire back.
+- **A 1.0 server doesn't get it by itself.** Automatic patches stay within the installed minor release, so upgrade a 1.0 server by hand.
+- **Automatic patches** is a new event for [notifications](notifications.md#events). Tick it on the channels that should tell you when Zimam has updated itself.
+- Backup records that an older release already deleted don't come back, so the panel can't be restored from those backups. See [Backups](backups.md#restore-the-panel).
+
 ## Limits and defaults
 
 | Setting | Value |
@@ -238,4 +248,4 @@ The Updates page, automatic patches and `zimam-agent upgrade` apply all of these
 
 **You can't reach the panel after an upgrade.** Over SSH, run `sudo zimam-agent rollback`, or `sudo zimam-agent bootstrap --repair`. See [Recovery](recovery.md) and [Troubleshooting](troubleshooting.md).
 
-Last checked against v1.1.0.
+Last checked against v1.1.1.

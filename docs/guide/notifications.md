@@ -147,4 +147,4 @@ Check that the channel is **On**, that it has the event ticked, and that the pan
 **You get too many messages.**
 Untick events you do not need, or switch the channel **Off**.
 
-Last checked against v1.1.0.
+Last checked against v1.1.1.
