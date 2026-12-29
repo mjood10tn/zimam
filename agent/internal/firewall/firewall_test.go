@@ -559,6 +559,7 @@ func TestOpenWebRules(t *testing.T) {
 		{"a deny rule", tupleLine("deny", "tcp", "80,443", "0.0.0.0/0", ""), "", ""},
 		{"udp", tupleLine("allow", "udp", "443", "0.0.0.0/0", ""), "", ""},
 		{"another port", tupleLine("allow", "tcp", "8080", "0.0.0.0/0", ""), "", ""},
+		{"a protocol without ports", tupleLine("allow", "esp", "any", "0.0.0.0/0", ""), "", ""},
 	} {
 		if got := strings.Join(open(t, newEnv(t, tc.v4, tc.v6)), ", "); got != tc.want {
 			t.Errorf("%s: OpenWebRules = %q, want %q", tc.name, got, tc.want)

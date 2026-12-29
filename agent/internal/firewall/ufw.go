@@ -55,8 +55,9 @@ func (t tuple) narrowed() bool {
 	return strings.HasPrefix(t.Action, "route:") || t.To != "0.0.0.0/0" && t.To != "::/0" || t.SPort != "any" || t.Dir != "in"
 }
 
-// blanket reports a TCP rule narrowed by nothing but its port and source.
-func (t tuple) blanket() bool { return t.Proto != "udp" && !t.narrowed() }
+// blanket reports a TCP rule narrowed by nothing but its port and source. A
+// rule for a protocol without ports, such as esp, has "any" as its port too.
+func (t tuple) blanket() bool { return (t.Proto == "tcp" || t.Proto == "any") && !t.narrowed() }
 
 // String names the rule for the owner: "deny 2222/tcp (My SSH) from 192.0.2.9".
 func (t tuple) String() string {
