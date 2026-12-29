@@ -34,7 +34,7 @@ You can also use **Edit** and **Delete** on a rule. A delete is a guarded change
 
 The table marks rules Zimam keeps for itself as **Kept by Zimam**. You can't edit them. Rules that Zimam didn't make appear under **Rules Zimam didn't make**. Zimam lists them and doesn't change them, with one exception: a plain rule that allows `80/tcp` or `443/tcp` from anywhere is replaced when you open these ports only to Cloudflare.
 
-UFW uses the first rule that matches. Zimam puts its deny rules first and adds its allow and limit rules at the end. So a rule of your own for the same port, such as `ufw limit OpenSSH`, can come first and leave a Zimam allow or limit rule without effect. To see the order, run `sudo ufw status numbered` over SSH.
+UFW uses the first rule that matches. Zimam puts a new deny rule first and adds new allow and limit rules at the end. If you already made the same rule yourself, Zimam takes it over and it stays where it is. So a rule of your own for the same port, such as `ufw limit OpenSSH`, can come first and leave a Zimam allow or limit rule without effect. To see the order, run `sudo ufw status numbered` over SSH.
 
 If UFW is off, the page says so, and no rule is in force. The installer turns UFW on unless you used `--skip-firewall`.
 
@@ -195,7 +195,7 @@ Entries in a list can be an address or a CIDR prefix. A prefix must not have hos
 
 **"Another change is waiting for confirmation. Keep it or let it revert first."** Open the page again. The countdown window reopens until the change is kept or reverted.
 
-**A firewall change is refused.** The message names the rule. Common causes are rules that would together block an SSH port, 80 or 443 for every address, a rule that overlaps another one (same protocol, ports and source), and a rule that would replace a rule Zimam didn't make. Remove that rule outside Zimam first.
+**A firewall change is refused.** The message names the rule. Common causes are rules that would together block an SSH port, 80 or 443 for every address, a rule that overlaps another one (same protocol, ports and source), a rule that would replace a rule Zimam didn't make, and a rule that would have no effect behind the rule of a UFW app profile, such as `Postfix`. In the last two cases, remove the rule that the message names outside Zimam first.
 
 **SSH settings are refused or revert.** A new port that a UFW deny rule closes to every address is refused: remove that rule first. Zimam tests the file with `sshd -t` and puts the old one back if the test fails. A new port that another program already holds also makes the change fail and revert. A port is also refused if a `ListenAddress` line in your own `sshd` configuration keeps SSH on another one: change it there first, as [Known issues](../known-issues.md#server-security-and-updates) describes.
 
