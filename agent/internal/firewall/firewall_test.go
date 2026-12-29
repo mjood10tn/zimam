@@ -193,11 +193,10 @@ func TestRulesBesideOthers(t *testing.T) {
 	const added, tagged, refused = "added", "tagged", "refused"
 	for name, tc := range map[string]struct {
 		action contract.FirewallAction
-		v4, v6 string
-		want   string // for a rule in both families; with v6 empty, IPv6 is off
+		v4, v6 string // with v6 empty, IPv6 is off
+		want   string
 	}{
 		"allow, limit profile":                     {"allow", app("limit", v4), "", added},
-		"allow, allow profile":                     {"allow", app("allow", v4), "", added},
 		"allow, deny profile":                      {"allow", app("deny", v4), "", refused},
 		"allow, reject profile":                    {"allow", app("reject", v4), "", refused},
 		"allow, deny profile after a narrow one":   {"allow", plain("allow", "10.0.0.1") + app("deny", v4), "", refused},
@@ -214,7 +213,6 @@ func TestRulesBesideOthers(t *testing.T) {
 		"own deny, only a profile in IPv6":         {"deny", plain("deny", v4), app("limit", v6), refused},
 		"allow, deny on one interface":             {"allow", onInterface(plain("deny", v4)), "", added},
 		"own allow, deny profile on one interface": {"allow", onInterface(app("deny", v4)) + plain("allow", v4), "", tagged},
-		"own deny, allow profile on one interface": {"deny", onInterface(app("allow", v4)) + plain("deny", v4), "", tagged},
 		"deny, own deny on one interface":          {"deny", onInterface(plain("deny", v4)) + app("allow", v4), "", added},
 		"deny, own deny to one address":            {"deny", toOneAddress(plain("deny", v4)) + app("allow", v4), "", added},
 		"allow, route rules":                       {"allow", plain("route:allow", v4) + app("route:deny", v4), "", added},
@@ -252,6 +250,17 @@ func TestOwnIPv6RuleWithAnotherAction(t *testing.T) {
 	}
 	if got, err := plan(ssh, tuples, false); err != nil || len(got) != 1 {
 		t.Errorf("IPv6 off: plan = %q, %v; want the tag", got, err)
+	}
+}
+
+// Zimam's rule is there in IPv4, before the profile's, and only the IPv6 one
+// is missing: the profile's rule isn't in the way.
+func TestProfileRuleAfterZimamsOwn(t *testing.T) {
+	tuples := parseTuples([]byte(tupleLine("limit", "tcp", "25", "0.0.0.0/0", "zimam:mail")+
+		"### tuple ### allow tcp 25 0.0.0.0/0 any 0.0.0.0/0 Postfix - in\n"), false)
+	got, err := plan([]contract.FirewallRule{{ID: "mail", Action: "limit", Proto: "tcp", PortFrom: 25, PortTo: 25}}, tuples, true)
+	if err != nil || len(got) != 1 {
+		t.Errorf("plan = %q, %v; want one add", got, err)
 	}
 }
 

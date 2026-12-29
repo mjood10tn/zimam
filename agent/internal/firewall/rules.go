@@ -314,8 +314,9 @@ func adds(want []contract.FirewallRule, tuples []tuple, v6 bool) ([][]string, er
 			continue
 		}
 		others := slices.DeleteFunc(slices.Clone(tuples), func(t tuple) bool {
-			// With IPV6=no UFW neither loads nor lists user6.rules.
-			return t.ID != "" || t.IPv6 && !v6 || !s.samePlace(t)
+			// Where Zimam's rule is already, nothing is added. With IPV6=no
+			// UFW neither loads nor lists user6.rules.
+			return t.ID != "" || have(t.IPv6) || t.IPv6 && !v6 || !s.samePlace(t)
 		})
 		args := s.args()
 		for _, t := range others {

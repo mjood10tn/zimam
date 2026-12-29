@@ -221,9 +221,9 @@ func (s spec) matches(t tuple) bool {
 	return err == nil && p == s.Source
 }
 
-// samePlace reports whether a tuple has this spec's proto, ports and source,
-// whatever its action. UFW keeps one plain rule there, and any app profile's
-// rules beside it.
+// samePlace reports whether a tuple that isn't narrowed has this spec's proto,
+// ports and source, whatever its action. UFW keeps one plain rule there, and
+// any app profile's rules beside it.
 func (s spec) samePlace(t tuple) bool {
 	u := s
 	u.Action = contract.FirewallAction(t.Action)
