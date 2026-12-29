@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/mjood10tn/zimam/agent/contract"
 	"github.com/mjood10tn/zimam/agent/internal/configtx"
@@ -19,7 +20,8 @@ import (
 // change, and fail2ban's jails follow it: they never ban Cloudflare's own
 // addresses while the mode is on. Turning the origin restriction on or off is
 // a guarded firewall change the owner confirms (R06-D1, D9), so the result
-// names it.
+// names it. It refuses to turn the restriction on beside a rule that would
+// keep the ports open to everyone.
 func Mode(ctx context.Context, d sysexec.Deps, p contract.CloudflareModeParams) (contract.CloudflareModeResult, error) {
 	res := contract.CloudflareModeResult{Enabled: p.Enabled, RestrictOrigin: p.RestrictOrigin}
 	r, _, err := Current(d.Paths)
@@ -29,6 +31,16 @@ func Mode(ctx context.Context, d sysexec.Deps, p contract.CloudflareModeParams) 
 	was, err := firewall.WebRestricted(d)
 	if err != nil {
 		return res, err
+	}
+	if p.RestrictOrigin && !was {
+		open, err := firewall.OpenWebRules(d.Paths)
+		if err != nil {
+			return res, err
+		}
+		if len(open) > 0 {
+			return res, &contract.AgentError{Code: contract.ErrConflict, Message: fmt.Sprintf(
+				"UFW rules that Zimam didn't set for the sites keep ports 80 and 443 open to everyone: %s. Remove them first, then turn this on.", strings.Join(open, ", "))}
+		}
 	}
 	if err := writeRealIP(ctx, d, p.Enabled, r); err != nil {
 		return res, err

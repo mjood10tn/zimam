@@ -16,6 +16,7 @@ import (
 	"github.com/mjood10tn/zimam/agent/contract"
 	"github.com/mjood10tn/zimam/agent/internal/changes"
 	"github.com/mjood10tn/zimam/agent/internal/configtx"
+	"github.com/mjood10tn/zimam/agent/internal/paths"
 	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
@@ -183,12 +184,13 @@ func webRules(from contract.IPList) []contract.FirewallRule {
 
 // isWebRule reports a tuple of the http or https rule. An untagged "allow
 // 80 (or 443) from anywhere" counts too: it is the installer's rule not yet
-// adopted, and left in place it would keep the port open to everyone.
+// adopted, and left in place it would keep the port open to everyone. One from
+// an app profile doesn't: UFW deletes it by the profile's name only.
 func isWebRule(t tuple) bool {
 	if t.ID == "http" || t.ID == "https" {
 		return true
 	}
-	return t.ID == "" && t.Action == "allow" && t.Proto == "tcp" && (t.Port == "80" || t.Port == "443") && t.anywhere()
+	return t.ID == "" && t.App == "" && t.Action == "allow" && t.Proto == "tcp" && (t.Port == "80" || t.Port == "443") && t.anywhere()
 }
 
 // WebRestricted reports whether the http or https rule allows less than
@@ -199,6 +201,39 @@ func WebRestricted(d sysexec.Deps) (bool, error) {
 		return false, err
 	}
 	return slices.ContainsFunc(tuples, func(t tuple) bool { return (t.ID == "http" || t.ID == "https") && !t.anywhere() }), nil
+}
+
+// OpenWebRules lists, as "allow 80,443/tcp (Nginx Full)", the rules that let everyone reach
+// port 80 or 443 and that WebSources leaves in place: with one of them the
+// ports stay open whatever the http and https rules allow. A rule for one
+// interface or for some addresses isn't one. A rule in both families is listed
+// once.
+func OpenWebRules(p paths.Paths) ([]string, error) {
+	tuples, err := readTuples(p)
+	if err != nil {
+		return nil, err
+	}
+	v6, err := ipv6Enabled(p.UFWDefaults())
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, t := range tuples {
+		if t.IPv6 && !v6 {
+			continue // UFW neither loads nor lists it, so the owner couldn't find it
+		}
+		if t.Action != "allow" && t.Action != "limit" || !t.blanket() || !t.anywhere() || !t.holds(80) && !t.holds(443) || isWebRule(t) {
+			continue
+		}
+		rule := fmt.Sprintf("%s %s/%s", t.Action, t.Port, t.Proto)
+		if t.App != "" {
+			rule += " (" + t.App + ")"
+		}
+		if !slices.Contains(out, rule) {
+			out = append(out, rule)
+		}
+	}
+	return out, nil
 }
 
 // WebSources makes the http and https rules allow from these sources, or

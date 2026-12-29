@@ -101,7 +101,7 @@ The server checks are:
 | SSH root login restricted | `permitrootlogin` is `no`, `prohibit-password` or `without-password`. |
 | fail2ban running | Warns when fail2ban is installed but not running. |
 | Automatic security updates on | The setting is on and `apt-daily-upgrade.timer` is active. |
-| Cloudflare ranges up to date | Only in Cloudflare mode. Warns after 14 days. |
+| Cloudflare ranges up to date | Only in Cloudflare mode. Warns after 14 days, or when another UFW rule keeps ports 80 and 443 open to everyone while they are restricted to Cloudflare. |
 | No security updates pending | Counted from the package lists. |
 | No reboot required | Warns when installed updates need a reboot. |
 | Stock www pools removed | No installed PHP version still has the stock `www` pool. |

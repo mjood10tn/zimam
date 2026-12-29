@@ -371,6 +371,35 @@ func TestSameRestrictionNeedsNoGuard(t *testing.T) {
 	}
 }
 
+func TestRestrictOriginRefusedWithAnOpenRule(t *testing.T) {
+	e := newEnv(t, nil)
+	e.writeRules(tupleLine("80", "0.0.0.0/0", "zimam:http")+tupleLine("80,443", "0.0.0.0/0", ""), tupleLine("80,443", "::/0", ""))
+	before, _ := os.ReadFile(e.d.Paths.UFWUserRules())
+	_, err := Mode(context.Background(), e.d, contract.CloudflareModeParams{Enabled: true, RestrictOrigin: true})
+	var ae *contract.AgentError
+	if !errors.As(err, &ae) || ae.Code != contract.ErrConflict || strings.Count(ae.Message, "80,443/tcp") != 1 {
+		t.Fatalf("Mode = %v; want a conflict that names the rule once", err)
+	}
+	if on, err := Enabled(e.d.Paths); err != nil || on {
+		t.Errorf("Enabled = %v, %v; want the Nginx file not written", on, err)
+	}
+	if after, _ := os.ReadFile(e.d.Paths.UFWUserRules()); string(after) != string(before) || len(e.run.Calls()) != 0 {
+		t.Errorf("UFW's rules =\n%s\nran %v; want nothing changed", after, e.run.Calls())
+	}
+}
+
+func TestOpenRuleDoesNotBlockTurningOff(t *testing.T) {
+	e := newEnv(t, nil, append(nginxOK(),
+		sysexec.Script{Path: systemdRun, AnyArgs: true},
+		sysexec.Script{Path: ufw, AnyArgs: true})...)
+	e.enable(t)
+	e.writeRules(tupleLine("443", "173.245.48.0/20", "zimam:https")+tupleLine("80,443", "0.0.0.0/0", ""), "")
+	res, err := Mode(context.Background(), e.d, contract.CloudflareModeParams{})
+	if err != nil || res.Change == nil {
+		t.Errorf("Mode = %+v, %v; want the restriction lifted as a guarded change", res, err)
+	}
+}
+
 func readState(t *testing.T, p paths.Paths) state {
 	t.Helper()
 	s, err := read(p)

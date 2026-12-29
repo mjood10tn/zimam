@@ -45,12 +45,14 @@ To turn the mode off, switch **Cloudflare mode** off and save. If the origin res
 - Cloudflare mode is off by default.
 - **Open 80 and 443 only to Cloudflare** needs Cloudflare mode on. The agent refuses it otherwise.
 - The origin restriction is a guarded firewall change, so it uses the firewall's **Keep** window. See [Server security](server-security.md#limits-and-defaults).
-- The restriction changes Zimam's own rules, and a plain rule that allows `80/tcp` or `443/tcp` from anywhere. Another UFW rule of yours that opens these ports, such as `Nginx Full` or `80,443/tcp`, stays, and the ports stay open to everyone. Look under **Rules Zimam didn't make** on the Server security page. To remove such a rule, run `sudo ufw status numbered` over SSH, then `sudo ufw delete <number>`. Delete its `(v6)` entry too, and list the numbers again after each delete.
+- The restriction changes Zimam's own rules, and a plain rule that allows `80/tcp` or `443/tcp` from anywhere. It never removes another UFW rule that opens these ports to everyone, such as `Nginx Full`, `Nginx HTTP`, `80,443/tcp` or one you added in the panel. With such a rule, Zimam refuses to turn the restriction on, and the job names the rule. A rule for one network interface or for some addresses only, such as `ufw allow in on tailscale0`, doesn't stop you.
+- If you add such a rule while the restriction is on, or had one when you upgraded, the ports are open to everyone. The next security check warns and names the rule. The line **Ranges** under the Cloudflare form shows the same text.
+- Remove a rule you added in the panel under **Server security**. Any other rule is listed there under **Rules Zimam didn't make**. To remove one of those, run `sudo ufw status numbered` over SSH, then `sudo ufw delete <number>`. Delete its `(v6)` entry too, and list the numbers again after each delete.
 - A fetched list must be one CIDR per line. Each family (IPv4, IPv6) must hold 5 to 100 ranges, and the download may be at most 64 KiB. The download must use HTTPS.
 - A fetched list is refused if it has fewer than half the ranges in use. The ranges in use stay.
 - A failed download is logged and recorded, and Zimam tries again at the next weekly refresh.
 - The built-in list is dated 2026-11-24. It is in use until the first successful fetch.
-- The security check **Cloudflare ranges up to date** warns when the ranges are more than 14 days old. Until the server has tried to fetch the list for the first time, the check passes and says that the built-in list is in use. The first maintenance run with the mode on, within 15 minutes, tries it. If that first fetch fails and the built-in list is more than 14 days old, the check warns.
+- The security check **Cloudflare ranges up to date** warns when the ranges are more than 14 days old, or when a UFW rule keeps ports 80 and 443 open to everyone while the restriction is on. Until the server has tried to fetch the list for the first time, the check passes and says that the built-in list is in use. The first maintenance run with the mode on, within 15 minutes, tries it. If that first fetch fails and the built-in list is more than 14 days old, the check warns.
 
 ## What to do when it fails
 
@@ -61,6 +63,8 @@ To turn the mode off, switch **Cloudflare mode** off and save. If the origin res
 **The page shows old ranges, or the check warns that they are stale.** The message says: "Maintenance refreshes them weekly; check that the server can reach www.cloudflare.com." Make sure the server can make an outbound HTTPS connection to that host. A failed attempt is kept in `/var/lib/zimam/cloudflare-ranges.json` as `error`.
 
 **Logs still show Cloudflare addresses.** The site may not be proxied, or Cloudflare mode is off. Check the **Cloudflare mode** switch and that the file `/etc/nginx/conf.d/zimam-realip.conf` exists.
+
+**Restricting the origin fails with "UFW rules that Zimam didn't set for the sites keep ports 80 and 443 open to everyone".** Nothing was changed. Remove the rules that the message names, as [Limits and defaults](#limits-and-defaults) says, then save again.
 
 **Saving fails.** Another guarded change may be waiting. Keep or revert it first. A config that fails `nginx -t` is not applied, and the old files stay.
 

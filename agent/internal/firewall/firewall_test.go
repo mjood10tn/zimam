@@ -442,6 +442,56 @@ func TestWebRestricted(t *testing.T) {
 	}
 }
 
+func TestOpenWebRules(t *testing.T) {
+	on := func(line, iface string) string { return strings.Replace(line, " in\n", " in_"+iface+"\n", 1) }
+	open := func(t *testing.T, e env) []string {
+		t.Helper()
+		got, err := OpenWebRules(e.d.Paths)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	for _, tc := range []struct{ name, v4, v6, want string }{
+		{"Nginx Full, in both families", "### tuple ### allow tcp 80,443 0.0.0.0/0 any 0.0.0.0/0 Nginx%20Full - in\n",
+			"### tuple ### allow tcp 80,443 ::/0 any ::/0 Nginx%20Full - in\n", "allow 80,443/tcp (Nginx Full)"},
+		{"a one-port app profile", "### tuple ### allow tcp 80 0.0.0.0/0 any 0.0.0.0/0 Nginx%20HTTP - in\n", "", "allow 80/tcp (Nginx HTTP)"},
+		{"a port range", tupleLine("allow", "tcp", "1:1000", "0.0.0.0/0", ""), "", "allow 1:1000/tcp"},
+		{"any port", tupleLine("allow", "any", "any", "0.0.0.0/0", ""), "", "allow any/any"},
+		{"ufw allow 80, without a protocol", tupleLine("allow", "any", "80", "0.0.0.0/0", ""), "", "allow 80/any"},
+		{"a limit rule", tupleLine("limit", "tcp", "443", "0.0.0.0/0", ""), "", "limit 443/tcp"},
+		{"the owner's rule from the panel", tupleLine("allow", "tcp", "443", "0.0.0.0/0", "zimam:shop"), "", "allow 443/tcp"},
+		{"IPv6 only", "", tupleLine("allow", "tcp", "80,443", "::/0", ""), "allow 80,443/tcp"},
+		{"Zimam's own", tupleLine("allow", "tcp", "80", "0.0.0.0/0", "zimam:http") + tupleLine("allow", "tcp", "443", "0.0.0.0/0", "zimam:https"), "", ""},
+		{"the installer's, not yet tagged", tupleLine("allow", "tcp", "80", "0.0.0.0/0", ""), tupleLine("allow", "tcp", "80", "::/0", ""), ""},
+		{"any port on one interface", on(tupleLine("allow", "any", "any", "0.0.0.0/0", ""), "tailscale0"), on(tupleLine("allow", "any", "any", "::/0", ""), "tailscale0"), ""},
+		{"one address", tupleLine("allow", "any", "443", "203.0.113.4", ""), "", ""},
+		{"a deny rule", tupleLine("deny", "tcp", "80,443", "0.0.0.0/0", ""), "", ""},
+		{"udp", tupleLine("allow", "udp", "443", "0.0.0.0/0", ""), "", ""},
+		{"another port", tupleLine("allow", "tcp", "8080", "0.0.0.0/0", ""), "", ""},
+	} {
+		if got := strings.Join(open(t, newEnv(t, tc.v4, tc.v6)), ", "); got != tc.want {
+			t.Errorf("%s: OpenWebRules = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+
+	// With IPV6=no UFW neither loads nor lists user6.rules, so the owner
+	// couldn't find or delete a rule left there.
+	e := newEnv(t, "", tupleLine("allow", "tcp", "80,443", "::/0", ""))
+	if err := os.WriteFile(e.d.Paths.UFWDefaults(), []byte("IPV6=no\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := open(t, e); len(got) != 0 {
+		t.Errorf("IPV6=no: OpenWebRules = %q, want none", got)
+	}
+
+	// UFW isn't installed.
+	if got := open(t, env{d: sysexec.Deps{Paths: paths.Paths{Root: t.TempDir()}}}); len(got) != 0 {
+		t.Errorf("no UFW: OpenWebRules = %q, want none", got)
+	}
+}
+
 func TestLiftingRestrictionAdoptsInstallerWebRules(t *testing.T) {
 	v4, v6 := installerRules()
 	tuples := append(parseTuples([]byte(v4), false), parseTuples([]byte(v6), true)...)

@@ -38,6 +38,7 @@ type tuple struct {
 	Port   string // "22", "9000:9010", "80,443", "any"
 	To     string // the destination: "0.0.0.0/0" or "::/0" unless narrowed
 	SPort  string // the source port, "any" unless narrowed
+	App    string // the UFW app profile the ports come from, such as "Nginx HTTP", else ""
 	Dir    string // "in", or "in_<interface>"
 	From   string // as UFW wrote it: "0.0.0.0/0", "::/0", "192.0.2.9", "203.0.113.0/24"
 	IPv6   bool
@@ -110,6 +111,9 @@ func parseTuples(b []byte, v6 bool) []tuple {
 		// A logged rule's action carries how it logs: "deny_log", "deny_log-all".
 		action, log, _ := strings.Cut(f[0], "_")
 		t := tuple{Action: action, Log: log, Proto: f[1], Port: f[2], To: f[3], SPort: f[4], From: f[5], Dir: f[len(f)-1], IPv6: v6}
+		if len(f) == 9 && f[6] != "-" {
+			t.App = strings.ReplaceAll(f[6], "%20", " ")
+		}
 		if id, ok := strings.CutPrefix(comment, commentPrefix); ok && contract.FirewallRuleID(id).Validate() == nil {
 			t.ID = contract.FirewallRuleID(id)
 		}

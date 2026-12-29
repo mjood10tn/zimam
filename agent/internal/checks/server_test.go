@@ -117,6 +117,35 @@ func TestCloudflareRangesFreshCheck(t *testing.T) {
 	wantStatus(t, *cloudflareRanges(e), "cloudflare_ranges_fresh", contract.FindingWarn)
 }
 
+func TestCloudflareRangesCheckNamesAnOpenRule(t *testing.T) {
+	e := serverEnv(t)
+	write(t, e.D.Paths.NginxRealIPConf(), "")
+	ranges := func(days int) {
+		write(t, e.D.Paths.CloudflareRanges(), `{"v4":["173.245.48.0/20"],"v6":["2400:cb00::/32"],"refreshed_at":"`+testNow.AddDate(0, 0, -days).Format(time.RFC3339)+`"}`)
+	}
+	ranges(3)
+	open := tuple("allow", "tcp", "80,443", "0.0.0.0/0", "")
+
+	// Without the restriction the ports are meant to be open.
+	write(t, e.D.Paths.UFWUserRules(), tuple("allow", "tcp", "443", "0.0.0.0/0", "zimam:https")+open)
+	wantStatus(t, *cloudflareRanges(e), "cloudflare_ranges_fresh", contract.FindingPass)
+
+	restricted := tuple("allow", "tcp", "443", "173.245.48.0/20", "zimam:https")
+	write(t, e.D.Paths.UFWUserRules(), restricted)
+	wantStatus(t, *cloudflareRanges(e), "cloudflare_ranges_fresh", contract.FindingPass)
+
+	// The rule matters more than the age of the ranges.
+	write(t, e.D.Paths.UFWUserRules(), restricted+open)
+	for _, days := range []int{3, 15} {
+		ranges(days)
+		f := *cloudflareRanges(e)
+		wantStatus(t, f, "cloudflare_ranges_fresh", contract.FindingWarn)
+		if !strings.Contains(f.Detail, "allow 80,443/tcp") {
+			t.Errorf("ranges %d days old: detail %q doesn't name the rule", days, f.Detail)
+		}
+	}
+}
+
 func TestSshChecks(t *testing.T) {
 	sshd := func(out string) sysexec.Script {
 		return sysexec.Script{Path: "/usr/sbin/sshd", Args: []string{"-T"}, Result: sysexec.Result{Stdout: []byte(out)}}
