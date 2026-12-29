@@ -200,9 +200,12 @@ Entries in a list can be an address or a CIDR prefix. A prefix must not have hos
 - rules that would together block an SSH port, 80 or 443 for every address: change your rules in the panel
 - a rule that overlaps another one in the panel (same protocol, ports and source): change or delete one of them
 - a rule that would replace a rule Zimam didn't make, one with the same protocol, port and source but another action, in IPv4 or IPv6
-- a rule that would have no effect because a rule from a UFW app profile, such as `Postfix`, comes before it for the same protocol, port and source: an allow rule behind a deny or reject, a rate limit behind anything but a rate limit, or a deny rule of your own that Zimam would take over behind an allow or rate limit
+- a rule that would have no effect because a rule from a UFW app profile, such as `Postfix`, comes before it for the same protocol, port and source:
+  - an allow rule after the profile's deny or reject
+  - a rate limit after any profile rule that isn't a rate limit
+  - a deny rule, if you already made the same one yourself after the profile's allow or rate limit: Zimam would take yours over, but can't move it
 
-In the last two cases, remove the rule Zimam didn't make, which the message names: run `sudo ufw status numbered` over SSH, then `sudo ufw delete <number>`. Delete its `(v6)` entry too, and list the numbers again after each delete. Zimam doesn't check your own rules that cover the port in another way, such as a port range or a profile with several ports.
+If the rule would replace yours or would have no effect, remove the rule Zimam didn't make, which the message names: run `sudo ufw status numbered` over SSH, then `sudo ufw delete <number>`. Delete its `(v6)` entry too, and list the numbers again after each delete. Zimam doesn't check your own rules that cover the port in another way, such as a port range, a profile with several ports, or a rule for more addresses than Zimam's.
 
 **SSH settings are refused or revert.** A new port is refused if UFW's deny or reject rules close it to every address, or to every address except some that an earlier rule allows. The message names the rule to remove. Zimam tests the file with `sshd -t` and puts the old one back if the test fails. A new port that another program already holds also makes the change fail and revert. A port is also refused if a `ListenAddress` line in your own `sshd` configuration keeps SSH on another one: change it there first, as [Known issues](../known-issues.md#server-security-and-updates) describes.
 
