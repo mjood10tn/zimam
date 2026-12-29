@@ -137,8 +137,8 @@ The site checks are dotfiles blocked, config matches Zimam's template, no world-
 
 ### SSH
 
-- Zimam writes `/etc/ssh/sshd_config.d/10-zimam.conf`, which sorts before Ubuntu's own drop-ins. It tests the result with `sshd -t` before it reloads SSH.
-- If `ssh.socket` is active (Ubuntu's default) and the ports changed, Zimam reloads systemd and restarts `ssh.socket`. Open sessions survive. Otherwise it reloads `ssh.service`.
+- Zimam writes `/etc/ssh/sshd_config.d/10-zimam.conf`, which sorts before Ubuntu's own drop-ins. It tests the result with `sshd -t`, and checks that `sshd` would listen on the ports you entered, before it reloads SSH.
+- If `ssh.socket` is active (Ubuntu's default) and the ports changed, Zimam reloads systemd and restarts `ssh.socket`. Open sessions survive. Otherwise it reloads `ssh.service` if it is running. If it isn't, `sshd` reads the new settings when it starts.
 - A revert puts the old file and the old firewall rules back.
 
 ### fail2ban
@@ -194,7 +194,7 @@ Entries in a list can be an address or a CIDR prefix. A prefix must not have hos
 
 **A firewall change is refused.** The message names the rule. Common causes are rules that would together block an SSH port, 80 or 443 for every address, a rule that overlaps another one (same protocol, ports and source), and a rule that would replace a rule Zimam didn't make. Remove that rule outside Zimam first.
 
-**SSH settings are refused or revert.** A new port that a UFW deny rule closes to every address is refused: remove that rule first. Zimam tests the file with `sshd -t` and puts the old one back if the test fails. A new port that another program already holds also makes the change fail and revert.
+**SSH settings are refused or revert.** A new port that a UFW deny rule closes to every address is refused: remove that rule first. Zimam tests the file with `sshd -t` and puts the old one back if the test fails. A new port that another program already holds also makes the change fail and revert. A port is also refused if a `ListenAddress` line in your own `sshd` configuration keeps SSH on another one: change it there first, as [Known issues](../known-issues.md#server-security-and-updates) describes.
 
 **fail2ban fails to save.** Zimam checks that its filters match a failed sign-in and that the enabled jails run, and the disabled ones don't. If either fails, the old files return and the old jails run.
 

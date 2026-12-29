@@ -25,7 +25,9 @@
 #   6. only where UFW is active (the VM and the VPS run): a firewall rule
 #      for 8181 is kept and a listener there answers; one not kept is gone
 #      after 120 s; SSH moves to 2223 alongside 22 and is kept after a login
-#      on 2223; change.confirm of a made-up id is not_found.
+#      on 2223; with a ListenAddress line that sets the ports, a move to
+#      another port is refused and changes nothing, and the pinned ports are
+#      saved, kept and open; change.confirm of a made-up id is not_found.
 # Containers run with --skip-firewall, so part 6 says SKIP there.
 # shellcheck source=../probes/lib.sh
 source "$(dirname "$0")/../probes/lib.sh"
@@ -274,6 +276,29 @@ in_c sh -c 'mkdir -p /run/sshd && sshd -T' | grep -xe 'port 2223' >/dev/null || 
 in_c sh -c 'mkdir -p /run/sshd && sshd -T' | grep -xe 'passwordauthentication no' >/dev/null || die "FAIL password login is still on"
 [[ $(data ssh.status '{}' | py 'import json, sys; r = json.load(sys.stdin); print(sorted(r["ports"]), r["password_auth"])') == "[22, 2223] False" ]] || die "FAIL ssh.status doesn't show the kept SSH settings"
 pass "SSH moved to 22 and 2223, password login off, kept after a login on 2223"
+
+# A ListenAddress line of the owner's own sets the ports, whatever Port says.
+# It keeps 22 and 2223, so this run's own connection stays, and adds 2224.
+pin=/etc/ssh/sshd_config.d/99-e2e-listen.conf
+in_c sh -c "for p in 22 2223 2224; do echo \"ListenAddress 0.0.0.0:\$p\"; echo \"ListenAddress [::]:\$p\"; done >$pin"
+before=$(in_c cat /etc/ssh/sshd_config.d/10-zimam.conf)
+rules_before=$(in_c ufw status)
+id=$(submit ssh.settings "${ssh/22,2223/2225}") || die "FAIL ssh.settings wasn't accepted"
+status=$(job_end "$id" 600)
+[[ $status == failed*"not 2225"*ListenAddress* ]] || die "FAIL a move away from the pinned ports ended $status"
+[[ $(in_c cat /etc/ssh/sshd_config.d/10-zimam.conf) == "$before" ]] || die "FAIL the refused move changed 10-zimam.conf"
+[[ $(in_c ufw status) == "$rules_before" ]] || die "FAIL the refused move changed UFW's rules: $(in_c ufw status)"
+ssh -p 2223 "${key[@]}" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "root@$CIP" true || die "FAIL no SSH login on 2223 after the refused move"
+pass "a move away from the ports a ListenAddress line sets is refused, and changes nothing"
+change=$(job ssh.settings "${ssh/22,2223/22,2223,2224}" | py 'import json, sys; print(json.load(sys.stdin)["change"])')
+data change.confirm "{\"change\":\"$change\"}" >/dev/null
+ssh -p 2224 "${key[@]}" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "root@$CIP" true || die "FAIL no SSH login on the pinned port 2224"
+pass "SSH settings with the pinned ports are saved, and a login on 2224 works after Keep"
+# Back to 22 and 2223 for later scenarios. Keep closes 2224, which sshd left.
+in_c rm "$pin"
+change=$(job ssh.settings "$ssh" | py 'import json, sys; print(json.load(sys.stdin)["change"])')
+data change.confirm "{\"change\":\"$change\"}" >/dev/null
+[[ $(in_c ufw status) == "$rules_before" ]] || die "FAIL UFW's rules aren't as before the pinned ports: $(in_c ufw status)"
 # The owner's rules go again, kept: later scenarios expect only the locked ones.
 change=$(job firewall.rules "$(rules '')" | py 'import json, sys; print(json.load(sys.stdin)["change"])')
 data change.confirm "{\"change\":\"$change\"}" >/dev/null

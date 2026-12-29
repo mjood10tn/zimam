@@ -3,7 +3,6 @@ package sshd
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -38,27 +37,10 @@ func status(ctx context.Context, d sysexec.Deps) (contract.SSHStatusResult, erro
 	if err != nil {
 		return none, err
 	}
-	// A ListenAddress with a port of its own overrides Port, and sshd -T prints
-	// every address it listens on with its port.
-	var listen []contract.TCPPort
 	values := map[string]string{}
 	for line := range strings.Lines(string(out.Stdout)) {
 		key, value, _ := strings.Cut(strings.TrimSpace(line), " ")
 		values[key] = value
-		if key != "listenaddress" {
-			continue
-		}
-		addr, _, _ := strings.Cut(value, " ") // "[::]:22 rdomain x"
-		n, err := strconv.Atoi(addr[strings.LastIndex(addr, ":")+1:])
-		if err != nil || contract.TCPPort(n).Validate() != nil {
-			return none, fmt.Errorf("sshd -T gave listenaddress %q", value)
-		}
-		if !slices.Contains(listen, contract.TCPPort(n)) {
-			listen = append(listen, contract.TCPPort(n))
-		}
-	}
-	if len(listen) > 0 {
-		ports = listen
 	}
 	for _, key := range []string{"passwordauthentication", "permitrootlogin", "maxauthtries", "logingracetime"} {
 		if values[key] == "" {

@@ -11,6 +11,8 @@ import (
 	"io/fs"
 	"os"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/mjood10tn/zimam/agent/contract"
@@ -92,7 +94,7 @@ func Apply(ctx context.Context, d sysexec.Deps, p contract.SSHSettingsParams) (c
 		if err := firewall.AddSSHRules(ctx, d, p.Ports); err != nil {
 			return err
 		}
-		if err := configtx.Apply(ctx, []configtx.Change{configtx.RootFile(d.Paths.SSHDropIn(), content, 0o644)}, test(d)); err != nil {
+		if err := configtx.Apply(ctx, []configtx.Change{configtx.RootFile(d.Paths.SSHDropIn(), content, 0o644)}, testWrite(d, p.Ports)); err != nil {
 			return err
 		}
 		return reload(ctx, d, portsChanged)
@@ -112,10 +114,46 @@ func test(d sysexec.Deps) func(context.Context) error {
 	}
 }
 
+// testWrite is test for new settings: sshd must also listen on every port they
+// ask for. A ListenAddress line of the owner's own with a port overrides Port,
+// so sshd could stay where it was. Port lines add up, so a port beyond the
+// wanted ones is fine: SSH answers on the wanted ones too.
+func testWrite(d sysexec.Deps, want []contract.TCPPort) func(context.Context) error {
+	first := true
+	return func(ctx context.Context) error {
+		// After a failure the old file is back, and it has its own ports.
+		checkPorts := first
+		first = false
+		if err := test(d)(ctx); err != nil || !checkPorts {
+			return err
+		}
+		got, err := firewall.SSHPorts(ctx, d)
+		if err != nil {
+			return err
+		}
+		missing := slices.DeleteFunc(slices.Clone(want), func(p contract.TCPPort) bool { return slices.Contains(got, p) })
+		if len(missing) > 0 {
+			return &configtx.TestFailed{Output: fmt.Sprintf(
+				"sshd would still listen on port %s, not %s: a ListenAddress line in your own configuration sets the port. Change it there first.", portList(got), portList(missing))}
+		}
+		return nil
+	}
+}
+
+// portList writes ports as "22, 2222".
+func portList(ports []contract.TCPPort) string {
+	var s []string
+	for _, p := range ports {
+		s = append(s, strconv.Itoa(int(p)))
+	}
+	return strings.Join(s, ", ")
+}
+
 // reload makes sshd read its settings. With ssh.socket active (Ubuntu's
 // default), a port change needs daemon-reload, so sshd-socket-generator
 // rewrites the socket's ListenStreams, then a socket restart; open sessions
-// survive both (spike). Otherwise ssh.service reloads.
+// survive both (spike). Otherwise ssh.service reloads if it runs: the socket
+// starts it at the first login, and it reads the new settings then.
 func reload(ctx context.Context, d sysexec.Deps, portsChanged bool) error {
 	if portsChanged && systemd.Systemctl(ctx, d, "is-active", "--quiet", "ssh.socket") == nil {
 		if err := systemd.Systemctl(ctx, d, "daemon-reload"); err != nil {
@@ -123,7 +161,7 @@ func reload(ctx context.Context, d sysexec.Deps, portsChanged bool) error {
 		}
 		return systemd.Systemctl(ctx, d, "restart", "ssh.socket")
 	}
-	return systemd.Systemctl(ctx, d, "reload", "ssh.service")
+	return systemd.Systemctl(ctx, d, "try-reload-or-restart", "ssh.service")
 }
 
 // revert puts the drop-in and the firewall back.

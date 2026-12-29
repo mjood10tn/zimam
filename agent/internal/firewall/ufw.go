@@ -258,24 +258,35 @@ func SSHPorts(ctx context.Context, d sysexec.Deps) ([]contract.TCPPort, error) {
 	return ParseSSHPorts(res.Stdout)
 }
 
-// ParseSSHPorts reads the ports from sshd -T's output.
+// ParseSSHPorts reads the ports from sshd -T's output. A ListenAddress with a
+// port of its own overrides Port, and sshd -T prints every address it listens
+// on with its port, so those lines win over the port lines.
 func ParseSSHPorts(out []byte) ([]contract.TCPPort, error) {
-	var ports []contract.TCPPort
+	var ports, listen []contract.TCPPort
 	for line := range strings.Lines(string(out)) {
-		v, ok := strings.CutPrefix(strings.TrimSpace(line), "port ")
-		if !ok {
+		key, value, _ := strings.Cut(strings.TrimSpace(line), " ")
+		port, into := value, &ports
+		switch key {
+		case "port":
+		case "listenaddress":
+			addr, _, _ := strings.Cut(value, " ") // "[::]:22 rdomain x"
+			port, into = addr[strings.LastIndex(addr, ":")+1:], &listen
+		default:
 			continue
 		}
-		n, err := strconv.Atoi(v)
+		n, err := strconv.Atoi(port)
 		if err != nil || contract.TCPPort(n).Validate() != nil {
-			return nil, fmt.Errorf("sshd -T gave port %q", v)
+			return nil, fmt.Errorf("sshd -T gave %s %q", key, value)
 		}
-		if !slices.Contains(ports, contract.TCPPort(n)) {
-			ports = append(ports, contract.TCPPort(n))
+		if !slices.Contains(*into, contract.TCPPort(n)) {
+			*into = append(*into, contract.TCPPort(n))
 		}
 	}
 	if len(ports) == 0 {
 		return nil, errors.New("sshd -T gave no port")
+	}
+	if len(listen) > 0 {
+		return listen, nil
 	}
 	return ports, nil
 }

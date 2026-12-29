@@ -360,6 +360,31 @@ func TestSSHPorts(t *testing.T) {
 	if _, err := SSHPorts(context.Background(), e.d); err == nil {
 		t.Error("SSHPorts accepted port 0")
 	}
+	// A ListenAddress with a port of its own: sshd still prints Port, which
+	// nothing listens on.
+	ports, err = ParseSSHPorts([]byte("port 22\nlistenaddress 10.0.0.1:2222\n"))
+	if err != nil || !slices.Equal(ports, []contract.TCPPort{2222}) {
+		t.Errorf("ParseSSHPorts of a pinned port = %v, %v", ports, err)
+	}
+	if _, err := ParseSSHPorts([]byte("port 22\nlistenaddress 0.0.0.0\n")); err == nil || !strings.Contains(err.Error(), "listenaddress") {
+		t.Errorf("a listenaddress without a port: %v", err)
+	}
+}
+
+// sshd listens on a pinned port, so its rule is in use although no Port line
+// names it: deleting it would lock the owner out.
+func TestStaleRuleOfAPinnedPortStays(t *testing.T) {
+	pinned := sysexec.Script{Path: sshd, Args: []string{"-T"}, Result: sysexec.Result{Stdout: []byte("port 22\nlistenaddress 203.0.113.10:2222\n")}}
+	e := newEnv(t, tupleLine("allow", "tcp", "2222", "0.0.0.0/0", "zimam:ssh-2222"), tupleLine("allow", "tcp", "2222", "::/0", "zimam:ssh-2222"),
+		pinned, sysexec.Script{Path: ufw, AnyArgs: true})
+	if err := RemoveStaleSSHRules(context.Background(), e.d); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range e.run.Calls() {
+		if c.Path == ufw {
+			t.Errorf("ran ufw %q", c.Args)
+		}
+	}
 }
 
 func TestOriginRestrictionReplacesWebRules(t *testing.T) {
