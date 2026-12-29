@@ -347,18 +347,22 @@ func TestNewPortDeniedByUFWRefused(t *testing.T) {
 		return "### tuple ### " + action + " tcp " + port + " " + zero + " any " + from + " in\n"
 	}
 	for name, tc := range map[string]struct {
-		rules string
-		ok    bool
+		rules  string
+		refuse string // the rule the message names
 	}{
-		"deny everyone":           {tuple("deny", "2222", "0.0.0.0/0"), false},
-		"deny range in halves":    {tuple("deny", "2000:3000", "0.0.0.0/1") + tuple("deny", "80,2222", "128.0.0.0/1"), false},
-		"logged deny":             {tuple("deny_log", "2222", "0.0.0.0/0"), false},
-		"logged range, all":       {tuple("deny_log-all", "2000:3000", "0.0.0.0/0"), false},
-		"reject everyone":         {tuple("reject", "any", "0.0.0.0/0"), false},
-		"deny one half":           {tuple("deny", "2222", "0.0.0.0/1"), true},
-		"deny another port":       {tuple("deny", "3306", "0.0.0.0/0"), true},
-		"allowed before the deny": {tuple("allow", "2222", "192.0.2.9") + tuple("deny", "2000:3000", "0.0.0.0/0"), true},
-		"limit from everywhere":   {tuple("limit", "2000:3000", "0.0.0.0/0"), true},
+		"deny everyone":                       {tuple("deny", "2222", "0.0.0.0/0"), "deny 2222/tcp"},
+		"deny range in halves":                {tuple("deny", "2000:3000", "0.0.0.0/1") + tuple("deny", "80,2222", "128.0.0.0/1"), "deny 80,2222/tcp from 128.0.0.0/1"},
+		"logged deny":                         {tuple("deny_log", "2222", "0.0.0.0/0"), "deny 2222/tcp"},
+		"logged range, all":                   {tuple("deny_log-all", "2000:3000", "0.0.0.0/0"), "deny 2000:3000/tcp"},
+		"reject everyone":                     {tuple("reject", "any", "0.0.0.0/0"), "reject any/tcp"},
+		"one address allowed before the deny": {tuple("allow", "2222", "192.0.2.9") + tuple("deny", "2000:3000", "0.0.0.0/0"), "deny 2000:3000/tcp"},
+		"the same, no protocol":               {tuple("allow", "2222", "192.0.2.9") + strings.Replace(tuple("deny", "2222", "0.0.0.0/0"), " tcp ", " any ", 1), "deny 2222/any"},
+		"the same, app profile":               {tuple("allow", "2222", "192.0.2.9") + strings.Replace(tuple("deny", "2200,2222", "0.0.0.0/0"), " in\n", " My%20SSH - in\n", 1), "deny 2200,2222/tcp (My SSH)"},
+		"deny one half":                       {tuple("deny", "2222", "0.0.0.0/1"), ""},
+		"deny another port":                   {tuple("deny", "3306", "0.0.0.0/0"), ""},
+		"all allowed before the deny":         {tuple("allow", "2222", "0.0.0.0/0") + tuple("deny", "2000:3000", "0.0.0.0/0"), ""},
+		"halves allowed before the deny":      {tuple("allow", "2222", "0.0.0.0/1") + tuple("limit", "2222", "128.0.0.0/1") + tuple("deny", "2000:3000", "0.0.0.0/0"), ""},
+		"limit from everywhere":               {tuple("limit", "2000:3000", "0.0.0.0/0"), ""},
 	} {
 		d, run := newEnv(t, "", sshdT("22"), sshdT("2222"), call("/usr/sbin/sshd", "-t"), sysexec.Script{Path: ufw, AnyArgs: true})
 		if err := os.WriteFile(d.Paths.UFWUserRules(), []byte(ufwRule("22", "zimam:ssh-22")+tc.rules), 0o644); err != nil {
@@ -367,11 +371,11 @@ func TestNewPortDeniedByUFWRefused(t *testing.T) {
 		_, _, err := Apply(context.Background(), d, settings(2222))
 		var ae *contract.AgentError
 		switch {
-		case tc.ok && err != nil:
+		case tc.refuse == "" && err != nil:
 			t.Errorf("%s: refused: %v", name, err)
-		case !tc.ok && (!errors.As(err, &ae) || ae.Code != contract.ErrConflict):
-			t.Errorf("%s: Apply = %v, want a conflict", name, err)
-		case !tc.ok && len(run.Calls()) != 1:
+		case tc.refuse != "" && (!errors.As(err, &ae) || ae.Code != contract.ErrConflict || !strings.Contains(ae.Message, "UFW's rule "+tc.refuse+" ")):
+			t.Errorf("%s: Apply = %v, want a conflict that names %s", name, err, tc.refuse)
+		case tc.refuse != "" && len(run.Calls()) != 1:
 			t.Errorf("%s: ran %v, want only sshd -T", name, lines(run))
 		}
 	}

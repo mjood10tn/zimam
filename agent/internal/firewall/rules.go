@@ -105,8 +105,9 @@ func covers(prefixes []netip.Prefix, all netip.Prefix) bool {
 }
 
 // CheckNewSSHPorts refuses to move SSH to a port UFW's deny or reject rules,
-// Zimam's or not, already close to every address of a family: the new port's
-// allow rule would come after them.
+// Zimam's or not, already close to a whole family, or to all of it but the
+// addresses an earlier rule allows: the new port's allow rule would come after
+// them.
 func CheckNewSSHPorts(d sysexec.Deps, current, ports []contract.TCPPort) error {
 	tuples, err := readTuples(d.Paths)
 	if err != nil {
@@ -121,21 +122,21 @@ func CheckNewSSHPorts(d sysexec.Deps, current, ports []contract.TCPPort) error {
 			if slices.Contains(current, port) || fam.all.Addr().Is6() && !v6 {
 				continue
 			}
-			if closed(tuples, port, fam.all) {
+			if t, ok := closed(tuples, port, fam.all); ok {
 				return &contract.AgentError{Code: contract.ErrConflict, Message: fmt.Sprintf(
-					"UFW already denies port %d to every %s address, so SSH there would be unreachable. Remove that rule first.", port, fam.name)}
+					"UFW's rule %s closes port %d to every %s address that no earlier rule allows, so a new SSH rule there would have no effect. Remove that rule first.", t, port, fam.name)}
 			}
 		}
 	}
 	return nil
 }
 
-// closed reports whether the deny rules for port, in UFW's order, reach every
-// address of the family before any rule lets one in (UFW stops at the first
-// match).
-func closed(tuples []tuple, port contract.TCPPort, all netip.Prefix) bool {
+// closed reports whether the deny rules for port together hold every address
+// of the family, and returns the one that completes them, unless rules before
+// it already allow the whole family (UFW stops at the first match).
+func closed(tuples []tuple, port contract.TCPPort, all netip.Prefix) (tuple, bool) {
 	v6 := all.Addr().Is6()
-	var denied []netip.Prefix
+	var denied, allowed []netip.Prefix
 	for _, t := range tuples {
 		if t.IPv6 != v6 || !t.blanket() || !t.holds(port) {
 			continue
@@ -147,15 +148,15 @@ func closed(tuples []tuple, port contract.TCPPort, all netip.Prefix) bool {
 		switch t.Action {
 		case "deny", "reject":
 			if denied = append(denied, src); covers(denied, all) {
-				return true
+				return t, true
 			}
 		case "allow", "limit":
-			if !slices.ContainsFunc(denied, func(p netip.Prefix) bool { return p.Bits() <= src.Bits() && p.Contains(src.Addr()) }) {
-				return false // an address gets in
+			if allowed = append(allowed, src); covers(allowed, all) {
+				return tuple{}, false
 			}
 		}
 	}
-	return false
+	return tuple{}, false
 }
 
 // lockedRules are the rules the agent keeps: one per SSH port, and http
