@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -84,7 +86,8 @@ func keep(complete []contract.BackupID, r contract.Retention) map[contract.Backu
 // rules also count for each part of run among the backups that hold it: a
 // part that failed for a while keeps its older copies. A whole backup with a
 // later id than run's was made while the clock was ahead: it takes no place in
-// the rules, and stays until runs have passed its id.
+// the rules, and stays until runs have passed its id. The old records of
+// backups that are gone go too.
 func Prune(ctx context.Context, d sysexec.Deps, plan contract.BackupPlanParams, run contract.BackupRunRecord) error {
 	found, err := listBackups(ctx, d, plan.Destination, plan.ID)
 	if err != nil {
@@ -123,6 +126,35 @@ func Prune(ctx context.Context, d sysexec.Deps, plan contract.BackupPlanParams, 
 			continue
 		}
 		d.Logf("Deleted backup %s of %s", id, plan.ID)
+		delete(found, id)
+	}
+	// A list without the backup just made isn't the plan's whole folder.
+	if _, ok := found[run.Backup]; ok {
+		errs = append(errs, pruneRecords(d, plan.ID, found))
+	}
+	return errors.Join(errs...)
+}
+
+// pruneRecords deletes the plan's run records that are older than the log
+// retention and whose backup isn't among found, whoever deleted it. For the
+// records that list the panel's part nothing else does: maintenance keeps
+// them while the plan exists, and can't tell whether the backup still does.
+// Maintenance deletes the logs.
+func pruneRecords(d sysexec.Deps, plan contract.PlanID, found map[contract.BackupID][]string) error {
+	rs, err := planRecords(d.Paths, plan)
+	if err != nil {
+		return err
+	}
+	before := contract.BackupID(d.Now().UTC().Add(-time.Duration(d.Config.LogRetentionDays) * 24 * time.Hour).Format(idLayout))
+	var errs []error
+	for _, r := range rs {
+		if _, ok := found[r.Backup]; ok || r.Backup >= before {
+			continue
+		}
+		// Maintenance may have deleted it since the folder was read.
+		if err := os.Remove(d.Paths.BackupRunRecord(plan, r.Backup)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, err)
+		}
 	}
 	return errors.Join(errs...)
 }

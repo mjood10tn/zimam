@@ -76,7 +76,7 @@ The journal sources read these units: `ssh.service` and `ssh.socket`; `nginx.ser
 - The maintenance run (every 15 minutes) starts logrotate for each rules file, and enforces the rest:
   - It deletes site log archives older than the retention. logrotate alone would never age out the archives of an idle site.
   - It enforces the per-site cap. It deletes the oldest archives first, while the site's logs (Nginx plus its own) pass the cap. Nginx's archives for the site go only when they alone pass the cap. Only archives are deleted, never a live log.
-  - It deletes job logs, job records, backup run logs and the server's finished backup run records older than the retention.
+  - It deletes job logs, job records, backup run logs and the server's finished backup run records older than the retention. The record and log of a run that saved the panel's database stay as long as the backup and its plan, because a [panel restore](backups.md#restore-the-panel) needs the record.
 - If the maintenance run can't work in a site's home, because the site's user closed its `logs/` folder or its helper takes longer than 15 seconds, it writes the reason to its journal and goes on. Nginx's logs for that site and the other sites are still handled, and the run doesn't fail.
 
 ## Limits and defaults
@@ -87,7 +87,7 @@ The journal sources read these units: `ssh.service` and `ssh.socket`; `nginx.ser
 | **Keep the audit log for** | 365 days | 1 to 3650 days |
 | **Logs per site, at most** | 5 GiB | 1 to 100 GiB |
 
-- The retention for logs covers sites' logs, the journal, the panel's log, job logs, backup runs that saved nothing and the logs of all backup runs. A backup run that saved something stays in the Runs table while its backup exists. See [Backups](backups.md#retention). The audit log has its own retention.
+- The retention for logs covers sites' logs, the journal, the panel's log, job logs, backup runs that saved nothing and the logs of backup runs that didn't save the panel's database. A backup run that saved something stays in the Runs table while its backup exists. See [Backups](backups.md#retention). The audit log has its own retention.
 - Rotation size: 200 MB per file.
 - A read returns 200 lines by default, and 1,000 at most.
 - A line longer than 16 KiB is cut and marked.

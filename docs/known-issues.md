@@ -78,8 +78,8 @@ A restore runs as the target database's definer account, which has rights on tha
 **`schema:dump` fails on a restored routine.**
 Laravel's `php artisan schema:dump` runs `mysqldump --routines` as the site's MySQL user, which can't read the code of a routine a restore made. Drop the routine and create it again as the site's user. See [Backups](guide/backups.md#restore).
 
-**The panel can't be restored from a backup older than Keep logs for.**
-Zimam checks the panel's part of a backup against the record this server kept of that run, and deletes those records after **Keep logs for** (14 days by default). The run still shows **Restore the panel**, but the restore is refused with "backup ... doesn't exist on this server". Restore a newer backup, or raise **Keep logs for** under **Settings** in time. The sites' files and databases in an old backup can still be restored. See [Backups](guide/backups.md#restore-the-panel).
+**The panel can't be restored from some backups made before v1.1.1.**
+Zimam checks the panel's part of a backup against the record this server kept of that run. Before v1.1.1, it deleted those records after **Keep logs for** (14 days by default), and they don't come back. Such a run still shows **Restore the panel**, but the restore is refused with "This server no longer has its record of backup ...". Restore a newer backup. From v1.1.1, the record stays as long as the backup and its plan. The sites' files and databases in an old backup can still be restored. See [Backups](guide/backups.md#restore-the-panel).
 
 **A plan with a part that keeps failing deletes no old backups.**
 Zimam deletes old backups only after a run that saved every part. Until then they add up on the destination. The text under the run's status names the part that failed: fix it, or take it out of the plan. See [Backups](guide/backups.md#retention).

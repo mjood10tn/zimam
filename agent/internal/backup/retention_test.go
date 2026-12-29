@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mjood10tn/zimam/agent/contract"
 	"github.com/mjood10tn/zimam/agent/internal/sysexec"
@@ -212,6 +213,71 @@ func TestRetentionDeletesStaleIncomplete(t *testing.T) {
 	}
 	if got := purged(e); !slices.Equal(got, []string{"offsite:nightly/20261122T020000Z"}) {
 		t.Errorf("purged %q, want only the stale incomplete backup", got)
+	}
+}
+
+// A run's record goes with its backup once it is older than the log
+// retention, whoever deleted the backup and whenever: maintenance keeps the
+// records a panel restore needs, so nothing else would delete them.
+func TestRetentionDeletesTheOldRecord(t *testing.T) {
+	const newest, young, old, stuck, byHand, whole = contract.BackupID("20261123T020000Z"), contract.BackupID("20261122T020000Z"),
+		contract.BackupID("20261101T020000Z"), contract.BackupID("20261102T020000Z"), contract.BackupID("20261030T020000Z"), contract.BackupID("20261001T020000Z")
+	setup := func(listing string) env {
+		e := newEnv(t)
+		e.d.Config.LogRetentionDays = 14
+		for _, id := range []contract.BackupID{newest, young, old, stuck, byHand, whole} {
+			if err := saveRecord(e.d.Paths, contract.BackupRunRecord{Plan: "nightly", Backup: id, Status: contract.BackupSucceeded,
+				Parts: []contract.BackupPartInfo{{Part: contract.PanelPart}}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		list := lsfAnswer(listing)
+		e.rclone.answer = func(args []string) (sysexec.Result, error) {
+			if args[0] == "purge" && strings.HasSuffix(args[1], string(stuck)) {
+				return sysexec.Result{ExitCode: 1}, &sysexec.ExitError{Path: "rclone", Code: 1, Stderr: []byte("no")}
+			}
+			return list(args)
+		}
+		return e
+	}
+	records := func(e env) []contract.BackupID {
+		rs, err := planRecords(e.d.Paths, "nightly")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []contract.BackupID
+		for _, r := range rs {
+			ids = append(ids, r.Backup)
+		}
+		return ids
+	}
+
+	// byHand is not on the destination any more; the monthly rule keeps whole.
+	e := setup(complete(newest, young, old, stuck, whole))
+	if err := prune(e, contract.Retention{KeepLast: 1, KeepMonthly: 2}, newest, contract.PanelPart); err == nil {
+		t.Error("a backup that can't be deleted gave no error")
+	}
+	if got, want := records(e), []contract.BackupID{whole, stuck, young, newest}; !slices.Equal(got, want) {
+		t.Errorf("records left: %v, want %v", got, want)
+	}
+
+	// The young backup's record goes too, once it is old.
+	e.d.Now = func() time.Time { return time.Date(2026, 12, 20, 3, 30, 0, 0, time.UTC) }
+	e.rclone.answer = lsfAnswer(complete(newest))
+	if err := prune(e, contract.Retention{KeepLast: 1}, newest, contract.PanelPart); err != nil {
+		t.Fatal(err)
+	}
+	if got := records(e); !slices.Equal(got, []contract.BackupID{newest}) {
+		t.Errorf("records left: %v, want only the newest", got)
+	}
+
+	// A list without the backup the run just made isn't believed.
+	e = setup(complete(whole))
+	if err := prune(e, contract.Retention{KeepLast: 1}, newest, contract.PanelPart); err != nil {
+		t.Fatal(err)
+	}
+	if got := records(e); len(got) != 6 {
+		t.Errorf("records left: %v, want all of them", got)
 	}
 }
 
