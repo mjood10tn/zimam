@@ -32,7 +32,7 @@ rm -rf ~/zimam-verify && mkdir ~/zimam-verify && cd ~/zimam-verify &&
 
 It must end with `Downloaded into` and the folder's path.
 
-To check one release instead of the latest, set `base` to `https://github.com/mjood10tn/zimam/releases/download/v<version>`, for example `.../download/v1.1.2`. This works for v0.7.1 and later. Older releases are signed by the retired `dev` key, and v0.6.x and older manifests have no `key_id`. See [Release signing keys](keys.md).
+To check one release instead of the latest, set `base` to `https://github.com/mjood10tn/zimam/releases/download/v<version>`, for example `.../download/v1.1.3`. This works for v0.7.1 and later. Older releases are signed by the retired `dev` key, and v0.6.x and older manifests have no `key_id`. See [Release signing keys](keys.md).
 
 Check the key's fingerprint against the one on [Release signing keys](keys.md):
 

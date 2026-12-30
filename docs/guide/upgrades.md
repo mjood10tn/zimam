@@ -118,10 +118,10 @@ A window may run past midnight. A busy server or a failed channel refresh leaves
 Run it as root:
 
 ```bash
-sudo zimam-agent upgrade 1.1.2
+sudo zimam-agent upgrade 1.1.3
 ```
 
-It takes one argument, a version such as `1.1.2` with no `v`. It prints its progress to standard error and, when it finishes, `Zimam <version> is installed (was <version>).` It is audited as `cli:root`. See [Command line](../reference/cli.md).
+It takes one argument, a version such as `1.1.3` with no `v`. It prints its progress to standard error and, when it finishes, `Zimam <version> is installed (was <version>).` It is audited as `cli:root`. See [Command line](../reference/cli.md).
 
 ### Roll back one step
 
@@ -196,6 +196,13 @@ v1.1.2 only fixes faults. It changes nothing in the panel's database or in site 
 - The upgrade to it is still run by the old agent, so one you start over SSH is listed about half an hour later, as before.
 - A rollback over SSH to 1.1.1 is listed only once the server is on v1.1.2 or later again, because 1.1.1 doesn't know about these runs.
 
+### v1.1.3
+
+v1.1.3 only fixes faults, most of them in the firewall. It changes nothing in the panel's database or in site files, and you can roll back to 1.1.2.
+
+- With **Open 80 and 443 only to Cloudflare** on, your own plain UFW rule for `80/tcp` or `443/tcp` is no longer removed when Cloudflare's ranges change. The security check **Cloudflare ranges up to date** warns of it, because it keeps the port open to everyone. See [Cloudflare](cloudflare.md#limits-and-defaults).
+- A new firewall rule that an earlier UFW rule leaves without effect is refused. Rules already saved stay. See [Server security](server-security.md#what-to-do-when-it-fails).
+
 ## Limits and defaults
 
 | Setting | Value |
@@ -253,4 +260,4 @@ The Updates page, automatic patches and `zimam-agent upgrade` apply all of these
 
 **You can't reach the panel after an upgrade.** Over SSH, run `sudo zimam-agent rollback`, or `sudo zimam-agent bootstrap --repair`. See [Recovery](recovery.md) and [Troubleshooting](troubleshooting.md).
 
-Last checked against v1.1.2.
+Last checked against v1.1.3.
