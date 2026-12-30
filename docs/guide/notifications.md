@@ -76,7 +76,7 @@ Notifications change no files on the server, apart from the panel's own database
 
 How a message is sent:
 
-- **Email**: through your SMTP server, with the subject `[Zimam]` and the event's title. The connection gives up after 10 seconds. The host is looked up and checked again before each send, and the panel connects to one of the addresses it checked. When the host has several, the panel tries the first three, IPv4 before IPv6, for up to 3 seconds each, and uses the first that accepts a connection. With STARTTLS and TLS, the server's certificate must be valid for the **Host** you entered.
+- **Email**: through your SMTP server, with the subject `[Zimam]` and the event's title. The connection gives up after 10 seconds. The host is looked up and checked again before each send, and the panel connects to one of the addresses it checked. When the host has several, the panel tries up to 20 of them at once, for at most 3 seconds, and uses the first in order that accepts a connection, IPv4 before IPv6. Addresses in `/etc/hosts` count too. With STARTTLS and TLS, the server's certificate must be valid for the **Host** you entered.
 - **Telegram**: to Telegram's own API, with the bot token.
 - **Slack** and **Discord**: to the webhook URL. The panel checks the URL's shape when you save it and again before each send. It does not follow redirects. Discord messages ping nobody.
 - A message body is cut at 1500 characters.
@@ -147,4 +147,4 @@ Check that the channel is **On**, that it has the event ticked, and that the pan
 **You get too many messages.**
 Untick events you do not need, or switch the channel **Off**.
 
-Last checked against v1.1.1.
+Last checked against v1.1.2.

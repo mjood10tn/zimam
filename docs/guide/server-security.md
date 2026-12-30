@@ -126,10 +126,10 @@ The site checks are dotfiles blocked, config matches Zimam's template, no world-
 ### Guarded changes
 
 - A pending change is a file `/var/lib/zimam/changes/<id>.json`, owned by root with mode `0600`.
-- Zimam starts a transient systemd timer, `zimam-revert-<id>`. When it fires, it runs `zimam-agent change revert <id>`.
+- Zimam starts a transient systemd timer, `zimam-revert-<id>`. When it fires, it runs `zimam-agent change revert <id>`. If the revert fails, the timer runs it again a minute later, and goes on until it works.
 - Only one change can wait at a time. A second one is refused until you keep or revert the first.
-- A reboot drops transient timers. The agent reverts overdue changes when it starts, and the maintenance run (every 15 minutes) reverts them too.
-- **Keep** stops the timer and deletes the record.
+- A reboot drops transient timers. The agent reverts overdue changes when it starts, and the maintenance run (every 15 minutes) reverts them too. If such a revert fails, a new timer tries again every minute.
+- **Keep** deletes the record and stops the timer. After an SSH change it also closes the firewall on the ports SSH left. If only that last part fails, the change is still kept, and the panel says so and names the error. Save the SSH settings again and keep them to try it once more.
 
 ### MySQL's and Valkey's ports
 
@@ -217,4 +217,4 @@ If the rule would replace yours or would have no effect, remove the rule Zimam d
 
 **A check fails.** The finding says what is wrong. For `zimam-agent has members besides zimam: alice.`, remove the extra member from the group. A fix from the panel (the link next to the check) opens the right section.
 
-Last checked against v1.1.1.
+Last checked against v1.1.2.

@@ -34,7 +34,7 @@ Press **Update**, then confirm. This installs the newest release of the major yo
 2. Pick the **New major version**.
 3. Confirm with your panel password and press **Change**.
 
-Zimam removes the installed Node.js and then installs the major you picked. Global npm packages are removed with it.
+Zimam first downloads the major you picked. If that fails, the Node.js you have stays as it is. Then it removes the installed Node.js and installs the new one. Global npm packages are removed with it.
 
 ### Uninstall
 
@@ -94,4 +94,4 @@ The agent did not answer. Try again in a moment. If it keeps happening, see [Tro
 **The page says support for your major has ended.**
 Press **Change major version** and pick a supported major. Update only works while the major is supported, so the **Update** button is hidden once it ends.
 
-Last checked against v1.1.0.
+Last checked against v1.1.2.

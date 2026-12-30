@@ -76,7 +76,7 @@ Each file is `<id>.json`. The id is a 26-character ULID. The same command is wha
 
 - It puts the previous settings back: the old UFW rules files, the old SSH drop-in, or the old web rules.
 - If the id has no record any more (the change was already kept or reverted), there is nothing to do. The command prints `No change <id> is waiting: it was kept, or already reverted.` and exits with 0.
-- If the revert fails, the record stays, and the next maintenance run (every 15 minutes) tries again.
+- If the revert fails, the record stays and the server tries again every minute until it works. The maintenance run (every 15 minutes) tries too.
 - The command takes exactly one argument. A wrong id prints `usage: zimam-agent change revert <id>` and exits with 2.
 
 ### Repair an install
@@ -87,7 +87,7 @@ sudo zimam-agent bootstrap --repair
 
 This runs every install step again from the server's saved settings (`/etc/zimam/agent.json`). A step that is already done is skipped. It takes no other flags. It prints no setup link.
 
-If a step fails, the command stops and prints a hint. Fix what it says, then run the command again. It resumes where it stopped. Examples of hints:
+If a step fails, the command stops and prints a hint. Fix what it says, then run the command again. It resumes where it stopped. If it says "A panel restore didn't finish", it changed nothing: see [Clear a panel restore that didn't finish](#clear-a-panel-restore-that-didnt-finish). Examples of hints:
 
 - The panel certificate step: DNS for the panel's domain doesn't point at this server, or port 80 isn't reachable from the internet.
 - The Nginx step: Nginx rejected the configuration, so the previous files were put back. Run `nginx -t` to see why.
@@ -151,7 +151,7 @@ The panel now shows the sites, databases and services of the backup's day. The s
 
 ### Clear a panel restore that didn't finish
 
-While `/var/lib/zimam/panel-restore.json` says `"outcome": "pending"`, a restore of the panel's database was cut short. The agent puts the database from before back when it starts and in maintenance. Until then it refuses upgrades and rollbacks with "A panel restore didn't finish", and other panel restores with "The last panel restore was cut short". If the message stays, fix it by hand:
+While `/var/lib/zimam/panel-restore.json` says `"outcome": "pending"`, a restore of the panel's database was cut short. The agent puts the database from before back when it starts and in maintenance. Until then it refuses upgrades, rollbacks and `zimam-agent bootstrap`, also with `--repair`, with "A panel restore didn't finish", and other panel restores with "The last panel restore was cut short". If the message stays, fix it by hand:
 
 1. Read the record: `sudo cat /var/lib/zimam/panel-restore.json`. `kept` is the database from before the restore, `source` the one it was putting in place, and `aside` the databases moved aside.
 2. See which files exist: `sudo ls -l /home/zimam/panel/shared/database.sqlite* /home/zimam/panel/shared/restore/`. The live database is `database.sqlite`. The others are in `restore/`. Choose the file that must go live.
@@ -252,4 +252,4 @@ For a guarded change that is still waiting, the panel shows a dialog with **Keep
 
 **`zimam-agent` says "unknown subcommand".** Check the spelling against the list in [Command line](../reference/cli.md).
 
-Last checked against v1.1.0.
+Last checked against v1.1.2.
