@@ -62,7 +62,7 @@ Press **Edit** on a ready destination to change where it points, its login or it
 
 The row shows the old settings until the job succeeds. If the job fails, they stay in use and the row shows the reason. If the row says that the result is unknown, the server may have either the old or the new settings: press **Edit** and save again.
 
-You can't edit a destination while a plan that uses it is running. A run that the server's restart cut short can block it for up to 6 hours. Press **Run now** on that plan to clear it sooner.
+You can't edit a destination while a plan that uses it is running. If a run starts just before the server makes the change, the change is refused as busy and the old settings stay: save again when the run is over. A scheduled run that meets an edit waits for it, for up to a minute. A run that the server's restart cut short can block it for up to 6 hours. Press **Run now** on that plan to clear it sooner.
 
 **Moving to another place.** If you change the endpoint, bucket or folder of an S3 destination, or the host, user or folder of an SFTP one, the form warns you. The backups made so far stay at the old place. The panel can't restore them from the new one, and retention no longer deletes the old ones. To restore one, change the settings back, or copy the files to the new place yourself: the keys are the same. A run whose backup isn't at the new place leaves the **Runs** table once it is older than **Keep logs for**. The next successful run after that also deletes the server's own record of it, and then the panel's database can't be restored from that backup, even at the old place.
 
@@ -212,7 +212,7 @@ Each plan has a systemd timer. It runs `/usr/local/sbin/zimam-agent backup run <
 - `Persistent=true`: a run missed while the server was off happens when it comes back.
 - `RandomizedDelaySec=300`: each run starts up to 5 minutes late.
 - An hourly plan runs at the start of each hour.
-- A run that starts while another run of the same plan is going is skipped.
+- A scheduled run that starts while another run of the same plan is going waits up to a minute for it, and is then skipped.
 
 The run's service has `MemoryMax=1G`, `TimeoutStartSec=6h`, `Nice=10` and idle I/O priority, so a backup does not slow your sites. The backup streams to the destination, so memory use does not grow with the backup's size, only with the number of files in one folder. If a program that reads a part runs out of memory, that part fails and the run goes on (`OOMPolicy=continue`).
 
@@ -338,4 +338,4 @@ Without the keys, nobody can read those backups, Zimam included. While the serve
 **You want to know when a backup fails.**
 Add a channel for the **Backups** event: see [Notifications](notifications.md).
 
-Last checked against v1.1.1.
+Last checked against v1.1.2.

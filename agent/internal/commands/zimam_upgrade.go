@@ -71,6 +71,10 @@ func zimamUpdates(d sysexec.Deps) Handler {
 		if err != nil {
 			return nil, err
 		}
-		return upgrade.Updates(d.Paths, cfg, release.Version)
+		res, err := upgrade.Updates(d.Paths, cfg, release.Version)
+		if err != nil {
+			return nil, err
+		}
+		return contract.ZimamUpdatesAnswer(res), nil
 	}
 }

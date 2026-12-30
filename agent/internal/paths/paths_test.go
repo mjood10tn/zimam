@@ -44,6 +44,7 @@ var production = map[string]string{
 	"ReleaseState":            "/var/lib/zimam/release.json",
 	"ChannelCache":            "/var/lib/zimam/channel.json",
 	"AutoPatchState":          "/var/lib/zimam/auto-patch.json",
+	"CLIRuns":                 "/var/lib/zimam/cli-runs.json",
 	"ConfigLock":              "/run/zimam/locks/agent-config.lock",
 	"AgentKeepDir":            "/usr/local/lib/zimam/agent",
 	"AgentKept":               "/usr/local/lib/zimam/agent/zimam-agent-site:shop", // the version argument is "site:shop" too

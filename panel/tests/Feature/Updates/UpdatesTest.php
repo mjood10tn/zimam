@@ -12,6 +12,9 @@ use App\Models\AgentJob;
 use App\Models\NotificationChannel;
 use App\Models\ZimamUpgrade;
 use App\Notifications\PanelEvent;
+use App\Settings\PanelSettings;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -279,6 +282,124 @@ final class UpdatesTest extends DeploymentsTestCase
         $this->agent->zimamRelease('1.1.1', previous: '1.1.0');
         app(SyncAutoPatch::class)->run();
         $this->assertSame(1, ZimamUpgrade::count());
+    }
+
+    /** The agent names each run over SSH itself, also one that failed and a rollback. */
+    public function testRunsOverSshJoinTheHistoryOnce(): void
+    {
+        $this->travelTo('2026-12-30 13:00:00');
+        $this->agent->zimamRelease('1.1.2', cliRuns: [
+            $this->cliRun('1.1.2', '1.1.3', '12:00:05', 'upgrade step download: 404 Not Found'),
+            $this->cliRun('1.1.2', '1.1.3', '12:00:40'),
+            $this->cliRun('1.1.3', '1.1.2', '12:10:00'),
+        ]);
+
+        // The database and the agent speak UTC, whatever zone the panel shows.
+        app(PanelSettings::class)->setDisplayTimezone('Asia/Riyadh');
+        app(SyncAutoPatch::class)->run();
+        app(SyncAutoPatch::class)->run();
+        $this->travel(1)->hours();
+        app(SyncAutoPatch::class)->run();
+
+        $this->assertSame([
+            [ZimamUpgrade::OUTSIDE, '1.1.2', '1.1.3', ZimamUpgrade::FAILED, 'upgrade step download: 404 Not Found', '2026-12-30 12:00:05', '2026-12-30 12:01:05'],
+            [ZimamUpgrade::OUTSIDE, '1.1.2', '1.1.3', ZimamUpgrade::SUCCEEDED, null, '2026-12-30 12:00:40', '2026-12-30 12:01:40'],
+            [ZimamUpgrade::OUTSIDE, '1.1.3', '1.1.2', ZimamUpgrade::SUCCEEDED, null, '2026-12-30 12:10:00', '2026-12-30 12:11:00'],
+        ], $this->history());
+        Livewire::test(Updates::class)->assertSeeInOrder(['1.1.3 to 1.1.2', '30 Dec 15:10', '1.1.2 to 1.1.3', 'Done', '1.1.2 to 1.1.3', 'outside the panel', 'Failed', '30 Dec 15:00', 'upgrade step download: 404 Not Found']);
+    }
+
+    /** What the agent named isn't inferred again from the installed release. */
+    public function testListedUpgradeOverSshIsNotInferred(): void
+    {
+        $this->travelTo('2026-12-30 12:00:30');
+        $this->agent->zimamRelease('1.1.3', previous: '1.1.2');
+        app(SyncAutoPatch::class)->run(); // its health check runs
+        $this->agent->zimamRelease('1.1.3', previous: '1.1.2', cliRuns: [$this->cliRun('1.1.2', '1.1.3', '12:00:00')]);
+        app(SyncAutoPatch::class)->run();
+        $this->travel(1)->hours();
+        app(SyncAutoPatch::class)->run();
+        $this->assertSame(1, ZimamUpgrade::count());
+
+        // One that failed afterwards leaves the release that was listed.
+        $this->agent->zimamRelease('1.1.3', previous: '1.1.2', cliRuns: [
+            $this->cliRun('1.1.2', '1.1.3', '12:00:00'),
+            $this->cliRun('1.1.3', '1.1.4', '13:00:00', 'health'),
+        ]);
+        app(SyncAutoPatch::class)->run();
+        $this->travel(1)->hours();
+        app(SyncAutoPatch::class)->run();
+        $this->assertSame(['1.1.3', '1.1.4'], ZimamUpgrade::pluck('to_version')->all());
+    }
+
+    /** The installer names no run: a failed one over SSH meanwhile doesn't hide its upgrade. */
+    public function testFailedRunOverSshDoesNotHideAnInstallerUpgrade(): void
+    {
+        $this->travelTo('2026-12-30 11:55:00');
+        ZimamUpgrade::create(['from_version' => '1.1.1', 'to_version' => '1.1.2', 'trigger' => ZimamUpgrade::PANEL, 'status' => ZimamUpgrade::SUCCEEDED, 'started_at' => now()->subDay()]);
+        $this->agent->zimamRelease('1.1.3', previous: '1.1.2');
+        app(SyncAutoPatch::class)->run();
+        $this->agent->zimamRelease('1.1.3', previous: '1.1.2', cliRuns: [$this->cliRun('1.1.3', '1.1.4', '12:00:00', 'health')]);
+        $this->travel(10)->minutes();
+        app(SyncAutoPatch::class)->run();
+        $this->assertSame(['1.1.2', '1.1.4'], ZimamUpgrade::pluck('to_version')->all());
+
+        $this->travel(20)->minutes();
+        app(SyncAutoPatch::class)->run();
+        app(SyncAutoPatch::class)->run();
+        $this->travel(1)->hours();
+        app(SyncAutoPatch::class)->run();
+
+        $this->assertSame(['1.1.2', '1.1.4', '1.1.3'], ZimamUpgrade::pluck('to_version')->all());
+    }
+
+    /** A run over SSH waits for the panel's upgrade, and then stands before it. */
+    public function testRunOverSshListedAfterANewerPanelUpgrade(): void
+    {
+        $this->travelTo('2026-12-30 12:05:00');
+        $upgrade = ZimamUpgrade::create(['from_version' => '1.1.2', 'to_version' => '1.1.3', 'trigger' => ZimamUpgrade::PANEL, 'status' => ZimamUpgrade::RUNNING, 'started_at' => now()]);
+        $this->agent->zimamRelease('1.1.3', previous: '1.1.2', cliRuns: [$this->cliRun('1.1.3', '1.1.2', '12:00:00')]);
+        app(SyncAutoPatch::class)->run();
+        $this->assertSame(1, ZimamUpgrade::count());
+
+        $upgrade->update(['status' => ZimamUpgrade::SUCCEEDED]);
+        app(SyncAutoPatch::class)->run();
+        $this->travel(1)->hours();
+        app(SyncAutoPatch::class)->run();
+
+        $this->assertSame(['1.1.3', '1.1.2'], ZimamUpgrade::pluck('to_version')->all());
+        Livewire::test(Updates::class)->assertSeeInOrder(['1.1.2 to 1.1.3', '1.1.3 to 1.1.2']);
+    }
+
+    /** A row from a clock that ran ahead stays the newest by time for hours. */
+    public function testUpgradeIsInferredOnceAfterTheClockWasSetBack(): void
+    {
+        ZimamUpgrade::create(['from_version' => '1.1.1', 'to_version' => '1.1.2', 'trigger' => ZimamUpgrade::PANEL, 'status' => ZimamUpgrade::SUCCEEDED, 'started_at' => now()->addDay()]);
+        $this->agent->zimamRelease('1.1.3', previous: '1.1.2');
+        for ($i = 0; $i < 5; $i++) {
+            app(SyncAutoPatch::class)->run();
+            $this->travel(1)->hours();
+        }
+
+        $this->assertSame(['1.1.2', '1.1.3'], ZimamUpgrade::pluck('to_version')->all());
+    }
+
+    /** @return array<string, string> a minute's run on 30 December, as zimam.updates answers it */
+    private function cliRun(string $from, string $to, string $at, string $message = ''): array
+    {
+        return [
+            'from' => $from, 'to' => $to, 'status' => $message === '' ? 'succeeded' : 'failed',
+            'started_at' => "2026-12-30T{$at}Z",
+            'finished_at' => CarbonImmutable::parse("2026-12-30T{$at}Z")->addMinute()->toIso8601ZuluString(),
+        ] + ($message === '' ? [] : ['message' => $message]);
+    }
+
+    /** @return list<list<?string>> */
+    private function history(): array
+    {
+        return DB::table('zimam_upgrades')->orderBy('id')
+            ->get(['trigger', 'from_version', 'to_version', 'status', 'error_message', 'started_at', 'finished_at'])
+            ->map(fn (object $row): array => array_values((array) $row))->all();
     }
 
     /**

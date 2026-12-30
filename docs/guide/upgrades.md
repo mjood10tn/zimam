@@ -63,14 +63,12 @@ A pre-release, such as 1.0.0-rc.1, is a release candidate for testing. It can ha
 
 ### History
 
-**History** lists the last 10 upgrades with the version change, how it started (**from the panel**, **automatic patch** or **outside the panel**) and the result (**Running**, **Done** or **Failed**).
+**History** lists the last 10 upgrades and rollbacks with the version change, how it started (**from the panel**, **automatic patch** or **outside the panel**) and the result (**Running**, **Done** or **Failed**).
 
-**outside the panel** is an upgrade you ran with `zimam-agent upgrade` or by running the installer again. The panel lists it about half an hour later, once the upgrade can no longer be swapped back, and the time shown is when it was listed. These aren't listed:
+**outside the panel** is an upgrade or a rollback you ran over SSH with `zimam-agent upgrade` or `zimam-agent rollback`, or an upgrade you made by running the installer again.
 
-- an upgrade over SSH that failed. Read the **Zimam audit log** under **Logs**;
-- a rollback over SSH, or an upgrade you roll back before the panel lists it;
-- an upgrade that another one follows before the panel lists it;
-- an upgrade to a release that the newest row already names, such as a second try over SSH after the same upgrade failed from the panel.
+- **Over SSH**, from v1.1.2: the panel lists each run within about five minutes of its end, also one that failed, with the reason. A run that was cut short, for example because the SSH connection dropped, is listed as failed once the agent has checked it, at the latest in its next maintenance run. A run refused for its version, such as a release that is already installed, is listed as failed. A run refused because of an unfinished panel restore isn't listed, and neither is a rollback when no earlier release is kept. The server keeps its last 10 runs for the panel.
+- **With the installer**, or over SSH from a release older than v1.1.2: the panel lists the upgrade about half an hour later, once it can no longer be swapped back, and the time shown is when it was listed. It isn't listed if it failed, if another upgrade or a rollback follows before the panel lists it, or if the newest row, other than a failed run over SSH, already names the same release.
 
 A [channel](notifications.md#events) with **Automatic patches** ticked is told when an automatic patch goes in.
 
@@ -120,10 +118,10 @@ A window may run past midnight. A busy server or a failed channel refresh leaves
 Run it as root:
 
 ```bash
-sudo zimam-agent upgrade 1.1.1
+sudo zimam-agent upgrade 1.1.2
 ```
 
-It takes one argument, a version such as `1.1.1` with no `v`. It prints its progress to standard error and, when it finishes, `Zimam <version> is installed (was <version>).` It is audited as `cli:root`. See [Command line](../reference/cli.md).
+It takes one argument, a version such as `1.1.2` with no `v`. It prints its progress to standard error and, when it finishes, `Zimam <version> is installed (was <version>).` It is audited as `cli:root`. See [Command line](../reference/cli.md).
 
 ### Roll back one step
 
@@ -150,7 +148,7 @@ From v0.8.0, before it installs any package, the installer checks the manifest's
 
 - The installer never moves a server to an older release than the newest one it has run. It stops and says why.
 - It keeps your sites and settings. The panel's domain can't change.
-- From v0.9.1, it waits while a [panel restore](backups.md#restore-the-panel) runs, before it replaces the agent. It doesn't check for one that didn't finish. Don't run it then: see [Clear a panel restore that didn't finish](recovery.md#clear-a-panel-restore-that-didnt-finish).
+- From v0.9.1, it waits while a [panel restore](backups.md#restore-the-panel) runs, before it replaces the agent. From v1.1.2, it refuses to run after one that didn't finish: it checks before it changes anything, and again right before it replaces the agent. The agent puts the previous database back by itself within minutes. Run the installer again then. If it keeps refusing, see [Clear a panel restore that didn't finish](recovery.md#clear-a-panel-restore-that-didnt-finish).
 - When it installs a newer release, it doesn't keep a copy of the old agent, so you can't roll back after it. Use the **Updates** page or `zimam-agent upgrade` if you want that option.
 
 ### v0.6 servers
@@ -191,6 +189,13 @@ v1.1.1 is a security release. It updates Livewire, a library the panel is built 
 - **Automatic patches** is a new event for [notifications](notifications.md#events). Tick it on the channels that should tell you when Zimam has updated itself.
 - Backup records that an older release already deleted don't come back, so the panel can't be restored from those backups. See [Backups](backups.md#restore-the-panel).
 
+### v1.1.2
+
+v1.1.2 only fixes faults. It changes nothing in the panel's database or in site files, and you can roll back to 1.1.1.
+
+- The upgrade to it is still run by the old agent, so one you start over SSH is listed about half an hour later, as before.
+- A rollback over SSH to 1.1.1 is listed only once the server is on v1.1.2 or later again, because 1.1.1 doesn't know about these runs.
+
 ## Limits and defaults
 
 | Setting | Value |
@@ -208,7 +213,7 @@ v1.1.1 is a security release. It updates Livewire, a library the panel is built 
 | Panel tarball | At most 256 MiB. |
 | Manifest, channel and signature | At most 1 MiB each. |
 | Rollback | One step, within the minor release. |
-| History on the page | The last 10 upgrades. |
+| History on the page | The last 10 upgrades and rollbacks. |
 
 ### Rules the agent enforces
 
@@ -234,7 +239,7 @@ The Updates page, automatic patches and `zimam-agent upgrade` apply all of these
 
 **"an earlier upgrade to <version> was interrupted".** The agent puts the installed release back on its next start. Wait for it, or restart the agent, then try again.
 
-**"A panel restore didn't finish; the agent puts the previous database back first."** The agent does that when it starts and in its maintenance runs. Try again in a few minutes. If the message stays, see [Clear a panel restore that didn't finish](recovery.md#clear-a-panel-restore-that-didnt-finish).
+**"A panel restore didn't finish; the agent puts the previous database back first."** An upgrade, a rollback, the installer and `zimam-agent bootstrap` all refuse to run then. The agent puts the database back when it starts and in its maintenance runs. Try again in a few minutes. If the message stays, see [Clear a panel restore that didn't finish](recovery.md#clear-a-panel-restore-that-didnt-finish).
 
 **The signature of the channel isn't valid.** If the release key rotated, the message tells you to upgrade first to the release that introduced the new key: `sudo zimam-agent upgrade <version>`. Its release notes name it.
 
@@ -248,4 +253,4 @@ The Updates page, automatic patches and `zimam-agent upgrade` apply all of these
 
 **You can't reach the panel after an upgrade.** Over SSH, run `sudo zimam-agent rollback`, or `sudo zimam-agent bootstrap --repair`. See [Recovery](recovery.md) and [Troubleshooting](troubleshooting.md).
 
-Last checked against v1.1.1.
+Last checked against v1.1.2.

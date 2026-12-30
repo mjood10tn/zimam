@@ -18,7 +18,7 @@
 ---
 
 > [!IMPORTANT]
-> v1.1.1 is the current release. It covers install, sites with extra domains, PHP versions, certificates, monitoring, security settings and logs, Git deploys and Laravel sites, MySQL and Valkey, queue workers, the scheduler and cron jobs, Node.js, encrypted backups, restoring the panel from a backup, notifications, firewall, SSH, fail2ban and Cloudflare settings, OS updates, access for AI apps over MCP, and upgrades of Zimam from the panel. Some features are still missing (see [Not yet](#not-yet)). Keep backups you have tried to restore, and read the [known issues](docs/known-issues.md) before you rely on a server.
+> v1.1.2 is the current release. It covers install, sites with extra domains, PHP versions, certificates, monitoring, security settings and logs, Git deploys and Laravel sites, MySQL and Valkey, queue workers, the scheduler and cron jobs, Node.js, encrypted backups, restoring the panel from a backup, notifications, firewall, SSH, fail2ban and Cloudflare settings, OS updates, access for AI apps over MCP, and upgrades of Zimam from the panel. Some features are still missing (see [Not yet](#not-yet)). Keep backups you have tried to restore, and read the [known issues](docs/known-issues.md) before you rely on a server.
 
 ## What is Zimam?
 
@@ -128,7 +128,7 @@ It has two parts:
 - After an upgrade the new agent runs `zimam-agent bootstrap --repair`, which brings the server back in line with its settings, brings fail2ban's jails up to date with your settings kept, and re-renders each site's config files when the release fixes a security issue in their templates. A site whose new files fail their test, or whose job is still running, keeps its old ones until the next repair.
 - Release channel: a server is offered stable releases only, unless you choose pre-releases too on the Updates screen.
 - Signed releases: each release's manifest is signed with Ed25519 and lists every file's SHA-256, and the installer and the agent check both before they run anything they downloaded. They carry the release keys named in `release/keys/active` (`zimam-2027` from v0.7.1) and refuse a manifest signed by any other key.
-- A server never moves to a release older than the newest one it has run. A release can also name the oldest release that may upgrade to it (`release/min-upgrade-from`; `0.7.1` for v1.1.1).
+- A server never moves to a release older than the newest one it has run. A release can also name the oldest release that may upgrade to it (`release/min-upgrade-from`; `0.7.1` for v1.1.2).
 
 ### Databases and cache: limits to know
 
@@ -191,8 +191,8 @@ Open the link within 60 minutes, then set your email and password. After your fi
 
 ### Upgrading
 
-- **From v0.7.1 or later:** open the panel's Updates screen and pick the release, or run `sudo zimam-agent upgrade 1.1.1` over SSH.
-- **From v0.7.0:** upgrade to v0.7.2 first, the same way, then to v1.1.1. v1.1.1 accepts upgrades only from v0.7.1 or later.
+- **From v0.7.1 or later:** open the panel's Updates screen and pick the release, or run `sudo zimam-agent upgrade 1.1.2` over SSH.
+- **From v0.7.0:** upgrade to v0.7.2 first, the same way, then to v1.1.2. v1.1.2 accepts upgrades only from v0.7.1 or later.
 - **From v0.6.0 or older:** these releases can't upgrade themselves. Run the install command above again, with the same `--panel-domain`. It moves the server to the latest release and keeps its sites and settings.
 - Upgrading from v0.6.0 or older re-renders every site's config files. PHP-FPM pool sockets are then owned by root, so a site's own cron jobs and workers can no longer talk FastCGI to the pool; use the PHP CLI instead. A password-protected site with a certificate also starts redirecting HTTP to HTTPS.
 - Upgrading from v0.9.1 or older re-renders every site's config files. If a site's PHP-FPM socket still belongs to the site's user, that PHP version's PHP-FPM restarts once, and the PHP requests it is running at that moment fail. See [Upgrades](docs/guide/upgrades.md).
@@ -212,7 +212,7 @@ Found a security issue? Please report it privately, not in a public issue. See t
 
 ## Not yet
 
-These are planned but not in v1.1.1:
+These are planned but not in v1.1.2:
 
 - Backups to Google Drive or Dropbox.
 - Wildcard certificates and DNS-01.

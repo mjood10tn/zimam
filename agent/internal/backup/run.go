@@ -31,16 +31,16 @@ type RunEnv struct {
 
 // RunPlan is one run of a plan, for backup.run (trigger panel) and
 // `zimam-agent backup run` (trigger timer). It holds the plan's lock, so a
-// second run answers busy. It uploads every part, then the manifest, and
-// prunes by retention. A site or database that can't be backed up fails its
-// own part only: the backup keeps the others, the run counts as failed and
-// nothing is pruned. A run that is cancelled or out of time, whose
-// destination stops answering or whose every part failed deletes what it
-// uploaded. Its record and log say how it went, and the record's parts are
-// those on the destination (R05-D5, D8, D9).
+// second run answers busy, the timer's after waiting a minute for it. It
+// uploads every part, then the manifest, and prunes by retention. A site or
+// database that can't be backed up fails its own part only: the backup keeps
+// the others, the run counts as failed and nothing is pruned. A run that is
+// cancelled or out of time, whose destination stops answering or whose every
+// part failed deletes what it uploaded. Its record and log say how it went,
+// and the record's parts are those on the destination (R05-D5, D8, D9).
 func RunPlan(ctx context.Context, d sysexec.Deps, env RunEnv, id contract.PlanID, trigger contract.BackupTrigger) (contract.BackupRunResult, error) {
 	res := contract.BackupRunResult{Plan: id, Parts: []contract.BackupPartInfo{}}
-	release, err := planBusy(d.Paths, id)
+	release, err := runLock(ctx, d.Paths, id, trigger)
 	if err != nil {
 		return res, err
 	}

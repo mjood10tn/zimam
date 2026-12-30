@@ -26,6 +26,7 @@ use App\Support\CronSchedule;
 use App\Support\IpEntry;
 use Carbon\CarbonImmutable;
 use Closure;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use LogicException;
 
@@ -211,13 +212,14 @@ final class FakeAgentClient implements AgentClient
     /**
      * Sets Zimam's own release on the fake's server: the installed version,
      * the newer ones the signed channel lists, the one kept for a rollback,
-     * and an automatic patch maintenance started (a zimam.upgrade job of its
-     * own). system.status then reports the newest as update_available.
+     * an automatic patch maintenance started (a zimam.upgrade job of its own),
+     * and the finished runs over SSH. system.status then reports the newest as update_available.
      *
      * @param  list<string>  $available
      * @param  array{from: string, to: string}|null  $lastAutoPatch
+     * @param  list<array<string, string>>|null  $cliRuns  null leaves them as they are: an agent before v1.1.2 answers none
      */
-    public function zimamRelease(string $installed, array $available = [], ?string $previous = null, bool $rollbackOffered = false, ?array $lastAutoPatch = null): static
+    public function zimamRelease(string $installed, array $available = [], ?string $previous = null, bool $rollbackOffered = false, ?array $lastAutoPatch = null, ?array $cliRuns = null): static
     {
         $this->zimam = array_replace($this->zimam, [
             'installed' => $installed, 'floor' => $installed, 'previous' => $previous, 'rollback_offered' => $rollbackOffered,
@@ -232,6 +234,9 @@ final class FakeAgentClient implements AgentClient
                 'job' => $this->queue($command, self::subject($command)),
                 'status' => 'queued',
             ];
+        }
+        if ($cliRuns !== null) {
+            $this->zimam['cli_runs'] = $cliRuns;
         }
 
         return $this;
@@ -833,9 +838,10 @@ final class FakeAgentClient implements AgentClient
             'fail2ban.unban' => $params + ['unbanned' => in_array($params['address'], array_column(array_column($this->fail2ban['jails'], 'banned', 'name')[$params['jail']] ?? [], 'address'), true)],
             'security.check' => self::securityFindings($params),
             'logs.policy' => $params,
-            'zimam.refresh_updates' => ['checked_at' => self::goTime(CarbonImmutable::now('UTC'))] + $this->zimam,
+            // Only zimam.updates answers the runs over SSH.
+            'zimam.refresh_updates' => ['checked_at' => self::goTime(CarbonImmutable::now('UTC'))] + Arr::except($this->zimam, 'cli_runs'),
             'zimam.auto_patch' => $params,
-            'zimam.channel' => ['checked_at' => self::goTime(CarbonImmutable::now('UTC'))] + $params + $this->zimam,
+            'zimam.channel' => ['checked_at' => self::goTime(CarbonImmutable::now('UTC'))] + $params + Arr::except($this->zimam, 'cli_runs'),
             'zimam.upgrade' => ['from' => $this->zimam['installed'], 'to' => $params['version']],
             'zimam.rollback' => ['from' => $this->zimam['installed'], 'to' => $this->zimam['previous'] ?? $this->zimam['installed']],
             // Let's Encrypt's certificates last 90 days.

@@ -213,8 +213,35 @@ func obscure(s contract.EncryptionSecret) (string, error) {
 // new destination takes the panel's keys; an existing one keeps its own
 // (R05-D3). A new SFTP destination gets a key pair whose public half the
 // owner installs; its host key is pinned by the first passed test (OQ3).
+//
+// A run reads rclone.conf at every upload, so an edit holds the run lock of
+// every plan that uses the destination, and answers busy while one runs. The
+// lock of plans.json keeps another plan from taking the destination meanwhile.
 func SetDestination(ctx context.Context, d sysexec.Deps, p *contract.BackupDestinationParams) (contract.BackupDestinationResult, error) {
 	res := contract.BackupDestinationResult{ID: p.ID}
+	unlock, err := lockPlans(ctx, d.Paths)
+	if err != nil {
+		return res, err
+	}
+	defer unlock()
+	plans, err := loadPlans(d.Paths)
+	if err != nil {
+		return res, err
+	}
+	for _, pl := range plans {
+		if pl.Destination != p.ID {
+			continue
+		}
+		release, err := planBusy(d.Paths, pl.ID)
+		if err != nil {
+			var ae *contract.AgentError
+			if errors.As(err, &ae) {
+				ae.Message += ", so the destination wasn't changed: save it again when the run is done"
+			}
+			return res, err
+		}
+		defer release()
+	}
 	ds, err := loadDestinations(d.Paths)
 	if err != nil {
 		return res, err

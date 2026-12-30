@@ -88,7 +88,8 @@ func runBootstrap(args []string, stdin io.Reader, stdout, stderr io.Writer) int 
 // runAfterPanelRestore runs b once no panel restore is running, and holds
 // the restore's lock until it returns: every run migrates the panel's database
 // and starts its units (v0.9.0 D9). An upgrade's repair never meets one, since
-// the restore holds the upgrade lock.
+// the restore holds the upgrade lock. It refuses while a restore is
+// unfinished: the swap has to be undone before the database is migrated.
 func runAfterPanelRestore(ctx context.Context, b *bootstrap.Bootstrap, o bootstrap.Options) (string, error) {
 	// A first install has no locks folder yet; the directories step sets the
 	// modes of the folder above it.
@@ -100,6 +101,9 @@ func runAfterPanelRestore(ctx context.Context, b *bootstrap.Bootstrap, o bootstr
 		return "", err
 	}
 	defer unlock()
+	if err := backup.CheckPanelRestoreFinished(b.Deps.Paths); err != nil {
+		return "", err
+	}
 	if o.Repair {
 		// Not a step: a plan that keeps its old units still runs, and must
 		// not fail the upgrade that asked for the repair.

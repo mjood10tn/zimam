@@ -36,7 +36,8 @@ func savePlans(p paths.Paths, plans []contract.BackupPlanParams) error {
 }
 
 // lockPlans keeps writers of plans.json apart: backup.plan runs under the
-// server subject, site.destroy and db.drop under a site's.
+// server subject, site.destroy and db.drop under a site's. An edit of a
+// destination holds it too, so no plan starts to use the destination then.
 func lockPlans(ctx context.Context, p paths.Paths) (func(), error) {
 	if err := os.MkdirAll(p.LocksDir(), 0o700); err != nil {
 		return nil, err
@@ -65,6 +66,28 @@ func planBusy(p paths.Paths, id contract.PlanID) (func(), error) {
 		return nil, &contract.AgentError{Code: contract.ErrBusy, Message: fmt.Sprintf("backup plan %s is running", id)}
 	}
 	return unlock, nil
+}
+
+// timerLockWait is how long the timer's run waits for its plan's lock. Tests
+// replace it.
+var timerLockWait = time.Minute
+
+// runLock takes a plan's run lock for a run. A run from the panel answers
+// busy at once. The timer's waits: an edit of the plan's destination holds the
+// lock for a few seconds, and a busy answer skips the run until its next time.
+func runLock(ctx context.Context, p paths.Paths, id contract.PlanID, trigger contract.BackupTrigger) (func(), error) {
+	if trigger == contract.TriggerTimer {
+		if err := os.MkdirAll(p.LocksDir(), 0o700); err != nil {
+			return nil, err
+		}
+		wait, cancel := context.WithTimeout(ctx, timerLockWait)
+		defer cancel()
+		unlock, err := sysexec.Lock(wait, p.BackupLock(id))
+		if !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+			return unlock, err
+		}
+	}
+	return planBusy(p, id)
 }
 
 // checkPlan answers not_found for a destination, site or database the plan

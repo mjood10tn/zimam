@@ -6,21 +6,12 @@ Accepted security trade-offs, such as sites sharing one Valkey, are on the [secu
 
 ## Open issues
 
+Faults and missing parts that a later release may fix.
+
 ### Install and upgrades
 
 **An upgrade from v0.7.x can show as failed although it worked.**
 The panel of the old release may record the upgrade as failed if it asks for the job's status while the agent restarts. Wait a few minutes, then run `sudo cat /var/lib/zimam/release.json`. If `installed` names the release you upgraded to and there is no `pending`, the upgrade worked. If `pending` is there, it is still running or was interrupted, so don't start another one yet. Upgrades from v0.8.0 on don't have this problem.
-
-**A failed upgrade or a rollback over SSH isn't in the panel's history.**
-**History** on the Updates page lists an upgrade you ran over SSH only once it worked. After `zimam-agent upgrade` or `zimam-agent rollback`, check the result with `zimam-agent version`, or open **Logs** and read the **Zimam audit log**, where the command is written as `cli:root`. See [Upgrades](guide/upgrades.md#history).
-
-### Sites and deploys
-
-**A deploy is refused because the release has no `public/` folder.**
-Zimam serves every site from the `public/` folder of its repository. There is no setting for another folder. Put the files to serve in `public/`, or have the deploy script build it. The site keeps serving the release it had. The check runs after Composer and the deploy script, so whatever they already did stays, such as the database migrations of a Laravel site. See [Deploys](guide/deploys.md).
-
-**Deleting a site needs MySQL and Valkey running when the site uses them.**
-A site with databases or a MySQL user needs MySQL. A site with a Valkey user needs Valkey. Zimam checks before it changes anything and refuses if one is stopped. Start it, then delete the site again.
 
 ### Databases and cache
 
@@ -33,13 +24,43 @@ You have no point-in-time recovery and no replication unless you turn binary log
 **The panel can't uninstall MySQL or Valkey.**
 Once installed, they stay. Removing them is manual, over SSH.
 
-### Queue workers and cron jobs
-
-**A worker shows "failed, systemd stopped restarting it".**
-systemd stops restarting a process that starts more than 10 times in 10 minutes. A clean exit counts as a start. A custom command that ends faster than about once a minute reaches the limit. Fix the command, then press **Restart** on the worker. See [Queue workers](guide/workers.md).
+### WebSockets
 
 **Laravel Reverb starts but isn't supported.**
 Zimam has no WebSocket proxy yet.
+
+### Updates of PHP and Node.js
+
+**Automatic security updates don't cover PHP or Node.js.**
+They install Ubuntu's security updates only, and so does **Security updates only**. PHP from sury and Node.js from NodeSource come in with **All updates**: open **Server security**, press **Install updates now** and choose **All updates**. That runs `apt-get upgrade` over every package source on the server. Node.js also has **Update** on its own page. The PHP page has no update button.
+
+### Backups
+
+**A restored view, trigger, routine or event that uses another database doesn't work.**
+A restore runs as the target database's definer account, which has rights on that database only. A view of another database makes the restore fail. A trigger, routine or event like that is restored and fails when it runs, and such a trigger makes every write to its table fail. Drop it, or create it again as the site's MySQL user. The same applies to an object that names its own database when you restore it under another name. See [Backups](guide/backups.md#restore).
+
+**`schema:dump` fails on a restored routine.**
+Laravel's `php artisan schema:dump` runs `mysqldump --routines` as the site's MySQL user, which can't read the code of a routine a restore made. Drop the routine and create it again as the site's user. See [Backups](guide/backups.md#restore).
+
+**The panel can't be restored from some backups made before v1.1.1.**
+Zimam checks the panel's part of a backup against the record this server kept of that run. Before v1.1.1, it deleted those records after **Keep logs for** (14 days by default), and they don't come back. Such a run still shows **Restore the panel**, but the restore is refused with "This server no longer has its record of backup ...". Restore a newer backup. From v1.1.1, the record stays as long as the backup and its plan. The sites' files and databases in an old backup can still be restored. See [Backups](guide/backups.md#restore-the-panel).
+
+**A panel backup is restored only on the server that made it.**
+The panel's database holds values sealed with the panel's own key, which no backup contains. A backup from another install, or from a server you rebuilt, is refused. To start over on a new server, install Zimam there and set up your sites again. See [Backups](guide/backups.md#restore-the-panel) and [Recovery](guide/recovery.md#restore-the-panels-database-by-hand).
+
+## Limits by design
+
+These work as intended, mostly to keep the server safe. They are listed because they can surprise you.
+
+### Deleting a site
+
+**Deleting a site needs MySQL and Valkey running when the site uses them.**
+A site with databases or a MySQL user needs MySQL. A site with a Valkey user needs Valkey. Zimam checks before it changes anything and refuses if one is stopped. Start it, then delete the site again.
+
+### Queue workers
+
+**A worker shows "failed, systemd stopped restarting it".**
+systemd stops restarting a process that starts more than 10 times in 10 minutes. A clean exit counts as a start. A custom command that ends faster than about once a minute reaches the limit. Fix the command, then press **Restart** on the worker. See [Queue workers](guide/workers.md).
 
 ### Server security and updates
 
@@ -61,33 +82,13 @@ Zimam doesn't remove a rule such as `Nginx Full` or `80,443/tcp`. While one is t
 **With automatic reboot on, installing security updates can schedule a reboot.**
 **Install updates now** with **Security updates only** runs Ubuntu's unattended upgrades, which follow the automatic reboot setting. The install dialog says so while the setting is on, and the Updates section shows the reboot as scheduled. **Cancel reboot** cancels it.
 
-**Automatic security updates don't cover PHP or Node.js.**
-They install Ubuntu's security updates only, and so does **Security updates only**. PHP from sury and Node.js from NodeSource come in with **All updates**: open **Server security**, press **Install updates now** and choose **All updates**. That runs `apt-get upgrade` over every package source on the server. Node.js also has **Update** on its own page. The PHP page has no update button.
-
 **Only root can use `crontab` and `at` until you add a name.**
 A non-root login on the server, such as `ubuntu`, can't use them at first. To allow it, add the name to `/etc/cron.allow` or `/etc/at.allow`, for example `sudo sh -c 'echo ubuntu >> /etc/cron.allow'`. The name stays when the installer runs again, a repair runs or Zimam upgrades. A name with a dot or a capital letter is removed. For a task of the server's own, use root's crontab (`sudo crontab -e`). For a site's work, use a site cron job, which runs as the site's user. See [The scheduler](guide/scheduler.md).
 
-### Backups
-
-**A restored view, trigger, routine or event that uses another database doesn't work.**
-A restore runs as the target database's definer account, which has rights on that database only. A view of another database makes the restore fail. A trigger, routine or event like that is restored and fails when it runs, and such a trigger makes every write to its table fail. Drop it, or create it again as the site's MySQL user. The same applies to an object that names its own database when you restore it under another name. See [Backups](guide/backups.md#restore).
-
-**`schema:dump` fails on a restored routine.**
-Laravel's `php artisan schema:dump` runs `mysqldump --routines` as the site's MySQL user, which can't read the code of a routine a restore made. Drop the routine and create it again as the site's user. See [Backups](guide/backups.md#restore).
-
-**The panel can't be restored from some backups made before v1.1.1.**
-Zimam checks the panel's part of a backup against the record this server kept of that run. Before v1.1.1, it deleted those records after **Keep logs for** (14 days by default), and they don't come back. Such a run still shows **Restore the panel**, but the restore is refused with "This server no longer has its record of backup ...". Restore a newer backup. From v1.1.1, the record stays as long as the backup and its plan. The sites' files and databases in an old backup can still be restored. See [Backups](guide/backups.md#restore-the-panel).
+### Backup retention
 
 **A plan with a part that keeps failing deletes no old backups.**
 Zimam deletes old backups only after a run that saved every part. Until then they add up on the destination. The text under the run's status names the part that failed: fix it, or take it out of the plan. See [Backups](guide/backups.md#retention).
-
-**A panel backup is restored only on the server that made it.**
-The panel's database holds values sealed with the panel's own key, which no backup contains. A backup from another install, or from a server you rebuilt, is refused. To start over on a new server, install Zimam there and set up your sites again. See [Backups](guide/backups.md#restore-the-panel) and [Recovery](guide/recovery.md#restore-the-panels-database-by-hand).
-
-### Notifications
-
-**Email can miss an IPv6 address of the mail server: one that stands only in `/etc/hosts`, or one after the third address.**
-An IPv6 address that stands only in `/etc/hosts` isn't found. The panel also tries only the first three addresses of a name, IPv4 before IPv6, so a server without outgoing IPv4 can't send to a mail host with three or more IPv4 addresses. In both cases, type the IPv6 address itself in **Email server**. The mail server's certificate is checked against what you type, so this works only if the certificate is valid for that address.
 
 ## Limits of testing
 
@@ -103,4 +104,4 @@ The end-to-end suite runs on Hetzner Cloud servers, amd64 and arm64. The upgrade
 - A question or an idea: use [Discussions](https://github.com/mjood10tn/zimam/discussions).
 - A security problem: don't open a public issue. Follow the [security policy](../SECURITY.md).
 
-Last checked against v1.1.1.
+Last checked against v1.1.2.

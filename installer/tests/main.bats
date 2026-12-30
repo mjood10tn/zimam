@@ -258,6 +258,60 @@ main --panel-domain panel.example.com' >"$T/out" 2>"$T/err" 3>&- 8>&- &
 	grep -q try-restart "$T/systemctl.log"
 }
 
+# A restore cut short leaves a swap to be undone, which the installed agent
+# does: bootstrap must not migrate the database before that.
+@test "an unfinished panel restore is refused before anything is downloaded or changed" {
+	installed 1.2.0
+	cp "$T/zimam-agent" "$T/old-agent"
+	restore_record pending
+	# With no lock file, as after a reboot, and with a free one.
+	for _ in 1 2; do
+		install_sh --panel-domain panel.example.com
+		[ "$status" -eq 1 ]
+		[[ $stderr == *"A panel restore didn't finish"*"Nothing was changed."*"see Recovery in the docs."* ]]
+		[ ! -e "$T/curl.log" ]
+		[ ! -e "$T/etc-zimam/installer.state" ]
+		nothing_changed
+		cmp "$T/zimam-agent" "$T/old-agent"
+		touch "$T/panel-restore.lock"
+	done
+}
+
+@test "a finished panel restore doesn't stop the installer" {
+	restore_record undone
+	install_sh --panel-domain panel.example.com
+	echo "$stderr"
+	[ "$status" -eq 0 ]
+}
+
+@test "a restore that ends unfinished while the installer waits leaves the old agent" {
+	installed 1.2.0
+	cp "$T/zimam-agent" "$T/old-agent"
+	restore_record pending
+	exec 8>"$T/panel-restore.lock"
+	flock 8
+	bash -c "$(installer_prelude)"'
+RELEASE_KEYS=$TEST_KEYS
+RELEASE_BASE_URL=https://releases.example.com/zimam
+main --panel-domain panel.example.com' >"$T/out" 2>"$T/err" 3>&- 8>&- &
+	local pid=$! waited=0 code=0
+	for _ in $(seq 100); do
+		grep -q "Waiting for the panel's database restore to finish" "$T/err" && waited=1 && break
+		sleep 0.1
+	done
+	exec 8>&-
+	wait "$pid" || code=$?
+	cat "$T/err"
+	# Preflight let a running restore pass.
+	[ "$waited" = 1 ]
+	[ "$code" = 1 ]
+	grep -q "A panel restore didn't finish.*The installed agent was not replaced\." "$T/err"
+	cmp "$T/zimam-agent" "$T/old-agent"
+	[ ! -e "$T/zimam-agent.zimam-new" ]
+	[ ! -e "$T/units/zimam-agent.socket" ]
+	run ! grep -q bootstrap "$T/agent.log"
+}
+
 @test "the steps run in order" {
 	install_sh --panel-domain panel.example.com
 	[ "$status" -eq 0 ]

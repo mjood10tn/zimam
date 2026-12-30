@@ -680,3 +680,104 @@ func TestPlansListsWithoutSecrets(t *testing.T) {
 		}
 	}
 }
+
+// An edit rewrites what a run reads, so it waits for none: while a plan of
+// the destination runs it answers busy and leaves every file as it was.
+func TestEditDuringARunIsBusy(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	if _, err := SetDestination(ctx, e.d, sftpParams()); err != nil {
+		t.Fatal(err)
+	}
+	nightly, weekly := nightlyPlan(), nightlyPlan()
+	nightly.Destination, weekly.ID, weekly.Destination = "box", "weekly", "box"
+	if err := savePlans(e.d.Paths, []contract.BackupPlanParams{*nightly, *weekly}); err != nil {
+		t.Fatal(err)
+	}
+	p := e.d.Paths
+	files := []string{p.RcloneConf(), p.BackupDestinationsState(), p.BackupSFTPKey("box"), p.BackupSFTPKey("box") + ".pub"}
+	read := func() (out []string) {
+		for _, f := range files {
+			b, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, string(b))
+		}
+		return out
+	}
+	before, calls := read(), len(e.rclone.calls)
+	// A change to S3 would rewrite both files and remove the key pair.
+	edit := s3Params()
+	edit.ID, edit.EncryptionPassword, edit.EncryptionSalt = "box", "", ""
+
+	running := lockPlan(t, p, "weekly")
+	_, err := SetDestination(ctx, e.d, edit)
+	var ae *contract.AgentError
+	if !errors.As(err, &ae) || ae.Code != contract.ErrBusy || !strings.Contains(ae.Message, "weekly") || !strings.Contains(ae.Message, "wasn't changed") {
+		t.Fatalf("err = %v, want busy naming weekly", err)
+	}
+	if !slices.Equal(read(), before) || len(e.rclone.calls) != calls {
+		t.Error("a refused edit changed something")
+	}
+	lockPlan(t, p, "nightly")() // the lock taken before weekly's was busy is free again
+	running()
+	if _, err := SetDestination(ctx, e.d, edit); err != nil {
+		t.Fatal(err)
+	}
+	locksFree(t, p, "nightly", "weekly")
+}
+
+// Another destination's running plan doesn't hold an edit up, and a failed
+// edit leaves no lock behind.
+func TestEditLocksOnlyItsPlans(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	for _, id := range []contract.DestinationID{"offsite", "other"} {
+		params := s3Params()
+		params.ID = id
+		if _, err := SetDestination(ctx, e.d, params); err != nil {
+			t.Fatal(err)
+		}
+	}
+	nightly, weekly := nightlyPlan(), nightlyPlan()
+	weekly.ID, weekly.Destination = "weekly", "other"
+	if err := savePlans(e.d.Paths, []contract.BackupPlanParams{*nightly, *weekly}); err != nil {
+		t.Fatal(err)
+	}
+	running := lockPlan(t, e.d.Paths, "weekly")
+	defer running()
+	if _, err := SetDestination(ctx, e.d, s3Params()); err != nil {
+		t.Fatalf("edit while another destination's plan runs: %v", err)
+	}
+	e.rclone.answer = func([]string) (sysexec.Result, error) {
+		return sysexec.Result{ExitCode: 1}, &sysexec.ExitError{Path: "rclone", Code: 1}
+	}
+	if _, err := SetDestination(ctx, e.d, s3Params()); err == nil {
+		t.Fatal("accepted a config rclone refused")
+	}
+	locksFree(t, e.d.Paths, "nightly")
+}
+
+// lockPlan takes a plan's run lock, as a run does.
+func lockPlan(t *testing.T, p paths.Paths, id contract.PlanID) func() {
+	t.Helper()
+	unlock, ok, err := sysexec.TryLock(p.BackupLock(id))
+	if err != nil || !ok {
+		t.Fatalf("the lock of %s is taken (%v)", id, err)
+	}
+	return unlock
+}
+
+// locksFree fails when the plans' lock or a run lock is still held.
+func locksFree(t *testing.T, p paths.Paths, ids ...contract.PlanID) {
+	t.Helper()
+	unlock, ok, err := sysexec.TryLock(p.BackupPlansLock())
+	if err != nil || !ok {
+		t.Fatalf("plans.json is still locked (%v)", err)
+	}
+	unlock()
+	for _, id := range ids {
+		lockPlan(t, p, id)()
+	}
+}

@@ -1,6 +1,7 @@
 // Package changes keeps risky server changes only when the owner confirms
 // them in time (R06-D1): a change records the previous state, starts a
-// transient timer that reverts it, and only change.confirm stops that timer.
+// transient timer that reverts it, and only change.confirm or a revert that
+// worked ends it.
 package changes
 
 import (
@@ -48,8 +49,18 @@ func Register(k Kind, h Hooks) { kinds[k] = h }
 
 // overdueGrace is how long past its deadline a record waits for its own
 // timer before maintenance reverts it: the timer fires within a second
-// (AccuracySec=1s), so a record still there later lost its timer to a reboot.
+// (AccuracySec=1s), so a record still there later lost its timer to a reboot,
+// or its revert failed.
 const overdueGrace = 30 * time.Second
+
+// retryAfter is how long a failed revert waits for the next try: the owner
+// may be locked out until one works.
+const retryAfter = 60 * time.Second
+
+// confirmMargin is what Confirm leaves of the command's time, to answer
+// that the change is kept although its hook hung. Giving up on a killed
+// program alone can take 8 s (sysexec).
+const confirmMargin = 10 * time.Second
 
 const systemdRun = "/usr/bin/systemd-run"
 
@@ -88,21 +99,35 @@ func Begin(ctx context.Context, d sysexec.Deps, k Kind, previous []byte, window 
 	if err := write(d.Paths.ChangeRecord(r.ID), r); err != nil {
 		return "", time.Time{}, err
 	}
-	_, err = d.Run.Run(ctx, sysexec.Cmd{Path: systemdRun, Args: []string{
-		"--unit=" + timerUnit(r.ID), "--on-active=" + strconv.Itoa(int(window.Seconds())) + "s",
-		"--timer-property=AccuracySec=1s", "--quiet", "--",
-		d.Paths.AgentBinary(), "change", "revert", string(r.ID),
-	}})
-	if err != nil {
+	if err := startTimer(ctx, d, r.ID, window); err != nil {
 		_ = os.Remove(d.Paths.ChangeRecord(r.ID))
-		return "", time.Time{}, fmt.Errorf("starting the revert timer: %w", err)
+		return "", time.Time{}, err
 	}
 	return r.ID, r.Deadline, nil
 }
 
-// Confirm keeps a change: it stops the revert timer, drops the record and
+// startTimer starts a change's revert timer: its first run after first, then
+// one retryAfter each run that ended, until the timer is stopped. --collect
+// drops the unit of a failed run with the timer, or it would stay listed as
+// failed after another path reverted the change.
+func startTimer(ctx context.Context, d sysexec.Deps, id contract.ChangeID, first time.Duration) error {
+	_, err := d.Run.Run(ctx, sysexec.Cmd{Path: systemdRun, Args: []string{
+		"--unit=" + timerUnit(id), "--on-active=" + seconds(first), "--on-unit-inactive=" + seconds(retryAfter),
+		"--timer-property=AccuracySec=1s", "--collect", "--quiet", "--",
+		d.Paths.AgentBinary(), "change", "revert", string(id),
+	}})
+	if err != nil {
+		return fmt.Errorf("starting the revert timer: %w", err)
+	}
+	return nil
+}
+
+func seconds(d time.Duration) string { return strconv.Itoa(int(d.Seconds())) + "s" }
+
+// Confirm keeps a change: it drops the record, stops the revert timer and
 // runs the kind's confirm hook. Past the deadline the revert is already due,
-// so a late confirm is not_found, like one after the revert.
+// so a late confirm is not_found, like one after the revert. Conflict means
+// one thing here: the change is kept, but its hook failed.
 func Confirm(ctx context.Context, d sysexec.Deps, id contract.ChangeID) error {
 	unlock, err := sysexec.Lock(ctx, d.Paths.ChangesLock())
 	if err != nil {
@@ -116,16 +141,29 @@ func Confirm(ctx context.Context, d sysexec.Deps, id contract.ChangeID) error {
 	if err != nil {
 		return err
 	}
-	if err := systemd.Systemctl(ctx, d, "stop", timerUnit(id)+".timer"); err != nil {
-		return fmt.Errorf("stopping the revert timer: %w", err)
-	}
+	// Without its record the change is kept: a revert finds nothing to do.
 	if err := os.Remove(d.Paths.ChangeRecord(id)); err != nil {
 		return err
 	}
-	if h := kinds[r.Kind]; h.Confirm != nil {
-		return h.Confirm(ctx, d, r.Previous)
+	ctx, cancel := sysexec.EndEarly(ctx, confirmMargin)
+	defer cancel()
+	stopTimer(ctx, d, id)
+	h := kinds[r.Kind]
+	if h.Confirm == nil {
+		return nil
+	}
+	if err := h.Confirm(ctx, d, r.Previous); err != nil {
+		// Only SSH has this hook, so the text can say what is left.
+		return &contract.AgentError{Code: contract.ErrConflict, Message: fmt.Sprintf(
+			"The change is kept, but the firewall rules of the ports SSH left could not be removed. Save the SSH settings again and keep them to try once more. The error: %v", err)}
 	}
 	return nil
+}
+
+// stopTimer ends a change whose record is gone. A timer that can't be
+// stopped fires again, finds no record and stops itself.
+func stopTimer(ctx context.Context, d sysexec.Deps, id contract.ChangeID) {
+	_ = systemd.Systemctl(ctx, d, "stop", timerUnit(id)+".timer")
 }
 
 // WhileSettled runs f, unless a change of kind k still waits: what's in
@@ -154,8 +192,8 @@ func WhileSettled(ctx context.Context, d sysexec.Deps, k Kind, f func() error) e
 }
 
 // Revert restores a change's previous state. A change already confirmed or
-// reverted is nothing to do. A failed revert keeps the record, so the next
-// maintenance run tries again: the owner may be locked out until it works.
+// reverted is nothing to do. A failed revert keeps the record and the timer,
+// so it is tried again: the owner may be locked out until it works.
 func Revert(ctx context.Context, d sysexec.Deps, id contract.ChangeID) error {
 	unlock, err := sysexec.Lock(ctx, d.Paths.ChangesLock())
 	if err != nil {
@@ -168,14 +206,12 @@ func Revert(ctx context.Context, d sysexec.Deps, id contract.ChangeID) error {
 func revertLocked(ctx context.Context, d sysexec.Deps, id contract.ChangeID) error {
 	r, err := read(d.Paths, id)
 	if errors.Is(err, fs.ErrNotExist) {
+		stopTimer(ctx, d, id)
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	// The timer is gone when it fired or after a reboot; stopping it is for
-	// a revert started early (a failed apply, or maintenance).
-	_ = systemd.Systemctl(ctx, d, "stop", timerUnit(id)+".timer")
 	h, ok := kinds[r.Kind]
 	if !ok {
 		return fmt.Errorf("changes: no hooks for kind %q", r.Kind)
@@ -183,11 +219,16 @@ func revertLocked(ctx context.Context, d sysexec.Deps, id contract.ChangeID) err
 	if err := h.Revert(ctx, d, r.Previous); err != nil {
 		return fmt.Errorf("reverting change %s (%s): %w", id, r.Kind, err)
 	}
-	return os.Remove(d.Paths.ChangeRecord(id))
+	if err := os.Remove(d.Paths.ChangeRecord(id)); err != nil {
+		return err
+	}
+	stopTimer(ctx, d, id)
+	return nil
 }
 
 // RevertOverdue reverts every change whose timer should have fired by now,
-// for maintenance and agent start: a reboot drops transient timers.
+// for maintenance and agent start: a reboot drops transient timers. A change
+// it can't revert gets a new timer.
 func RevertOverdue(ctx context.Context, d sysexec.Deps) ([]contract.ChangeID, error) {
 	unlock, err := sysexec.Lock(ctx, d.Paths.ChangesLock())
 	if err != nil {
@@ -210,12 +251,25 @@ func RevertOverdue(ctx context.Context, d sysexec.Deps) ([]contract.ChangeID, er
 			continue
 		}
 		if err := revertLocked(ctx, d, id); err != nil {
-			errs = append(errs, err)
+			errs = append(errs, err, ensureTimer(ctx, d, id))
 			continue
 		}
 		reverted = append(reverted, id)
 	}
 	return reverted, errors.Join(errs...)
+}
+
+// ensureTimer starts a change's revert timer again unless it is there.
+func ensureTimer(ctx context.Context, d sysexec.Deps, id contract.ChangeID) error {
+	// A revert that used up the caller's time still gets its timer.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if systemd.Systemctl(ctx, d, "is-active", "--quiet", timerUnit(id)+".timer") == nil {
+		return nil
+	}
+	// The failed unit of a timer that an older agent started keeps the name.
+	_ = systemd.Systemctl(ctx, d, "reset-failed", timerUnit(id)+".service")
+	return startTimer(ctx, d, id, retryAfter)
 }
 
 // pending lists the recorded changes, ignoring files that aren't records.

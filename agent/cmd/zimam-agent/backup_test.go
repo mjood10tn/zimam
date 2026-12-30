@@ -33,11 +33,13 @@ func TestCLIRunIsAudited(t *testing.T) {
 	if code, stderr := run(); code != 1 || !strings.Contains(stderr, "nightly doesn't exist") {
 		t.Errorf("a missing plan: exit %d, %q", code, stderr)
 	}
-	unlock, ok, err := sysexec.TryLock(p.BackupLock("nightly"))
-	if err != nil || !ok {
-		t.Fatal(err)
+	// A held lock makes the real run wait a minute before it answers busy;
+	// package backup tests that.
+	old := runPlan
+	runPlan = func(context.Context, sysexec.Deps, backup.RunEnv, contract.PlanID, contract.BackupTrigger) (contract.BackupRunResult, error) {
+		return contract.BackupRunResult{}, &contract.AgentError{Code: contract.ErrBusy, Message: "backup plan nightly is running"}
 	}
-	defer unlock()
+	t.Cleanup(func() { runPlan = old })
 	if code, stderr := run(); code != 0 || !strings.Contains(stderr, "skipped") {
 		t.Errorf("a running plan: exit %d, %q", code, stderr)
 	}

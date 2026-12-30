@@ -117,7 +117,8 @@ func reloadPanel(ctx context.Context, d Deps) error {
 // Recover undoes a swap a crash interrupted: release.json says pending and
 // no upgrade holds the lock (R07 review focus). It puts the installed
 // release back, which is known to work, and says whether it did anything.
-// The agent runs it as it starts, and maintenance runs it too.
+// The agent runs it as it starts, and maintenance runs it too. It also ends a
+// run from the command line whose process died, in the panel's history.
 func Recover(ctx context.Context, d Deps) (bool, error) {
 	p := d.Paths
 	unlock, ok, err := sysexec.TryLock(p.UpgradeLock())
@@ -125,6 +126,7 @@ func Recover(ctx context.Context, d Deps) (bool, error) {
 		return false, err
 	}
 	defer unlock()
+	d.settleCLIRuns()
 	st, err := release.LoadState(p, d.Running)
 	if err != nil || st.Pending == nil {
 		return false, err

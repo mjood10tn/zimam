@@ -43,6 +43,7 @@ These live in `/run`, so a reboot clears them.
 | `/var/lib/zimam/release.json` | The installed release, the one kept for a rollback, and the floor (root only). |
 | `/var/lib/zimam/channel.json` | The signed release channel last downloaded and verified (root only). |
 | `/var/lib/zimam/auto-patch.json` | The window and the job of the last automatic patch (root only). |
+| `/var/lib/zimam/cli-runs.json` | The last 10 upgrades and rollbacks run over SSH, for the panel's history (root only). |
 | `/var/lib/zimam/services.json` | Which optional services (MySQL, Valkey) Zimam installed, and their versions (root only). |
 | `/var/lib/zimam/uid-highwater.json` | The highest user id given to a site user, so a deleted site's id is never reused (root only). |
 | `/var/lib/zimam/updates.json` | The cached count of OS updates. |
@@ -143,4 +144,4 @@ A site's home is `/home/s_<name>/`. Only the site's own user and the agent's hel
 | `/etc/cron.d/zimam-<name>` | The site's cron jobs. |
 | `/etc/zimam/logrotate.d/site-<name>.conf` | The site's log rotation rules. |
 
-Last checked against v1.1.1.
+Last checked against v1.1.2.

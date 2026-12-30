@@ -82,6 +82,11 @@ var (
 	notInstalled = sysexec.Script{Path: queryScript.Path, Args: queryScript.Args, Result: sysexec.Result{ExitCode: 1, Stderr: []byte("dpkg-query: no packages found matching nodejs\n")}}
 )
 
+// downloadNode fetches another major's package before the old one is purged.
+func downloadNode(major string) sysexec.Script {
+	return sysexec.Script{Path: "/usr/bin/apt-get", Args: []string{"-o", lockTimeout, "install", "--download-only", "-y", "--no-install-recommends", "--allow-downgrades", "nodejs=" + major + ".*nodesource?"}}
+}
+
 func line(s sysexec.Script) string { return strings.Join(append([]string{s.Path}, s.Args...), " ") }
 
 // dpkgSays scripts the next dpkg-query answer.
@@ -192,11 +197,12 @@ func TestInstallSequence(t *testing.T) {
 	}
 }
 
-func TestChangeMajorPurgesFirst(t *testing.T) {
+func TestChangeMajorDownloadsThenPurges(t *testing.T) {
 	e := newEnv(t, fixture(t))
 	e.dpkgSays("installed", "26.13.1-1nodesource1")
 	e.run.Add(purgeNode)
 	e.run.Add(aptUpdate)
+	e.run.Add(downloadNode("24"))
 	e.run.Add(installNode)
 	e.dpkgSays("installed", "24.22.3-1nodesource1")
 	got, err := Install(context.Background(), e.d, "24")
@@ -206,12 +212,56 @@ func TestChangeMajorPurgesFirst(t *testing.T) {
 	if got.Major != "24" {
 		t.Errorf("result = %+v", got)
 	}
-	want := []string{line(queryScript), line(aptUpdate), line(purgeNode), line(installNode), line(queryScript)}
+	want := []string{line(queryScript), line(aptUpdate), line(downloadNode("24")), line(purgeNode), line(installNode), line(queryScript)}
 	if lines := e.lines(); !slices.Equal(lines, want) {
 		t.Errorf("ran\n%s\nwant\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
 	}
 	if src := readFile(t, e.p.NodeSources()); !strings.Contains(src, "node_24.x") {
 		t.Errorf("sources:\n%s", src)
+	}
+}
+
+// A failed download puts the old repository files back, so the old Node is
+// still installed and followed. The test of the restored files downloads
+// nothing: they don't have the new major.
+func TestChangeMajorKeepsOldNodeWhenDownloadFails(t *testing.T) {
+	e := newEnv(t, fixture(t))
+	e.run.Add(aptUpdate)
+	if err := EnsureRepo(context.Background(), e.d, "26"); err != nil {
+		t.Fatal(err)
+	}
+	old := readFile(t, e.p.NodeSources())
+	failing := downloadNode("24")
+	failing.Result = sysexec.Result{ExitCode: 100, Stderr: []byte("E: Failed to fetch nodejs\n")}
+	e.dpkgSays("installed", "26.13.1-1nodesource1")
+	e.run.Add(failing)
+	before := len(e.run.Calls())
+	if _, err := Install(context.Background(), e.d, "24"); err == nil {
+		t.Fatal("Install succeeded without the package")
+	}
+	want := []string{line(queryScript), line(aptUpdate), line(failing), line(aptUpdate)}
+	if lines := e.lines()[before:]; !slices.Equal(lines, want) {
+		t.Errorf("ran\n%s\nwant\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
+	}
+	if src := readFile(t, e.p.NodeSources()); src != old {
+		t.Errorf("sources weren't put back:\n%s", src)
+	}
+}
+
+// When apt-get update fails, the test of the restored files must not start
+// the download either.
+func TestChangeMajorDownloadsNothingWhenUpdateFails(t *testing.T) {
+	e := newEnv(t, fixture(t))
+	e.dpkgSays("installed", "26.13.1-1nodesource1")
+	failing := aptUpdate
+	failing.Result = sysexec.Result{ExitCode: 100, Stderr: []byte("E: no network\n")}
+	e.run.Add(failing)
+	if _, err := Install(context.Background(), e.d, "24"); err == nil {
+		t.Fatal("Install succeeded without apt-get update")
+	}
+	want := []string{line(queryScript), line(aptUpdate), line(aptUpdate)}
+	if lines := e.lines(); !slices.Equal(lines, want) {
+		t.Errorf("ran\n%s\nwant\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
 	}
 }
 

@@ -39,14 +39,19 @@ type Deps struct {
 	// the lock can't see what changed while it waited, such as a panel
 	// restore that stopped and left its swap to undo (v0.9.0 D9).
 	Precheck func() error
+	// CLI marks a run by root from a shell: it submits no job the panel could
+	// follow, so cli-runs.json keeps it for the panel's history.
+	CLI bool
 }
 
-// locked takes the upgrade lock and runs the precheck under it.
+// locked takes the upgrade lock and runs the precheck under it. A run that
+// died is settled before this one changes the release it is judged by.
 func (d Deps) locked(ctx context.Context) (unlock func(), err error) {
 	unlock, err = sysexec.Lock(ctx, d.Paths.UpgradeLock())
 	if err != nil {
 		return nil, err
 	}
+	d.settleCLIRuns()
 	if d.Precheck != nil {
 		if err := d.Precheck(); err != nil {
 			unlock()
@@ -79,12 +84,19 @@ func conflict(format string, args ...any) error {
 // time or was stopped. The job unit keeps running
 // this (old) binary after its file is replaced (Task 1's spike).
 func Run(ctx context.Context, d Deps, to contract.ReleaseVersion) (contract.UpgradeResult, error) {
-	p := d.Paths
 	unlock, err := d.locked(ctx)
 	if err != nil {
 		return contract.UpgradeResult{}, err
 	}
 	defer unlock()
+	ended := d.recordCLIRun(string(to))
+	res, err := upgradeSteps(ctx, d, to)
+	ended(err)
+	return res, err
+}
+
+func upgradeSteps(ctx context.Context, d Deps, to contract.ReleaseVersion) (contract.UpgradeResult, error) {
+	p := d.Paths
 	u := &run{Deps: d, to: string(to)}
 	res := contract.UpgradeResult{To: to}
 	sctx, cancel := sysexec.EndEarly(ctx, swapBackTime)

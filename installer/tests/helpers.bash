@@ -77,7 +77,13 @@ UNIT_DIR=$T/units
 AGENT_BIN=$T/zimam-agent
 ZIMAM_HOME=$T/home/zimam
 PANEL_RESTORE_LOCK=$T/panel-restore.lock
+PANEL_RESTORE_RECORD=$T/panel-restore.json
 EOF
+}
+
+# restore_record writes the panel restore's record as the agent saves it.
+restore_record() {
+	printf '{\n  "at": "2026-12-30T10:00:00Z",\n  "outcome": "%s"\n}\n' "$1" >"$T/panel-restore.json"
 }
 
 # key_line prints install.sh's RELEASE_KEYS line for the PEM public key $2

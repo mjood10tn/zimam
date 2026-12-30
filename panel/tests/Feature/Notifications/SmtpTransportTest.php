@@ -64,11 +64,11 @@ final class SmtpTransportTest extends TestCase
 
             public function __construct(private array $answers, private array $reachable) {}
 
-            protected function answers(string $address, int $port): bool
+            protected function firstAnswering(array $addresses, int $port): ?string
             {
-                $this->probed[] = $address;
+                $this->probed = $addresses;
 
-                return in_array($address, $this->reachable, true);
+                return array_values(array_intersect($addresses, $this->reachable))[0] ?? null;
             }
 
             public function addresses(string $host): array
@@ -244,18 +244,20 @@ final class SmtpTransportTest extends TestCase
         $this->assertSame([], $hosts->probed);
     }
 
-    public function testFirstAddressWhenNoneOfThreeAnswers(): void
+    public function testAtMostTwentyAddressesAreTried(): void
     {
-        $addresses = ['203.0.113.1', '203.0.113.2', '203.0.113.3', '203.0.113.4', '203.0.113.5'];
-        $hosts = $this->dns(['smtp.example.com' => [$addresses]], ['203.0.113.4']);
+        $addresses = array_map(fn (int $i): string => "203.0.113.{$i}", range(1, 25));
+        $hosts = $this->dns(['smtp.example.com' => [$addresses]]);
 
         $this->assertSame('203.0.113.1', $hosts->pinned('smtp.example.com', 587));
-        $this->assertSame(array_slice($addresses, 0, 3), $hosts->probed);
+        $this->assertSame(array_slice($addresses, 0, 20), $hosts->probed);
     }
 
     /** A refused address stops everything, wherever it stands in the list. */
     #[TestWith([['169.254.169.254', '203.0.113.2']])]
     #[TestWith([['203.0.113.1', '203.0.113.2', '203.0.113.3', '169.254.169.254']])]
+    #[TestWith([['203.0.113.1', '203.0.113.2', '::ffff:169.254.169.254']])]
+    #[TestWith([['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '169.254.169.254']])]
     public function testRefusedAddressIsNeverProbed(array $addresses): void
     {
         $hosts = $this->dns(['smtp.example.com' => [$addresses]], ['203.0.113.1', '203.0.113.2']);
@@ -264,25 +266,135 @@ final class SmtpTransportTest extends TestCase
             $hosts->pinned('smtp.example.com', 587);
             $this->fail('Pinned a host with a link-local address');
         } catch (RuntimeException $e) {
-            $this->assertSame(__('zimam.notify.smtp.link_local', ['address' => '169.254.169.254']), $e->getMessage());
+            $this->assertSame(__('zimam.notify.smtp.link_local', ['address' => end($addresses) === '203.0.113.2' ? $addresses[0] : end($addresses)]), $e->getMessage());
         }
         $this->assertSame([], $hosts->probed);
     }
 
-    public function testProbeOpensAConnection(): void
+    /** An SmtpHost whose names are the given lists, with real connections and a shorter limit. */
+    private function hosts(?array $addresses, float $seconds = 3.0): SmtpHost
     {
-        $hosts = new class extends SmtpHost
+        return new class($addresses, $seconds) extends SmtpHost
         {
-            public function probe(string $address, int $port): bool
+            /** How many of the first selects don't report the first address. */
+            public int $slowFirst = 0;
+
+            public function __construct(private ?array $found, float $seconds)
             {
-                return $this->answers($address, $port);
+                $this->probeSeconds = $seconds;
+            }
+
+            protected function lookup(string $host): ?array
+            {
+                return $this->found;
+            }
+
+            protected function settled(array $pending, float $seconds): array
+            {
+                $settled = parent::settled($pending, $seconds);
+                if ($this->slowFirst > 0 && in_array(0, $settled, true)) {
+                    $this->slowFirst--;
+
+                    return array_values(array_diff($settled, [0]));
+                }
+
+                return $settled;
             }
         };
+    }
 
-        $port = $this->mailServer();
-        $this->assertTrue($hosts->probe('127.0.0.1', $port));
-        $this->server->stop(0);
-        $this->assertFalse($hosts->probe('127.0.0.1', $port));
+    /** @return array{resource, int} a socket that listens on $address, and its port */
+    private function listener(string $address = '127.0.0.1', int $port = 0): array
+    {
+        $server = stream_socket_server("tcp://{$address}:{$port}");
+
+        return [$server, (int) substr(strrchr(stream_socket_get_name($server, false), ':'), 1)];
+    }
+
+    public function testUsesTheFourthAddressWhenTheFirstThreeAreDead(): void
+    {
+        [$server, $port] = $this->listener();
+
+        $this->assertSame('127.0.0.1', $this->hosts(['127.0.0.2', '127.0.0.3', '127.0.0.4', '127.0.0.1'])->pinned('smtp.example.com', $port));
+    }
+
+    public function testReachesAnIpv6Address(): void
+    {
+        [$server, $port] = $this->listener('[::1]');
+
+        $this->assertSame('::1', $this->hosts(['127.0.0.1', '::1'])->pinned('smtp.example.com', $port));
+    }
+
+    public function testKeepsTheOrderWhenALaterAddressAnswersSooner(): void
+    {
+        [$first, $port] = $this->listener();
+        [$second] = $this->listener('127.0.0.2', $port);
+        $hosts = $this->hosts(['127.0.0.1', '127.0.0.2']);
+        $hosts->slowFirst = 1;
+
+        $this->assertSame('127.0.0.1', $hosts->pinned('smtp.example.com', $port));
+        $this->assertSame(0, $hosts->slowFirst);
+    }
+
+    public function testTakesTheFirstThatConnectedAtTheDeadline(): void
+    {
+        [$first, $port] = $this->listener();
+        [$second] = $this->listener('127.0.0.2', $port);
+        $hosts = $this->hosts(['127.0.0.1', '127.0.0.2'], 0.5);
+        $hosts->slowFirst = PHP_INT_MAX;
+
+        $this->assertSame('127.0.0.2', $hosts->pinned('smtp.example.com', $port));
+    }
+
+    /** Documentation addresses (RFC 5737) answer nobody. One after the other, these would take 4 s. */
+    public function testGivesUpAfterTheLimitForAllTogether(): void
+    {
+        $addresses = array_map(fn (int $i): string => "203.0.113.{$i}", range(1, 4));
+        // PHP on Windows waits 0.5 s on closing each socket that never connected.
+        $closing = PHP_OS_FAMILY === 'Windows' ? 0.5 * count($addresses) : 0;
+        $started = microtime(true);
+
+        $this->assertSame('203.0.113.1', $this->hosts($addresses, 1.0)->pinned('smtp.example.com', 587));
+        $this->assertLessThan(2.0 + $closing, microtime(true) - $started);
+    }
+
+    /** A name that stands only in /etc/hosts answers getaddrinfo, not the DNS. */
+    public function testAddressesFromGetaddrinfoIpv4FirstEachOnce(): void
+    {
+        $this->assertSame(['2001:db8::9'], $this->hosts(['2001:db8::9'])->addresses('v6.hosts.invalid'));
+        $this->assertSame(['10.0.0.5', '2001:db8::9'], $this->hosts(['2001:db8::9', '10.0.0.5', '2001:db8::9'])->addresses('both.hosts.invalid'));
+    }
+
+    /** With no DNS each lookup takes 10 s: three in a row would use up the job's 30 s. */
+    public function testAFailedGetaddrinfoAsksNothingElse(): void
+    {
+        $this->assertSame([], $this->hosts([])->addresses('localhost'));
+    }
+
+    public function testWithoutGetaddrinfoTheOtherLookupsAnswer(): void
+    {
+        $this->assertContains('127.0.0.1', $this->hosts(null)->addresses('localhost'));
+    }
+
+    public function testGetaddrinfoFindsLocalhost(): void
+    {
+        $this->assertContains('127.0.0.1', (new SmtpHost)->addresses('localhost'));
+    }
+
+    public function testWhenNoAddressAnswersTheChannelShowsTheRealError(): void
+    {
+        [$server, $port] = $this->listener();
+        fclose($server);
+        $this->app->instance(SmtpHost::class, $this->hosts(['127.0.0.1', '::1']));
+        $this->smtp(['host' => 'smtp.example.com', 'port' => $port, 'security' => 'none']);
+        $channel = $this->channel();
+
+        try {
+            $channel->notify(new PanelEvent('monitoring', 'Disk full', 'x'));
+            $this->fail('Sent to a closed port');
+        } catch (TransportException) {
+        }
+        $this->assertStringContainsString("Connection could not be established with host \"127.0.0.1:{$port}\"", $channel->refresh()->last_error);
     }
 
     /** Opening the form shows what was saved, so changing one field and saving keeps the rest. */
