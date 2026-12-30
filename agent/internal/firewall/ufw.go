@@ -43,6 +43,8 @@ type tuple struct {
 	From   string // as UFW wrote it: "0.0.0.0/0", "::/0", "192.0.2.9", "203.0.113.0/24"
 	IPv6   bool
 	ID     contract.FirewallRuleID // "" when the comment isn't zimam:<id>
+	Added  bool                    // set by adds: a new rule
+	Taken  bool                    // set by adds: the owner's rule, taken over where it is
 }
 
 // anywhere reports a source of every address in its family.
@@ -71,26 +73,53 @@ func (t tuple) String() string {
 	return s
 }
 
+// opens reports a rule that lets connections in. A limit rule lets in what an
+// allow rule would, only not as often.
+func (t tuple) opens() bool { return t.Action == "allow" || t.Action == "limit" }
+
 // holds reports whether the rule's ports include port.
-func (t tuple) holds(port contract.TCPPort) bool {
+func (t tuple) holds(port contract.TCPPort) bool { return t.holdsRange(port, port) }
+
+func (t tuple) holdsRange(from, to contract.TCPPort) bool {
 	if t.Port == "any" {
 		return true
 	}
 	for part := range strings.SplitSeq(t.Port, ",") {
-		if lo, hi := parsePorts(part); lo <= port && port <= hi {
+		if lo, hi := parsePorts(part); lo <= from && to <= hi {
 			return true
 		}
 	}
 	return false
 }
 
+// shadows reports whether everything u matches also matches t: where t comes
+// first, u decides nothing.
+func (t tuple) shadows(u tuple) bool {
+	from, to := parsePorts(u.Port)
+	if t.IPv6 != u.IPv6 || t.narrowed() || t.Proto != u.Proto && t.Proto != "any" || !t.holdsRange(from, to) {
+		return false
+	}
+	wide, err := contract.ParseIPEntry(t.From)
+	src, err2 := contract.ParseIPEntry(u.From)
+	return err == nil && err2 == nil && wide.Bits() <= src.Bits() && wide.Contains(src.Addr())
+}
+
 // readTuples reads the rules of user.rules and, when it exists, user6.rules.
+// With IPV6=no UFW may leave old rules in user6.rules, but it neither loads
+// nor lists them and can't delete them, so they aren't read.
 func readTuples(p paths.Paths) ([]tuple, error) {
+	v6, err := ipv6Enabled(p.UFWDefaults())
+	if err != nil {
+		return nil, err
+	}
 	var out []tuple
 	for _, f := range []struct {
 		path string
 		v6   bool
 	}{{p.UFWUserRules(), false}, {p.UFWUser6Rules(), true}} {
+		if f.v6 && !v6 {
+			continue
+		}
 		b, err := os.ReadFile(f.path)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -142,24 +171,27 @@ func parseTuples(b []byte, v6 bool) []tuple {
 
 // ipv6Enabled reads IPV6= from /etc/default/ufw; UFW's default is yes.
 func ipv6Enabled(path string) (bool, error) {
-	on, err := readSetting(path, "IPV6")
+	v, err := readSetting(path, "IPV6")
 	if errors.Is(err, fs.ErrNotExist) {
 		return true, nil
 	}
-	return on, err
+	return v == "yes", err
 }
 
-func readSetting(path, key string) (bool, error) {
+// readSetting returns a setting in lower case, since UFW takes any, or "". The
+// last line counts, as it does for UFW.
+func readSetting(path, key string) (string, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return false, err
+		return "", err
 	}
+	value := ""
 	for line := range strings.Lines(string(b)) {
 		if v, ok := strings.CutPrefix(strings.TrimSpace(line), key+"="); ok {
-			return strings.Trim(v, `"'`) == "yes", nil
+			value = strings.ToLower(strings.Trim(v, `"'`))
 		}
 	}
-	return false, nil
+	return value, nil
 }
 
 // spec is one UFW rule Zimam wants: a rule's ports and one of its sources
@@ -231,6 +263,19 @@ func (s spec) samePlace(t tuple) bool {
 	return !t.narrowed() && u.matches(t)
 }
 
+// tuple is the new rule UFW records for the spec in one family.
+func (s spec) tuple(ipv6 bool) tuple {
+	all := "0.0.0.0/0"
+	if ipv6 {
+		all = "::/0"
+	}
+	t := tuple{Action: string(s.Action), Proto: string(s.Proto), Port: s.port(), To: all, SPort: "any", Dir: "in", From: s.source(), IPv6: ipv6, ID: s.ID, Added: true}
+	if !s.Source.IsValid() {
+		t.From = all
+	}
+	return t
+}
+
 // args is the spec as ufw arguments, each a separate argument and never
 // through a shell (R06-D3). New deny rules go first in their family's list,
 // since UFW stops at the first match and appends by default (spike); allow
@@ -257,9 +302,20 @@ func deleteArgs(t tuple) []string {
 	return append(args, "proto", t.Proto, "from", from, "to", "any", "port", t.Port)
 }
 
+// runUFW runs ufw. A delete that finds no rule exits 0 and only says so, once
+// per family, so one that deleted in neither is made an error here. UFW says
+// "Rules updated" instead of "Rule deleted" while it is inactive. A dry run
+// never says that a rule is missing.
 func runUFW(ctx context.Context, d sysexec.Deps, args ...string) error {
-	_, err := d.Run.Run(ctx, sysexec.Cmd{Path: ufw, Args: args})
-	return err
+	res, err := d.Run.Run(ctx, sysexec.Cmd{Path: ufw, Args: args})
+	if err != nil {
+		return err
+	}
+	out := string(res.Stdout)
+	if strings.Contains(out, "Could not delete non-existent rule") && !strings.Contains(out, "Rule deleted") && !strings.Contains(out, "Rules updated") {
+		return fmt.Errorf("ufw found no rule for %s", strings.Join(args, " "))
+	}
+	return nil
 }
 
 // PrepareSSHD makes the directory sshd -t and -T refuse to run without.

@@ -34,7 +34,7 @@ You can also use **Edit** and **Delete** on a rule. A delete is a guarded change
 
 The table marks rules Zimam keeps for itself as **Kept by Zimam**. You can't edit them. Rules that Zimam didn't make appear under **Rules Zimam didn't make**. Zimam lists them and doesn't change them, with one exception: a plain rule that allows `80/tcp` or `443/tcp` from anywhere is replaced when you open these ports only to Cloudflare.
 
-UFW uses the first rule that matches. Zimam puts a new deny rule first and adds new allow and limit rules at the end. So a rule of your own that covers the same port can come first and leave a Zimam allow or limit rule without effect. If you already made the same rule yourself, Zimam takes it over and it stays where it is. So a deny rule that Zimam takes over can also stay behind an earlier rule that lets the port in. Zimam refuses some of these cases, but not all: see [What to do when it fails](#what-to-do-when-it-fails). To see the order, run `sudo ufw status numbered` over SSH.
+UFW uses the first rule that matches. Zimam puts a new deny rule first and adds new allow and limit rules at the end. So a rule of your own that covers the same port can come first and leave a Zimam allow or limit rule without effect. If you already made the same rule yourself, Zimam takes it over: it stays where it is and keeps its logging, but its comment becomes Zimam's. So a deny rule that Zimam takes over can also stay behind an earlier rule that lets the port in. Zimam refuses a new rule that one earlier rule leaves without effect: see [What to do when it fails](#what-to-do-when-it-fails). To see the order, run `sudo ufw status numbered` over SSH.
 
 If UFW is off, the page says so, and no rule is in force. The installer turns UFW on unless you used `--skip-firewall`.
 
@@ -104,7 +104,7 @@ The server checks are:
 | SSH root login restricted | `permitrootlogin` is `no`, `prohibit-password` or `without-password`. |
 | fail2ban running | Warns when fail2ban is installed but not running. |
 | Automatic security updates on | The setting is on and `apt-daily-upgrade.timer` is active. |
-| Cloudflare ranges up to date | Only in Cloudflare mode. Warns after 14 days, or when another UFW rule keeps ports 80 and 443 open to everyone while they are restricted to Cloudflare. |
+| Cloudflare ranges up to date | Only in Cloudflare mode. Warns after 14 days. While ports 80 and 443 are restricted to Cloudflare, it also warns when another UFW rule keeps them open to everyone, or when Zimam's rules for them don't match the ranges. |
 | No security updates pending | Counted from the package lists. |
 | No reboot required | Warns when installed updates need a reboot. |
 | Stock www pools removed | No installed PHP version still has the stock `www` pool. |
@@ -171,7 +171,7 @@ The site checks are dotfiles blocked, config matches Zimam's template, no world-
 | Rule name | 2 to 24 lowercase letters, digits or hyphens, starting with a letter, not ending with a hyphen. Names starting with `ssh-`, and `http` and `https`, are kept by Zimam. |
 | Rule action and protocol | `allow`, `deny` or `limit`. `tcp` or `udp`. |
 | Ports | 1 to 65535. A port range must not run backwards. |
-| Lockout rule | The TCP deny and rate-limit rules together can't cover every IPv4 address, or every IPv6 address, for an SSH port, 80 or 443. SSH also can't move to a port that a UFW deny rule already closes to every address. |
+| Lockout rule | The TCP deny and rate-limit rules together can't cover every IPv4 address, or every IPv6 address, for an SSH port, 80 or 443. The same goes for your panel rules together with deny rules that Zimam didn't make. If those deny rules already close SSH to most addresses, a change can't remove the last rule that still lets someone in over IPv4, or over IPv6. SSH also can't move to a port that a UFW deny rule already closes to every address. |
 | Firewall window | 120 seconds to press **Keep**. |
 | SSH window | 300 seconds to press **Keep**. |
 | SSH ports | 1 to 4 different ports. Not 80 or 443. |
@@ -197,17 +197,17 @@ Entries in a list can be an address or a CIDR prefix. A prefix must not have hos
 
 **A firewall change is refused.** The message names the rule. Zimam refuses:
 
-- rules that would together block an SSH port, 80 or 443 for every address: change your rules in the panel
+- rules that would together block an SSH port, 80 or 443 for every address, on their own or with deny rules that Zimam didn't make: change your rules in the panel
 - a rule that overlaps another one in the panel (same protocol, ports and source): change or delete one of them
 - a rule that would replace a rule Zimam didn't make, one with the same protocol, port and source but another action, in IPv4 or IPv6
-- a rule that would have no effect because a rule from a UFW app profile, such as `Postfix`, comes before it for the same protocol, port and source:
-  - an allow rule after the profile's deny or reject
-  - a rate limit after any profile rule that isn't a rate limit
-  - a deny rule, if you already made the same one yourself after the profile's allow or rate limit: Zimam would take yours over, but can't move it
+- a new rule that would have no effect, because one rule that comes before it covers all its ports and addresses. That can be a rule Zimam didn't make, one from a UFW app profile such as `Postfix`, or another rule in the panel:
+  - an allow rule after a deny or reject. A new deny rule in the panel always goes first, so an allow rule for one address has no effect beside a deny rule for every address on the same port. You don't need that deny rule: UFW refuses connections that no rule allows, unless you changed its default.
+  - a rate limit after a rule that isn't a rate limit
+  - a deny rule, if you already made the same one yourself after an allow or rate limit: Zimam would take yours over, but can't move it
 
-If the rule would replace yours or would have no effect, remove the rule Zimam didn't make, which the message names: run `sudo ufw status numbered` over SSH, then `sudo ufw delete <number>`. Delete its `(v6)` entry too, and list the numbers again after each delete. Zimam doesn't check your own rules that cover the port in another way, such as a port range, a profile with several ports, or a rule for more addresses than Zimam's.
+If the rule would replace yours or would have no effect, remove the rule Zimam didn't make, which the message names: run `sudo ufw status numbered` over SSH, then `sudo ufw delete <number>`. Delete its `(v6)` entry too, and list the numbers again after each delete. Zimam doesn't notice several rules that only together leave a new rule without effect. Rules that were already saved in the panel stay, also when one of them has no effect.
 
-**SSH settings are refused or revert.** A new port is refused if UFW's deny or reject rules close it to every address, or to every address except some that an earlier rule allows. The message names the rule to remove. Zimam tests the file with `sshd -t` and puts the old one back if the test fails. A new port that another program already holds also makes the change fail and revert. A port is also refused if a `ListenAddress` line in your own `sshd` configuration keeps SSH on another one: change it there first, as [Known issues](../known-issues.md#server-security-and-updates) describes.
+**SSH settings are refused or revert.** A new port is refused if UFW's deny or reject rules close it to every address, or to every address except some that an earlier rule allows. The message names the rule to remove, and the form shows it at once. Zimam tests the file with `sshd -t` and puts the old one back if the test fails. A new port that another program already holds also makes the change fail and revert. A port is also refused if a `ListenAddress` line in your own `sshd` configuration keeps SSH on another one: change it there first, as [Known issues](../known-issues.md#server-security-and-updates) describes.
 
 **fail2ban fails to save.** Zimam checks that its filters match a failed sign-in and that the enabled jails run, and the disabled ones don't. If either fails, the old files return and the old jails run.
 
@@ -217,4 +217,4 @@ If the rule would replace yours or would have no effect, remove the rule Zimam d
 
 **A check fails.** The finding says what is wrong. For `zimam-agent has members besides zimam: alice.`, remove the extra member from the group. A fix from the panel (the link next to the check) opens the right section.
 
-Last checked against v1.1.2.
+Last checked against v1.1.3.

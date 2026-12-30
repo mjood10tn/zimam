@@ -130,9 +130,18 @@ func TestCloudflareRangesCheckNamesAnOpenRule(t *testing.T) {
 	write(t, e.D.Paths.UFWUserRules(), tuple("allow", "tcp", "443", "0.0.0.0/0", "zimam:https")+open)
 	wantStatus(t, *cloudflareRanges(e), "cloudflare_ranges_fresh", contract.FindingPass)
 
-	restricted := tuple("allow", "tcp", "443", "173.245.48.0/20", "zimam:https")
+	restricted := tuple("allow", "tcp", "80", "173.245.48.0/20", "zimam:http") + tuple("allow", "tcp", "443", "173.245.48.0/20", "zimam:https")
+	write(t, e.D.Paths.UFWDefaults(), "IPV6=no\n")
 	write(t, e.D.Paths.UFWUserRules(), restricted)
 	wantStatus(t, *cloudflareRanges(e), "cloudflare_ranges_fresh", contract.FindingPass)
+
+	// The owner's plain rule, which a refresh of the ranges leaves in place.
+	write(t, e.D.Paths.UFWUserRules(), restricted+tuple("allow", "tcp", "80", "0.0.0.0/0", ""))
+	f := *cloudflareRanges(e)
+	wantStatus(t, f, "cloudflare_ranges_fresh", contract.FindingWarn)
+	if !strings.Contains(f.Detail, "allow 80/tcp") {
+		t.Errorf("detail %q doesn't name the owner's rule", f.Detail)
+	}
 
 	// The rule matters more than the age of the ranges.
 	write(t, e.D.Paths.UFWUserRules(), restricted+open)
@@ -142,6 +151,26 @@ func TestCloudflareRangesCheckNamesAnOpenRule(t *testing.T) {
 		wantStatus(t, f, "cloudflare_ranges_fresh", contract.FindingWarn)
 		if !strings.Contains(f.Detail, "allow 80,443/tcp") {
 			t.Errorf("ranges %d days old: detail %q doesn't name the rule", days, f.Detail)
+		}
+	}
+}
+
+// Maintenance only logs that it couldn't update the rules, so the check says it.
+func TestCloudflareRangesCheckWarnsOfRulesBehindTheRanges(t *testing.T) {
+	e := serverEnv(t)
+	write(t, e.D.Paths.NginxRealIPConf(), "")
+	write(t, e.D.Paths.UFWDefaults(), "IPV6=no\n")
+	write(t, e.D.Paths.CloudflareRanges(), `{"v4":["173.245.48.0/20","198.18.3.0/24"],"v6":["2400:cb00::/32"],"refreshed_at":"`+testNow.Format(time.RFC3339)+`"}`)
+	old := tuple("allow", "tcp", "80", "173.245.48.0/20", "zimam:http") + tuple("allow", "tcp", "443", "173.245.48.0/20", "zimam:https")
+	for name, tc := range map[string]struct{ rules, want string }{
+		"a range is missing":        {old, "don't match Cloudflare's ranges"},
+		"the owner's rule is there": {old + tuple("limit", "tcp", "443", "198.18.3.0/24", ""), "Remove that rule first."},
+	} {
+		write(t, e.D.Paths.UFWUserRules(), tc.rules)
+		f := *cloudflareRanges(e)
+		wantStatus(t, f, "cloudflare_ranges_fresh", contract.FindingWarn)
+		if !strings.Contains(f.Detail, tc.want) {
+			t.Errorf("%s: detail %q, want %q in it", name, f.Detail, tc.want)
 		}
 	}
 }

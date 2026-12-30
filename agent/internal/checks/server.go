@@ -98,7 +98,8 @@ const rangesStaleAfter = 14 * 24 * time.Hour
 // Nginx trusts are. It passes while this server has never tried to fetch
 // them, and warns when they are more than 14 days old. With the origin
 // restriction on it first warns of a UFW rule that keeps the ports open to
-// everyone: the ranges' age matters less then. Outside the mode it returns
+// everyone, then of web rules that don't match the ranges, which maintenance
+// only logs: the ranges' age matters less then. Outside the mode it returns
 // nil.
 func cloudflareRanges(e Env) *contract.Finding {
 	const check = "cloudflare_ranges_fresh"
@@ -114,16 +115,27 @@ func cloudflareRanges(e Env) *contract.Finding {
 	if err == nil {
 		attempted, err = cloudflare.Attempted(e.D.Paths)
 	}
+	var ranges cloudflare.Ranges
 	var at time.Time
 	if err == nil {
-		_, at, err = cloudflare.Current(e.D.Paths)
+		ranges, at, err = cloudflare.Current(e.D.Paths)
+	}
+	var behind string
+	if err == nil && restricted {
+		if set, err := firewall.WebSourcesSet(e.D.Paths, ranges.All()); err != nil {
+			behind = " " + err.Error()
+		} else if !set {
+			behind = " If this stays, run journalctl -u zimam-maintenance.service for the reason."
+		}
 	}
 	var f contract.Finding
 	switch {
 	case len(open) > 0:
-		f = finding(check, contract.FindingWarn, "Not only Cloudflare reaches the sites. UFW rules that Zimam didn't set for them keep ports 80 and 443 open to everyone: %s. Remove them.", strings.Join(open, ", "))
+		f = finding(check, contract.FindingWarn, "Not only Cloudflare reaches the sites. UFW rules keep ports 80 and 443 open to everyone: %s. Remove them.", strings.Join(open, ", "))
 	case err != nil:
 		f = finding(check, contract.FindingInconclusive, "%v", err)
+	case behind != "":
+		f = finding(check, contract.FindingWarn, "UFW's rules for ports 80 and 443 don't match Cloudflare's ranges, so some visitors may not reach the sites. Maintenance tries again every 15 minutes.%s", behind)
 	case !attempted:
 		f = finding(check, contract.FindingPass, "Using the ranges built into this release (%s); maintenance fetches new ones.", at.Format(time.DateOnly))
 	case e.D.Now().Sub(at) > rangesStaleAfter:

@@ -166,7 +166,7 @@ func stopTimer(ctx context.Context, d sysexec.Deps, id contract.ChangeID) {
 	_ = systemd.Systemctl(ctx, d, "stop", timerUnit(id)+".timer")
 }
 
-// WhileSettled runs f, unless a change of kind k still waits: what's in
+// WhileSettled runs f, unless a change of kind k ("" for any) still waits: what's in
 // force then may be taken back, so the answer is busy. The lock makes f
 // wait for a revert under way, and a new change wait for f.
 func WhileSettled(ctx context.Context, d sysexec.Deps, k Kind, f func() error) error {
@@ -184,7 +184,7 @@ func WhileSettled(ctx context.Context, d sysexec.Deps, k Kind, f func() error) e
 		if err != nil {
 			return err
 		}
-		if r.Kind == k {
+		if k == "" || r.Kind == k {
 			return &contract.AgentError{Code: contract.ErrBusy, Message: "A change is waiting for confirmation, so these settings may still change back."}
 		}
 	}

@@ -117,4 +117,14 @@ func TestRulesAgainstRealUFW(t *testing.T) {
 	if strings.Contains(string(out), "8080") {
 		t.Errorf("iptables still has the app rule:\n%s", out)
 	}
+	// runUFW reads UFW's own words: a rule in one family only is found, and one
+	// in neither is an error.
+	sh("ufw", "allow", "proto", "tcp", "from", "0.0.0.0/0", "to", "any", "port", "8082")
+	del := deleteArgs(tuple{Action: "allow", Proto: "tcp", Port: "8082", From: "0.0.0.0/0"})
+	if err := runUFW(context.Background(), d, del...); err != nil {
+		t.Errorf("deleting a rule in IPv4 only: %v", err)
+	}
+	if err := runUFW(context.Background(), d, del...); err == nil {
+		t.Error("deleting a rule that isn't there succeeded")
+	}
 }

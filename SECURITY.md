@@ -33,7 +33,7 @@ We credit you if you want us to.
 
 ## Fixes
 
-A fix ships in a new release, for example 1.1.2.
+A fix ships in a new release, for example 1.1.3.
 
 - Servers with [automatic patch updates](docs/guide/upgrades.md#automatic-patch-updates) turned on get it inside their update window when it is a patch of the minor release they run.
 - Other servers upgrade from the panel's **Updates** page, or with `sudo zimam-agent upgrade <version>`.

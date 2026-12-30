@@ -137,12 +137,20 @@ class GuardedChangeModal extends Component implements HasActions, HasSchemas
      * Keeps or reverts the waiting change. One the agent no longer has was
      * reverted by its timer. An unreachable agent keeps the modal open, so
      * the owner can try again before the deadline. A conflict on Keep means
-     * the change is kept, but the agent has more to say about it.
+     * the change is kept, but the agent has more to say about it. Another tab
+     * may have ended the change shown here and started a newer one: the answer
+     * is never for that one, which the next poll shows.
      */
     private function end(bool $revert): void
     {
-        $change = GuardedChange::query()->where('status', GuardedChange::PENDING)->latest('id')->first();
+        $change = GuardedChange::find($this->shown);
         if ($change === null) {
+            return;
+        }
+        if ($change->status !== GuardedChange::PENDING) {
+            Notification::make()->title(__($change->status === GuardedChange::CONFIRMED ? 'zimam.server_security.change.kept' : 'zimam.server_security.change.gone'))->warning()->send();
+            $this->ended($change);
+
             return;
         }
         $unfinished = null;

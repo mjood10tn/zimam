@@ -279,8 +279,6 @@ func TestRulesApplyToBothFamilies(t *testing.T) {
 }
 
 func TestDenyFromAnywhereOnLockedPortRefused(t *testing.T) {
-	e := newEnv(t, "", "")
-	e.run.Add(sshdT("22", "2222"))
 	anywhere := func(action contract.FirewallAction, proto contract.FirewallProto, from, to contract.TCPPort, src ...string) contract.FirewallRule {
 		return contract.FirewallRule{ID: "r", Action: action, Proto: proto, PortFrom: from, PortTo: to, From: contract.IPList(append([]string{}, src...))}
 	}
@@ -296,7 +294,7 @@ func TestDenyFromAnywhereOnLockedPortRefused(t *testing.T) {
 		"deny udp 443":         {anywhere("deny", "udp", 443, 443), true},
 		"deny 3306":            {anywhere("deny", "tcp", 3306, 3306), true},
 	} {
-		err := CheckLockout(context.Background(), e.d, []contract.FirewallRule{tc.rule})
+		err := CheckLockout([]contract.TCPPort{22, 2222}, []contract.FirewallRule{tc.rule})
 		var ae *contract.AgentError
 		switch {
 		case tc.ok && err != nil:
@@ -569,9 +567,7 @@ func TestOpenWebRules(t *testing.T) {
 	// With IPV6=no UFW neither loads nor lists user6.rules, so the owner
 	// couldn't find or delete a rule left there.
 	e := newEnv(t, "", tupleLine("allow", "tcp", "80,443", "::/0", ""))
-	if err := os.WriteFile(e.d.Paths.UFWDefaults(), []byte("IPV6=no\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	e.setIPv6(t, "no")
 	if got := open(t, e); len(got) != 0 {
 		t.Errorf("IPV6=no: OpenWebRules = %q, want none", got)
 	}
@@ -608,8 +604,6 @@ func ufwActiveScript() sysexec.Script {
 // Deny and limit rules that together cover every address of a family close a
 // locked port, however they are split; anything less is the owner's choice.
 func TestSourcesCoveringAFamilyRefused(t *testing.T) {
-	e := newEnv(t, "", "")
-	e.run.Add(sshdT("22"))
 	rule := func(action contract.FirewallAction, from, to contract.TCPPort, src ...string) contract.FirewallRule {
 		return contract.FirewallRule{ID: "r", Action: action, Proto: "tcp", PortFrom: from, PortTo: to, From: src}
 	}
@@ -628,7 +622,7 @@ func TestSourcesCoveringAFamilyRefused(t *testing.T) {
 		"everywhere but not locked":   {[]contract.FirewallRule{rule("deny", 3306, 3306, "0.0.0.0/0", "::/0")}, true},
 		"allow from everywhere twice": {[]contract.FirewallRule{rule("allow", 22, 22, "0.0.0.0/0", "::/0")}, true},
 	} {
-		err := CheckLockout(context.Background(), e.d, tc.rules)
+		err := CheckLockout([]contract.TCPPort{22}, tc.rules)
 		var ae *contract.AgentError
 		switch {
 		case tc.ok && err != nil:
@@ -684,5 +678,261 @@ func TestDeletingALoggedRuleNamesItsLogType(t *testing.T) {
 	}
 	if !slices.Equal(lines, want) {
 		t.Errorf("deletes = %q, want %q", lines, want)
+	}
+}
+
+func (e env) setIPv6(t *testing.T, value string) {
+	t.Helper()
+	if err := os.WriteFile(e.d.Paths.UFWDefaults(), []byte("IPV6="+value+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// With IPV6=no UFW neither loads nor lists user6.rules, and it can't delete
+// from it either, so nothing there counts.
+func TestIPv6RulesDoNotCountWhileIPv6IsOff(t *testing.T) {
+	v4 := tupleLine("allow", "tcp", "80", "0.0.0.0/0", "zimam:http") + tupleLine("allow", "tcp", "8080", "203.0.113.0/24", "zimam:app")
+	v6 := tupleLine("allow", "tcp", "80", "2400:cb00::/32", "zimam:http") + tupleLine("allow", "tcp", "8080", "2001:db8::/32", "zimam:app") +
+		tupleLine("allow", "tcp", "2222", "::/0", "zimam:ssh-2222") + tupleLine("allow", "tcp", "9000", "2001:db8::/32", "zimam:old") +
+		tupleLine("allow", "udp", "53", "::/0", "")
+	// UFW takes any case.
+	// The last line counts: "yes\nIPV6=no" is a line added below UFW's own.
+	for value, on := range map[string]bool{"no": false, "yes": true, "YES": true, "yes\nIPV6=no": false} {
+		e := newEnv(t, v4, v6, ufwActiveScript(), sshdT("22"), sysexec.Script{Path: ufw, AnyArgs: true})
+		e.setIPv6(t, value)
+		if got, err := WebRestricted(e.d); err != nil || got != on {
+			t.Errorf("IPV6=%s: WebRestricted = %v, %v; want %v", value, got, err, on)
+		}
+		s, err := Status(context.Background(), e.d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rules, external := len(s.Rules), len(s.External); on && (rules != 2 || external != 1) || !on && (rules != 1 || external != 0 || len(s.Rules[0].From) != 1) {
+			t.Errorf("IPV6=%s: status = %+v", value, s)
+		}
+		if err := RemoveStaleSSHRules(context.Background(), e.d); err != nil {
+			t.Fatal(err)
+		}
+		deleted := slices.ContainsFunc(e.run.Calls(), func(c sysexec.Call) bool { return c.Path == ufw && c.Args[0] == "delete" })
+		if deleted != on {
+			t.Errorf("IPV6=%s: ran a delete for the old SSH port: %v, want %v", value, deleted, on)
+		}
+	}
+}
+
+// UFW exits 0 when it finds nothing to delete. The answers are UFW 0.36.2's:
+// "Rules updated" while it is inactive, "Rule deleted" while it is active.
+func TestDeleteThatFindsNothingFails(t *testing.T) {
+	const none, none6 = "Could not delete non-existent rule\n", "Could not delete non-existent rule (v6)\n"
+	for out, ok := range map[string]bool{
+		"Rule deleted\nRule deleted (v6)\n": true, "Rules updated\nRules updated (v6)\n": true,
+		"Rule deleted\n" + none6: true, none + "Rule deleted (v6)\n": true, "Rules updated\n" + none6: true, none + "Rules updated (v6)\n": true,
+		none + none6: false, none: false, none6: false,
+	} {
+		del := []string{"delete", "allow", "proto", "tcp", "from", "any", "to", "any", "port", "2222"}
+		dry := ufwScript(append([]string{"--dry-run"}, del...)...)
+		dry.Result.Stdout = []byte("Rules updated\n") // whether the rule exists or not
+		run := ufwScript(del...)
+		run.Result.Stdout = []byte(out)
+		err := runCalls(context.Background(), newEnv(t, "", "", dry, run).d, [][]string{del})
+		if ok != (err == nil) || err != nil && !strings.Contains(err.Error(), "port 2222") {
+			t.Errorf("ufw said %q: runCalls = %v, want ok %v", out, err, ok)
+		}
+	}
+}
+
+// A rule for one interface, destination or source port is the owner's, and
+// Zimam's delete wouldn't find it. A plain rule is replaced when the
+// restriction goes on; one added since stays.
+func TestOwnersWebRulesStay(t *testing.T) {
+	plain := tupleLine("allow", "tcp", "80", "0.0.0.0/0", "")
+	narrow := strings.Replace(plain, " in\n", " in_wg0\n", 1) + strings.Replace(plain, "80 0.0.0.0/0 any", "80 192.0.2.1 any", 1) +
+		strings.Replace(plain, "80 0.0.0.0/0 any", "80 0.0.0.0/0 1024", 1)
+	on := tupleLine("allow", "tcp", "80", "173.245.48.0/20", "zimam:http") + tupleLine("allow", "tcp", "443", "173.245.48.0/20", "zimam:https")
+	for name, tc := range map[string]struct {
+		rules string
+		from  contract.IPList
+		want  []string // the sources of the deleted rules
+	}{
+		"turning it on":     {narrow + plain, contract.IPList{"173.245.48.0/20"}, []string{"any"}},
+		"a range changed":   {on + narrow + plain, contract.IPList{"198.18.0.0/24"}, []string{"173.245.48.0/20", "173.245.48.0/20"}},
+		"turning it off":    {on + narrow + plain, contract.IPList{}, []string{"173.245.48.0/20", "173.245.48.0/20"}},
+		"only narrow rules": {narrow, contract.IPList{"173.245.48.0/20"}, nil},
+	} {
+		calls, err := webCalls(tc.from, parseTuples([]byte(tc.rules), false), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, c := range calls {
+			if c[0] == "delete" {
+				got = append(got, c[5])
+			}
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s: deletes from %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+// UFW's delete "from any" takes the rule of both families, the owner's too.
+func TestOldWebRuleGoesWithoutTheOwners(t *testing.T) {
+	tuples := parseTuples([]byte(tupleLine("allow", "tcp", "80", "173.245.48.0/20", "zimam:http")+tupleLine("allow", "tcp", "443", "173.245.48.0/20", "zimam:https")+
+		tupleLine("allow", "tcp", "80", "0.0.0.0/0", "")), false)
+	tuples = append(tuples, parseTuples([]byte(tupleLine("allow", "tcp", "80", "::/0", "zimam:http")), true)...)
+	want := [][]string{{"delete", "allow", "proto", "tcp", "from", "::/0", "to", "any", "port", "80"}}
+	if got, err := webCalls(contract.IPList{"173.245.48.0/20"}, tuples, true); err != nil || !slices.EqualFunc(got, want, slices.Equal) {
+		t.Errorf("webCalls = %q, %v; want %q", got, err, want)
+	}
+}
+
+// With the restriction on, any rule for everyone keeps a port open: the
+// owner's plain one, or Zimam's own left in user6.rules while IPv6 was off.
+func TestOpenWebRulesWhileRestricted(t *testing.T) {
+	e := newEnv(t, tupleLine("allow", "tcp", "80", "173.245.48.0/20", "zimam:http")+tupleLine("allow", "tcp", "80", "0.0.0.0/0", ""),
+		tupleLine("allow", "tcp", "443", "::/0", "zimam:https"))
+	if got, err := OpenWebRules(e.d.Paths); err != nil || !slices.Equal(got, []string{"allow 80/tcp", "allow 443/tcp"}) {
+		t.Errorf("OpenWebRules = %q, %v", got, err)
+	}
+}
+
+// UFW stops at the first match and new allow and limit rules go last, so one
+// that an earlier rule covers decides nothing. The earlier rule can be wider
+// in ports, protocol or addresses, and can be the owner's own or the panel's.
+func TestRulesWithoutEffectRefused(t *testing.T) {
+	const v4 = "0.0.0.0/0"
+	db := func(action contract.FirewallAction, id string, src ...string) contract.FirewallRule {
+		return contract.FirewallRule{ID: contract.FirewallRuleID(id), Action: action, Proto: "tcp", PortFrom: 3306, PortTo: 3306, From: src}
+	}
+	allow := db("allow", "db", "203.0.113.4")
+	for name, tc := range map[string]struct {
+		rules  []contract.FirewallRule
+		have   string
+		refuse string // what the message names, or "" when it is accepted
+	}{
+		"own deny for more addresses": {[]contract.FirewallRule{allow}, tupleLine("deny", "tcp", "3306", v4, ""), "UFW's rule deny 3306/tcp"},
+		"own deny for a port range":   {[]contract.FirewallRule{allow}, tupleLine("deny", "tcp", "3000:4000", "203.0.113.0/24", ""), "deny 3000:4000/tcp from 203.0.113.0/24"},
+		"own deny for several ports":  {[]contract.FirewallRule{allow}, tupleLine("reject", "tcp", "22,3306", v4, ""), "reject 22,3306/tcp"},
+		"own deny for any protocol":   {[]contract.FirewallRule{allow}, tupleLine("deny", "any", "3306", v4, ""), "deny 3306/any"},
+		"own limit after own allow":   {[]contract.FirewallRule{db("limit", "db")}, tupleLine("allow", "any", "3306", v4, ""), "allow 3306/any"},
+		"an allow comes first":        {[]contract.FirewallRule{allow}, tupleLine("allow", "tcp", "3306", "203.0.113.0/24", "") + tupleLine("deny", "tcp", "3306", v4, ""), ""},
+		"own deny for other addresses": {[]contract.FirewallRule{allow}, tupleLine("deny", "tcp", "3306", "198.51.100.0/24", "") + tupleLine("deny", "udp", "3306", v4, "") +
+			tupleLine("deny", "tcp", "3307", v4, "") + strings.Replace(tupleLine("deny", "tcp", "3306", v4, ""), " in\n", " in_eth9\n", 1), ""},
+		"a new deny beside a new allow":                 {[]contract.FirewallRule{allow, db("deny", "all")}, "", "rule all (deny 3306/tcp)"},
+		"a new deny over a kept allow":                  {[]contract.FirewallRule{allow, db("deny", "all")}, tupleLine("allow", "tcp", "3306", "203.0.113.4", "zimam:db"), "rule all (deny 3306/tcp)"},
+		"both were there: still savable":                {[]contract.FirewallRule{allow, db("deny", "all")}, tupleLine("deny", "tcp", "3306", v4, "zimam:all") + tupleLine("allow", "tcp", "3306", "203.0.113.4", "zimam:db"), ""},
+		"the deny goes in the same save":                {[]contract.FirewallRule{allow}, tupleLine("deny", "tcp", "3306", v4, "zimam:all"), ""},
+		"a deny for part of an allow":                   {[]contract.FirewallRule{db("allow", "db"), db("deny", "one", "198.51.100.7")}, "", ""},
+		"a limit behind the kept SSH rule":              {[]contract.FirewallRule{{ID: "slow", Action: "limit", Proto: "tcp", PortFrom: 22, PortTo: 22, From: contract.IPList{"198.51.100.0/24"}}}, tupleLine("allow", "tcp", "22", v4, "zimam:ssh-22"), "rule ssh-22 (allow 22/tcp)"},
+		"taking over the own allow before a kept limit": {[]contract.FirewallRule{db("allow", "db"), db("limit", "slow", "203.0.113.0/24")}, tupleLine("allow", "tcp", "3306", v4, "") + tupleLine("limit", "tcp", "3306", "203.0.113.0/24", "zimam:slow"), ""},
+		"taking over an own deny after an allow":        {[]contract.FirewallRule{db("deny", "db", "203.0.113.4")}, tupleLine("allow", "tcp", "3306", "203.0.113.0/24", "") + tupleLine("deny", "tcp", "3306", "203.0.113.4", ""), "allow 3306/tcp from 203.0.113.0/24"},
+		"the owner closed 80, unrelated":                {[]contract.FirewallRule{allow}, tupleLine("deny", "tcp", "80,443", v4, ""), ""},
+	} {
+		tuples := parseTuples([]byte(tc.have), false)
+		_, err := plan(append(slices.Clone(tc.rules), lockedRules([]contract.TCPPort{22}, tuples)...), tuples, false)
+		var ae *contract.AgentError
+		switch {
+		case tc.refuse == "" && err != nil:
+			t.Errorf("%s: refused: %v", name, err)
+		case tc.refuse != "" && (!errors.As(err, &ae) || ae.Code != contract.ErrConflict || !strings.Contains(ae.Message, "no effect") || !strings.Contains(ae.Message, tc.refuse)):
+			t.Errorf("%s: plan = %v; want a conflict that names %q", name, err, tc.refuse)
+		}
+	}
+}
+
+// The panel's rules can close a port together with rules Zimam didn't make.
+// Rules that closed it before the change are the owner's choice.
+func TestLockoutWithOwnersRules(t *testing.T) {
+	half := contract.FirewallRule{ID: "half", Action: "deny", Proto: "tcp", PortFrom: 22, PortTo: 22, From: contract.IPList{"128.0.0.0/1"}}
+	ssh := tupleLine("allow", "tcp", "22", "0.0.0.0/0", "zimam:ssh-22")
+	other := tupleLine("deny", "any", "22", "0.0.0.0/1", "")
+	all := tupleLine("deny", "tcp", "22", "0.0.0.0/0", "")
+	for name, tc := range map[string]struct {
+		have string
+		ok   bool
+	}{
+		"the other half is denied first": {other + ssh, false},
+		"the SSH rule comes before it":   {ssh + other, true},
+		"no other deny":                  {ssh, true},
+		"closed before":                  {all + ssh, true},
+	} {
+		tuples := parseTuples([]byte(tc.have), false)
+		_, err := plan(append([]contract.FirewallRule{half}, lockedRules([]contract.TCPPort{22}, tuples)...), tuples, false)
+		var ae *contract.AgentError
+		if tc.ok != (err == nil) || err != nil && (!errors.As(err, &ae) || ae.Code != contract.ErrConflict || !strings.Contains(ae.Message, "port 22")) {
+			t.Errorf("%s: plan = %v, want ok %v", name, err, tc.ok)
+		}
+	}
+}
+
+// Behind the owner's own deny, a panel rule can be the only way in over SSH.
+func TestLastWayInOverSSHStays(t *testing.T) {
+	office := contract.FirewallRule{ID: "office", Action: "allow", Proto: "tcp", PortFrom: 22, PortTo: 22, From: contract.IPList{"203.0.113.0/24"}}
+	block := office
+	block.ID, block.Action = "block", "deny"
+	home := office
+	home.ID, home.From = "home", contract.IPList{"198.51.100.7"}
+	web := contract.FirewallRule{ID: "web", Action: "allow", Proto: "tcp", PortFrom: 443, PortTo: 443, From: contract.IPList{"203.0.113.0/24"}}
+	deny := tupleLine("deny", "tcp", "1:1024", "0.0.0.0/0", "") + tupleLine("allow", "tcp", "22", "0.0.0.0/0", "zimam:ssh-22")
+	in := tupleLine("allow", "tcp", "22", "203.0.113.0/24", "zimam:office")
+	vpn := strings.Replace(tupleLine("allow", "tcp", "22", "0.0.0.0/0", ""), " in\n", " in_wg0\n", 1)
+	ssh := []contract.TCPPort{22}
+	for name, tc := range map[string]struct {
+		have  string
+		rules []contract.FirewallRule
+		ports []contract.TCPPort
+		ok    bool
+	}{
+		"the last one goes":           {in + deny, nil, ssh, false},
+		"the last one is denied":      {in + deny, []contract.FirewallRule{block}, ssh, false},
+		"it stays":                    {in + deny, []contract.FirewallRule{office}, ssh, true},
+		"another one stays":           {in + tupleLine("allow", "tcp", "22", "198.51.100.7", "zimam:home") + deny, []contract.FirewallRule{home}, ssh, true},
+		"the VPN's rule stays":        {in + vpn + deny, nil, ssh, true},
+		"another SSH port is open":    {in + deny + tupleLine("allow", "tcp", "2222", "0.0.0.0/0", "zimam:ssh-2222"), nil, []contract.TCPPort{22, 2222}, true},
+		"there was none":              {deny, nil, ssh, true},
+		"the last one for port 443":   {tupleLine("allow", "tcp", "443", "203.0.113.0/24", "zimam:web") + deny, nil, ssh, true},
+		"the last one for 443, stays": {tupleLine("allow", "tcp", "443", "203.0.113.0/24", "zimam:web") + deny, []contract.FirewallRule{web}, ssh, true},
+	} {
+		tuples := parseTuples([]byte(tc.have), false)
+		_, err := plan(append(slices.Clone(tc.rules), lockedRules(tc.ports, tuples)...), tuples, false)
+		var ae *contract.AgentError
+		if tc.ok != (err == nil) || err != nil && (!errors.As(err, &ae) || ae.Code != contract.ErrConflict || !strings.Contains(ae.Message, "SSH")) {
+			t.Errorf("%s: plan = %v, want ok %v", name, err, tc.ok)
+		}
+	}
+}
+
+// Tagging a logged rule without its log type would turn its logging off.
+func TestAdoptedRuleKeepsItsLogging(t *testing.T) {
+	r := contract.FirewallRule{ID: "mail", Action: "allow", Proto: "tcp", PortFrom: 25, PortTo: 25}
+	want := []string{"allow", "log-all", "proto", "tcp", "from", "any", "to", "any", "port", "25", "comment", "zimam:mail"}
+	for name, comment := range map[string]string{"the owner's": "", "Zimam's, IPv6 missing": "zimam:mail"} {
+		tuples := parseTuples([]byte(tupleLine("allow_log-all", "tcp", "25", "0.0.0.0/0", comment)), false)
+		if got, err := plan([]contract.FirewallRule{r}, tuples, true); err != nil || len(got) != 1 || !slices.Equal(got[0], want) {
+			t.Errorf("%s: plan = %q, %v; want %q", name, got, err, want)
+		}
+	}
+}
+
+func TestOpenWebRulesTogetherAndByDefault(t *testing.T) {
+	on := tupleLine("allow", "tcp", "80", "173.245.48.0/20", "zimam:http") + tupleLine("allow", "tcp", "443", "173.245.48.0/20", "zimam:https")
+	const accept = "IPV6=no\nDEFAULT_INPUT_POLICY=\"ACCEPT\"\n"
+	for name, tc := range map[string]struct {
+		v4, defaults string
+		want         []string
+	}{
+		"two halves":             {on + tupleLine("allow", "tcp", "443", "0.0.0.0/1", "") + tupleLine("allow", "any", "443", "128.0.0.0/1", ""), "IPV6=no\n", []string{"allow 443/tcp from 0.0.0.0/1", "allow 443/any from 128.0.0.0/1"}},
+		"one half":               {on + tupleLine("allow", "tcp", "443", "0.0.0.0/1", ""), "IPV6=no\n", nil},
+		"halves, other ports":    {on + tupleLine("allow", "tcp", "443", "0.0.0.0/1", "") + tupleLine("allow", "tcp", "80", "128.0.0.0/1", ""), "IPV6=no\n", nil},
+		"open by default":        {on, accept, []string{"default allow incoming (sudo ufw default deny incoming closes it)"}},
+		"default, closed by own": {on + tupleLine("deny", "tcp", "80,443", "0.0.0.0/0", ""), accept, nil},
+	} {
+		e := newEnv(t, tc.v4, "")
+		if err := os.WriteFile(e.d.Paths.UFWDefaults(), []byte(tc.defaults), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := OpenWebRules(e.d.Paths); err != nil || !slices.Equal(got, tc.want) {
+			t.Errorf("%s: OpenWebRules = %q, %v; want %q", name, got, err, tc.want)
+		}
 	}
 }
