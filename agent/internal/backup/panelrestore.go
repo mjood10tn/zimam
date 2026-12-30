@@ -95,9 +95,9 @@ var (
 	recordRetry = time.Second
 )
 
-// CheckPanelRestoreFinished refuses an upgrade or rollback while a panel
-// restore's record says pending: the swap that recovery undoes must not
-// meet a new panel release.
+// CheckPanelRestoreFinished refuses an upgrade, a rollback or a bootstrap
+// while a panel restore's record says pending: the swap that recovery undoes
+// must not meet a new panel release.
 func CheckPanelRestoreFinished(p paths.Paths) error {
 	var rec PanelRestoreRecord
 	if err := loadJSON(p.PanelRestoreRecord(), &rec); err != nil {

@@ -23,6 +23,7 @@ UNIT_DIR=/etc/systemd/system
 AGENT_BIN=/usr/local/sbin/zimam-agent
 ZIMAM_HOME=/home/zimam
 PANEL_RESTORE_LOCK=/run/zimam/locks/panel-restore.lock
+PANEL_RESTORE_RECORD=/var/lib/zimam/panel-restore.json
 
 # MemTotal leaves out what the kernel reserves, so a 2 GiB server reports
 # about 1.9 GiB and a 4 GiB one about 3.8 GiB.
@@ -185,6 +186,7 @@ preflight() {
 		warn "No SSH port found; the firewall stays off (--skip-firewall)."
 	fi
 	[[ -z $ACME_CA_BUNDLE || -f $ACME_CA_BUNDLE ]] || die "The ACME CA bundle $ACME_CA_BUNDLE doesn't exist."
+	check_panel_restore "Nothing was changed."
 	write_state
 }
 
@@ -289,6 +291,20 @@ add_ssh_port() {
 		[[ $p == "$1" ]] && return
 	done
 	SSH_PORTS+=("$1")
+}
+
+# check_panel_restore refuses while a panel restore didn't finish: the
+# installed agent has to undo its swap before bootstrap migrates the panel's
+# database. A running restore says pending too, but holds its lock, so the
+# record is read again under that lock. The lock's file is gone after a
+# reboot, when nothing can hold it. $1 says what was left as it is.
+check_panel_restore() {
+	local pending='"outcome"[[:space:]]*:[[:space:]]*"pending"'
+	grep -qs "$pending" "$PANEL_RESTORE_RECORD" || return 0
+	if [[ -e $PANEL_RESTORE_LOCK ]]; then
+		flock -n "$PANEL_RESTORE_LOCK" grep -qs "$pending" "$PANEL_RESTORE_RECORD" || return 0
+	fi
+	die "A panel restore didn't finish; the agent puts the previous database back first. $1 Run the installer again in a few minutes. If it keeps failing, see Recovery in the docs."
 }
 
 # write_state marks the server as a Zimam install, so a run that stops after
@@ -485,6 +501,7 @@ wait_panel_restore() {
 
 install_agent() {
 	wait_panel_restore
+	check_panel_restore "The installed agent was not replaced."
 	log "Installing zimam-agent $RELEASE_VERSION"
 	# An upgrade from the panel may have finished while packages waited for
 	# the dpkg lock: compare again, right before the move.

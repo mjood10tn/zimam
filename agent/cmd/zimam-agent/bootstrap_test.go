@@ -123,11 +123,30 @@ func TestBootstrapWithoutLocksDir(t *testing.T) {
 	}
 }
 
-// A repair also brings the backup plans' units up to date. That failing (here
-// systemd-analyze does) never fails the repair, which an upgrade needs.
-func TestRepairRefreshesBackupPlans(t *testing.T) {
-	b, run := testBootstrap(t)
-	p := b.Deps.Paths
+// A restore cut short leaves a swap to be undone: no run, repair or not, may
+// migrate the panel's database or write a unit before it is.
+func TestBootstrapRefusesUnfinishedPanelRestore(t *testing.T) {
+	for _, repair := range []bool{false, true} {
+		b, run := testBootstrap(t)
+		p := b.Deps.Paths
+		if err := os.MkdirAll(filepath.Dir(p.PanelRestoreRecord()), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p.PanelRestoreRecord(), []byte(`{"at":"2026-12-30T10:00:00Z","outcome":"pending"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		writeBackupPlan(t, p)
+		_, err := runAfterPanelRestore(context.Background(), b, bootstrap.Options{Repair: repair, Version: "1.2.3"})
+		var ae *contract.AgentError
+		if !errors.As(err, &ae) || ae.Code != contract.ErrConflict || len(run.Calls()) != 0 {
+			t.Errorf("repair %v: err = %v, %d calls; want the refusal and nothing run", repair, err, len(run.Calls()))
+		}
+	}
+}
+
+// writeBackupPlan gives a repair a plan whose units it would refresh.
+func writeBackupPlan(t *testing.T, p paths.Paths) {
+	t.Helper()
 	for _, dir := range []string{filepath.Dir(p.BackupPlansState()), p.SystemdUnitDir()} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
@@ -141,7 +160,15 @@ func TestRepairRefreshesBackupPlans(t *testing.T) {
 	if err := os.WriteFile(p.BackupPlansState(), plans, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, err = runAfterPanelRestore(context.Background(), b, bootstrap.Options{Repair: true, Version: "1.2.3"})
+}
+
+// A repair also brings the backup plans' units up to date. That failing (here
+// systemd-analyze does) never fails the repair, which an upgrade needs.
+func TestRepairRefreshesBackupPlans(t *testing.T) {
+	b, run := testBootstrap(t)
+	p := b.Deps.Paths
+	writeBackupPlan(t, p)
+	_, err := runAfterPanelRestore(context.Background(), b, bootstrap.Options{Repair: true, Version: "1.2.3"})
 	if err == nil || !strings.Contains(err.Error(), "a repair needs an installed server") {
 		t.Errorf("err = %v, want the repair's own", err)
 	}
