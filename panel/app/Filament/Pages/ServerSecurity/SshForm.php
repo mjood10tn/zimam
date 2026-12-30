@@ -45,7 +45,7 @@ class SshForm extends Component implements HasActions, HasSchemas
     /** @var array<string, mixed> */
     public ?array $data = [];
 
-    /** @var array{password_auth: bool, root_login: string, ports: list<int>, max_auth_tries: int, login_grace_seconds: int}|null ssh.status, or null when the agent didn't answer */
+    /** @var array{password_auth: bool, root_login: string, ports: list<int>, max_auth_tries: int, login_grace_seconds: int, match_files?: list<string>, socket_files?: list<string>}|null ssh.status, or null when the agent didn't answer */
     public ?array $status = null;
 
     /** Only after an SSH change: a firewall rule kept must not discard what the owner is typing here. */
@@ -79,6 +79,12 @@ class SshForm extends Component implements HasActions, HasSchemas
     private function rootLoginUnsupported(): bool
     {
         return $this->status !== null && ! array_key_exists($this->status['root_login'], $this->rootLoginOptions());
+    }
+
+    /** @return list<string> the files whose settings the form can't show; none known from an agent before v1.1.1 */
+    public function unshownFiles(): array
+    {
+        return [...$this->status['match_files'] ?? [], ...$this->status['socket_files'] ?? []];
     }
 
     /** @return array<string, string> the only two values the agent takes (R06-D4) */

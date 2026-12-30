@@ -16,6 +16,7 @@ import (
 	"github.com/mjood10tn/zimam/agent/contract"
 	"github.com/mjood10tn/zimam/agent/internal/changes"
 	"github.com/mjood10tn/zimam/agent/internal/configtx"
+	"github.com/mjood10tn/zimam/agent/internal/paths"
 	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
 
@@ -104,8 +105,9 @@ func covers(prefixes []netip.Prefix, all netip.Prefix) bool {
 }
 
 // CheckNewSSHPorts refuses to move SSH to a port UFW's deny or reject rules,
-// Zimam's or not, already close to every address of a family: the new port's
-// allow rule would come after them.
+// Zimam's or not, already close to a whole family, or to all of it but the
+// addresses an earlier rule allows: the new port's allow rule would come after
+// them.
 func CheckNewSSHPorts(d sysexec.Deps, current, ports []contract.TCPPort) error {
 	tuples, err := readTuples(d.Paths)
 	if err != nil {
@@ -120,21 +122,21 @@ func CheckNewSSHPorts(d sysexec.Deps, current, ports []contract.TCPPort) error {
 			if slices.Contains(current, port) || fam.all.Addr().Is6() && !v6 {
 				continue
 			}
-			if closed(tuples, port, fam.all) {
+			if t, ok := closed(tuples, port, fam.all); ok {
 				return &contract.AgentError{Code: contract.ErrConflict, Message: fmt.Sprintf(
-					"UFW already denies port %d to every %s address, so SSH there would be unreachable. Remove that rule first.", port, fam.name)}
+					"UFW's rule %s closes port %d to every %s address that no earlier rule allows, so a new SSH rule there would have no effect. Remove that rule first.", t, port, fam.name)}
 			}
 		}
 	}
 	return nil
 }
 
-// closed reports whether the deny rules for port, in UFW's order, reach every
-// address of the family before any rule lets one in (UFW stops at the first
-// match).
-func closed(tuples []tuple, port contract.TCPPort, all netip.Prefix) bool {
+// closed reports whether the deny rules for port together hold every address
+// of the family, and returns the one that completes them, unless rules before
+// it already allow the whole family (UFW stops at the first match).
+func closed(tuples []tuple, port contract.TCPPort, all netip.Prefix) (tuple, bool) {
 	v6 := all.Addr().Is6()
-	var denied []netip.Prefix
+	var denied, allowed []netip.Prefix
 	for _, t := range tuples {
 		if t.IPv6 != v6 || !t.blanket() || !t.holds(port) {
 			continue
@@ -146,15 +148,15 @@ func closed(tuples []tuple, port contract.TCPPort, all netip.Prefix) bool {
 		switch t.Action {
 		case "deny", "reject":
 			if denied = append(denied, src); covers(denied, all) {
-				return true
+				return t, true
 			}
 		case "allow", "limit":
-			if !slices.ContainsFunc(denied, func(p netip.Prefix) bool { return p.Bits() <= src.Bits() && p.Contains(src.Addr()) }) {
-				return false // an address gets in
+			if allowed = append(allowed, src); covers(allowed, all) {
+				return tuple{}, false
 			}
 		}
 	}
-	return false
+	return tuple{}, false
 }
 
 // lockedRules are the rules the agent keeps: one per SSH port, and http
@@ -183,12 +185,13 @@ func webRules(from contract.IPList) []contract.FirewallRule {
 
 // isWebRule reports a tuple of the http or https rule. An untagged "allow
 // 80 (or 443) from anywhere" counts too: it is the installer's rule not yet
-// adopted, and left in place it would keep the port open to everyone.
+// adopted, and left in place it would keep the port open to everyone. One from
+// an app profile doesn't: UFW deletes it by the profile's name only.
 func isWebRule(t tuple) bool {
 	if t.ID == "http" || t.ID == "https" {
 		return true
 	}
-	return t.ID == "" && t.Action == "allow" && t.Proto == "tcp" && (t.Port == "80" || t.Port == "443") && t.anywhere()
+	return t.ID == "" && t.App == "" && t.Action == "allow" && t.Proto == "tcp" && (t.Port == "80" || t.Port == "443") && t.anywhere()
 }
 
 // WebRestricted reports whether the http or https rule allows less than
@@ -199,6 +202,35 @@ func WebRestricted(d sysexec.Deps) (bool, error) {
 		return false, err
 	}
 	return slices.ContainsFunc(tuples, func(t tuple) bool { return (t.ID == "http" || t.ID == "https") && !t.anywhere() }), nil
+}
+
+// OpenWebRules lists, as "allow 80,443/tcp (Nginx Full)", the rules that let everyone reach
+// port 80 or 443 and that WebSources leaves in place: with one of them the
+// ports stay open whatever the http and https rules allow. A rule for one
+// interface or for some addresses isn't one. A rule in both families is listed
+// once.
+func OpenWebRules(p paths.Paths) ([]string, error) {
+	tuples, err := readTuples(p)
+	if err != nil {
+		return nil, err
+	}
+	v6, err := ipv6Enabled(p.UFWDefaults())
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, t := range tuples {
+		if t.IPv6 && !v6 {
+			continue // UFW neither loads nor lists it, so the owner couldn't find it
+		}
+		if t.Action != "allow" && t.Action != "limit" || !t.blanket() || !t.anywhere() || !t.holds(80) && !t.holds(443) || isWebRule(t) {
+			continue
+		}
+		if !slices.Contains(out, t.String()) {
+			out = append(out, t.String())
+		}
+	}
+	return out, nil
 }
 
 // WebSources makes the http and https rules allow from these sources, or
@@ -281,20 +313,51 @@ func adds(want []contract.FirewallRule, tuples []tuple, v6 bool) ([][]string, er
 		if present {
 			continue
 		}
-		i := slices.IndexFunc(tuples, func(t tuple) bool { return t.ID == "" && s.samePlace(t) })
-		switch {
-		case i < 0:
-			out = appendOnce(out, s.args())
-		case tuples[i].Action == string(s.Action):
+		others := slices.DeleteFunc(slices.Clone(tuples), func(t tuple) bool {
+			// Where Zimam's rule is already, nothing is added. With IPV6=no
+			// UFW neither loads nor lists user6.rules.
+			return t.ID != "" || have(t.IPv6) || t.IPv6 && !v6 || !s.samePlace(t)
+		})
+		args := s.args()
+		for _, t := range others {
+			if t.App != "" {
+				continue
+			}
+			if t.Action != string(s.Action) {
+				return nil, &contract.AgentError{Code: contract.ErrConflict, Message: fmt.Sprintf(
+					"Rule %s would replace a %s rule for %s port %s that Zimam didn't make. Remove that rule first.", s.ID, t.Action, s.Proto, s.port())}
+			}
 			// The installer's rule, or the owner's own: adding the same spec
 			// with a comment tags it in place ("Rule updated", spike).
-			out = appendOnce(out, slices.DeleteFunc(s.args(), func(a string) bool { return a == "prepend" }))
-		default:
-			return nil, &contract.AgentError{Code: contract.ErrConflict, Message: fmt.Sprintf(
-				"Rule %s would replace a %s rule for %s port %s that Zimam didn't make. Remove that rule first.", s.ID, tuples[i].Action, s.Proto, s.port())}
+			args = slices.DeleteFunc(args, func(a string) bool { return a == "prepend" })
 		}
+		// A new deny goes first, so nothing comes before it. A tagged one stays
+		// where it was, even with prepend.
+		if t, ok := profileBefore(s, others); ok && args[0] != "prepend" {
+			return nil, &contract.AgentError{Code: contract.ErrConflict, Message: fmt.Sprintf(
+				"Rule %s would have no effect: UFW's rule %s, which Zimam didn't make, comes before it. Remove that rule first.", s.ID, t)}
+		}
+		out = appendOnce(out, args)
 	}
 	return out, nil
+}
+
+// profileBefore finds an app profile's rule that comes first at the spec's
+// place, in either family, and decides otherwise. others are the rules there
+// that Zimam didn't make. A limit rule still lets in what an allow rule would.
+func profileBefore(s spec, others []tuple) (tuple, bool) {
+	for _, ipv6 := range []bool{false, true} {
+		i := slices.IndexFunc(others, func(t tuple) bool { return t.IPv6 == ipv6 })
+		if i < 0 || others[i].App == "" {
+			continue
+		}
+		t := others[i]
+		opens := t.Action == "allow" || t.Action == "limit"
+		if s.Action == "allow" && !opens || s.Action == "deny" && opens || s.Action == "limit" && t.Action != "limit" {
+			return t, true
+		}
+	}
+	return tuple{}, false
 }
 
 func allSpecs(rules []contract.FirewallRule) []spec {

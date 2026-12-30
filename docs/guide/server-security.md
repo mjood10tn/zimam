@@ -34,6 +34,8 @@ You can also use **Edit** and **Delete** on a rule. A delete is a guarded change
 
 The table marks rules Zimam keeps for itself as **Kept by Zimam**. You can't edit them. Rules that Zimam didn't make appear under **Rules Zimam didn't make**. Zimam lists them and doesn't change them, with one exception: a plain rule that allows `80/tcp` or `443/tcp` from anywhere is replaced when you open these ports only to Cloudflare.
 
+UFW uses the first rule that matches. Zimam puts a new deny rule first and adds new allow and limit rules at the end. So a rule of your own that covers the same port can come first and leave a Zimam allow or limit rule without effect. If you already made the same rule yourself, Zimam takes it over and it stays where it is. So a deny rule that Zimam takes over can also stay behind an earlier rule that lets the port in. Zimam refuses some of these cases, but not all: see [What to do when it fails](#what-to-do-when-it-fails). To see the order, run `sudo ufw status numbered` over SSH.
+
 If UFW is off, the page says so, and no rule is in force. The installer turns UFW on unless you used `--skip-firewall`.
 
 ### SSH
@@ -41,6 +43,7 @@ If UFW is off, the page says so, and no rule is in force. The installer turns UF
 1. Open the **SSH** section. It shows the settings `sshd` uses now, whichever file set them. The save applies every value the form shows.
    - If the server allows root login in a way Zimam doesn't offer, such as `yes`, **Root login** is empty and you must choose a setting. If you sign in as root with a password, make sure your key works first.
    - If Zimam can't read the settings, or an SSH change still waits for **Keep**, the section says so and shows the ones you last kept, or built-in defaults. Set every field to what your server really uses before you save, above all **Ports** and **Allow password login**.
+   - If the section names files that hold SSH settings this form doesn't show, read those files before you save. They have a `Match` block, which applies only to some connections, or a port of your own for `ssh.socket`. See [Known issues](../known-issues.md#server-security-and-updates).
 2. Change any of:
    - **Allow password login**: off means keys only. Make sure your key works first.
    - **Root login**: **Not allowed** or **With a key only**. `yes` is never offered.
@@ -101,7 +104,7 @@ The server checks are:
 | SSH root login restricted | `permitrootlogin` is `no`, `prohibit-password` or `without-password`. |
 | fail2ban running | Warns when fail2ban is installed but not running. |
 | Automatic security updates on | The setting is on and `apt-daily-upgrade.timer` is active. |
-| Cloudflare ranges up to date | Only in Cloudflare mode. Warns after 14 days. |
+| Cloudflare ranges up to date | Only in Cloudflare mode. Warns after 14 days, or when another UFW rule keeps ports 80 and 443 open to everyone while they are restricted to Cloudflare. |
 | No security updates pending | Counted from the package lists. |
 | No reboot required | Warns when installed updates need a reboot. |
 | Stock www pools removed | No installed PHP version still has the stock `www` pool. |
@@ -137,8 +140,8 @@ The site checks are dotfiles blocked, config matches Zimam's template, no world-
 
 ### SSH
 
-- Zimam writes `/etc/ssh/sshd_config.d/10-zimam.conf`, which sorts before Ubuntu's own drop-ins. It tests the result with `sshd -t` before it reloads SSH.
-- If `ssh.socket` is active (Ubuntu's default) and the ports changed, Zimam reloads systemd and restarts `ssh.socket`. Open sessions survive. Otherwise it reloads `ssh.service`.
+- Zimam writes `/etc/ssh/sshd_config.d/10-zimam.conf`, which sorts before Ubuntu's own drop-ins. It tests the result with `sshd -t`, and checks that `sshd` would listen on the ports you entered, before it reloads SSH.
+- If `ssh.socket` is active (Ubuntu's default) and the ports changed, Zimam reloads systemd and restarts `ssh.socket`. Open sessions survive. Otherwise it reloads `ssh.service` if it is running. If it isn't, `sshd` reads the new settings when it starts.
 - A revert puts the old file and the old firewall rules back.
 
 ### fail2ban
@@ -192,9 +195,19 @@ Entries in a list can be an address or a CIDR prefix. A prefix must not have hos
 
 **"Another change is waiting for confirmation. Keep it or let it revert first."** Open the page again. The countdown window reopens until the change is kept or reverted.
 
-**A firewall change is refused.** The message names the rule. Common causes are rules that would together block an SSH port, 80 or 443 for every address, a rule that overlaps another one (same protocol, ports and source), and a rule that would replace a rule Zimam didn't make. Remove that rule outside Zimam first.
+**A firewall change is refused.** The message names the rule. Zimam refuses:
 
-**SSH settings are refused or revert.** A new port that a UFW deny rule closes to every address is refused: remove that rule first. Zimam tests the file with `sshd -t` and puts the old one back if the test fails. A new port that another program already holds also makes the change fail and revert.
+- rules that would together block an SSH port, 80 or 443 for every address: change your rules in the panel
+- a rule that overlaps another one in the panel (same protocol, ports and source): change or delete one of them
+- a rule that would replace a rule Zimam didn't make, one with the same protocol, port and source but another action, in IPv4 or IPv6
+- a rule that would have no effect because a rule from a UFW app profile, such as `Postfix`, comes before it for the same protocol, port and source:
+  - an allow rule after the profile's deny or reject
+  - a rate limit after any profile rule that isn't a rate limit
+  - a deny rule, if you already made the same one yourself after the profile's allow or rate limit: Zimam would take yours over, but can't move it
+
+If the rule would replace yours or would have no effect, remove the rule Zimam didn't make, which the message names: run `sudo ufw status numbered` over SSH, then `sudo ufw delete <number>`. Delete its `(v6)` entry too, and list the numbers again after each delete. Zimam doesn't check your own rules that cover the port in another way, such as a port range, a profile with several ports, or a rule for more addresses than Zimam's.
+
+**SSH settings are refused or revert.** A new port is refused if UFW's deny or reject rules close it to every address, or to every address except some that an earlier rule allows. The message names the rule to remove. Zimam tests the file with `sshd -t` and puts the old one back if the test fails. A new port that another program already holds also makes the change fail and revert. A port is also refused if a `ListenAddress` line in your own `sshd` configuration keeps SSH on another one: change it there first, as [Known issues](../known-issues.md#server-security-and-updates) describes.
 
 **fail2ban fails to save.** Zimam checks that its filters match a failed sign-in and that the enabled jails run, and the disabled ones don't. If either fails, the old files return and the old jails run.
 
@@ -204,4 +217,4 @@ Entries in a list can be an address or a CIDR prefix. A prefix must not have hos
 
 **A check fails.** The finding says what is wrong. For `zimam-agent has members besides zimam: alice.`, remove the extra member from the group. A fix from the panel (the link next to the check) opens the right section.
 
-Last checked against v1.1.0.
+Last checked against v1.1.1.

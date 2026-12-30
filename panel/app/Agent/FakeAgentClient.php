@@ -138,8 +138,8 @@ final class FakeAgentClient implements AgentClient
     /** @var array<string, array{command: string, deadline: CarbonImmutable, rules: list<array<string, mixed>>, restrict: bool, ssh: array<string, mixed>}> guarded changes waiting for Keep, with the rules, origin restriction and SSH settings a revert puts back */
     private array $changes = [];
 
-    /** @var array{password_auth: bool, root_login: string, ports: list<int>, max_auth_tries: int, login_grace_seconds: int} sshd's settings as ssh.status answers them */
-    private array $ssh = ['password_auth' => true, 'root_login' => 'prohibit-password', 'ports' => [22], 'max_auth_tries' => 6, 'login_grace_seconds' => 120];
+    /** @var array{password_auth: bool, root_login: string, ports: list<int>, max_auth_tries: int, login_grace_seconds: int, match_files: list<string>, socket_files: list<string>} sshd's settings as ssh.status answers them */
+    private array $ssh = ['password_auth' => true, 'root_login' => 'prohibit-password', 'ports' => [22], 'max_auth_tries' => 6, 'login_grace_seconds' => 120, 'match_files' => [], 'socket_files' => []];
 
     /** @var array{installed: bool, running: bool, jails: list<array{name: string, banned: list<array{address: string, until: string}>}>} fail2ban with every ban, the newest first */
     private array $fail2ban = ['installed' => false, 'running' => false, 'jails' => []];
@@ -979,7 +979,7 @@ final class FakeAgentClient implements AgentClient
             $this->firewall['rules'] = $params['rules'];
         }
         if ($command === 'ssh.settings') {
-            $this->ssh = $params;
+            $this->ssh($params);
         }
         if ($command === 'updates.auto' && is_array($result)) {
             $this->systemStatus['auto_updates'] = $result;

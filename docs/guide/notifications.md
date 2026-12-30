@@ -64,6 +64,7 @@ The table shows each channel's **Name**, **Events** and **State** (**On** or **O
 | **Backups** | A backup run succeeds or fails. A run with a failed part counts as failed, and the message names the part. See [Backups](backups.md). |
 | **Certificate problems** | A certificate request fails, or a site's certificate fails its security check. See [Certificates](certificates.md). |
 | **Failed security checks** | A security check fails for a site or the server, other than the certificate check. See [Server security](server-security.md). |
+| **Automatic patches** | An automatic patch updated Zimam. A failed one comes under **Failed jobs**. See [Upgrades](upgrades.md#automatic-patch-updates). |
 
 ## What Zimam changes on the server
 
@@ -75,7 +76,7 @@ Notifications change no files on the server, apart from the panel's own database
 
 How a message is sent:
 
-- **Email**: through your SMTP server, with the subject `[Zimam]` and the event's title. The connection gives up after 10 seconds. The host is looked up and checked again before each send, and the panel connects to the address it checked. With STARTTLS and TLS, the server's certificate must be valid for the **Host** you entered.
+- **Email**: through your SMTP server, with the subject `[Zimam]` and the event's title. The connection gives up after 10 seconds. The host is looked up and checked again before each send, and the panel connects to one of the addresses it checked. When the host has several, the panel tries the first three, IPv4 before IPv6, for up to 3 seconds each, and uses the first that accepts a connection. With STARTTLS and TLS, the server's certificate must be valid for the **Host** you entered.
 - **Telegram**: to Telegram's own API, with the bot token.
 - **Slack** and **Discord**: to the webhook URL. The panel checks the URL's shape when you save it and again before each send. It does not follow redirects. Discord messages ping nobody.
 - A message body is cut at 1500 characters.
@@ -98,6 +99,7 @@ See also [Limits](../reference/limits.md) and [Settings](../reference/settings.m
 Defaults and timing:
 
 - A new channel is **On** and gets every event.
+- A channel added before **Automatic patches** existed doesn't get it until you tick it under **Edit**.
 - A warning that lasts is sent once, and again every 24 hours while it lasts. When it clears, one more message says so.
 - An event that never clears, such as a failed job, is sent once.
 - A message is tried up to 3 times, 60 seconds after the first try fails and 300 seconds after the second. A try gives up after 30 seconds. After the last try, the channel keeps the error.
@@ -145,4 +147,4 @@ Check that the channel is **On**, that it has the event ticked, and that the pan
 **You get too many messages.**
 Untick events you do not need, or switch the channel **Off**.
 
-Last checked against v1.1.0.
+Last checked against v1.1.1.

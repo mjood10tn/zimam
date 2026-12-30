@@ -9,7 +9,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -216,8 +218,9 @@ func (r *run) auditDirs() []dirSpec {
 	})
 }
 
-// allowFiles are /etc/cron.allow and /etc/at.allow, root only (OQ1): a site
-// user can't use crontab or at. Cron reads cron.allow as the crontab command,
+// allowFiles are /etc/cron.allow and /etc/at.allow: root, then the names the
+// owner added to that file. A site user is never one of them (OQ1), so it
+// can't use crontab or at. Cron reads cron.allow as the crontab command,
 // which isn't root, so they are 0644. Neither file affects /etc/cron.d, where
 // Zimam's own cron files are (spike). They belong to the directories step: a
 // re-run, the repair and upgrade path, writes them again.
@@ -228,9 +231,42 @@ func (r *run) allowFiles() (map[string][]byte, error) {
 		if err != nil {
 			return nil, err
 		}
+		names, err := addedNames(path)
+		if err != nil {
+			return nil, err
+		}
+		for _, n := range names {
+			b = append(b, n+"\n"...)
+		}
 		files[path] = b
 	}
 	return files, nil
+}
+
+var userName = regexp.MustCompile(`^[a-z_][a-z0-9_-]*$`)
+
+// addedNames are the user names in the allow file at path that stay there, in
+// their order and once each. root comes with the template; zimam and the sites'
+// users (s_<site>) never stay. Only a regular file is read.
+func addedNames(path string) ([]string, error) {
+	fi, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) || (err == nil && !fi.Mode().IsRegular()) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, n := range strings.Split(string(b), "\n") {
+		if userName.MatchString(n) && n != "root" && n != "zimam" && !strings.HasPrefix(n, "s_") && !slices.Contains(names, n) {
+			names = append(names, n)
+		}
+	}
+	return names, nil
 }
 
 func (r *run) dirsDone(ctx context.Context) (bool, error) {

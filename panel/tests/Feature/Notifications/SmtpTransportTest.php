@@ -49,12 +49,27 @@ final class SmtpTransportTest extends TestCase
         return app('mail.manager')->mailer('zimam-notify')->getSymfonyTransport();
     }
 
-    /** Names answer from $answers, one list per lookup; the last one stays. @param array<string, list<list<string>>> $answers */
-    private function dns(array $answers): void
+    /**
+     * Names answer from $answers, one list per lookup; the last one stays. Only the $reachable addresses accept a connection.
+     *
+     * @param  array<string, list<list<string>>>  $answers
+     * @param  list<string>  $reachable
+     */
+    private function dns(array $answers, array $reachable = []): SmtpHost
     {
-        $this->app->instance(SmtpHost::class, new class($answers) extends SmtpHost
+        $hosts = new class($answers, $reachable) extends SmtpHost
         {
-            public function __construct(private array $answers) {}
+            /** @var list<string> the addresses that were tried */
+            public array $probed = [];
+
+            public function __construct(private array $answers, private array $reachable) {}
+
+            protected function answers(string $address, int $port): bool
+            {
+                $this->probed[] = $address;
+
+                return in_array($address, $this->reachable, true);
+            }
 
             public function addresses(string $host): array
             {
@@ -64,7 +79,9 @@ final class SmtpTransportTest extends TestCase
 
                 return count($this->answers[$host]) > 1 ? array_shift($this->answers[$host]) : $this->answers[$host][0];
             }
-        });
+        };
+
+        return $this->app->instance(SmtpHost::class, $hosts);
     }
 
     /** Starts a mail server without STARTTLS and returns its port. */
@@ -197,15 +214,75 @@ final class SmtpTransportTest extends TestCase
             $this->assertFalse($hosts->isPrivate($public), $public);
         }
 
-        $this->assertSame('10.0.0.5', $hosts->pinned('mixed.example.com'));
+        $this->assertSame('10.0.0.5', $hosts->pinned('mixed.example.com', 25));
         $this->assertNotNull($hosts->refusal('::ffff:169.254.169.254'));
         foreach (['gone.example.com', 'rebound.example.com'] as $refused) {
             try {
-                $hosts->pinned($refused);
+                $hosts->pinned($refused, 25);
                 $this->fail("{$refused} was pinned");
             } catch (RuntimeException) {
             }
         }
+    }
+
+    public function testSkipsAnAddressThatDoesNotAnswer(): void
+    {
+        $this->dns(['smtp.example.com' => [['203.0.113.9', '2001:db8::9']]], ['2001:db8::9']);
+        $this->smtp(['host' => 'smtp.example.com', 'security' => 'starttls']);
+
+        $stream = $this->transport()->getStream();
+
+        $this->assertSame('[2001:db8::9]', $stream->getHost());
+        $this->assertSame('smtp.example.com', $stream->getStreamOptions()['ssl']['peer_name']);
+    }
+
+    public function testOneAddressIsNotProbed(): void
+    {
+        $hosts = $this->dns(['smtp.example.com' => [['203.0.113.9']]]);
+
+        $this->assertSame('203.0.113.9', $hosts->pinned('smtp.example.com', 587));
+        $this->assertSame([], $hosts->probed);
+    }
+
+    public function testFirstAddressWhenNoneOfThreeAnswers(): void
+    {
+        $addresses = ['203.0.113.1', '203.0.113.2', '203.0.113.3', '203.0.113.4', '203.0.113.5'];
+        $hosts = $this->dns(['smtp.example.com' => [$addresses]], ['203.0.113.4']);
+
+        $this->assertSame('203.0.113.1', $hosts->pinned('smtp.example.com', 587));
+        $this->assertSame(array_slice($addresses, 0, 3), $hosts->probed);
+    }
+
+    /** A refused address stops everything, wherever it stands in the list. */
+    #[TestWith([['169.254.169.254', '203.0.113.2']])]
+    #[TestWith([['203.0.113.1', '203.0.113.2', '203.0.113.3', '169.254.169.254']])]
+    public function testRefusedAddressIsNeverProbed(array $addresses): void
+    {
+        $hosts = $this->dns(['smtp.example.com' => [$addresses]], ['203.0.113.1', '203.0.113.2']);
+
+        try {
+            $hosts->pinned('smtp.example.com', 587);
+            $this->fail('Pinned a host with a link-local address');
+        } catch (RuntimeException $e) {
+            $this->assertSame(__('zimam.notify.smtp.link_local', ['address' => '169.254.169.254']), $e->getMessage());
+        }
+        $this->assertSame([], $hosts->probed);
+    }
+
+    public function testProbeOpensAConnection(): void
+    {
+        $hosts = new class extends SmtpHost
+        {
+            public function probe(string $address, int $port): bool
+            {
+                return $this->answers($address, $port);
+            }
+        };
+
+        $port = $this->mailServer();
+        $this->assertTrue($hosts->probe('127.0.0.1', $port));
+        $this->server->stop(0);
+        $this->assertFalse($hosts->probe('127.0.0.1', $port));
     }
 
     /** Opening the form shows what was saved, so changing one field and saving keeps the rest. */

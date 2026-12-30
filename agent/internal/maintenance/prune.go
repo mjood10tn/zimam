@@ -3,9 +3,11 @@ package maintenance
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -96,6 +98,10 @@ func finished(statePath string) bool {
 // the log retention period (R05-D9), by the time their id names. A record
 // still running stays, however old; a log whose record is gone goes by its
 // own id. The backups themselves are retention's (R05-D8).
+//
+// A record that lists the panel's part stays, with its log, while its plan
+// exists: a panel restore checks the backup against it. The plan's own run
+// deletes it once the backup is gone from the destination (backup.Prune).
 func pruneBackupRuns(d sysexec.Deps) error {
 	before := d.Now().Add(-time.Duration(d.Config.LogRetentionDays) * 24 * time.Hour)
 	old := func(name, suffix string) (contract.BackupID, bool) {
@@ -105,7 +111,15 @@ func pruneBackupRuns(d sysexec.Deps) error {
 	}
 	n := 0
 	var errs []error
+	// Only logged: an upgrade's health check takes this run's result, and a
+	// damaged plan list mustn't stop an upgrade.
+	plans, plansErr := backupPlans(d.Paths.BackupPlansState())
+	if plansErr != nil {
+		d.Logf("Keeping the old records of panel backups: %v", plansErr)
+	}
 	for _, plan := range planDirs(d.Paths.BackupStateDir(), &errs) {
+		// Plans that can't be read may still exist.
+		mayRestore := plansErr != nil || slices.Contains(plans, plan)
 		records, err := os.ReadDir(d.Paths.BackupRunsDir(plan))
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			errs = append(errs, err)
@@ -115,7 +129,11 @@ func pruneBackupRuns(d sysexec.Deps) error {
 			if !ok || !de.Type().IsRegular() || !finished(d.Paths.BackupRunRecord(plan, id)) {
 				continue
 			}
-			if err := os.Remove(d.Paths.BackupRunRecord(plan, id)); err != nil {
+			if mayRestore && holdsPanel(d.Paths.BackupRunRecord(plan, id)) {
+				continue
+			}
+			// The plan's run may have deleted it since the folder was read.
+			if err := os.Remove(d.Paths.BackupRunRecord(plan, id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				errs = append(errs, err)
 				continue
 			}
@@ -145,6 +163,42 @@ func pruneBackupRuns(d sysexec.Deps) error {
 		d.Logf("Pruned %d backup run records older than %d days", n, d.Config.LogRetentionDays)
 	}
 	return errors.Join(errs...)
+}
+
+// backupPlans are the ids of the plans in plans.json. A missing file is none.
+func backupPlans(path string) ([]contract.PlanID, error) {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var f struct {
+		Plans []struct {
+			ID contract.PlanID `json:"id"`
+		} `json:"plans"`
+	}
+	if err := json.Unmarshal(b, &f); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	var out []contract.PlanID
+	for _, plan := range f.Plans {
+		out = append(out, plan.ID)
+	}
+	return out, nil
+}
+
+// holdsPanel reports whether a run record lists the panel's part; one that
+// can't be read counts as holding it, so it is kept.
+func holdsPanel(recordPath string) bool {
+	b, err := os.ReadFile(recordPath)
+	if err != nil {
+		return true
+	}
+	var rec contract.BackupRunRecord
+	return json.Unmarshal(b, &rec) != nil ||
+		slices.ContainsFunc(rec.Parts, func(p contract.BackupPartInfo) bool { return p.Part == contract.PanelPart })
 }
 
 // planDirs are the folders in dir named like backup plans.

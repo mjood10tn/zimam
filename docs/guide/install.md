@@ -129,7 +129,7 @@ From the sury repository: the PHP packages for the panel's PHP version, and for 
 | `/var/lib/zimam/` | State files, jobs, certificate records and release state. Root only. |
 | `/var/log/zimam/` | The audit log, job logs and site logs. |
 | `/home/zimam/panel/` | The panel: `releases/`, the `current` link and `shared/` (the panel's `.env`, its SQLite database and its storage). |
-| `/etc/cron.allow`, `/etc/at.allow` | Root only, so site users can't use `crontab` or `at`. |
+| `/etc/cron.allow`, `/etc/at.allow` | `root` and any names you add, never a site user, so site users can't use `crontab` or `at`. |
 
 See [Paths](../reference/paths.md) for the full list.
 
@@ -145,7 +145,7 @@ See [Paths](../reference/paths.md) for the full list.
 
 ### Firewall
 
-UFW allows the SSH port or ports the installer finds (from `sshd -T` and `ssh.socket`), `80/tcp` and `443/tcp`, then UFW is turned on. With `--skip-firewall` the rules are added and UFW stays off. If the installer finds no SSH port it stops, because turning UFW on could lock you out. Use `--skip-firewall` in that case.
+UFW allows the SSH port or ports the installer finds (from `sshd -T`, both `Port` and `ListenAddress`, and from `ssh.socket`), `80/tcp` and `443/tcp`, then UFW is turned on. With `--skip-firewall` the rules are added and UFW stays off. If the installer finds no SSH port it stops, because turning UFW on could lock you out. Use `--skip-firewall` in that case.
 
 ### Automatic security updates
 
@@ -206,4 +206,4 @@ When bootstrap stops, it prints the step that failed and what to check:
 
 More: [Troubleshooting](troubleshooting.md), [Command line](../reference/cli.md).
 
-Last checked against v1.1.0.
+Last checked against v1.1.1.

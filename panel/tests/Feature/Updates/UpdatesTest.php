@@ -9,8 +9,12 @@ use App\Filament\Pages\Updates;
 use App\Filament\Widgets\Warnings;
 use App\Livewire\UpgradeProgress;
 use App\Models\AgentJob;
+use App\Models\NotificationChannel;
 use App\Models\ZimamUpgrade;
+use App\Notifications\PanelEvent;
+use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Feature\Deployments\DeploymentsTestCase;
 
 /** Settings → Updates, the upgrade's progress and the dashboard's update card (R07-D6..D10). */
@@ -214,6 +218,136 @@ final class UpdatesTest extends DeploymentsTestCase
         $this->assertSame([ZimamUpgrade::AUTO, '0.7.0', '0.7.1'], [$upgrade->trigger, $upgrade->from_version, $upgrade->to_version]);
         $this->trackToTheEnd($upgrade->agentJob);
         $this->assertSame(ZimamUpgrade::SUCCEEDED, $upgrade->refresh()->status);
+    }
+
+    /** After a panel restore, the server can still name a patch whose job it has deleted. */
+    public function testOldAutoPatchIsListedWithoutItsJob(): void
+    {
+        Notification::fake();
+        $this->channel(['upgrade', 'job_failed']);
+        $this->agent->zimamRelease('0.7.1', previous: '0.7.0', lastAutoPatch: [
+            'from' => '0.7.0', 'to' => '0.7.1', 'job' => '01JZZZZZZZZZZZZZZZZZZZZZZZ',
+            'status' => 'succeeded', 'started_at' => now()->subDays(20)->toIso8601ZuluString(),
+        ]);
+
+        app(SyncAutoPatch::class)->run();
+        app(SyncAutoPatch::class)->run();
+
+        $upgrade = ZimamUpgrade::sole();
+        $this->assertSame([ZimamUpgrade::AUTO, ZimamUpgrade::SUCCEEDED, null], [$upgrade->trigger, $upgrade->status, $upgrade->agent_job_id]);
+        $this->assertSame(0, AgentJob::count());
+        Notification::assertNothingSent();
+    }
+
+    /** `zimam-agent upgrade` and an installer re-run submit no job the panel knows of. */
+    public function testUpgradeOverSshJoinsTheHistory(): void
+    {
+        $this->agent->zimamRelease('1.1.1', previous: '1.1.0');
+
+        app(SyncAutoPatch::class)->run();
+        $this->travel(29)->minutes();
+        app(SyncAutoPatch::class)->run();
+        // Its health check may still be running.
+        $this->assertSame(0, ZimamUpgrade::count());
+        $this->travel(1)->minutes();
+        app(SyncAutoPatch::class)->run();
+        app(SyncAutoPatch::class)->run();
+
+        $upgrade = ZimamUpgrade::sole();
+        $this->assertSame(
+            [ZimamUpgrade::OUTSIDE, '1.1.0', '1.1.1', ZimamUpgrade::SUCCEEDED, null],
+            [$upgrade->trigger, $upgrade->from_version, $upgrade->to_version, $upgrade->status, $upgrade->agent_job_id],
+        );
+        $this->assertNotNull($upgrade->finished_at);
+        Livewire::test(Updates::class)->assertSee('outside the panel');
+    }
+
+    /** The new release records itself before its health check, which can still swap back. */
+    public function testUpgradeThatIsSwappedBackAddsNoRow(): void
+    {
+        ZimamUpgrade::create(['from_version' => '1.0.0', 'to_version' => '1.1.0', 'trigger' => ZimamUpgrade::PANEL, 'status' => ZimamUpgrade::SUCCEEDED, 'started_at' => now()]);
+        $this->agent->zimamRelease('1.1.1', previous: '1.1.0');
+        app(SyncAutoPatch::class)->run();
+
+        $this->agent->zimamRelease('1.1.0', previous: '1.0.0');
+        app(SyncAutoPatch::class)->run();
+        $this->travel(1)->hours();
+        app(SyncAutoPatch::class)->run();
+        $this->assertSame(1, ZimamUpgrade::count());
+
+        // A second try waits as long as the first.
+        $this->agent->zimamRelease('1.1.1', previous: '1.1.0');
+        app(SyncAutoPatch::class)->run();
+        $this->assertSame(1, ZimamUpgrade::count());
+    }
+
+    /**
+     * @param  string  $installed  what the server answers while or after the row's job
+     * @param  string|null  $previous  null after a rollback, which keeps nothing
+     */
+    #[TestWith(['1.1.0', '1.1.1', ZimamUpgrade::RUNNING, '1.1.1', '1.1.0'], 'an upgrade runs')]
+    #[TestWith(['1.1.0', '1.1.1', ZimamUpgrade::FAILED, '1.1.0', '1.0.0'], 'an upgrade or a rollback failed')]
+    #[TestWith(['1.1.0', '1.1.1', ZimamUpgrade::SUCCEEDED, '1.1.1', '1.1.0'], 'an upgrade just ended')]
+    #[TestWith(['1.1.0', '1.1.1', ZimamUpgrade::SUCCEEDED, '1.1.0', null], 'a rollback')]
+    public function testThePanelsOwnUpgradesAndRollbacksAddNoRow(string $from, string $to, string $status, string $installed, ?string $previous): void
+    {
+        ZimamUpgrade::create(['from_version' => $from, 'to_version' => $to, 'trigger' => ZimamUpgrade::PANEL, 'status' => $status, 'started_at' => now()]);
+        $this->agent->zimamRelease($installed, previous: $previous);
+
+        app(SyncAutoPatch::class)->run();
+        $this->travel(1)->hours();
+        app(SyncAutoPatch::class)->run();
+
+        $this->assertSame(1, ZimamUpgrade::count());
+    }
+
+    public function testAutomaticPatchIsTold(): void
+    {
+        Notification::fake();
+        $channel = $this->channel(['upgrade', 'job_failed']);
+        $old = $this->channel(array_values(array_diff(NotificationChannel::EVENTS, ['upgrade'])));
+        $this->agent->zimamRelease('0.7.1', previous: '0.7.0', lastAutoPatch: ['from' => '0.7.0', 'to' => '0.7.1']);
+
+        app(SyncAutoPatch::class)->run();
+        $this->trackToTheEnd(ZimamUpgrade::sole()->agentJob);
+        app(SyncAutoPatch::class)->run();
+        app(SyncAutoPatch::class)->run();
+
+        $this->assertSame(1, ZimamUpgrade::count());
+        Notification::assertSentToTimes($channel, PanelEvent::class, 1);
+        Notification::assertSentTo($channel, PanelEvent::class, fn (PanelEvent $n): bool => $n->type === 'upgrade'
+            && $n->title === 'Zimam was updated to 0.7.1'
+            && $n->body === 'An automatic patch updated Zimam from 0.7.0 to 0.7.1.');
+        Notification::assertNotSentTo($old, PanelEvent::class);
+
+        // The history's clean-up deletes the job, while the server still names the patch.
+        AgentJob::query()->delete();
+        app(SyncAutoPatch::class)->run();
+        $this->assertSame(1, ZimamUpgrade::count());
+    }
+
+    public function testPanelUpgradeAndFailedPatchSendNoPatchNotice(): void
+    {
+        Notification::fake();
+        $channel = $this->channel(NotificationChannel::EVENTS);
+        $this->agent->zimamRelease('0.7.0', available: ['0.7.1']);
+        Livewire::test(Updates::class)->callAction('upgrade', ['version' => '0.7.1', 'current_password' => self::PASSWORD]);
+        $this->trackToTheEnd(ZimamUpgrade::sole()->agentJob);
+        Notification::assertNothingSent();
+
+        $this->agent->scriptJob('zimam.upgrade', ['failed'], errorCode: 'internal', message: 'health check failed');
+        $this->agent->zimamRelease('0.7.1', lastAutoPatch: ['from' => '0.7.1', 'to' => '0.7.2']);
+        app(SyncAutoPatch::class)->run();
+        $this->trackToTheEnd(ZimamUpgrade::latest('id')->first()->agentJob);
+
+        Notification::assertSentToTimes($channel, PanelEvent::class, 1);
+        Notification::assertSentTo($channel, PanelEvent::class, fn (PanelEvent $n): bool => $n->type === 'job_failed');
+    }
+
+    /** @param list<string> $events */
+    private function channel(array $events): NotificationChannel
+    {
+        return NotificationChannel::create(['type' => NotificationChannel::EMAIL, 'name' => 'Owner', 'settings' => ['to' => 'owner@example.com'], 'events' => $events, 'enabled' => true]);
     }
 
     public function testDashboardShowsAvailableUpdate(): void

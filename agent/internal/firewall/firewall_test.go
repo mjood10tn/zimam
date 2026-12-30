@@ -175,6 +175,95 @@ func TestExternalRulesUntouched(t *testing.T) {
 	}
 }
 
+// UFW stops at the first rule that matches. It keeps an app profile's rule
+// beside a plain one, and tagging the owner's own plain rule doesn't move it,
+// so a rule that would come after a profile's rule that decides otherwise is
+// refused, in either family. A rule for one interface or destination, or for
+// forwarded traffic, decides nothing for the others.
+func TestRulesBesideOthers(t *testing.T) {
+	const v4, v6 = "0.0.0.0/0", "::/0"
+	plain := func(action, src string) string { return tupleLine(action, "tcp", "25", src, "") }
+	app := func(action, src string) string {
+		return strings.Replace(plain(action, src), " in\n", " My%20App - in\n", 1)
+	}
+	onInterface := func(line string) string { return strings.Replace(line, " in\n", " in_eth9\n", 1) }
+	toOneAddress := func(line string) string {
+		return strings.Replace(line, "25 0.0.0.0/0 any", "25 192.0.2.1 any", 1)
+	}
+	const added, tagged, refused = "added", "tagged", "refused"
+	for name, tc := range map[string]struct {
+		action contract.FirewallAction
+		v4, v6 string // with v6 empty, IPv6 is off
+		want   string
+	}{
+		"allow, limit profile":                     {"allow", app("limit", v4), "", added},
+		"allow, deny profile":                      {"allow", app("deny", v4), "", refused},
+		"allow, reject profile":                    {"allow", app("reject", v4), "", refused},
+		"allow, deny profile after a narrow one":   {"allow", plain("allow", "10.0.0.1") + app("deny", v4), "", refused},
+		"own allow after a limit profile":          {"allow", app("limit", v4) + plain("allow", v4), "", tagged},
+		"own allow, deny profile in IPv6":          {"allow", plain("allow", v4), app("deny", v6), refused},
+		"limit, limit profile":                     {"limit", app("limit", v4), "", added},
+		"limit, allow profile":                     {"limit", app("allow", v4), "", refused},
+		"limit, deny profile":                      {"limit", app("deny", v4), "", refused},
+		"deny, allow profile":                      {"deny", app("allow", v4), "", added},
+		"own deny after an allow profile":          {"deny", app("allow", v4) + plain("deny", v4), "", refused},
+		"own deny after a deny profile":            {"deny", app("deny", v4) + plain("deny", v4), "", tagged},
+		"own deny before an allow profile":         {"deny", plain("deny", v4) + app("allow", v4), plain("deny", v6) + app("allow", v6), tagged},
+		"own deny after a limit profile in IPv6":   {"deny", plain("deny", v4), app("limit", v6) + plain("deny", v6), refused},
+		"own deny, only a profile in IPv6":         {"deny", plain("deny", v4), app("limit", v6), refused},
+		"allow, deny on one interface":             {"allow", onInterface(plain("deny", v4)), "", added},
+		"own allow, deny profile on one interface": {"allow", onInterface(app("deny", v4)) + plain("allow", v4), "", tagged},
+		"deny, own deny on one interface":          {"deny", onInterface(plain("deny", v4)) + app("allow", v4), "", added},
+		"deny, own deny to one address":            {"deny", toOneAddress(plain("deny", v4)) + app("allow", v4), "", added},
+		"allow, route rules":                       {"allow", plain("route:allow", v4) + app("route:deny", v4), "", added},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tuples := append(parseTuples([]byte(tc.v4), false), parseTuples([]byte(tc.v6), true)...)
+			calls, err := plan([]contract.FirewallRule{{ID: "r", Action: tc.action, Proto: "tcp", PortFrom: 25, PortTo: 25}}, tuples, tc.v6 != "")
+			if tc.want == refused {
+				var ae *contract.AgentError
+				if !errors.As(err, &ae) || ae.Code != contract.ErrConflict || !strings.Contains(ae.Message, "no effect") || !strings.Contains(ae.Message, "(My App)") {
+					t.Fatalf("plan = %q, %v; want a conflict that names the profile", calls, err)
+				}
+				return
+			}
+			want := []string{string(tc.action), "proto", "tcp", "from", "any", "to", "any", "port", "25", "comment", "zimam:r"}
+			if tc.action == "deny" && tc.want == added {
+				want = append([]string{"prepend"}, want...)
+			}
+			if err != nil || len(calls) != 1 || !slices.Equal(calls[0], want) {
+				t.Errorf("plan = %q, %v; want %q", calls, err, want)
+			}
+		})
+	}
+}
+
+// UFW would replace the owner's own IPv6 rule too, without a word. A rule left
+// in user6.rules with IPV6=no is neither loaded nor listed, so it is ignored.
+func TestOwnIPv6RuleWithAnotherAction(t *testing.T) {
+	tuples := append(parseTuples([]byte(tupleLine("allow", "tcp", "22", "0.0.0.0/0", "")), false),
+		parseTuples([]byte(tupleLine("deny", "tcp", "22", "::/0", "")), true)...)
+	ssh := lockedRules([]contract.TCPPort{22}, nil)[:1]
+	var ae *contract.AgentError
+	if got, err := plan(ssh, tuples, true); !errors.As(err, &ae) || !strings.Contains(ae.Message, "would replace a deny rule") {
+		t.Errorf("IPv6 on: plan = %q, %v; want a conflict", got, err)
+	}
+	if got, err := plan(ssh, tuples, false); err != nil || len(got) != 1 {
+		t.Errorf("IPv6 off: plan = %q, %v; want the tag", got, err)
+	}
+}
+
+// Zimam's rule is there in IPv4, before the profile's, and only the IPv6 one
+// is missing: the profile's rule isn't in the way.
+func TestProfileRuleAfterZimamsOwn(t *testing.T) {
+	tuples := parseTuples([]byte(tupleLine("limit", "tcp", "25", "0.0.0.0/0", "zimam:mail")+
+		"### tuple ### allow tcp 25 0.0.0.0/0 any 0.0.0.0/0 Postfix - in\n"), false)
+	got, err := plan([]contract.FirewallRule{{ID: "mail", Action: "limit", Proto: "tcp", PortFrom: 25, PortTo: 25}}, tuples, true)
+	if err != nil || len(got) != 1 {
+		t.Errorf("plan = %q, %v; want one add", got, err)
+	}
+}
+
 func TestRulesApplyToBothFamilies(t *testing.T) {
 	// The v4 rule exists, the v6 one doesn't: "from any" adds it (UFW skips
 	// the v4 one).
@@ -360,6 +449,31 @@ func TestSSHPorts(t *testing.T) {
 	if _, err := SSHPorts(context.Background(), e.d); err == nil {
 		t.Error("SSHPorts accepted port 0")
 	}
+	// A ListenAddress with a port of its own: sshd still prints Port, which
+	// nothing listens on.
+	ports, err = ParseSSHPorts([]byte("port 22\nlistenaddress 10.0.0.1:2222\n"))
+	if err != nil || !slices.Equal(ports, []contract.TCPPort{2222}) {
+		t.Errorf("ParseSSHPorts of a pinned port = %v, %v", ports, err)
+	}
+	if _, err := ParseSSHPorts([]byte("port 22\nlistenaddress 0.0.0.0\n")); err == nil || !strings.Contains(err.Error(), "listenaddress") {
+		t.Errorf("a listenaddress without a port: %v", err)
+	}
+}
+
+// sshd listens on a pinned port, so its rule is in use although no Port line
+// names it: deleting it would lock the owner out.
+func TestStaleRuleOfAPinnedPortStays(t *testing.T) {
+	pinned := sysexec.Script{Path: sshd, Args: []string{"-T"}, Result: sysexec.Result{Stdout: []byte("port 22\nlistenaddress 203.0.113.10:2222\n")}}
+	e := newEnv(t, tupleLine("allow", "tcp", "2222", "0.0.0.0/0", "zimam:ssh-2222"), tupleLine("allow", "tcp", "2222", "::/0", "zimam:ssh-2222"),
+		pinned, sysexec.Script{Path: ufw, AnyArgs: true})
+	if err := RemoveStaleSSHRules(context.Background(), e.d); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range e.run.Calls() {
+		if c.Path == ufw {
+			t.Errorf("ran ufw %q", c.Args)
+		}
+	}
 }
 
 func TestOriginRestrictionReplacesWebRules(t *testing.T) {
@@ -414,6 +528,57 @@ func TestWebRestricted(t *testing.T) {
 	e = newEnv(t, tupleLine("allow", "tcp", "443", "173.245.48.0/20", "zimam:https"), "")
 	if on, err := WebRestricted(e.d); err != nil || !on {
 		t.Errorf("Cloudflare-only https: WebRestricted = %v, %v", on, err)
+	}
+}
+
+func TestOpenWebRules(t *testing.T) {
+	on := func(line, iface string) string { return strings.Replace(line, " in\n", " in_"+iface+"\n", 1) }
+	open := func(t *testing.T, e env) []string {
+		t.Helper()
+		got, err := OpenWebRules(e.d.Paths)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	for _, tc := range []struct{ name, v4, v6, want string }{
+		{"Nginx Full, in both families", "### tuple ### allow tcp 80,443 0.0.0.0/0 any 0.0.0.0/0 Nginx%20Full - in\n",
+			"### tuple ### allow tcp 80,443 ::/0 any ::/0 Nginx%20Full - in\n", "allow 80,443/tcp (Nginx Full)"},
+		{"a one-port app profile", "### tuple ### allow tcp 80 0.0.0.0/0 any 0.0.0.0/0 Nginx%20HTTP - in\n", "", "allow 80/tcp (Nginx HTTP)"},
+		{"a port range", tupleLine("allow", "tcp", "1:1000", "0.0.0.0/0", ""), "", "allow 1:1000/tcp"},
+		{"any port", tupleLine("allow", "any", "any", "0.0.0.0/0", ""), "", "allow any/any"},
+		{"ufw allow 80, without a protocol", tupleLine("allow", "any", "80", "0.0.0.0/0", ""), "", "allow 80/any"},
+		{"a limit rule", tupleLine("limit", "tcp", "443", "0.0.0.0/0", ""), "", "limit 443/tcp"},
+		{"the owner's rule from the panel", tupleLine("allow", "tcp", "443", "0.0.0.0/0", "zimam:shop"), "", "allow 443/tcp"},
+		{"IPv6 only", "", tupleLine("allow", "tcp", "80,443", "::/0", ""), "allow 80,443/tcp"},
+		{"Zimam's own", tupleLine("allow", "tcp", "80", "0.0.0.0/0", "zimam:http") + tupleLine("allow", "tcp", "443", "0.0.0.0/0", "zimam:https"), "", ""},
+		{"the installer's, not yet tagged", tupleLine("allow", "tcp", "80", "0.0.0.0/0", ""), tupleLine("allow", "tcp", "80", "::/0", ""), ""},
+		{"any port on one interface", on(tupleLine("allow", "any", "any", "0.0.0.0/0", ""), "tailscale0"), on(tupleLine("allow", "any", "any", "::/0", ""), "tailscale0"), ""},
+		{"one address", tupleLine("allow", "any", "443", "203.0.113.4", ""), "", ""},
+		{"a deny rule", tupleLine("deny", "tcp", "80,443", "0.0.0.0/0", ""), "", ""},
+		{"udp", tupleLine("allow", "udp", "443", "0.0.0.0/0", ""), "", ""},
+		{"another port", tupleLine("allow", "tcp", "8080", "0.0.0.0/0", ""), "", ""},
+		{"a protocol without ports", tupleLine("allow", "esp", "any", "0.0.0.0/0", ""), "", ""},
+	} {
+		if got := strings.Join(open(t, newEnv(t, tc.v4, tc.v6)), ", "); got != tc.want {
+			t.Errorf("%s: OpenWebRules = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+
+	// With IPV6=no UFW neither loads nor lists user6.rules, so the owner
+	// couldn't find or delete a rule left there.
+	e := newEnv(t, "", tupleLine("allow", "tcp", "80,443", "::/0", ""))
+	if err := os.WriteFile(e.d.Paths.UFWDefaults(), []byte("IPV6=no\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := open(t, e); len(got) != 0 {
+		t.Errorf("IPV6=no: OpenWebRules = %q, want none", got)
+	}
+
+	// UFW isn't installed.
+	if got := open(t, env{d: sysexec.Deps{Paths: paths.Paths{Root: t.TempDir()}}}); len(got) != 0 {
+		t.Errorf("no UFW: OpenWebRules = %q, want none", got)
 	}
 }
 

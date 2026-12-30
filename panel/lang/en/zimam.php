@@ -2912,6 +2912,8 @@ return [
             'restarting' => 'The panel is restarting…',
             'restarting_help' => 'This page opens the login page when the panel answers again. Log in with the password and 2FA you had at the time of the backup.',
             'restarting_help_undo' => 'This page opens the login page when the panel answers again. Log in with the password and 2FA that were in use just before the last restore or undo.',
+            'address_refused' => 'The panel answers, but it doesn’t let your address in.',
+            'address_refused_help' => 'The database put in has its own list of allowed addresses, and yours isn’t on it. This page keeps trying. If nothing changes within a few minutes, run :command on the server to empty the list.',
             'failed' => 'The restore stopped and the panel stays as it was: :error',
             'back' => 'Back to Backups',
             'banner' => [
@@ -3002,6 +3004,7 @@ return [
             'lede' => 'Changes revert after 5 minutes unless you keep them.',
             'unknown_title' => 'These may not be the settings the server uses',
             'unknown' => "Couldn't read the server's SSH settings. Check every field before saving.",
+            'unshown' => "These files hold SSH settings that this form doesn't show. Check them before you save: :files.",
             'fields' => [
                 'password_auth' => 'Allow password login',
                 'password_auth_help' => 'Off means keys only. Make sure your key works first.',
@@ -3121,6 +3124,8 @@ return [
                     'all' => 'All updates',
                 ],
                 'security_help' => 'From Ubuntu’s security archive. Services that use an updated library restart briefly.',
+                'auto_reboot' => 'Automatic reboot is on: if an update needs it, the server restarts right after.',
+                'auto_reboot_at' => 'Automatic reboot is on: if an update needs it, the server restarts at :time.',
                 'all_restarts' => 'All updates also upgrade PHP, Node and the other added packages. These restart when theirs are upgraded, so sites drop for a moment: :services.',
                 'submitted' => 'Installing updates. The log below follows it.',
                 'running' => 'Installing updates…',
@@ -3263,6 +3268,7 @@ return [
             'triggers' => [
                 'panel' => 'from the panel',
                 'auto' => 'automatic patch',
+                'outside' => 'outside the panel',
             ],
             'statuses' => [
                 'running' => 'Running',
@@ -3304,6 +3310,7 @@ return [
             'backup' => 'Backups',
             'certificate' => 'Certificate problems',
             'security' => 'Failed security checks',
+            'upgrade' => 'Automatic patches',
         ],
         'fields' => [
             'name' => 'Name',
@@ -3379,6 +3386,10 @@ return [
             'deploy_failed' => [
                 'title' => 'Deploy of :site failed',
                 'body' => ':error',
+            ],
+            'upgrade' => [
+                'title' => 'Zimam was updated to :to',
+                'body' => 'An automatic patch updated Zimam from :from to :to.',
             ],
             'job_failed_job' => [
                 'title' => 'Job :command failed',

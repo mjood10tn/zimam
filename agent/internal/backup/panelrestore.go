@@ -151,7 +151,7 @@ func CheckPanelRestore(d sysexec.Deps, p *contract.PanelRestoreParams) (PanelRes
 	}
 	path := d.Paths.BackupRunRecord(p.Plan, p.Backup)
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-		return rec, &contract.AgentError{Code: contract.ErrNotFound, Message: fmt.Sprintf("backup %s of %s doesn't exist on this server", p.Backup, p.Plan)}
+		return rec, &contract.AgentError{Code: contract.ErrNotFound, Message: fmt.Sprintf("This server no longer has its record of backup %s, so it can't check the panel's part. Restore a newer backup.", p.Backup)}
 	}
 	var run contract.BackupRunRecord
 	if err := loadJSON(path, &run); err != nil {

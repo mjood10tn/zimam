@@ -101,33 +101,62 @@ func TestMaintenanceAuditOnChange(t *testing.T) {
 }
 
 // Backup run records and logs older than the retention period go; a run
-// still running stays, however old (R05-D9).
+// still running stays, however old (R05-D9). So does a record that lists the
+// panel's part, which a panel restore needs, while its plan exists.
 func TestPruneBackupRuns(t *testing.T) {
 	p := paths.Paths{Root: t.TempDir()}
 	cfg := testConfig(t, p)
 	cfg.LogRetentionDays = 3
 	d := sysexec.Deps{Paths: p, Config: cfg, Logf: t.Logf, Now: func() time.Time { return time.Date(2026, 11, 23, 3, 30, 0, 0, time.UTC) }}
-	run := func(id, status string) {
-		os.MkdirAll(p.BackupRunsDir("nightly"), 0o700)
-		os.WriteFile(p.BackupRunRecord("nightly", contract.BackupID(id)), []byte(`{"status":"`+status+`"}`), 0o600)
-		os.MkdirAll(filepath.Dir(p.BackupLog("nightly", contract.BackupID(id))), 0o750)
-		os.WriteFile(p.BackupLog("nightly", contract.BackupID(id)), []byte("[t] line\n"), 0o640)
+	run := func(plan contract.PlanID, id contract.BackupID, status string, parts ...string) {
+		record := `{"status":"` + status + `","parts":[`
+		for i, part := range parts {
+			if i > 0 {
+				record += ","
+			}
+			record += `{"part":"` + part + `"}`
+		}
+		os.MkdirAll(p.BackupRunsDir(plan), 0o700)
+		os.WriteFile(p.BackupRunRecord(plan, id), []byte(record+`]}`), 0o600)
+		os.MkdirAll(filepath.Dir(p.BackupLog(plan, id)), 0o750)
+		os.WriteFile(p.BackupLog(plan, id), []byte("[t] line\n"), 0o640)
 	}
-	run("20261119T033000Z", "succeeded") // 4 days old
-	run("20261121T033000Z", "failed")    // 2 days old
-	run("20261101T033000Z", "running")
-	os.WriteFile(p.BackupLog("nightly", "20261110T033000Z"), nil, 0o640) // its record is gone
-	os.WriteFile(filepath.Join(p.BackupRunsDir("nightly"), "notes.json"), nil, 0o600)
-	if err := pruneBackupRuns(d); err != nil {
-		t.Fatal(err)
-	}
-	for id, kept := range map[contract.BackupID]bool{"20261119T033000Z": false, "20261121T033000Z": true, "20261101T033000Z": true} {
-		for _, f := range []string{p.BackupRunRecord("nightly", id), p.BackupLog("nightly", id)} {
-			if _, err := os.Stat(f); (err == nil) != kept {
-				t.Errorf("%s: kept %v, want %v", f, err == nil, kept)
+	kept := func(plan contract.PlanID, id contract.BackupID, want bool) {
+		t.Helper()
+		for _, f := range []string{p.BackupRunRecord(plan, id), p.BackupLog(plan, id)} {
+			if _, err := os.Stat(f); (err == nil) != want {
+				t.Errorf("%s: kept %v, want %v", f, err == nil, want)
 			}
 		}
 	}
+	run("nightly", "20261119T033000Z", "succeeded", "db-s_shop_main", "files-shop") // 4 days old
+	run("nightly", "20261121T033000Z", "failed")                                    // 2 days old
+	run("nightly", "20261101T033000Z", "running")
+	run("nightly", "20261102T033000Z", "succeeded", "db-s_shop_main", "panel")
+	run("nightly", "20261103T033000Z", "failed", "panel") // another part failed
+	run("gone", "20261102T033000Z", "succeeded", "panel")
+	run("gone", "20261121T033000Z", "succeeded", "panel")                // 2 days old
+	os.WriteFile(p.BackupLog("nightly", "20261110T033000Z"), nil, 0o640) // its record is gone
+	os.WriteFile(filepath.Join(p.BackupRunsDir("nightly"), "notes.json"), nil, 0o600)
+
+	// Which plans exist can't be told, so no panel record goes.
+	os.WriteFile(p.BackupPlansState(), []byte(`{"plans":`), 0o600)
+	if err := pruneBackupRuns(d); err != nil {
+		t.Errorf("unreadable plans failed the run: %v", err)
+	}
+	kept("nightly", "20261119T033000Z", false)
+	kept("nightly", "20261102T033000Z", true)
+	kept("gone", "20261102T033000Z", true)
+
+	os.WriteFile(p.BackupPlansState(), []byte(`{"plans":[{"id":"nightly","panel":true}]}`), 0o600)
+	if err := pruneBackupRuns(d); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []contract.BackupID{"20261121T033000Z", "20261101T033000Z", "20261102T033000Z", "20261103T033000Z"} {
+		kept("nightly", id, true)
+	}
+	kept("gone", "20261102T033000Z", false)
+	kept("gone", "20261121T033000Z", true)
 	if _, err := os.Stat(p.BackupLog("nightly", "20261110T033000Z")); err == nil {
 		t.Error("an old log without its record stayed")
 	}

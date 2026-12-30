@@ -15,7 +15,7 @@ use Livewire\Attributes\Url;
 /**
  * A panel restore's progress (v0.9.0, D7): the job's live log until the
  * panel goes offline for the swap, then "The panel is restarting…" and a
- * reload of this page once /up answers. The job's row doesn't survive a
+ * reload of this page once it answers again. The job's row doesn't survive a
  * swap that holds, so nothing here waits on it: the reload lands on the
  * login page. When the restore failed, the database from before is back
  * with the session and the row, and the reload shows the failure.

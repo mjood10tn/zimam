@@ -5,6 +5,12 @@
     "login_grace_seconds": {
       "type": "integer"
     },
+    "match_files": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
     "max_auth_tries": {
       "type": "integer"
     },
@@ -21,14 +27,22 @@
     },
     "root_login": {
       "type": "string"
+    },
+    "socket_files": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
     }
   },
   "required": [
     "login_grace_seconds",
+    "match_files",
     "max_auth_tries",
     "password_auth",
     "ports",
-    "root_login"
+    "root_login",
+    "socket_files"
   ],
   "title": "ssh.status result",
   "type": "object"

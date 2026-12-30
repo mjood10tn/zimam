@@ -8,7 +8,7 @@ The main settings you can change in the panel, with their ranges and defaults. T
 
 | Setting | Range | Default | Notes |
 | --- | --- | --- | --- |
-| Keep logs for | 1 to 365 days | 14 | Sent to the agent, which applies it to Zimam's logs. It also sets how long a failed backup run that saved nothing stays, how long the log of a backup run stays, and how long the panel's own database can be restored from a backup. A backup that exists on its destination stays in the Runs table whatever its age. See [Backups](../guide/backups.md#retention). |
+| Keep logs for | 1 to 365 days | 14 | Sent to the agent, which applies it to Zimam's logs. It also sets how long a failed backup run that saved nothing stays, and how long the log of a backup run stays, unless the run saved the panel's database. A backup that exists on its destination stays in the Runs table whatever its age. See [Backups](../guide/backups.md#retention). |
 | Keep the audit log for | 1 to 3650 days | 365 | The audit log has its own retention. |
 | Logs per site, at most | 1 to 100 GiB | 5 GiB | The most one site's logs may take. |
 | Time zone | Any time zone the server's PHP knows | UTC | Changes only how the panel shows times. The panel keeps storing UTC. |
@@ -113,4 +113,4 @@ Leave the connection empty to use the one in the app's `.env` (`QUEUE_CONNECTION
 
 The [limits page](limits.md) lists the other bounds, and [Agent commands](commands.md) lists the schema rules for each command (the agent also applies checks a schema cannot express, such as the ban on SSH ports 80 and 443).
 
-Last checked against v1.1.0.
+Last checked against v1.1.1.

@@ -96,20 +96,32 @@ const rangesStaleAfter = 14 * 24 * time.Hour
 
 // cloudflareRanges checks, in Cloudflare mode only, how fresh the ranges
 // Nginx trusts are. It passes while this server has never tried to fetch
-// them, and warns when they are more than 14 days old. Outside the mode it
-// returns nil.
+// them, and warns when they are more than 14 days old. With the origin
+// restriction on it first warns of a UFW rule that keeps the ports open to
+// everyone: the ranges' age matters less then. Outside the mode it returns
+// nil.
 func cloudflareRanges(e Env) *contract.Finding {
 	const check = "cloudflare_ranges_fresh"
 	if on, err := cloudflare.Enabled(e.D.Paths); err != nil || !on {
 		return nil
 	}
-	attempted, err := cloudflare.Attempted(e.D.Paths)
+	restricted, err := firewall.WebRestricted(e.D)
+	var open []string
+	if err == nil && restricted {
+		open, err = firewall.OpenWebRules(e.D.Paths)
+	}
+	var attempted bool
+	if err == nil {
+		attempted, err = cloudflare.Attempted(e.D.Paths)
+	}
 	var at time.Time
 	if err == nil {
 		_, at, err = cloudflare.Current(e.D.Paths)
 	}
 	var f contract.Finding
 	switch {
+	case len(open) > 0:
+		f = finding(check, contract.FindingWarn, "Not only Cloudflare reaches the sites. UFW rules that Zimam didn't set for them keep ports 80 and 443 open to everyone: %s. Remove them.", strings.Join(open, ", "))
 	case err != nil:
 		f = finding(check, contract.FindingInconclusive, "%v", err)
 	case !attempted:

@@ -28,7 +28,7 @@ class NotificationChannel extends Model
     public const TYPES = [self::EMAIL, self::TELEGRAM, self::SLACK, self::DISCORD];
 
     /** The events a channel can get (R05-D12). */
-    public const EVENTS = ['monitoring', 'workers', 'agent', 'job_failed', 'deploy', 'backup', 'certificate', 'security'];
+    public const EVENTS = ['monitoring', 'workers', 'agent', 'job_failed', 'deploy', 'backup', 'certificate', 'security', 'upgrade'];
 
     /** Only Slack's incoming-webhook host: the panel never posts anywhere else for Slack. */
     public const SLACK_URL_PATTERN = '/^https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9\/_-]+\z/';

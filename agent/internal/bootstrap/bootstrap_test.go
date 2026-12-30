@@ -690,8 +690,8 @@ func TestArtisanRunsInNewSessionAndEndsWhole(t *testing.T) {
 	}
 }
 
-// /etc/cron.allow and /etc/at.allow hold root only (OQ1), so a site user can't
-// use crontab or at. A re-run is the repair path: a changed or missing file is
+// /etc/cron.allow and /etc/at.allow hold root on a new server (OQ1), so a site
+// user can't use crontab or at. A re-run is the repair path: a changed or missing file is
 // written again, and one that is right is left alone.
 func TestBootstrapWritesAllowFiles(t *testing.T) {
 	w := newWorld(t)
@@ -720,6 +720,53 @@ func TestBootstrapWritesAllowFiles(t *testing.T) {
 		if string(b) != "root\n" || fi.Mode().Perm() != 0o644 {
 			t.Errorf("%s: %q %v after the repair", f, b, fi.Mode())
 		}
+	}
+}
+
+// Names the owner adds to the allow files stay, after root and once each. A
+// site's user, zimam and anything that isn't a user name are dropped.
+func TestBootstrapKeepsAddedAllowNames(t *testing.T) {
+	w := newWorld(t)
+	w.mustRun(opts())
+	files := []string{w.p.CronAllow(), w.p.AtAllow()}
+	for _, f := range files {
+		if err := os.WriteFile(f, []byte("deploy-1\nroot\nubuntu\ns_shop\nzimam\n# note\n\n Admin\nubuntu\n_svc"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.mustRun(opts())
+	for _, f := range files {
+		b, _ := os.ReadFile(f)
+		fi, _ := os.Stat(f)
+		if string(b) != "root\ndeploy-1\nubuntu\n_svc\n" || fi.Mode().Perm() != 0o644 {
+			t.Errorf("%s: %q %v", f, b, fi.Mode())
+		}
+	}
+	entries := len(w.auditEntries())
+	w.mustRun(opts())
+	if got := w.auditedSteps(entries); slices.Contains(got, "directories") {
+		t.Errorf("a second run applied %q", got)
+	}
+}
+
+// The names are read from a regular file only: a link to another file gives
+// none.
+func TestAllowFilesDoNotReadThroughALink(t *testing.T) {
+	w := newWorld(t)
+	w.mustRun(opts())
+	other := filepath.Join(t.TempDir(), "names")
+	if err := os.WriteFile(other, []byte("ubuntu\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(w.p.CronAllow()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(other, w.p.CronAllow()); err != nil {
+		t.Fatal(err)
+	}
+	files, err := (&run{Bootstrap: &Bootstrap{Deps: sysexec.Deps{Paths: w.p}}}).allowFiles()
+	if err != nil || string(files[w.p.CronAllow()]) != "root\n" {
+		t.Errorf("allowFiles() = %q, %v; want root\\n", files[w.p.CronAllow()], err)
 	}
 }
 

@@ -387,6 +387,9 @@ func TestPanelRestoreRefusals(t *testing.T) {
 		if agentCode(err) != contract.ErrNotFound {
 			t.Errorf("precheck = %v", err)
 		}
+		if want := "This server no longer has its record of backup 20261221T020000Z, so it can't check the panel's part. Restore a newer backup."; message(err) != want {
+			t.Errorf("precheck says %q, want %q", message(err), want)
+		}
 	})
 	t.Run("newer release", func(t *testing.T) {
 		f := newPanelRestore(t)
@@ -631,6 +634,11 @@ func TestPanelRestoreOrder(t *testing.T) {
 		"zimam:after-restore " + string(f.env.Job) + " --backup=" + string(panelID) + " --kept=" + kept, "up", "start units", "reload fpm", "health"}
 	if !slices.Equal(f.order, want) {
 		t.Errorf("steps\n%q\nwant\n%q", f.order, want)
+	}
+	if !slices.ContainsFunc(f.run.calls, func(c sysexec.Cmd) bool {
+		return len(c.Args) > 5 && slices.Equal(c.Args[5:], []string{"down", "--refresh=5"})
+	}) {
+		t.Error("the panel went down without telling an open page to refresh")
 	}
 	if res.Kept != kept || res.Backup != panelID {
 		t.Errorf("result %+v", res)

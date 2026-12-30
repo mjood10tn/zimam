@@ -81,6 +81,31 @@ final class UpdatesTest extends DeploymentsTestCase
             ->assertActionDataSet(['scope' => 'security']);
     }
 
+    public function testSecurityScopeSaysWhenAutomaticRebootRestartsTheServer(): void
+    {
+        $this->server(['auto_updates' => ['enabled' => false, 'auto_reboot' => true, 'reboot_time' => '04:00']]);
+
+        Livewire::test(UpdatesSection::class)
+            ->mountAction('install')
+            ->assertMountedActionModalSee('Automatic reboot is on: if an update needs it, the server restarts at 04:00.');
+
+        // Without a time, or with "now", Ubuntu restarts at once.
+        $this->server(['auto_updates' => ['enabled' => true, 'auto_reboot' => true, 'reboot_time' => null]]);
+
+        Livewire::test(UpdatesSection::class)
+            ->mountAction('install')
+            ->assertMountedActionModalSee('Automatic reboot is on: if an update needs it, the server restarts right after.');
+    }
+
+    public function testSecurityScopeOmitsAutomaticRebootWhenItIsOff(): void
+    {
+        $this->server(['auto_updates' => ['enabled' => true, 'auto_reboot' => false, 'reboot_time' => '04:00']]);
+
+        Livewire::test(UpdatesSection::class)
+            ->mountAction('install')
+            ->assertMountedActionModalDontSee('Automatic reboot is on');
+    }
+
     public function testAllScopeListsServicesThatRestart(): void
     {
         $this->agent->installMysql();

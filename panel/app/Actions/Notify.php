@@ -6,6 +6,7 @@ use App\Models\AgentJob;
 use App\Models\NotificationChannel;
 use App\Models\NotificationState;
 use App\Models\Site;
+use App\Models\ZimamUpgrade;
 use App\Notifications\PanelEvent;
 
 /**
@@ -57,9 +58,9 @@ final class Notify
 
     /**
      * What a finished job tells the owner: a deploy's outcome, a failed
-     * certificate, failing security checks, any other failure. Backup runs
-     * are told by SyncBackupRuns, from their records; cancelled jobs by
-     * nobody.
+     * certificate, failing security checks, an automatic patch, any other
+     * failure. Backup runs are told by SyncBackupRuns, from their records;
+     * cancelled jobs by nobody.
      */
     public function job(AgentJob $job): void
     {
@@ -79,6 +80,14 @@ final class Notify
                     $this->event("{$type}:{$job->id}", new PanelEvent($type, __("zimam.notify.events.{$type}.title", ['site' => $site ?? __('zimam.notify.server')]), $lines));
                 }
             }
+
+            return;
+        }
+        // A patch nobody asked for is news; an upgrade from the panel is watched.
+        $upgrade = $job->related;
+        if ($job->status === AgentJob::SUCCEEDED && $upgrade instanceof ZimamUpgrade && $upgrade->trigger === ZimamUpgrade::AUTO) {
+            $versions = ['from' => $upgrade->from_version, 'to' => $upgrade->to_version];
+            $this->event("upgrade:{$job->id}", new PanelEvent('upgrade', __('zimam.notify.events.upgrade.title', $versions), __('zimam.notify.events.upgrade.body', $versions)));
 
             return;
         }

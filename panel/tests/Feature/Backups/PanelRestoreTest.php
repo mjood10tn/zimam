@@ -68,12 +68,13 @@ final class PanelRestoreTest extends BackupsTestCase
         }, $run);
     }
 
-    /** The reload on /up is the browser test's (e2e/browser); here the page renders, also once the swap has taken the job's row. */
+    /** The reload is the browser test's (e2e/browser); here the page renders, also once the swap has taken the job's row. */
     public function testRestartingPageRendersAlsoAfterTheJobRowIsGone(): void
     {
         $job = AgentJob::create(['agent_job_id' => '01HZZZZZZZZZZZZZZZZZZZZZZZ', 'command' => PanelRestore::NAME, 'subject' => PanelRestore::SUBJECT, 'status' => AgentJob::RUNNING, 'params' => []]);
 
-        $page = Livewire::test(PanelRestoring::class, ['job' => $job->id])->assertSee('The panel is restarting…');
+        $page = Livewire::test(PanelRestoring::class, ['job' => $job->id])->assertSee('The panel is restarting…')
+            ->assertSeeText('run sudo zimam-agent panel setup-link --clear-ip-allowlist on the server to empty the list');
         $job->delete();
 
         $page->call('$refresh')->assertOk()->assertSee('The panel is restarting…');

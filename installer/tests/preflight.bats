@@ -122,6 +122,13 @@ setup() {
 	[[ $output == *"ports=22 2222" ]]
 }
 
+@test "a port set with ListenAddress is found as well" {
+	stub sshd 'printf "port 22\nlistenaddress [2001:db8::1]:2222\nlistenaddress 203.0.113.10:2200 rdomain v\n"'
+	installer 'collect_ssh_ports; echo "ports=${SSH_PORTS[*]}"'
+	[ "$status" -eq 0 ]
+	[[ $output == *"ports=22 2222 2200" ]]
+}
+
 @test "a port ssh.socket listens on is found as well" {
 	stub systemctl '[[ "$*" == "show ssh.socket --property=Listen --value" ]] && printf "[::]:2200 (Stream)\n0.0.0.0:22 (Stream)\n"'
 	installer 'collect_ssh_ports; echo "ports=${SSH_PORTS[*]}"'

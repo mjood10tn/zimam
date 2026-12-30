@@ -230,6 +230,32 @@ final class FirewallAndSshTest extends DeploymentsTestCase
         $this->assertSame([['password_auth' => false, 'root_login' => 'no', 'ports' => [2222], 'max_auth_tries' => 4, 'login_grace_seconds' => 60]], $this->submitted('ssh.settings'));
     }
 
+    public function testNamesTheFilesWithSettingsItCannotShow(): void
+    {
+        $this->agent->ssh([
+            'match_files' => ['/etc/ssh/sshd_config', '/etc/ssh/sshd_config.d/20-bob.conf'],
+            'socket_files' => ['/etc/systemd/system/ssh.socket.d/port.conf'],
+        ]);
+
+        Livewire::test(SshForm::class)->assertSee("These files hold SSH settings that this form doesn't show. Check them before you save: /etc/ssh/sshd_config, /etc/ssh/sshd_config.d/20-bob.conf, /etc/systemd/system/ssh.socket.d/port.conf.");
+    }
+
+    /** An agent older than the panel sends no file lists. */
+    public function testWorksWithAnAgentThatNamesNoFiles(): void
+    {
+        $status = ['password_auth' => false, 'root_login' => 'no', 'ports' => [2222], 'max_auth_tries' => 4, 'login_grace_seconds' => 60];
+        $this->agent->respond('ssh.status', $status);
+
+        Livewire::test(SshForm::class)
+            ->assertSchemaStateSet(['ports' => '2222'])
+            ->assertDontSee(__('zimam.server_security.ssh.unknown'))
+            ->assertDontSee('These files hold SSH settings')
+            ->callAction('save', ['current_password' => self::PASSWORD])
+            ->assertNotified(__('zimam.server_security.ssh.submitted'));
+
+        $this->assertSame([$status], $this->submitted('ssh.settings'));
+    }
+
     /** The port warning compares with sshd's ports, not with the panel's stored ones. */
     public function testPortWarningComparesWithTheServer(): void
     {

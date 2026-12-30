@@ -35,6 +35,14 @@ func sshdT(ports ...string) sysexec.Script {
 	return sysexec.Script{Path: sshd, Args: []string{"-T"}, Result: sysexec.Result{Stdout: []byte(out)}}
 }
 
+// pinnedT is sshd -T where the owner's own ListenAddress line sets port 2222,
+// whatever Port says.
+func pinnedT(port string) sysexec.Script {
+	s := sshdT(port)
+	s.Result.Stdout = append(s.Result.Stdout, "listenaddress 203.0.113.10:2222\n"...)
+	return s
+}
+
 func call(path string, args ...string) sysexec.Script { return sysexec.Script{Path: path, Args: args} }
 
 func ufwRule(port, comment string) string {
@@ -126,7 +134,7 @@ func TestPortChangeAddsNewRuleFirstAndOldRuleAfterConfirm(t *testing.T) {
 	want := []string{
 		"sshd -T",
 		"ufw --dry-run " + strings.Join(add2222, " "), "ufw " + strings.Join(add2222, " "),
-		"sshd -t",
+		"sshd -t", "sshd -T",
 		"systemctl is-active --quiet ssh.socket", "systemctl daemon-reload", "systemctl restart ssh.socket",
 	}
 	if !slices.Equal(before, want) {
@@ -148,23 +156,23 @@ func TestPortChangeReloadsServiceWhenServiceActive(t *testing.T) {
 	d, run := newEnv(t, "",
 		sshdT("22"),
 		call(ufw, append([]string{"--dry-run"}, add2222...)...), call(ufw, add2222...),
-		call(sshd, "-t"), inactive, call(systemctl, "reload", "ssh.service"),
+		call(sshd, "-t"), sshdT("2222"), inactive, call(systemctl, "try-reload-or-restart", "ssh.service"),
 	)
 	if _, _, err := Apply(context.Background(), d, settings(2222)); err != nil {
 		t.Fatal(err)
 	}
 	got := lines(run)
-	if got[len(got)-1] != "systemctl reload ssh.service" || slices.Contains(got, "systemctl daemon-reload") {
+	if got[len(got)-1] != "systemctl try-reload-or-restart ssh.service" || slices.Contains(got, "systemctl daemon-reload") {
 		t.Errorf("calls = %q", got)
 	}
 }
 
 func TestSettingsOnlyReloadService(t *testing.T) {
-	d, run := newEnv(t, "", sshdT("22"), call(sshd, "-t"), call(systemctl, "reload", "ssh.service"))
+	d, run := newEnv(t, "", sshdT("22"), call(sshd, "-t"), call(systemctl, "try-reload-or-restart", "ssh.service"))
 	if _, _, err := Apply(context.Background(), d, settings(22)); err != nil {
 		t.Fatal(err)
 	}
-	if got := lines(run); !slices.Equal(got, []string{"sshd -T", "sshd -t", "systemctl reload ssh.service"}) {
+	if got := lines(run); !slices.Equal(got, []string{"sshd -T", "sshd -t", "sshd -T", "systemctl try-reload-or-restart ssh.service"}) {
 		t.Errorf("calls = %q", got)
 	}
 	if _, err := os.Stat(d.Paths.SSHDRunDir()); err != nil {
@@ -178,7 +186,7 @@ func TestBadConfigRestoresPrevious(t *testing.T) {
 	bad.Result.ExitCode = 255
 	bad.Result.Stderr = []byte("MaxAuthTries integer value invalid.")
 	ok := call(sshd, "-t")
-	d, _ := newEnv(t, old, sshdT("22"), bad, ok, call(systemctl, "reload", "ssh.service"), call(ufw, "reload"))
+	d, _ := newEnv(t, old, sshdT("22"), bad, ok, call(systemctl, "try-reload-or-restart", "ssh.service"), call(ufw, "reload"))
 	_, _, err := Apply(context.Background(), d, settings(22))
 	if err == nil || !strings.Contains(err.Error(), "integer value invalid") {
 		t.Fatalf("Apply = %v, want the sshd -t failure", err)
@@ -202,7 +210,7 @@ func TestFailedSocketRestartRevertRestartsSocket(t *testing.T) {
 	d, run := newEnv(t, "",
 		sshdT("22"),
 		call(ufw, append([]string{"--dry-run"}, add2222...)...), call(ufw, add2222...),
-		call(sshd, "-t"), call(systemctl, "is-active", "--quiet", "ssh.socket"),
+		call(sshd, "-t"), sshdT("22", "2222"), call(systemctl, "is-active", "--quiet", "ssh.socket"),
 		call(systemctl, "daemon-reload"), busy,
 		failed, call(systemctl, "is-failed", "--quiet", "ssh.socket"),
 		call(systemctl, "restart", "ssh.socket"), call(ufw, "reload"),
@@ -261,6 +269,73 @@ func TestRevertRestoresDropinsAndRules(t *testing.T) {
 	}
 }
 
+// Zimam writes only Port, which a ListenAddress with a port of its own
+// overrides: sshd would stay on 2222, so the move is refused.
+func TestPinnedPortChangeRefused(t *testing.T) {
+	const old = "# the earlier settings\nPort 2222\n"
+	add2200 := []string{"allow", "proto", "tcp", "from", "any", "to", "any", "port", "2200", "comment", "zimam:ssh-2200"}
+	d, run := newEnv(t, old,
+		pinnedT("2222"), pinnedT("2200"),
+		call(ufw, append([]string{"--dry-run"}, add2200...)...), call(ufw, add2200...),
+		call(sshd, "-t"), call(ufw, "reload"),
+	)
+	rules, _ := os.ReadFile(d.Paths.UFWUserRules())
+	_, _, err := Apply(context.Background(), d, settings(2200))
+	if err == nil || !strings.Contains(err.Error(), "sshd would still listen on port 2222, not 2200: a ListenAddress line") {
+		t.Fatalf("Apply = %v, want a refusal that names ListenAddress", err)
+	}
+	// Only the write is checked for its ports, never the old file.
+	if strings.Contains(err.Error(), "restored configuration") {
+		t.Errorf("the old file was checked too: %v", err)
+	}
+	if b, _ := os.ReadFile(d.Paths.SSHDropIn()); string(b) != old {
+		t.Errorf("drop-in = %q, want the earlier one", b)
+	}
+	if b, _ := os.ReadFile(d.Paths.UFWUserRules()); string(b) != string(rules) {
+		t.Errorf("rules = %q, want %q", b, rules)
+	}
+	// UFW reads its restored files again, which drops the rule for 2200.
+	if got := lines(run); got[len(got)-1] != "ufw reload" {
+		t.Errorf("calls = %q, want ufw reload last", got)
+	}
+	if entries, _ := os.ReadDir(d.Paths.ChangesDir()); len(entries) != 0 {
+		t.Errorf("the refused change is still pending: %v", entries)
+	}
+}
+
+func TestPinnedPortKeptSavesOtherSettings(t *testing.T) {
+	d, run := newEnv(t, "",
+		pinnedT("22"), pinnedT("2222"),
+		call(ufw, append([]string{"--dry-run"}, add2222...)...), call(ufw, add2222...),
+		call(sshd, "-t"),
+	)
+	p := settings(2222)
+	p.MaxAuthTries = 3
+	if _, _, err := Apply(context.Background(), d, p); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(d.Paths.SSHDropIn()); !strings.Contains(string(b), "MaxAuthTries 3\n") {
+		t.Errorf("drop-in = %q", b)
+	}
+	// sshd was on 2222 already, so its ports don't change.
+	if got := lines(run); got[len(got)-1] != "systemctl try-reload-or-restart ssh.service" || slices.Contains(got, "systemctl restart ssh.socket") {
+		t.Errorf("calls = %q", got)
+	}
+}
+
+// Port lines add up, so a Port line of the owner's own keeps its port beside
+// the new one. SSH answers on the new port, so the move goes through.
+func TestPortOfTheOwnersOwnLineStays(t *testing.T) {
+	d, _ := newEnv(t, "",
+		sshdT("22"), sshdT("2222", "22"),
+		call(ufw, append([]string{"--dry-run"}, add2222...)...), call(ufw, add2222...),
+		call(sshd, "-t"),
+	)
+	if _, _, err := Apply(context.Background(), d, settings(2222)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A move to a port UFW already denies everyone would leave SSH closed once
 // the old port's rule goes, so nothing is changed.
 func TestNewPortDeniedByUFWRefused(t *testing.T) {
@@ -272,31 +347,36 @@ func TestNewPortDeniedByUFWRefused(t *testing.T) {
 		return "### tuple ### " + action + " tcp " + port + " " + zero + " any " + from + " in\n"
 	}
 	for name, tc := range map[string]struct {
-		rules string
-		ok    bool
+		rules  string
+		refuse string // the rule the message names
 	}{
-		"deny everyone":           {tuple("deny", "2222", "0.0.0.0/0"), false},
-		"deny range in halves":    {tuple("deny", "2000:3000", "0.0.0.0/1") + tuple("deny", "80,2222", "128.0.0.0/1"), false},
-		"logged deny":             {tuple("deny_log", "2222", "0.0.0.0/0"), false},
-		"logged range, all":       {tuple("deny_log-all", "2000:3000", "0.0.0.0/0"), false},
-		"reject everyone":         {tuple("reject", "any", "0.0.0.0/0"), false},
-		"deny one half":           {tuple("deny", "2222", "0.0.0.0/1"), true},
-		"deny another port":       {tuple("deny", "3306", "0.0.0.0/0"), true},
-		"allowed before the deny": {tuple("allow", "2222", "192.0.2.9") + tuple("deny", "2000:3000", "0.0.0.0/0"), true},
-		"limit from everywhere":   {tuple("limit", "2000:3000", "0.0.0.0/0"), true},
+		"deny everyone":                       {tuple("deny", "2222", "0.0.0.0/0"), "deny 2222/tcp"},
+		"deny range in halves":                {tuple("deny", "2000:3000", "0.0.0.0/1") + tuple("deny", "80,2222", "128.0.0.0/1"), "deny 80,2222/tcp from 128.0.0.0/1"},
+		"logged deny":                         {tuple("deny_log", "2222", "0.0.0.0/0"), "deny 2222/tcp"},
+		"logged range, all":                   {tuple("deny_log-all", "2000:3000", "0.0.0.0/0"), "deny 2000:3000/tcp"},
+		"reject everyone":                     {tuple("reject", "any", "0.0.0.0/0"), "reject any/tcp"},
+		"one address allowed before the deny": {tuple("allow", "2222", "192.0.2.9") + tuple("deny", "2000:3000", "0.0.0.0/0"), "deny 2000:3000/tcp"},
+		"the same, no protocol":               {tuple("allow", "2222", "192.0.2.9") + strings.Replace(tuple("deny", "2222", "0.0.0.0/0"), " tcp ", " any ", 1), "deny 2222/any"},
+		"the same, app profile":               {tuple("allow", "2222", "192.0.2.9") + strings.Replace(tuple("deny", "2200,2222", "0.0.0.0/0"), " in\n", " My%20SSH - in\n", 1), "deny 2200,2222/tcp (My SSH)"},
+		"deny another protocol":               {strings.Replace(tuple("deny", "any", "0.0.0.0/0"), " tcp ", " igmp ", 1), ""},
+		"another protocol allowed before":     {strings.Replace(tuple("allow", "any", "0.0.0.0/0"), " tcp ", " esp ", 1) + tuple("deny", "2222", "0.0.0.0/0"), "deny 2222/tcp"},
+		"deny one half":                       {tuple("deny", "2222", "0.0.0.0/1"), ""},
+		"deny another port":                   {tuple("deny", "3306", "0.0.0.0/0"), ""},
+		"halves allowed before the deny":      {tuple("allow", "2222", "0.0.0.0/1") + tuple("limit", "2222", "128.0.0.0/1") + tuple("deny", "2000:3000", "0.0.0.0/0"), ""},
+		"limit from everywhere":               {tuple("limit", "2000:3000", "0.0.0.0/0"), ""},
 	} {
-		d, run := newEnv(t, "", sshdT("22"), call("/usr/sbin/sshd", "-t"), sysexec.Script{Path: ufw, AnyArgs: true})
+		d, run := newEnv(t, "", sshdT("22"), sshdT("2222"), call("/usr/sbin/sshd", "-t"), sysexec.Script{Path: ufw, AnyArgs: true})
 		if err := os.WriteFile(d.Paths.UFWUserRules(), []byte(ufwRule("22", "zimam:ssh-22")+tc.rules), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		_, _, err := Apply(context.Background(), d, settings(2222))
 		var ae *contract.AgentError
 		switch {
-		case tc.ok && err != nil:
+		case tc.refuse == "" && err != nil:
 			t.Errorf("%s: refused: %v", name, err)
-		case !tc.ok && (!errors.As(err, &ae) || ae.Code != contract.ErrConflict):
-			t.Errorf("%s: Apply = %v, want a conflict", name, err)
-		case !tc.ok && len(run.Calls()) != 1:
+		case tc.refuse != "" && (!errors.As(err, &ae) || ae.Code != contract.ErrConflict || !strings.Contains(ae.Message, "UFW's rule "+tc.refuse+" ")):
+			t.Errorf("%s: Apply = %v, want a conflict that names %s", name, err, tc.refuse)
+		case tc.refuse != "" && len(run.Calls()) != 1:
 			t.Errorf("%s: ran %v, want only sshd -T", name, lines(run))
 		}
 	}

@@ -10,6 +10,10 @@
             ]]])
         @endif
 
+        @if (($files = $this->unshownFiles()) !== [])
+            <p class="zimam-quiet break-words">{{ __('zimam.server_security.ssh.unshown', ['files' => implode(', ', $files)]) }}</p>
+        @endif
+
         {{ $this->form }}
 
         <div>{{ $this->saveAction }}</div>

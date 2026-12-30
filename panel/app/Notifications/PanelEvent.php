@@ -79,7 +79,7 @@ class PanelEvent extends Notification implements ShouldQueue
             throw new RuntimeException(__('zimam.notify.smtp.missing'));
         }
         $hosts = app(SmtpHost::class);
-        $address = $hosts->pinned($smtp['host']);
+        $address = $hosts->pinned($smtp['host'], (int) $smtp['port']);
         $security = $smtp['security'] ?? 'starttls';
         if ($security === 'none') {
             if (($refusal = $hosts->noTlsRefusal($address, $smtp['username'] ?? '', $smtp['password'] ?? '')) !== null) {

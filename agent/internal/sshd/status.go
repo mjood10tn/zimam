@@ -2,7 +2,11 @@ package sshd
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -38,27 +42,10 @@ func status(ctx context.Context, d sysexec.Deps) (contract.SSHStatusResult, erro
 	if err != nil {
 		return none, err
 	}
-	// A ListenAddress with a port of its own overrides Port, and sshd -T prints
-	// every address it listens on with its port.
-	var listen []contract.TCPPort
 	values := map[string]string{}
 	for line := range strings.Lines(string(out.Stdout)) {
 		key, value, _ := strings.Cut(strings.TrimSpace(line), " ")
 		values[key] = value
-		if key != "listenaddress" {
-			continue
-		}
-		addr, _, _ := strings.Cut(value, " ") // "[::]:22 rdomain x"
-		n, err := strconv.Atoi(addr[strings.LastIndex(addr, ":")+1:])
-		if err != nil || contract.TCPPort(n).Validate() != nil {
-			return none, fmt.Errorf("sshd -T gave listenaddress %q", value)
-		}
-		if !slices.Contains(listen, contract.TCPPort(n)) {
-			listen = append(listen, contract.TCPPort(n))
-		}
-	}
-	if len(listen) > 0 {
-		ports = listen
 	}
 	for _, key := range []string{"passwordauthentication", "permitrootlogin", "maxauthtries", "logingracetime"} {
 		if values[key] == "" {
@@ -83,5 +70,49 @@ func status(ctx context.Context, d sysexec.Deps) (contract.SSHStatusResult, erro
 	if res.LoginGraceSeconds, err = strconv.Atoi(values["logingracetime"]); err != nil {
 		return none, fmt.Errorf("sshd -T gave logingracetime %q", values["logingracetime"])
 	}
+	if res.MatchFiles, err = filesWith(isMatch, d.Paths.SSHDConfig(), d.Paths.SSHDropIns()); err != nil {
+		return none, err
+	}
+	if res.SocketFiles, err = filesWith(setsListenStream, d.Paths.SSHSocketDropIns()); err != nil {
+		return none, err
+	}
 	return res, nil
+}
+
+// filesWith names the files the globs find that have a line such as has says.
+func filesWith(has func(line string) bool, globs ...string) ([]string, error) {
+	with := []string{} // never null in JSON
+	for _, glob := range globs {
+		files, err := filepath.Glob(glob)
+		if err != nil {
+			return nil, err
+		}
+		for _, file := range files {
+			b, err := os.ReadFile(file)
+			if errors.Is(err, fs.ErrNotExist) {
+				continue // a link to nothing, or removed since
+			}
+			if err != nil {
+				return nil, err
+			}
+			if slices.ContainsFunc(strings.Split(string(b), "\n"), has) {
+				with = append(with, file)
+			}
+		}
+	}
+	return with, nil
+}
+
+// isMatch reports a line that starts a Match block. sshd takes the keyword in
+// any case, in quotes, and with "=" after it.
+func isMatch(line string) bool {
+	words := strings.FieldsFunc(line, func(r rune) bool { return strings.ContainsRune(" \t\r\"=", r) })
+	return len(words) > 0 && strings.EqualFold(words[0], "Match")
+}
+
+// setsListenStream reports a line that adds an address or port to a systemd
+// socket. One without a value only clears those set before it.
+func setsListenStream(line string) bool {
+	key, value, _ := strings.Cut(line, "=")
+	return strings.TrimSpace(key) == "ListenStream" && strings.TrimSpace(value) != ""
 }

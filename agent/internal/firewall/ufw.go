@@ -38,6 +38,7 @@ type tuple struct {
 	Port   string // "22", "9000:9010", "80,443", "any"
 	To     string // the destination: "0.0.0.0/0" or "::/0" unless narrowed
 	SPort  string // the source port, "any" unless narrowed
+	App    string // the UFW app profile the ports come from, such as "Nginx HTTP", else ""
 	Dir    string // "in", or "in_<interface>"
 	From   string // as UFW wrote it: "0.0.0.0/0", "::/0", "192.0.2.9", "203.0.113.0/24"
 	IPv6   bool
@@ -47,9 +48,27 @@ type tuple struct {
 // anywhere reports a source of every address in its family.
 func (t tuple) anywhere() bool { return t.From == "0.0.0.0/0" || t.From == "::/0" }
 
-// blanket reports a TCP rule narrowed by nothing but its port and source.
-func (t tuple) blanket() bool {
-	return t.Proto != "udp" && (t.To == "0.0.0.0/0" || t.To == "::/0") && t.SPort == "any" && t.Dir == "in"
+// narrowed reports a rule that isn't for everything sent to this server: one
+// for forwarded traffic ("ufw route"), a destination, a source port or an
+// interface.
+func (t tuple) narrowed() bool {
+	return strings.HasPrefix(t.Action, "route:") || t.To != "0.0.0.0/0" && t.To != "::/0" || t.SPort != "any" || t.Dir != "in"
+}
+
+// blanket reports a TCP rule narrowed by nothing but its port and source. A
+// rule for a protocol without ports, such as esp, has "any" as its port too.
+func (t tuple) blanket() bool { return (t.Proto == "tcp" || t.Proto == "any") && !t.narrowed() }
+
+// String names the rule for the owner: "deny 2222/tcp (My SSH) from 192.0.2.9".
+func (t tuple) String() string {
+	s := t.Action + " " + t.Port + "/" + t.Proto
+	if t.App != "" {
+		s += " (" + t.App + ")"
+	}
+	if !t.anywhere() {
+		s += " from " + t.From
+	}
+	return s
 }
 
 // holds reports whether the rule's ports include port.
@@ -110,6 +129,9 @@ func parseTuples(b []byte, v6 bool) []tuple {
 		// A logged rule's action carries how it logs: "deny_log", "deny_log-all".
 		action, log, _ := strings.Cut(f[0], "_")
 		t := tuple{Action: action, Log: log, Proto: f[1], Port: f[2], To: f[3], SPort: f[4], From: f[5], Dir: f[len(f)-1], IPv6: v6}
+		if len(f) == 9 && f[6] != "-" {
+			t.App = strings.ReplaceAll(f[6], "%20", " ")
+		}
 		if id, ok := strings.CutPrefix(comment, commentPrefix); ok && contract.FirewallRuleID(id).Validate() == nil {
 			t.ID = contract.FirewallRuleID(id)
 		}
@@ -200,16 +222,17 @@ func (s spec) matches(t tuple) bool {
 	return err == nil && p == s.Source
 }
 
-// samePlace reports whether a tuple has this spec's proto, ports and source,
-// whatever its action: UFW keeps one rule there.
+// samePlace reports whether a tuple that isn't narrowed has this spec's proto,
+// ports and source, whatever its action. UFW keeps one plain rule there, and
+// any app profile's rules beside it.
 func (s spec) samePlace(t tuple) bool {
 	u := s
 	u.Action = contract.FirewallAction(t.Action)
-	return u.matches(t)
+	return !t.narrowed() && u.matches(t)
 }
 
 // args is the spec as ufw arguments, each a separate argument and never
-// through a shell (R06-D3). Deny rules go first in their family's list,
+// through a shell (R06-D3). New deny rules go first in their family's list,
 // since UFW stops at the first match and appends by default (spike); allow
 // and limit rules are appended.
 func (s spec) args() []string {
@@ -258,24 +281,35 @@ func SSHPorts(ctx context.Context, d sysexec.Deps) ([]contract.TCPPort, error) {
 	return ParseSSHPorts(res.Stdout)
 }
 
-// ParseSSHPorts reads the ports from sshd -T's output.
+// ParseSSHPorts reads the ports from sshd -T's output. A ListenAddress with a
+// port of its own overrides Port, and sshd -T prints every address it listens
+// on with its port, so those lines win over the port lines.
 func ParseSSHPorts(out []byte) ([]contract.TCPPort, error) {
-	var ports []contract.TCPPort
+	var ports, listen []contract.TCPPort
 	for line := range strings.Lines(string(out)) {
-		v, ok := strings.CutPrefix(strings.TrimSpace(line), "port ")
-		if !ok {
+		key, value, _ := strings.Cut(strings.TrimSpace(line), " ")
+		port, into := value, &ports
+		switch key {
+		case "port":
+		case "listenaddress":
+			addr, _, _ := strings.Cut(value, " ") // "[::]:22 rdomain x"
+			port, into = addr[strings.LastIndex(addr, ":")+1:], &listen
+		default:
 			continue
 		}
-		n, err := strconv.Atoi(v)
+		n, err := strconv.Atoi(port)
 		if err != nil || contract.TCPPort(n).Validate() != nil {
-			return nil, fmt.Errorf("sshd -T gave port %q", v)
+			return nil, fmt.Errorf("sshd -T gave %s %q", key, value)
 		}
-		if !slices.Contains(ports, contract.TCPPort(n)) {
-			ports = append(ports, contract.TCPPort(n))
+		if !slices.Contains(*into, contract.TCPPort(n)) {
+			*into = append(*into, contract.TCPPort(n))
 		}
 	}
 	if len(ports) == 0 {
 		return nil, errors.New("sshd -T gave no port")
+	}
+	if len(listen) > 0 {
+		return listen, nil
 	}
 	return ports, nil
 }
