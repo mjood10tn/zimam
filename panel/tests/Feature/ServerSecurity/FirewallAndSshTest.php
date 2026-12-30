@@ -490,6 +490,28 @@ final class FirewallAndSshTest extends DeploymentsTestCase
         $modal->call('settle')->assertNotDispatched('guarded-change-ended');
     }
 
+    /** Keep and Revert now answer for the change this tab shows, never for a newer one the owner hasn't seen here. */
+    #[DataProvider('answers')]
+    public function testAnAnswerIsForTheShownChangeOnly(array $arguments): void
+    {
+        $change = $this->pendingSshPort();
+        $modal = Livewire::test(GuardedChangeModal::class)->assertActionMounted('review');
+
+        $this->agent->call(new ChangeRevert($change->agent_change_id));
+        $change->update(['status' => GuardedChange::REVERTED]);
+        $newer = $this->pending();
+        $modal->callMountedAction($arguments)->assertNotified(__('zimam.server_security.change.gone'));
+
+        $this->assertSame(GuardedChange::PENDING, $newer->refresh()->status);
+        $this->assertSame(GuardedChange::REVERTED, $change->refresh()->status);
+    }
+
+    /** @return array<string, array{array<string, bool>}> */
+    public static function answers(): array
+    {
+        return ['Keep' => [[]], 'Revert now' => [['revert' => true]]];
+    }
+
     /** Keeping a firewall rule leaves what the owner is typing in the SSH form. */
     public function testFirewallChangeKeepsUnsavedSshEdits(): void
     {
