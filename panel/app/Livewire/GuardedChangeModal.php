@@ -6,6 +6,7 @@ use App\Agent\AgentClient;
 use App\Agent\Commands\ChangeConfirm;
 use App\Agent\Commands\ChangeRevert;
 use App\Agent\Commands\FirewallStatus;
+use App\Agent\Exceptions\AgentConflict;
 use App\Agent\Exceptions\AgentException;
 use App\Agent\Exceptions\AgentNotFound;
 use App\Filament\Pages\Backups\DestinationsTable;
@@ -135,7 +136,8 @@ class GuardedChangeModal extends Component implements HasActions, HasSchemas
     /**
      * Keeps or reverts the waiting change. One the agent no longer has was
      * reverted by its timer. An unreachable agent keeps the modal open, so
-     * the owner can try again before the deadline.
+     * the owner can try again before the deadline. A conflict on Keep means
+     * the change is kept, but the agent has more to say about it.
      */
     private function end(bool $revert): void
     {
@@ -143,6 +145,7 @@ class GuardedChangeModal extends Component implements HasActions, HasSchemas
         if ($change === null) {
             return;
         }
+        $unfinished = null;
         try {
             app(AgentClient::class)->call($revert ? new ChangeRevert($change->agent_change_id) : new ChangeConfirm($change->agent_change_id));
         } catch (AgentNotFound) {
@@ -154,9 +157,12 @@ class GuardedChangeModal extends Component implements HasActions, HasSchemas
 
             return;
         } catch (AgentException $e) {
-            Notification::make()->title(DestinationsTable::reason($e))->danger()->send();
+            if ($revert || ! $e instanceof AgentConflict) {
+                Notification::make()->title(DestinationsTable::reason($e))->danger()->send();
 
-            throw new Halt;
+                throw new Halt;
+            }
+            $unfinished = DestinationsTable::reason($e);
         }
         $change->update(['status' => $revert ? GuardedChange::REVERTED : GuardedChange::CONFIRMED]);
         if (! $revert && $change->kind === GuardedChange::SSH) {
@@ -165,7 +171,11 @@ class GuardedChangeModal extends Component implements HasActions, HasSchemas
         if (! $revert && $change->kind === GuardedChange::CLOUDFLARE) {
             app(PanelSettings::class)->setCloudflare($change->params['enabled'], $change->params['restrict_origin']);
         }
-        Notification::make()->title(__($revert ? 'zimam.server_security.change.reverted' : 'zimam.server_security.change.kept'))->success()->send();
+        if ($unfinished === null) {
+            Notification::make()->title(__($revert ? 'zimam.server_security.change.reverted' : 'zimam.server_security.change.kept'))->success()->send();
+        } else {
+            Notification::make()->title($unfinished)->warning()->persistent()->send();
+        }
         $this->ended($change);
     }
 

@@ -6,6 +6,7 @@ use App\Agent\Commands\ChangeRevert;
 use App\Agent\Commands\FirewallRules;
 use App\Agent\Commands\FirewallStatus;
 use App\Agent\Commands\SshSettings;
+use App\Agent\Exceptions\AgentConflict;
 use App\Agent\Exceptions\AgentException;
 use App\Agent\Exceptions\AgentNotFound;
 use App\Agent\Exceptions\AgentUnavailable;
@@ -21,6 +22,7 @@ use App\Settings\PanelSettings;
 use App\Support\DisplayTime;
 use Filament\Actions\Testing\TestAction;
 use Filament\Forms\Components\Select;
+use Filament\Notifications\Notification;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -126,6 +128,43 @@ final class FirewallAndSshTest extends DeploymentsTestCase
 
         $this->assertFalse(app(PanelSettings::class)->ssh()['password_auth']);
         $this->assertSame('no', app(PanelSettings::class)->ssh()['root_login']);
+    }
+
+    /** The agent kept the change but couldn't finish it: the owner is warned, and no later look says it was reverted. */
+    public function testAKeptChangeTheAgentCouldNotFinishWarns(): void
+    {
+        $change = $this->pending(GuardedChange::SSH, 300);
+        $message = 'The change is kept, but the firewall rules of the ports SSH left could not be removed.';
+        $this->agent->respond('change.confirm', new AgentConflict($message), new AgentNotFound('This change was already reverted or kept.'));
+        $this->agent->respond('change.revert', new AgentNotFound('This change was already reverted or kept.'));
+
+        $modal = Livewire::test(GuardedChangeModal::class)
+            ->callMountedAction()
+            ->assertNotified(Notification::make()->title($message)->warning()->persistent())
+            ->assertActionNotMounted('review')
+            ->assertDispatched('guarded-change-ended', kind: GuardedChange::SSH);
+
+        $this->assertSame(GuardedChange::CONFIRMED, $change->refresh()->status);
+        $this->assertFalse(app(PanelSettings::class)->ssh()['password_auth']);
+
+        $this->travel(301)->seconds();
+        $modal->call('settle')->assertNotNotified();
+        Livewire::test(GuardedChangeModal::class)->assertActionNotMounted('review')->assertNotNotified();
+        $this->assertSame(GuardedChange::CONFIRMED, $change->refresh()->status);
+    }
+
+    /** Only Keep's conflict means the change is kept. */
+    public function testAConflictOnRevertNowKeepsTheModalOpen(): void
+    {
+        $change = $this->pending();
+        $this->agent->respond('change.revert', new AgentConflict('Fix the firewall first.'));
+
+        Livewire::test(GuardedChangeModal::class)
+            ->callMountedAction(['revert' => true])
+            ->assertNotified('Fix the firewall first.')
+            ->assertActionMounted('review');
+
+        $this->assertSame(GuardedChange::PENDING, $change->refresh()->status);
     }
 
     public function testRevertNowReverts(): void
