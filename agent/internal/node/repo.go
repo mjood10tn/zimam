@@ -33,16 +33,22 @@ const KeyURL = "https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key"
 // checked bytes, never the raw download, which could hold a second key
 // behind the first. It holds the repository lock throughout.
 func EnsureRepo(ctx context.Context, d sysexec.Deps, major contract.NodeMajor) error {
+	return ensureRepo(ctx, d, major, nil)
+}
+
+// ensureRepo is EnsureRepo with fetch, which gets what is needed from the new
+// repository: when it fails, the old files come back.
+func ensureRepo(ctx context.Context, d sysexec.Deps, major contract.NodeMajor, fetch func(context.Context) error) error {
 	unlock, err := sysexec.Lock(ctx, d.Paths.AptRepoLock())
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	return ensureRepoLocked(ctx, d, major)
+	return ensureRepoLocked(ctx, d, major, fetch)
 }
 
-// ensureRepoLocked is EnsureRepo for a caller that holds the repository lock.
-func ensureRepoLocked(ctx context.Context, d sysexec.Deps, major contract.NodeMajor) error {
+// ensureRepoLocked is ensureRepo for a caller that holds the repository lock.
+func ensureRepoLocked(ctx context.Context, d sysexec.Deps, major contract.NodeMajor, fetch func(context.Context) error) error {
 	d.Logf("Downloading %s", KeyURL)
 	raw, err := php.Download(ctx, d.HTTPClient(), KeyURL)
 	if err != nil {
@@ -79,7 +85,14 @@ func ensureRepoLocked(ctx context.Context, d sysexec.Deps, major contract.NodeMa
 	}
 	d.Logf("Writing the NodeSource keyring, source and pin, then running apt-get update")
 	return configtx.Apply(ctx, changes, func(ctx context.Context) error {
-		return php.AptUpdateTest(ctx, d)
+		// configtx runs the test again on the restored files, which don't
+		// have the new packages: fetch only the first time.
+		run := fetch
+		fetch = nil
+		if err := php.AptUpdateTest(ctx, d); err != nil || run == nil {
+			return err
+		}
+		return run(ctx)
 	})
 }
 
@@ -98,5 +111,5 @@ func RefreshRepo(ctx context.Context, d sysexec.Deps) error {
 	if err != nil || major == "" {
 		return err
 	}
-	return ensureRepoLocked(ctx, d, major)
+	return ensureRepoLocked(ctx, d, major, nil)
 }
