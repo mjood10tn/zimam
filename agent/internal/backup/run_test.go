@@ -518,6 +518,7 @@ func TestOverlappingRunsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer unlock()
+	shortTimerWait(t, 100*time.Millisecond)
 	_, err = RunPlan(context.Background(), e.d, re, "nightly", contract.TriggerTimer)
 	var ae *contract.AgentError
 	if !errors.As(err, &ae) || ae.Code != contract.ErrBusy {
@@ -528,6 +529,47 @@ func TestOverlappingRunsRefused(t *testing.T) {
 	}
 	if _, err := DeletePlan(context.Background(), e.d, "nightly"); !errors.As(err, &ae) || ae.Code != contract.ErrBusy {
 		t.Errorf("deleting a running plan: %v, want busy", err)
+	}
+}
+
+func shortTimerWait(t *testing.T, d time.Duration) {
+	t.Helper()
+	old := timerLockWait
+	timerLockWait = d
+	t.Cleanup(func() { timerLockWait = old })
+}
+
+// The timer's run waits out an edit of its destination, which holds the lock
+// for a moment, and then reads the plan as it is now. The panel's answers at
+// once.
+func TestTimerRunWaitsForTheLock(t *testing.T) {
+	e, re := runEnv(t, dumpScript(goodDump, 0))
+	shortTimerWait(t, 10*time.Second)
+	unlock := lockPlan(t, e.d.Paths, "nightly")
+	start := time.Now()
+	_, err := RunPlan(context.Background(), e.d, re, "nightly", contract.TriggerPanel)
+	var ae *contract.AgentError
+	if !errors.As(err, &ae) || ae.Code != contract.ErrBusy || time.Since(start) > 5*time.Second {
+		t.Fatalf("panel run: %v after %s, want busy at once", err, time.Since(start))
+	}
+	changed := *nightlyPlan()
+	changed.Sites = nil
+	done := make(chan error, 1)
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		err := savePlans(e.d.Paths, []contract.BackupPlanParams{changed})
+		unlock()
+		done <- err
+	}()
+	res, err := RunPlan(context.Background(), e.d, re, "nightly", contract.TriggerTimer)
+	if serr := <-done; serr != nil {
+		t.Fatal(serr)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Parts) != 1 || res.Parts[0].Part != "db-s_shop_main" {
+		t.Errorf("parts %+v, want the plan as it was saved during the wait", res.Parts)
 	}
 }
 
