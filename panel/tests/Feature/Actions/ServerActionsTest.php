@@ -119,6 +119,9 @@ final class ServerActionsTest extends TestCase
     {
         $row = $this->database();
         $this->assertUndone('db.drop', fn () => app(DropDatabase::class)->run($row));
+        // What an earlier drop or sync said about the database stays.
+        $row->update(['status' => Database::FAILED, 'last_error' => 'old']);
+        $this->assertUndone('db.drop', fn () => app(DropDatabase::class)->run($row));
     }
 
     public function testInstallServiceIsUndone(): void
