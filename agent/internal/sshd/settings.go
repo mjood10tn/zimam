@@ -55,17 +55,24 @@ type previous struct {
 	Ports    []contract.TCPPort `json:"ports"`
 }
 
+// CheckPorts returns the ports sshd listens on now, and refuses a move to a
+// port UFW closes.
+func CheckPorts(ctx context.Context, d sysexec.Deps, ports []contract.TCPPort) ([]contract.TCPPort, error) {
+	current, err := firewall.SSHPorts(ctx, d)
+	if err != nil {
+		return nil, err
+	}
+	return current, firewall.CheckNewSSHPorts(d, current, ports)
+}
+
 // Apply writes the settings as a guarded change.
 func Apply(ctx context.Context, d sysexec.Deps, p contract.SSHSettingsParams) (contract.ChangeID, time.Time, error) {
 	content, err := Render(p)
 	if err != nil {
 		return "", time.Time{}, err
 	}
-	ports, err := firewall.SSHPorts(ctx, d)
+	ports, err := CheckPorts(ctx, d, p.Ports)
 	if err != nil {
-		return "", time.Time{}, err
-	}
-	if err := firewall.CheckNewSSHPorts(d, ports, p.Ports); err != nil {
 		return "", time.Time{}, err
 	}
 	prev := previous{Ports: ports}

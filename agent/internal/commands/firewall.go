@@ -10,11 +10,11 @@ import (
 )
 
 func init() {
-	// The lockout check needs sshd -T, so it runs at submit as well as in
-	// the job: the panel hears about a blocked SSH port at once.
+	// These checks need the server's state (sshd -T, UFW's rules), so they run
+	// at submit as well as in the job: the panel hears of a conflict at once.
 	jobPrechecks["firewall.rules"] = func(d sysexec.Deps) jobs.Precheck {
 		return func(ctx context.Context, p contract.Params) error {
-			return firewall.CheckLockout(ctx, d, p.(*contract.FirewallRulesParams).Rules)
+			return firewall.Check(ctx, d, p.(*contract.FirewallRulesParams).Rules)
 		}
 	}
 	jobHandlers["firewall.rules"] = firewallRules

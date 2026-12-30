@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/changes"
 	"github.com/mjood10tn/zimam/agent/internal/configtx"
 	"github.com/mjood10tn/zimam/agent/internal/fetch"
 	"github.com/mjood10tn/zimam/agent/internal/firewall"
@@ -154,14 +155,22 @@ func InUse(p paths.Paths) ([]netip.Prefix, error) {
 }
 
 // Refresh fetches Cloudflare's lists once a week while the mode is on, and
-// applies them when they changed: the realip file, and the origin
-// restriction if it is on (R06-D9). A list that fails a check, or a failed
-// download, keeps the ranges in use; the failure is logged and recorded, and
-// next week tries again. It reports whether the ranges changed.
+// writes the realip file when they changed. A list that fails a check, or a
+// failed download, keeps the ranges in use; the failure is logged and recorded,
+// and next week tries again. It reports whether the ranges changed. On every
+// run it also brings the origin restriction in line with the ranges.
 func Refresh(ctx context.Context, d sysexec.Deps) (bool, error) {
 	if on, err := Enabled(d.Paths); err != nil || !on {
 		return false, err
 	}
+	changed, err := refresh(ctx, d)
+	if err := renewWebRules(ctx, d); err != nil {
+		d.Logf("The web rules could not be brought in line with Cloudflare's ranges; the next run tries again: %v", err)
+	}
+	return changed, err
+}
+
+func refresh(ctx context.Context, d sysexec.Deps) (bool, error) {
 	s, err := read(d.Paths)
 	if err != nil {
 		return false, err
@@ -176,32 +185,42 @@ func Refresh(ctx context.Context, d sysexec.Deps) (bool, error) {
 	}
 	s.AttemptedAt = now
 	next, err := fetchRanges(ctx, d, cur)
-	if err == nil && !slices.Equal(next.prefixes(), cur.prefixes()) {
-		err = apply(ctx, d, next)
+	changed := err == nil && !slices.Equal(next.prefixes(), cur.prefixes())
+	if changed {
+		err = writeRealIP(ctx, d, true, next)
 	}
 	if err != nil {
 		d.Logf("Refreshing Cloudflare's ranges failed; the ranges in use stay: %v", err)
 		s.Error = err.Error()
 		return false, write(d.Paths, s)
 	}
-	changed := !slices.Equal(next.prefixes(), cur.prefixes())
 	s.Ranges, s.RefreshedAt, s.Error = next, now, ""
 	return changed, write(d.Paths, s)
 }
 
-// apply puts new ranges in place: the realip file, then the web rules when
-// the origin restriction is on. A refresh can't wait for the owner's
-// confirmation, and it only swaps one set of Cloudflare's ranges for
-// another, so it isn't guarded.
-func apply(ctx context.Context, d sysexec.Deps, r Ranges) error {
-	if err := writeRealIP(ctx, d, true, r); err != nil {
-		return err
+// renewWebRules makes the http and https rules allow the ranges in use while
+// the origin restriction is on (R06-D9). Usually there is nothing to do: the
+// ranges changed, or the owner turned IPv6 on or off in UFW. It can't wait for
+// the owner's confirmation and only swaps Cloudflare's ranges, so it isn't
+// guarded. While a guarded change waits it leaves the rules alone: that
+// change's job may be at work on them, and its revert puts the old ones back.
+func renewWebRules(ctx context.Context, d sysexec.Deps) error {
+	err := changes.WhileSettled(ctx, d, "", func() error {
+		restricted, err := firewall.WebRestricted(d)
+		if err != nil || !restricted {
+			return err
+		}
+		r, _, err := Current(d.Paths)
+		if err != nil {
+			return err
+		}
+		return firewall.WebSources(ctx, d, r.All())
+	})
+	var ae *contract.AgentError
+	if errors.As(err, &ae) && ae.Code == contract.ErrBusy {
+		return nil
 	}
-	restricted, err := firewall.WebRestricted(d)
-	if err != nil || !restricted {
-		return err
-	}
-	return firewall.WebSources(ctx, d, r.All())
+	return err
 }
 
 func fetchRanges(ctx context.Context, d sysexec.Deps, cur Ranges) (Ranges, error) {

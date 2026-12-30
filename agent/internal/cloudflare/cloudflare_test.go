@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/mjood10tn/zimam/agent/contract"
+	"github.com/mjood10tn/zimam/agent/internal/changes"
 	"github.com/mjood10tn/zimam/agent/internal/paths"
 	"github.com/mjood10tn/zimam/agent/internal/sysexec"
 )
@@ -228,6 +229,52 @@ func TestRefreshReappliesRestriction(t *testing.T) {
 	}
 }
 
+// Between refreshes too, every maintenance run puts Zimam's own web rules back
+// in line, so IPv6 turned on again in UFW gets its ranges, and an old rule for
+// everyone in user6.rules goes. A change that waits for Keep is left alone.
+func TestMaintenanceKeepsTheRestrictionInLine(t *testing.T) {
+	var v4 string
+	for _, p := range compiledV4 {
+		v4 += tupleLine("80", p, "zimam:http") + tupleLine("443", p, "zimam:https")
+	}
+	run := func(waiting bool, v4, v6 string) (adds, deletes int) {
+		t.Helper()
+		e := newEnv(t, nil, sysexec.Script{Path: ufw, AnyArgs: true}, sysexec.Script{Path: systemdRun, AnyArgs: true})
+		e.enable(t)
+		e.writeRules(v4, v6)
+		if err := write(e.d.Paths, state{AttemptedAt: e.now}); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			if _, _, err := changes.Begin(context.Background(), e.d, changes.Firewall, nil, time.Minute); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if changed, err := Refresh(context.Background(), e.d); err != nil || changed {
+			t.Fatalf("Refresh = %v, %v", changed, err)
+		}
+		for _, c := range e.run.Calls() {
+			switch {
+			case c.Path == ufw && c.Args[0] == "allow":
+				adds++
+			case c.Path == ufw && c.Args[0] == "delete":
+				deletes++
+			}
+		}
+		return adds, deletes
+	}
+	old := tupleLine("80", "::/0", "zimam:http")
+	if adds, deletes := run(false, v4, old); adds != 2*len(compiledV6) || deletes != 1 {
+		t.Errorf("IPv6 on again: %d adds, %d deletes", adds, deletes)
+	}
+	if adds, deletes := run(true, v4, old); adds+deletes != 0 {
+		t.Errorf("while a change waits: %d adds, %d deletes", adds, deletes)
+	}
+	if adds, deletes := run(false, tupleLine("80", "0.0.0.0/0", "zimam:http"), ""); adds+deletes != 0 {
+		t.Errorf("without the restriction: %d adds, %d deletes", adds, deletes)
+	}
+}
+
 func TestOffRemovesConf(t *testing.T) {
 	e := newEnv(t, nil, nginxOK()...)
 	e.enable(t)
@@ -359,6 +406,34 @@ func TestRestrictOriginIsGuarded(t *testing.T) {
 	}
 	if !sawTimer {
 		t.Error("no revert timer")
+	}
+}
+
+// UFW refuses an IPv6 source with IPV6=no, as "ERROR: IPv6 support not enabled".
+func TestRestrictOriginWithIPv6Off(t *testing.T) {
+	e := newEnv(t, nil, append(nginxOK(),
+		sysexec.Script{Path: systemdRun, AnyArgs: true},
+		sysexec.Script{Path: ufw, AnyArgs: true})...)
+	if err := os.WriteFile(e.d.Paths.UFWDefaults(), []byte("IPV6=no\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Mode(context.Background(), e.d, contract.CloudflareModeParams{Enabled: true, RestrictOrigin: true}); err != nil {
+		t.Fatal(err)
+	}
+	var adds int
+	for _, c := range e.run.Calls() {
+		if c.Path != ufw {
+			continue
+		}
+		if strings.Contains(strings.Join(c.Args, " "), "::") {
+			t.Errorf("ran ufw %q", c.Args)
+		}
+		if c.Args[0] == "allow" {
+			adds++
+		}
+	}
+	if want := 2 * len(compiledV4); adds != want {
+		t.Errorf("%d adds, want %d", adds, want)
 	}
 }
 
