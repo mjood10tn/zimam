@@ -9,6 +9,7 @@ use App\Jobs\TrackAgentJob;
 use App\Models\AgentJob;
 use App\Models\ZimamUpgrade;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -18,8 +19,10 @@ use Illuminate\Support\Facades\DB;
  * with a job row the panel tracks like its own, so its outcome reaches the
  * history and a failure is told (Notify).
  *
- * An upgrade over SSH or by the installer submits no job: it is listed from
- * what the server says is installed and was before.
+ * An upgrade or a rollback over SSH submits no job either: the agent names
+ * the last ones, also those that failed. It doesn't name an upgrade by the
+ * installer, or by an agent before v1.1.2: those are listed from what the
+ * server says is installed and was before.
  */
 final class SyncAutoPatch
 {
@@ -41,6 +44,10 @@ final class SyncAutoPatch
 
             return;
         }
+        if (ZimamUpgrade::running() !== null) {
+            return;
+        }
+        $this->recordRuns($releases['cli_runs'] ?? []);
         $this->recordOutside($releases, $seen);
     }
 
@@ -95,6 +102,25 @@ final class SyncAutoPatch
     }
 
     /**
+     * The runs over SSH. The agent answers its last ones each time, so one the
+     * history has is known by when it started.
+     *
+     * @param  list<array<string, string>>  $runs  zimam.updates' cli_runs, oldest first
+     */
+    private function recordRuns(array $runs): void
+    {
+        foreach ($runs as $run) {
+            ZimamUpgrade::firstOrCreate([
+                'trigger' => ZimamUpgrade::OUTSIDE, 'to_version' => $run['to'],
+                'started_at' => CarbonImmutable::parse($run['started_at'])->utc(),
+            ], [
+                'from_version' => $run['from'], 'status' => $run['status'], 'error_message' => $run['message'] ?? null,
+                'finished_at' => CarbonImmutable::parse($run['finished_at'])->utc(),
+            ]);
+        }
+    }
+
+    /**
      * @param  array<string, mixed>  $releases  zimam.updates
      * @param  array{versions: array{string, string}, since: int}|null  $seen
      */
@@ -102,14 +128,20 @@ final class SyncAutoPatch
     {
         // Null on a server never upgraded, and after a rollback.
         $from = $releases['previous'] ?? null;
-        if ($from === null || ZimamUpgrade::running() !== null) {
+        if ($from === null) {
             return;
         }
         $to = $releases['installed'];
         // Listed already, or the panel's own attempt that left this release installed.
-        $newest = ZimamUpgrade::latest('id')->first();
-        if ($newest?->to_version === $to || ($newest?->status === ZimamUpgrade::FAILED && $newest->from_version === $to)) {
-            return;
+        // A failed run over SSH doesn't say whether the release it left was listed. A run
+        // over SSH that waited for the panel's upgrade is the newest row but not the
+        // newest run, and after a clock set back it is the other way round: both are looked at.
+        foreach (['id', 'started_at'] as $by) {
+            $newest = ZimamUpgrade::whereNot(fn (Builder $q) => $q->where('trigger', ZimamUpgrade::OUTSIDE)->where('status', ZimamUpgrade::FAILED))
+                ->latest($by)->latest('id')->first();
+            if ($newest?->to_version === $to || ($newest?->status === ZimamUpgrade::FAILED && $newest->from_version === $to)) {
+                return;
+            }
         }
         // A new release records itself before its health check, which can still
         // swap back: only what lasts longer than that can take is listed.

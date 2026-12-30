@@ -60,6 +60,7 @@ func runCLIUpgrade(command string, params any, stdout, stderr io.Writer,
 	// Not while a panel restore's swap waits to be undone (v0.9.0 D9),
 	// checked once the upgrade lock is held.
 	d.Precheck = func() error { return backup.CheckPanelRestoreFinished(p) }
+	d.CLI = true
 	res, err := do(ctx, d)
 	outcome := "ok"
 	if ae := (*contract.AgentError)(nil); errors.As(err, &ae) {
@@ -96,10 +97,11 @@ func upgradeDeps(p paths.Paths, stderr io.Writer) (upgrade.Deps, error) {
 }
 
 // recoverUpgrade puts the installed release back after an upgrade a crash
-// interrupted mid-swap (R07 review focus). serve and maintenance run it
-// as they start; it never stops them.
+// interrupted mid-swap (R07 review focus), and ends a killed run from the
+// command line in the panel's history. serve and maintenance run it as they
+// start; it never stops them.
 func recoverUpgrade(ctx context.Context, p paths.Paths, stderr io.Writer) {
-	if st, err := release.LoadState(p, release.Version); err == nil && st.Pending == nil {
+	if st, err := release.LoadState(p, release.Version); err == nil && st.Pending == nil && !upgrade.UnfinishedCLIRun(p) {
 		return
 	}
 	d, err := upgradeDeps(p, stderr)

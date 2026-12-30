@@ -6,6 +6,7 @@ use App\Agent\AgentClient;
 use App\Agent\AgentHealth;
 use App\Agent\Commands\ZimamUpdates;
 use App\Agent\Exceptions\AgentException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
@@ -25,7 +26,7 @@ class ZimamUpgrade extends Model
     /** Started by maintenance's automatic patch (R07-D10). */
     public const AUTO = 'auto';
 
-    /** Over SSH or by the installer: found installed, with no job (SyncAutoPatch). */
+    /** Over SSH, as the agent names it, or by the installer, found installed: with no job (SyncAutoPatch). */
     public const OUTSIDE = 'outside';
 
     /** The agent's ReleaseVersion: SemVer 2.0.0's own pattern, at most 64 characters. */
@@ -59,6 +60,12 @@ class ZimamUpgrade extends Model
         } catch (AgentException) {
             return [];
         }
+    }
+
+    /** The history's order: a run over SSH can be listed after a newer upgrade from the panel. */
+    public function scopeNewestFirst(Builder $query): void
+    {
+        $query->latest('started_at')->latest('id');
     }
 
     /** The unfinished upgrade or rollback, if one runs. */

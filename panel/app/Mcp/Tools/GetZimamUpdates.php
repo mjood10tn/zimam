@@ -12,7 +12,7 @@ final class GetZimamUpdates extends ZimamTool
     protected function run(array $input, AiConnection $connection): array
     {
         $updates = ZimamUpgrade::releases();
-        [$history, $more] = $this->newest(ZimamUpgrade::query()->latest('id'), ZimamUpgrade::LISTED);
+        [$history, $more] = $this->newest(ZimamUpgrade::query()->newestFirst(), ZimamUpgrade::LISTED);
         $running = ZimamUpgrade::running();
         $row = fn (ZimamUpgrade $upgrade): array => [
             'from' => $upgrade->from_version,

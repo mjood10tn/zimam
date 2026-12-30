@@ -628,7 +628,9 @@ final class SchemaTest extends TestCase
     /** The fake's Zimam release answers (R07-D6..D10), and system.status with an update offered. */
     public function testFakeZimamResultsMatchSchemas(): void
     {
-        $fake = (new FakeAgentClient)->zimamRelease('0.7.0', available: ['0.7.1', '0.8.0'], lastAutoPatch: ['from' => '0.7.0', 'to' => '0.7.1']);
+        $fake = (new FakeAgentClient)->zimamRelease('0.7.0', available: ['0.7.1', '0.8.0'], lastAutoPatch: ['from' => '0.7.0', 'to' => '0.7.1'], cliRuns: [
+            ['from' => '0.7.0', 'to' => '0.7.1', 'status' => 'failed', 'message' => 'upgrade step health: GET /up: 502', 'started_at' => '2026-11-25T12:00:00Z', 'finished_at' => '2026-11-25T12:04:00Z'],
+        ]);
         $this->assertResult('zimam.updates', $fake->call(new ZimamUpdates)->data, 'fake zimam.updates');
         $fake->follow($fake->call(new ZimamUpdates)->data['last_auto_patch']['job'], 0, function (): void {});
         $this->assertResult('system.status', $fake->call(new SystemStatus)->data, 'system.status with an update');

@@ -24,6 +24,13 @@ func Rollback(ctx context.Context, d Deps) (contract.UpgradeResult, error) {
 		return contract.UpgradeResult{}, err
 	}
 	defer unlock()
+	ended := d.recordCLIRun("")
+	res, err := rollbackSteps(ctx, d)
+	ended(err)
+	return res, err
+}
+
+func rollbackSteps(ctx context.Context, d Deps) (contract.UpgradeResult, error) {
 	r := &rollback{Deps: d}
 	var res contract.UpgradeResult
 	steps := []struct {

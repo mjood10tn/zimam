@@ -31,7 +31,7 @@ func init() {
 		Name:   "zimam.updates",
 		Kind:   KindRead,
 		Params: func() Params { return &ZimamUpdatesParams{} },
-		Result: ZimamUpdatesResult{},
+		Result: ZimamUpdatesAnswer{},
 	})
 	Register(Descriptor{
 		Name:    "zimam.refresh_updates",
@@ -203,13 +203,27 @@ type AutoPatchRun struct {
 	Message   string         `json:"message,omitempty"`
 }
 
+// CLIRun is an upgrade or a rollback that root ran as `zimam-agent upgrade`
+// or `zimam-agent rollback`, and how it ended: succeeded or failed, with the
+// error's text. Times are whole seconds: the panel knows a run by when it
+// started.
+type CLIRun struct {
+	From       ReleaseVersion `json:"from"`
+	To         ReleaseVersion `json:"to"`
+	Status     JobState       `json:"status"`
+	Message    string         `json:"message,omitempty"`
+	StartedAt  time.Time      `json:"started_at"`
+	FinishedAt time.Time      `json:"finished_at"`
+}
+
 // ZimamUpdatesResult is what the server runs and what it could run
 // (R07-D6): the installed release, the one kept for a rollback (offered
 // only within the installed minor, R07-D9), the channel it follows (R10-D9),
 // the releases the signed channel
 // lists above the installed one, and the automatic patch setting with its
 // last run. CheckedAt is the last successful download of the channel;
-// RefreshError the last failed one's reason, if the last try failed.
+// RefreshError the last failed one's reason, if the last try failed. It is
+// the result of zimam.refresh_updates and zimam.channel, which leave CLIRuns out.
 type ZimamUpdatesResult struct {
 	Installed       ReleaseVersion     `json:"installed"`
 	Previous        *ReleaseVersion    `json:"previous"`
@@ -222,6 +236,25 @@ type ZimamUpdatesResult struct {
 	RefreshError    string             `json:"refresh_error,omitempty"`
 	AutoPatch       AutoPatch          `json:"auto_patch"`
 	LastAutoPatch   *AutoPatchRun      `json:"last_auto_patch"`
+	CLIRuns         []CLIRun           `json:"-"`
+}
+
+// ZimamUpdatesAnswer is zimam.updates' own result: ZimamUpdatesResult with
+// the last finished runs from the command line, oldest first. The fields are
+// the same, so that Go converts one to the other.
+type ZimamUpdatesAnswer struct {
+	Installed       ReleaseVersion     `json:"installed"`
+	Previous        *ReleaseVersion    `json:"previous"`
+	RollbackOffered bool               `json:"rollback_offered"`
+	Floor           ReleaseVersion     `json:"floor"`
+	Channel         ReleaseChannel     `json:"channel"`
+	Available       []AvailableRelease `json:"available"`
+	UpdateAvailable *UpdateAvailable   `json:"update_available"`
+	CheckedAt       *time.Time         `json:"checked_at"`
+	RefreshError    string             `json:"refresh_error,omitempty"`
+	AutoPatch       AutoPatch          `json:"auto_patch"`
+	LastAutoPatch   *AutoPatchRun      `json:"last_auto_patch"`
+	CLIRuns         []CLIRun           `json:"cli_runs,omitempty"`
 }
 
 // UpdateAvailable names the newest release and the newest patch of the

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"os"
 	"strconv"
 	"time"
@@ -127,9 +128,9 @@ func Refresh(ctx context.Context, d Deps) (contract.ZimamUpdatesResult, error) {
 	return Updates(d.Paths, d.Config, d.Running)
 }
 
-// Updates answers zimam.updates from release.json, the cached channel and
-// agent.json; running is this agent's version, the installed one on a
-// server from before v0.7.0.
+// Updates answers zimam.updates from release.json, the cached channel,
+// agent.json and cli-runs.json; running is this agent's version, the
+// installed one on a server from before v0.7.0.
 func Updates(p paths.Paths, cfg config.Agent, running string) (contract.ZimamUpdatesResult, error) {
 	st, err := release.LoadState(p, running)
 	if err != nil {
@@ -153,6 +154,11 @@ func Updates(p paths.Paths, cfg config.Agent, running string) (contract.ZimamUpd
 		RefreshError:  c.Error,
 		AutoPatch:     cfg.AutoPatchSetting(),
 		LastAutoPatch: ap.Last,
+	}
+	for _, r := range readCLIRuns(p, log.Printf) {
+		if !cliRunning(r) {
+			res.CLIRuns = append(res.CLIRuns, r)
+		}
 	}
 	if st.Previous != nil {
 		prev := contract.ReleaseVersion(st.Previous.Version)

@@ -226,7 +226,7 @@ class Updates extends Page
         return [
             'updates' => $this->updates(),
             'running' => ZimamUpgrade::running(),
-            'history' => ZimamUpgrade::query()->latest('id')->limit(ZimamUpgrade::LISTED)->get(),
+            'history' => ZimamUpgrade::query()->newestFirst()->limit(ZimamUpgrade::LISTED)->get(),
         ];
     }
 }

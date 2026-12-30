@@ -159,6 +159,10 @@ func (p Paths) ReleaseState() string { return p.at("var/lib/zimam/release.json")
 func (p Paths) ChannelCache() string   { return p.at("var/lib/zimam/channel.json") }
 func (p Paths) AutoPatchState() string { return p.at("var/lib/zimam/auto-patch.json") }
 
+// CLIRuns (root 0600) is the last upgrades and rollbacks run as root from a
+// shell, for the panel's history.
+func (p Paths) CLIRuns() string { return p.at("var/lib/zimam/cli-runs.json") }
+
 // ConfigLock is held while a job or maintenance rewrites agent.json from
 // what it read, so two writers never undo each other.
 func (p Paths) ConfigLock() string { return p.at("run/zimam/locks/agent-config.lock") }
