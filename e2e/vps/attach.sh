@@ -5,9 +5,10 @@
 # pair is $E2E_WORK/ssh/id_ed25519, made in this job's first step. Unpacks
 # the artifact into $E2E_WORK/access, puts known_hosts, staging-roots.pem
 # and state.env where the e2e scripts look, and logs in: waits for
-# cloud-init, stops apt's own timers so nothing upgrades packages while the
-# probes compare /etc, and adds CLIENT to state.env, this host's address as
-# the server sees it, since this job runs on another runner than create.sh.
+# cloud-init, stops apt's own timers and moves them out of the run, so nothing
+# upgrades packages under the tests, and adds CLIENT to state.env, this
+# host's address as the server sees it, since this job runs on another
+# runner than create.sh.
 # Prints vps.env, with the key, for GITHUB_ENV. Needs no token.
 set -Eeuo pipefail
 
@@ -38,6 +39,7 @@ log "SSH login works"
 lxc exec c -- cloud-init status --wait >/dev/null || log "cloud-init ended with an error; carrying on"
 # stdout goes to GITHUB_ENV, so only vps.env may reach it.
 lxc exec c -- systemctl stop apt-daily.timer apt-daily-upgrade.timer apt-daily.service apt-daily-upgrade.service unattended-upgrades.service >&2
+lxc exec c -- bash -s <"$here/../scripts/park-apt-timers.sh" >&2
 lxc exec c -- bash -c 'while pgrep -x "apt|apt-get|dpkg|unattended-upgr" >/dev/null; do sleep 2; done'
 log "uname on the server: $(lxc exec c -- uname -m)"
 # shellcheck disable=SC2016 # expanded on the server

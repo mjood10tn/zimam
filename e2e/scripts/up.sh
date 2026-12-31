@@ -50,6 +50,7 @@ done
 # cloud-init reports "degraded" for harmless warnings in containers.
 in_c cloud-init status --wait >/dev/null || true
 in_c systemctl is-active --quiet apt-daily.timer && die "the profile didn't stop the apt timers"
+in_c bash -s <"$E2E_ROOT/e2e/scripts/park-apt-timers.sh" || die "the apt timers weren't moved"
 
 log "Pebble and pebble-challtestsrv"
 p=$E2E_WORK/pebble
