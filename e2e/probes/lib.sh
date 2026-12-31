@@ -31,12 +31,12 @@ skip() {
 }
 
 audit_lines() {
-	in_c bash -c 'wc -l </var/log/zimam/audit.log'
+	audit_log | wc -l
 }
 
 # audit_since prints the entries after the first $1 lines.
 audit_since() {
-	in_c tail -n "+$(($1 + 1))" /var/log/zimam/audit.log
+	audit_log | tail -n "+$(($1 + 1))"
 }
 
 # field reads one top-level field of the JSON object on stdin.

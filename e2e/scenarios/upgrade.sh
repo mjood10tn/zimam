@@ -103,7 +103,7 @@ check_sites() {
 # bootstrap_steps <from> <to> prints the bootstrap steps audited as cli:root
 # with outcome ok in the audit log's lines from+1 to to, sorted.
 bootstrap_steps() {
-	in_c sed -n "$(($1 + 1)),$2p" /var/log/zimam/audit.log | python3 -I -c '
+	audit_log | sed -n "$(($1 + 1)),$2p" | python3 -I -c '
 import json, sys
 steps = set()
 for line in sys.stdin:
@@ -395,7 +395,7 @@ if has_steps "$after" panel-release setup-link; then
 else
 	fail "audit: the upgrade to $new left cli:root bootstrap entries for '$after', want panel-release and setup-link"
 fi
-errors=$(in_c sed -n "$((mark + 1)),${end}p" /var/log/zimam/audit.log | python3 -I -c '
+errors=$(audit_log | sed -n "$((mark + 1)),${end}p" | python3 -I -c '
 import json, sys
 n = 0
 for line in sys.stdin:

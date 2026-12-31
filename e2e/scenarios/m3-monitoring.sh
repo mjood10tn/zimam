@@ -12,7 +12,7 @@ source "$(dirname "$0")/../scripts/common.sh"
 
 case ${1:-} in
 samples)
-	in_c cat /var/log/zimam/audit.log >"$E2E_WORK/audit-m3.log"
+	audit_log >"$E2E_WORK/audit-m3.log"
 	rows=$(panel_sql 'select min(sampled_at) as first, max(sampled_at) as last, count(*) as n from metric_samples')
 	python3 -I - "$E2E_WORK/audit-m3.log" "$rows" <<'PY' || die "FAIL done-when 8: see above"
 import json, sys

@@ -81,7 +81,7 @@ retention)
 	archive=$(cat "$E2E_WORK/rotated-archive")
 	in_c touch -d '3 days ago' "$archive"
 	lxc file push -q --mode 0755 "$E2E_ROOT/e2e/scripts/fs-hash.sh" "$E2E_CONTAINER/usr/local/bin/zimam-fs-hash"
-	audit=$(in_c bash -c 'wc -l </var/log/zimam/audit.log')
+	audit=$(audit_log | wc -l)
 	snapshot >"$E2E_WORK/fs-retention-before.txt"
 	in_c systemctl start zimam-maintenance.service
 	snapshot >"$E2E_WORK/fs-retention-after.txt"
@@ -93,7 +93,7 @@ retention)
 		die "FAIL done-when 10: maintenance changed more than that archive (above)"
 	fi
 	pass "nothing else changed ($(wc -l <"$E2E_WORK/fs-retention-after.txt") lines of fs-hash and archives compared)"
-	in_c tail -n "+$((audit + 1))" /var/log/zimam/audit.log | python3 -I -c '
+	audit_log | tail -n "+$((audit + 1))" | python3 -I -c '
 import json, sys
 archive = sys.argv[1]
 ok = any(e["command"] == "maintenance" and archive in (e.get("params") or {}).get("deleted_archives", [])
