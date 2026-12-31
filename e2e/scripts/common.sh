@@ -95,6 +95,20 @@ in_c() {
 	lxc exec "$E2E_CONTAINER" -- "$@"
 }
 
+# audit_log prints the whole audit log: the archives, oldest first, then the
+# live log. Maintenance rotates it once a day, at midnight UTC, and there is
+# no live log until the next entry. So a line keeps its number when a run
+# crosses midnight. [g] lets nullglob drop a live log that isn't there.
+# shortcut: a read during logrotate's own gzip, some milliseconds a day, can
+# see an archive twice; read again until the names hold still if it happens.
+audit_log() {
+	# shellcheck disable=SC2016 # the container's bash expands it
+	in_c bash -c 'shopt -s nullglob
+		logs=(/var/log/zimam/audit.log-* /var/log/zimam/audit.lo[g])
+		if ((${#logs[@]} == 0)); then echo "no audit log in /var/log/zimam" >&2; exit 1; fi
+		zcat -f -- "${logs[@]}"'
+}
+
 # load_state reads what up.sh found: BRIDGE (this host on the LXD bridge,
 # where the container gets the release) and CIP (the container's address).
 # On a VPS, create.sh writes them: BRIDGE is 127.0.0.1, since the release is

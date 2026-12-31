@@ -133,8 +133,16 @@ if in_part sites; then
 	# which the agent passes to cert.issue's certbot the same way.
 	bundle=$(in_c cat /etc/zimam/agent.json | python3 -I -c 'import json, sys; print(json.load(sys.stdin).get("acme_ca_bundle") or "")')
 	lineages=$(in_c bash -c 'cd /etc/letsencrypt/renewal && ls zimam-*.conf' | sed 's/\.conf$//' | LC_ALL=C sort | tr '\n' ' ')
-	in_c env "REQUESTS_CA_BUNDLE=$bundle" certbot renew --force-renewal --no-random-sleep-on-renew >"$E2E_WORK/certbot-renew.txt" 2>&1 ||
-		die "certbot renew failed: $(tail -n 20 "$E2E_WORK/certbot-renew.txt")"
+	# On a VPS, Let's Encrypt's staging server may answer "Service busy; retry
+	# later." for a while. Any other failure ends the run at once.
+	for ((try = 1; ; try++)); do
+		in_c env "REQUESTS_CA_BUNDLE=$bundle" certbot renew --force-renewal --no-random-sleep-on-renew >"$E2E_WORK/certbot-renew.txt" 2>&1 && break
+		if ((try == 5)) || ! grep -qF 'Service busy; retry later' "$E2E_WORK/certbot-renew.txt"; then
+			die "certbot renew failed (try $try): $(tail -n 40 "$E2E_WORK/certbot-renew.txt")"
+		fi
+		echo "NOTE  the ACME server is busy (try $try of 5); trying again in a minute"
+		sleep 60
+	done
 	hooked=$(audit_since "$mark" | python3 -I -c '
 import json, sys
 names = set()
@@ -150,8 +158,7 @@ print(" ".join(sorted(names)))')
 	fi
 fi
 
-# Read through cat, so this user owns the copy: lxc runs as root here.
-in_c cat /var/log/zimam/audit.log >"$E2E_WORK/audit.log"
+audit_log >"$E2E_WORK/audit.log"
 # Each part of a split run checks its own log and leaves its counts for
 # e2e.yml's last job, which adds the five up; a server with every part checks
 # its own counts here.

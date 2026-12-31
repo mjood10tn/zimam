@@ -252,10 +252,11 @@ timer_ran() {
 }
 until_true 600 timer_ran || die "FAIL no timer run of $plan within 10 minutes: $(in_c journalctl -u "zimam-backup-$plan" -n 20 --no-pager)"
 # The run's record says succeeded before `zimam-agent backup run` writes its
-# audit entry, and maintenance may rotate the log in between.
+# audit entry. grep -c reads to the end: -q would stop audit_log halfway,
+# which pipefail takes for a failure.
 # shellcheck disable=SC2329 # called through until_true
 timer_audited() {
-	in_c grep -qs '"actor":"cli:root","command":"backup run"' /var/log/zimam/audit.log /var/log/zimam/audit.log.1
+	audit_log | grep -c '"actor":"cli:root","command":"backup run"' >/dev/null
 }
 until_true 60 timer_audited || die "FAIL the timer run isn't audited as cli:root"
 pass "the timer ran $plan at $at (plus its random delay), audited as cli:root; kept: $(backups "$plan")"

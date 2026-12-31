@@ -77,7 +77,7 @@ else
 fi
 
 # No secret anywhere it could leak.
-logs=$(in_c bash -c 'cat /var/log/zimam/audit.log /var/log/zimam/jobs/*.log; find /var/log/zimam/backups -type f -exec cat {} +')
+logs=$(audit_log; in_c bash -c 'cat /var/log/zimam/jobs/*.log; find /var/log/zimam/backups -type f -exec cat {} +')
 leaks=0
 while read -r s; do
 	[[ -n $s ]] || continue

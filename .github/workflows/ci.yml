@@ -118,7 +118,7 @@ jobs:
             shellcheck --version
             shellcheck installer/install.sh installer/tests/*.bash installer/tests/*.bats
             bats installer/tests'
-      - name: vps.yml's key handoff, key reader and log collection (e2e/vps/tests)
+      - name: vps.yml's key handoff, key reader and log collection, and the audit log's reader (e2e/vps/tests)
         run: for t in e2e/vps/tests/*.sh; do bash "$t"; done
       - name: workflow guard (R08-D11), its fixture tests, then .github/workflows
         run: |
