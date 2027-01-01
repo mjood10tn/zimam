@@ -6,9 +6,12 @@ use App\Models\Site;
 use App\Models\SiteRepository;
 use Closure;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 
 /** Sites that deploy through a connected account, and a GitHub that hands out a new token at every ask. */
 trait GithubSites
@@ -82,5 +85,20 @@ trait GithubSites
                 $this->assertStringNotContainsString($form, $all);
             }
         }
+    }
+
+    protected function useDatabaseQueue(): void
+    {
+        // Undoes Queue::fake().
+        $this->app->forgetInstance('queue');
+        Queue::clearResolvedInstance('queue');
+        config(['queue.default' => 'database']);
+    }
+
+    /** Moves the clock to the next queued job, and runs it with a real worker. */
+    protected function work(): void
+    {
+        $this->travelTo(Carbon::createFromTimestamp(max(now()->getTimestamp(), (int) DB::table('jobs')->min('available_at'))));
+        Artisan::call('queue:work', ['--once' => true, '--sleep' => 0]);
     }
 }

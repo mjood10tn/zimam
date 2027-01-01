@@ -32,10 +32,7 @@ final class RepositoryAccess
         if ($connection === null) {
             throw new AgentConflict(self::disconnected($shown));
         }
-        $rows = SiteRepository::query()
-            ->where('source', SiteRepository::SOURCE_GITHUB_APP)
-            ->where('github_account_id', $accountId)
-            ->where('github_repository_id', $repositoryId);
+        $rows = $connection->repositories()->where('github_repository_id', $repositoryId);
         try {
             $access = $this->tokens->create($connection, $repositoryId);
         } catch (GithubError $e) {

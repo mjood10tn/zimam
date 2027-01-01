@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 
@@ -75,12 +76,18 @@ class GithubConnection extends Model
         return in_array($this->status(), [self::UNFINISHED, self::AWAITING_APPROVAL], true);
     }
 
+    /** @return Builder<SiteRepository> the rows of the sites that deploy through this connection's account */
+    public function repositories(): Builder
+    {
+        return SiteRepository::query()
+            ->where('source', SiteRepository::SOURCE_GITHUB_APP)
+            ->where('github_account_id', $this->account_id);
+    }
+
     /** @return Collection<int, Site> the sites that deploy through this connection's account */
     public function sites(): Collection
     {
-        return Site::whereHas('repository', fn ($repository) => $repository
-            ->where('source', SiteRepository::SOURCE_GITHUB_APP)
-            ->where('github_account_id', $this->account_id))->orderBy('name')->get();
+        return Site::whereIn('id', $this->repositories()->select('site_id'))->orderBy('name')->get();
     }
 
     /** Where the owner allows the app to read repositories. */

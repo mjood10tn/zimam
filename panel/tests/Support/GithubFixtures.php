@@ -40,7 +40,7 @@ trait GithubFixtures
             $answer = $answers[$request->method().' '.parse_url($request->url(), PHP_URL_PATH)] ?? null;
             $this->assertNotNull($answer, 'Unexpected call: '.$request->method().' '.$request->url());
 
-            return is_callable($answer) ? $answer() : $answer;
+            return is_callable($answer) ? $answer($request) : $answer;
         });
     }
 

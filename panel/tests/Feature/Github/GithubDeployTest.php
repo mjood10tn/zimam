@@ -24,8 +24,6 @@ use App\Models\GithubConnection;
 use App\Models\Site;
 use Closure;
 use Exception;
-use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -431,20 +429,5 @@ final class GithubDeployTest extends GithubTestCase
         $sent = $this->submitted('site.deploy')[0];
         $this->assertSame([$site->name, 'c0ffee0000000000000000000000000000000001', "php artisan migrate --force\n"], [$sent['name'], $sent['commit'], $sent['script']]);
         $this->assertSame($github ? $this->tokens[0] : null, $sent['access']['token'] ?? null);
-    }
-
-    private function useDatabaseQueue(): void
-    {
-        // Undoes Queue::fake().
-        $this->app->forgetInstance('queue');
-        Queue::clearResolvedInstance('queue');
-        config(['queue.default' => 'database']);
-    }
-
-    /** Moves the clock to the next queued job, and runs it with a real worker. */
-    private function work(): void
-    {
-        $this->travelTo(Carbon::createFromTimestamp(max(now()->getTimestamp(), (int) DB::table('jobs')->min('available_at'))));
-        Artisan::call('queue:work', ['--once' => true, '--sleep' => 0]);
     }
 }

@@ -50,7 +50,7 @@ use Livewire\Component;
  * once, when made; regenerating them, rolling back and changing the deploy
  * script ask for the password. With a connected GitHub account the repository
  * is chosen from a list instead (GithubRepositoryPicker), and there is no key
- * and no webhook to set up.
+ * and no webhook to set up: the app of the account reports the pushes.
  */
 class DeploymentsTab extends Component implements HasActions, HasSchemas
 {
@@ -214,7 +214,7 @@ class DeploymentsTab extends Component implements HasActions, HasSchemas
             ->components([
                 Toggle::make('auto_deploy')
                     ->label(__('zimam.deployments.settings.auto_deploy'))
-                    ->helperText(__('zimam.deployments.settings.auto_deploy_help')),
+                    ->helperText(fn (): string => __($this->repository()?->usesGithub() ? 'zimam.deployments.settings.auto_deploy_help_github' : 'zimam.deployments.settings.auto_deploy_help')),
                 Textarea::make('deploy_script')
                     ->label(__('zimam.deployments.settings.script'))
                     ->helperText(fn (): HtmlString => $this->scriptHint())

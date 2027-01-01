@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # v1.2.0's GitHub connection in Chromium (e2e/browser/github.spec.ts, --project
 # v12-github): an account is connected, a site deploys its private repository
-# without a deploy key, and the account is disconnected, with the Git host as
+# without a deploy key, from the panel and on a signed push to the app's
+# webhook, and the account is disconnected, with the Git host as
 # GitHub (githost.sh github-up). LXD only, as v12-github.sh. The panel shows
 # any of it only with ZIMAM_GITHUB_AVAILABLE=true in its .env, so that line is
 # there during the spec alone, and this checks that it works both ways.

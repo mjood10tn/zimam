@@ -1,7 +1,8 @@
 // v1.2.0's GitHub connection, end to end (--project v12-github): the owner
 // connects an organization's account and installs the app; a site takes its
-// private repository from the list, deploys it without a deploy key, and
-// deploys again after GitHub failed once; the account is disconnected.
+// private repository from the list, deploys it without a deploy key,
+// deploys again after GitHub failed once, and deploys on a signed push to
+// the app's webhook; the account is disconnected.
 // e2e/scenarios/v12-github-page.sh runs it: there the Git host plays
 // github.com for this browser and api.github.com for the panel, and the
 // page's switch is on. It leaves no connection.
@@ -14,7 +15,7 @@
 // It takes screenshots at 400 and 1280 px into $E2E_WORK/screens, which
 // aren't checked.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, type Page } from '@playwright/test';
 import { confirm, domain, openTab, panel, panelRequest, scenario, signInAsAdmin, test, untilText, work } from './support.ts';
@@ -77,8 +78,15 @@ print(sum(value in text for value in values for text in sessions + rest), len(se
 }
 
 // githost runs one of the Git host's commands, and returns what it prints.
-function githost(command: string): string {
-  return execFileSync('bash', [githostSh, command], { encoding: 'utf8' });
+function githost(...command: string[]): string {
+  return execFileSync('bash', [githostSh, ...command], { encoding: 'utf8' });
+}
+
+// deployJobs counts the panel's deploy jobs, waiting ones included.
+function deployJobs(): number {
+  const count = `import sqlite3
+print(sqlite3.connect("/home/zimam/panel/shared/database.sqlite").execute("select count(*) from agent_jobs where command = 'site.deploy'").fetchone()[0])`;
+  return search('zimam', ['python3', '-I', '-c', count], [])[0];
 }
 
 async function screenshots(page: Page, name: string): Promise<void> {
@@ -193,11 +201,39 @@ test('a site deploys a private repository from the list, without a deploy key', 
     scenario('v02-deploy.sh', 'serves', 'cloud-2');
   });
 
+  await test.step('a signed push deploys its commit once', async () => {
+    await openTab(page, url, 'Deployments');
+    const auto = page.getByRole('switch', { name: 'Auto-deploy', exact: true });
+    await auto.click();
+    await expect(auto).toHaveAttribute('aria-checked', 'true');
+    await page.getByRole('button', { name: 'Save settings', exact: true }).click();
+    await expect(page.getByText('Deploy settings saved')).toBeVisible();
+
+    scenario('v02-deploy.sh', 'commit', 'cloud-3');
+    const commit = readFileSync(`${work}/v02/commit-cloud-3`, 'utf8').trim();
+    const delivery = JSON.parse(githost('push', commit)) as { url: string; headers: Record<string, string>; body: string };
+    expect(delivery.url).toBe(`${panel}/hooks/github-app`);
+    const send = (headers: Record<string, string> = {}) =>
+      panelRequest(delivery.url, { method: 'POST', headers: { ...delivery.headers, ...headers }, body: delivery.body });
+
+    const before = deployJobs();
+    expect((await send({ 'X-Hub-Signature-256': `sha256=${'0'.repeat(64)}` })).status, 'a push with a wrong signature').toBe(404);
+    expect(deployJobs(), 'deploys after the refused push').toBe(before);
+
+    scenario('v02-deploy.sh', 'mark');
+    expect((await send()).status, 'a signed push').toBe(202);
+    scenario('v02-deploy.sh', 'wait', 'site.deploy', 'succeeded', 'webhook');
+    scenario('v02-deploy.sh', 'serves', 'cloud-3');
+
+    expect((await send()).status, 'the same delivery again').toBe(202);
+    expect(deployJobs(), 'deploys after the same delivery came twice').toBe(before + 1);
+  });
+
   await test.step('no token stayed anywhere', async () => {
     // As v12-github.sh: the start of each token, and of its form in the HTTP header.
     const tokens = githost('made').trim().split('\n');
-    // The list, the connection and two deploys each had one at least.
-    expect(tokens.length, 'tokens that GitHub made').toBeGreaterThanOrEqual(4);
+    // The list, the connection and three deploys each had one at least.
+    expect(tokens.length, 'tokens that GitHub made').toBeGreaterThanOrEqual(5);
     const starts = tokens.map((token) => token.slice(0, 30));
     const values = [...starts, ...starts.map((start) => Buffer.from(start).toString('base64'))];
     expect(inLogs(values)[0], 'lines with a token in the logs').toBe(0);

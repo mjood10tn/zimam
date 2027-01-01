@@ -2187,6 +2187,7 @@ return [
             'heading' => 'Deploy settings',
             'auto_deploy' => 'Auto-deploy',
             'auto_deploy_help' => 'Deploy when GitHub reports a push to the branch.',
+            'auto_deploy_help_github' => 'Deploy when GitHub reports a push to the branch. The GitHub connection does that, so there is no webhook to add. A push whose payload is over 1 MiB is refused; deploy those with Deploy now or the deploy URL.',
             'script' => 'Deploy script',
             'script_help' => 'Runs with bash -eo pipefail as the site’s own user, in the new release’s folder, before it goes live; any failing command stops the deploy and the live release stays. On a PHP or Laravel site, php is the site’s PHP version. Commands get no input (their stdin is empty). Background processes the script starts are stopped when the script ends. At most 64 KiB. Changing the script asks for your password.',
             'confirm_script_heading' => 'Change the deploy script?',
@@ -2351,7 +2352,7 @@ return [
         ],
     ],
 
-    // Answers to GitHub's webhook and the deploy URL (R02-D11), shown in
+    // Answers to GitHub's webhooks and the deploy URL (R02-D11), shown in
     // GitHub's delivery log or to the script that called the URL.
     'hooks' => [
         'pong' => 'Webhook received. Pushes to the site’s branch deploy while auto-deploy is on.',
@@ -2363,6 +2364,13 @@ return [
         'ignored_deleted' => 'Ignored: the push deleted a branch.',
         'ignored_branch' => 'Ignored: the push isn’t to the site’s branch.',
         'ignored_auto_deploy' => 'Ignored: auto-deploy is off for this site.',
+        // One event of the GitHub App can be for several sites, or for none.
+        'ignored_no_site' => 'Ignored: no site deploys this branch of this repository on a push.',
+        'ignored_installation' => 'Ignored: the event is from an installation the panel doesn’t use.',
+        'every_site' => 'Every site that deploys this branch on a push has this push.',
+        'some_limited' => 'Not every site could deploy this push, because of a limit per minute. Redeliver it in a minute; the sites that have it won’t deploy it again.',
+        'some_unavailable' => 'Not every site could deploy this push. The panel’s log may have the reason. Redeliver it later; the sites that have it won’t deploy it again.',
+        'checking' => 'The panel asks GitHub how the installation stands.',
         'json_only' => 'Set the webhook’s content type to application/json.',
         'malformed' => 'The push event is incomplete or malformed.',
         'not_connected' => 'The site’s repository isn’t connected yet.',

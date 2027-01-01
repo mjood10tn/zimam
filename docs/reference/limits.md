@@ -90,9 +90,12 @@ Each job runs in its own systemd unit with a memory limit and a run-time limit. 
 | Access token of one deploy | 4,096 printable ASCII characters | `maxAccessTokenBytes`, `agent/contract/deploy.go` |
 | Time to revoke that token at GitHub | 10 seconds, also after the job's own time is over | `revokeTimeout`, `agent/internal/deploy/https.go` |
 | Time to remove a failed release | 5 minutes | `cleanupTimeout`, `agent/internal/deploy/pipeline.go` |
-| Deploys a hook may start for one site | 6 a minute, both hooks together; deploys by an AI tool count towards it | `HookGate::PER_SITE_PER_MINUTE`, `panel/app/Http/Controllers/Hooks/HookGate.php` |
+| Deploys a hook may start for one site | 6 a minute, all hooks together; deploys by an AI tool count towards it | `HookGate::PER_SITE_PER_MINUTE`, `panel/app/Http/Controllers/Hooks/HookGate.php` |
 | Authenticated hook requests for one site | 60 a minute | `HookGate::AUTHENTICATED_PER_MINUTE` |
-| Failed hook requests from one address for one site name | 30 a minute | `HookGate::FAILURES_PER_MINUTE` |
+| Authenticated requests from one connected GitHub account | 600 a minute. Only a push to a site's repository and branch, with auto-deploy on, also counts towards that site's limits | `HookGate::CONNECTION_PER_MINUTE` |
+| New tries to read the state of a GitHub connection after GitHub reported a change to it, while GitHub doesn't answer | 3: after 30 seconds, 2 minutes and 10 minutes, or later when GitHub asks for more time | `CheckGithubConnection::BACKOFF`, `panel/app/Jobs/CheckGithubConnection.php` |
+| Time after which such a check starts on no further repository | 50 seconds. The rest are checked at their site's next deploy | `CheckGithubConnection::LAST_START_SECONDS` |
+| Failed hook requests from one address for one site name or GitHub App | 30 a minute | `HookGate::FAILURES_PER_MINUTE` |
 | Failed hook requests from one address | 120 a minute | `HookGate::ADDRESS_FAILURES_PER_MINUTE` |
 
 A hook over a limit gets HTTP 429. The two limits for failed requests hold back only requests with a wrong signature or token.

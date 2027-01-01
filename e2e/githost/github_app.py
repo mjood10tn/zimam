@@ -2,12 +2,16 @@
 the app is made from a manifest, its key fetched once with a code, and the app
 installed on the organization. Then it makes access tokens, and lists the
 repositories and branches they see. Those are the ones on disk, so a token
-from here fetches what the lists name.
+from here fetches what the lists name. It also signs a push event as GitHub
+does, with the app's webhook secret, for whoever sends it to the panel: the
+secret itself never leaves this process, but for the panel's own copy.
 
 A page's button stands for what the owner confirms on github.com. Everything
 is in memory: a restart forgets the apps.
 """
 import base64
+import hashlib
+import hmac
 import html
 import json
 import os
@@ -17,6 +21,7 @@ import subprocess
 import tempfile
 import time
 import urllib.parse
+import uuid
 
 # The numbers that e2e/scenarios/v12-github.sh connects its site by.
 ACCOUNT_ID = 11
@@ -85,6 +90,8 @@ class GithubApp:
             return None
         form = {name: values[0] for name, values in urllib.parse.parse_qs(body.decode()).items()} if method == "POST" else {}
         query = urllib.parse.parse_qs(url.query)
+        if (method, path) == ("POST", "/e2e/push"):
+            return self.push(form["commit"])
         if found := re.fullmatch(r"/organizations/([A-Za-z0-9-]+)/settings/apps(/new)?", path):
             organization = found[1]
             if method != "POST" or not self.repositories(organization):
@@ -120,10 +127,43 @@ class GithubApp:
             "code": secrets.token_hex(20),
             # GitHub's form: PKCS#1, "BEGIN RSA PRIVATE KEY".
             "pem": run("openssl", "genrsa", "-traditional", "2048").decode(),
+            "webhook_secret": secrets.token_hex(20),
             "installation": None,
         }
         self.apps.append(app)
         return redirect(manifest["redirect_url"], code=app["code"], state=form["state"])
+
+    def push(self, commit):
+        """The delivery GitHub would send for a push of the commit to main: its address, headers and body. Not GitHub's; server.sh push asks for it."""
+        app = next((app for app in self.apps if app["installation"] is not None), None)
+        if app is None:
+            return answer(404)
+        body = json.dumps({
+            "ref": "refs/heads/main",
+            "before": "0" * 40,
+            "after": commit,
+            "created": False,
+            "deleted": False,
+            "forced": False,
+            "repository": self.repositories(app["organization"])[0],
+            "installation": {"id": app["installation"]},
+            "pusher": {"name": "e2e"},
+            "commits": [{"id": commit, "message": "e2e"}],
+            "head_commit": {"id": commit},
+        })
+        return answer(200, {
+            "url": app["manifest"]["hook_attributes"]["url"],
+            "headers": {
+                "Content-Type": "application/json",
+                "User-Agent": "GitHub-Hookshot/e2e",
+                "X-GitHub-Event": "push",
+                "X-GitHub-Delivery": str(uuid.uuid4()),
+                "X-GitHub-Hook-Installation-Target-ID": str(app["id"]),
+                "X-GitHub-Hook-Installation-Target-Type": "integration",
+                "X-Hub-Signature-256": "sha256=" + hmac.new(app["webhook_secret"].encode(), body.encode(), hashlib.sha256).hexdigest(),
+            },
+            "body": body,
+        })
 
     # api.github.com
 
@@ -170,7 +210,7 @@ class GithubApp:
             "permissions": PERMISSIONS,
             "events": app["manifest"]["default_events"],
             "pem": app["pem"],
-            "webhook_secret": secrets.token_hex(20),
+            "webhook_secret": app["webhook_secret"],
             "client_secret": secrets.token_hex(20),
         })
 

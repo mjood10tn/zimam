@@ -17,6 +17,9 @@
 #                               /root/github/ca.pem
 #   server.sh token             let the access token on stdin fetch over HTTPS
 #   server.sh fail-once         answer the app's next request for a token with 503
+#   server.sh push <commit>     print the signed push event of that commit on main
+#                               that GitHub would send the app's webhook, as JSON:
+#                               url, headers and body
 #   server.sh made              print every token the app was given, revoked or not
 #   server.sh github-log        print that server's requests, oldest first
 set -Eeuo pipefail
@@ -85,10 +88,10 @@ commit)
 	git_in_work rev-parse HEAD
 	;;
 github)
-	if ! type -P openssl python3 >/dev/null; then
+	if ! type -P curl openssl python3 >/dev/null; then
 		export DEBIAN_FRONTEND=noninteractive
 		apt-get update -qq
-		apt-get install -y -qq --no-install-recommends openssl python3 >/dev/null
+		apt-get install -y -qq --no-install-recommends curl openssl python3 >/dev/null
 	fi
 	systemctl stop e2e-github 2>/dev/null || true
 	systemctl reset-failed e2e-github 2>/dev/null || true
@@ -117,6 +120,10 @@ token)
 fail-once)
 	touch /root/github/fail-once
 	;;
+push)
+	commit=${2:?usage: server.sh push <commit>}
+	curl -fsS --max-time 10 --cacert /root/github/ca.pem --resolve github.com:443:127.0.0.1 --data-urlencode "commit=$commit" https://github.com/e2e/push
+	;;
 made)
 	cat /root/github/made
 	;;
@@ -124,7 +131,7 @@ github-log)
 	cat /root/github/requests.log
 	;;
 *)
-	echo "usage: server.sh setup | authorize <key> | revoke <key> | commit <marker> | github | token | fail-once | made | github-log" >&2
+	echo "usage: server.sh setup | authorize <key> | revoke <key> | commit <marker> | github | token | fail-once | push <commit> | made | github-log" >&2
 	exit 2
 	;;
 esac

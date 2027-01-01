@@ -326,6 +326,8 @@ final class GithubRepositoryTest extends GithubTestCase
             ->assertSee(__('zimam.deployments.deploy_url.heading'))
             ->assertDontSee(__('zimam.deployments.key.heading'))
             ->assertDontSee(__('zimam.deployments.webhook.heading'))
+            ->assertDontSee('/hooks/github')
+            ->assertSee(__('zimam.deployments.settings.auto_deploy_help_github'))
             ->assertDontSee(__('zimam.deployments.help.repository'))
             ->assertActionHidden('regenerateWebhookSecret')
             ->assertDontSeeLivewire(GithubRepositoryPicker::class)

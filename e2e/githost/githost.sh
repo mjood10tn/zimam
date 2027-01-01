@@ -27,6 +27,9 @@
 #   githost.sh token            let the access token on stdin fetch over HTTPS
 #   githost.sh fail-once        answer the panel's next request for an access
 #                               token with 503
+#   githost.sh push <commit>    print the signed push event of that commit that
+#                               GitHub would send the app's webhook, as JSON:
+#                               url, headers and body. The caller sends it
 #   githost.sh made             print every access token the panel got
 #   githost.sh github-log       print the HTTPS requests, "<status> <method>
 #                               <host><path>" each
@@ -185,9 +188,13 @@ commit)
 github-up) github_up ;;
 token) server token ;;
 fail-once) server fail-once ;;
+push)
+	[[ -n ${2:-} ]] || die "usage: githost.sh push <commit>"
+	server push "$2"
+	;;
 made) server made ;;
 github-log) server github-log ;;
 github-down) github_down ;;
 down) down_quietly ;;
-*) die "usage: githost.sh up | authorize <key> | revoke <key> | commit <marker> | github-up | token | fail-once | made | github-log | github-down | down" ;;
+*) die "usage: githost.sh up | authorize <key> | revoke <key> | commit <marker> | github-up | token | fail-once | push <commit> | made | github-log | github-down | down" ;;
 esac

@@ -56,6 +56,12 @@ final class Repositories
         return Cache::get(self::key($connection));
     }
 
+    /** Makes the next list() ask GitHub. */
+    public function forget(GithubConnection $connection): void
+    {
+        Cache::forget(self::key($connection));
+    }
+
     /** With the installation: a reinstall may allow other repositories. */
     private static function key(GithubConnection $connection): string
     {
