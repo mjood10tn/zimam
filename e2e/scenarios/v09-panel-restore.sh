@@ -9,13 +9,17 @@
 #             panel gains a notification channel and the server a site
 #             (pr-new) and a backup plan (pr-late) that B1 knows nothing of,
 #             and the server loses the plan pr-gone, which B1 still has.
+#             The panel's GitHub account pr-github-gone, which B1 has, is
+#             disconnected and pr-github-late connected: rows only, since
+#             the restore never asks GitHub.
 #   socket    1. a panel.restore is refused while another job runs;
 #             2. B1 is restored through the socket. While it runs site.list
 #                is still answered (the artisan process reads it), and a
 #                job is refused as busy. Afterwards: the channel is gone,
 #                pr-new is in the panel (imported from the server), pr-ghost
 #                is gone, the plan pr-late is in the panel and pr-gone is
-#                gone (backup.plans), the backup's run is listed again, the banner is
+#                gone (backup.plans), the GitHub accounts are those from
+#                just before the restore, the backup's run is listed again, the banner is
 #                set, the record says done, the kept database is there, the
 #                database file is zimam's 0600, and the panel and its units
 #                are up. The wall time is printed;
@@ -47,6 +51,8 @@ new=pr-new
 ghost=pr-ghost
 late=pr-late
 gone=pr-gone
+github_gone=pr-github-gone
+github_late=pr-github-late
 restore_dir=/home/zimam/panel/shared/restore
 aftercmd=/home/zimam/panel/current/app/Console/Commands/AfterRestore.php
 dir=$E2E_WORK/v09
@@ -65,11 +71,24 @@ sites() { panel_sql 'select name from sites order by name' | e2e_jq '" ".join(r[
 banner() { panel_sql "select value from settings where key = 'panel_restore'" | e2e_jq 'd[0]["value"] if d else ""'; }
 runs() { panel_sql 'select backup_id from backup_runs order by backup_id' | e2e_jq '" ".join(r["backup_id"] for r in d)'; }
 plans() { panel_sql 'select key from backup_plans order by key' | e2e_jq '" ".join(r["key"] for r in d)'; }
+accounts() { panel_sql 'select account_login from github_connections order by account_login' | e2e_jq '" ".join(r["account_login"] for r in d)'; }
+# connect_account <login> <id>: a connected GitHub account, as far as the panel's database goes.
+connect_account() {
+	# shellcheck disable=SC2016 # PHP's variables
+	panel_run 'App\Models\GithubConnection::updateOrCreate(["account_id" => (int) $argv[2]], ["app_id" => (int) $argv[2], "client_id" => "e2e", "slug" => $argv[1],
+		"html_url" => "https://github.com/apps/".$argv[1], "account_login" => $argv[1], "account_type" => "Organization",
+		"private_key" => "e2e", "webhook_secret" => "e2e", "installation_id" => (int) $argv[2], "repository_selection" => "all", "checked_at" => now()]);' "$1" "$2"
+}
+disconnect_account() {
+	# shellcheck disable=SC2016 # PHP's variables
+	panel_run 'App\Models\GithubConnection::where("account_login", $argv[1])->delete();' "$1"
+}
 # fingerprint is what a failed or refused restore must leave as it was.
 fingerprint() {
 	channels
 	sites
 	banner
+	accounts
 	panel_sql 'select id, email, password, app_authentication_secret from users'
 	in_c ls "$restore_dir" 2>/dev/null || true
 }
@@ -114,6 +133,7 @@ prepare() {
 		App\Models\BackupPlan::updateOrCreate(["key" => "pr-gone"], ["backup_destination_id" => $dest->id, "schedule" => "weekly sun 07:00",
 			"retention" => ["keep_last" => 1], "include_panel" => true, "status" => "active"]);
 		App\Models\Site::updateOrCreate(["name" => "pr-ghost"], ["type" => "static", "status" => "active"]);' "$S3_ENDPOINT" "$S3_BUCKET"
+	connect_account "$github_gone" 900001
 	e2e_job backup.plan "{\"id\":\"$plan\",\"destination\":\"s3\",\"panel\":true,\"schedule\":\"weekly sun 06:00\",\"retention\":{\"keep_last\":6}}" >/dev/null
 	e2e_job backup.plan "{\"id\":\"$gone\",\"destination\":\"s3\",\"panel\":true,\"schedule\":\"weekly sun 07:00\",\"retention\":{\"keep_last\":1}}" >/dev/null
 	local result backup
@@ -126,11 +146,14 @@ prepare() {
 	# What B1 knows nothing of.
 	# shellcheck disable=SC2016 # PHP's variables
 	panel_run 'App\Models\NotificationChannel::create(["type" => "email", "name" => $argv[1], "settings" => ["to" => "owner@zimam.test"], "events" => ["backup"], "enabled" => true]);' "$channel"
+	disconnect_account "$github_gone"
+	connect_account "$github_late" 900002
 	e2e_job site.provision "{\"name\":\"$new\",\"domain\":\"$new.$E2E_DOMAIN\",\"type\":\"static\"}" >/dev/null
 	e2e_job backup.plan "{\"id\":\"$late\",\"destination\":\"s3\",\"panel\":true,\"schedule\":\"weekly sun 06:15\",\"retention\":{\"keep_last\":1}}" >/dev/null
 	e2e_job backup.plan.delete "{\"plan\":\"$gone\"}" >/dev/null
 	[[ $(channels) == *"$channel"* && $(sites) != *"$new"* && $(sites) == *"$ghost"* ]] || die "FAIL the panel before the restore: channels '$(channels)', sites '$(sites)'"
 	[[ $(plans) == *"$gone"* && $(plans) != *"$late"* ]] || die "FAIL the panel's plans before the restore: $(plans), want $gone and not $late"
+	[[ $(accounts) == *"$github_late"* && $(accounts) != *"$github_gone"* ]] || die "FAIL the panel's GitHub accounts before the restore: $(accounts)"
 	pass "after $backup: the panel has the channel $channel and the site $ghost, and doesn't know the site $new that the server has"
 }
 
@@ -236,8 +259,10 @@ assert_restored() {
 	[[ $b == *"$new"* && $b == *"$ghost"* ]] || die "FAIL the banner doesn't name $new and $ghost: $b"
 	[[ $b != *"to compare them"* ]] || die "FAIL the reconcile couldn't read the kept database: $b"
 	[[ $(plans) == *"$late"* && $(plans) != *"$gone"* ]] || die "FAIL the plans after the restore: $(plans), want $late and not $gone"
+	[[ $(accounts) == *"$github_late"* && $(accounts) != *"$github_gone"* ]] || die "FAIL the GitHub accounts after the restore: $(accounts), want $github_late and not $github_gone"
+	[[ $b == *"$github_late"* && $b == *"$github_gone"* ]] || die "FAIL the banner doesn't name the GitHub accounts $github_late and $github_gone: $b"
 	[[ $(runs) == *"$backup"* ]] || die "FAIL the restored panel doesn't list the run $backup: $(runs)"
-	pass "restored: no channel, $new imported, $ghost removed, the plan $late added, $gone removed, the banner names $backup and both sites, run $backup listed"
+	pass "restored: no channel, $new imported, $ghost removed, the plan $late added, $gone removed, the GitHub account $github_late kept and $github_gone not brought back, the banner names $backup, both sites and both accounts, run $backup listed"
 }
 
 # assert_original: the panel holds the database from before the restore.
@@ -245,7 +270,8 @@ assert_original() {
 	[[ $(channels) == *"$channel"* ]] || die "FAIL the channel $channel isn't back: $(channels)"
 	[[ $(sites) == *"$new"* && $(sites) != *"$ghost"* ]] || die "FAIL the sites after the undo: $(sites), want $new and not $ghost"
 	[[ $(plans) == *"$late"* && $(plans) != *"$gone"* ]] || die "FAIL the plans after the undo: $(plans), want $late and not $gone"
-	pass "the database from before: the channel $channel is back, and $new is there"
+	[[ $(accounts) == *"$github_late"* && $(accounts) != *"$github_gone"* ]] || die "FAIL the GitHub accounts after the undo: $(accounts), want $github_late and not $github_gone"
+	pass "the database from before: the channel $channel is back, $new is there, and so is the GitHub account $github_late"
 }
 
 # Before it fails, the panel is down for 10 s and then refuses every address
@@ -316,6 +342,7 @@ reset)
 	fi
 	# shellcheck disable=SC2016 # PHP's variables
 	panel_run 'App\Models\NotificationChannel::where("name", $argv[1])->delete(); App\Models\Site::where("name", $argv[2])->delete(); App\Models\BackupPlan::where("key", $argv[3])->delete();' "$channel" "$new" "$late"
+	disconnect_account "$github_late"
 	prepare
 	;;
 prepare) prepare ;;

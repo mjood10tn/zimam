@@ -7,6 +7,7 @@ use App\Agent\Commands\SiteList;
 use App\Agent\Exceptions\AgentException;
 use App\Models\Certificate;
 use App\Models\Database;
+use App\Models\GithubConnection;
 use App\Models\Site;
 use App\Models\SiteBasicAuthUser;
 use App\Models\SiteCredential;
@@ -16,7 +17,9 @@ use App\Models\SiteWorker;
 use App\Support\RestoreConnection;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Throwable;
 
 /**
@@ -30,7 +33,9 @@ use Throwable;
  * A site's webhook secret, deploy token and password users don't: a backup
  * must not bring back one the owner has replaced or removed since. The
  * server can't tell which are current, so they come from the panel's
- * database of just before the restore.
+ * database of just before the restore. So do the GitHub connections: an
+ * account connected since stays, and one disconnected since doesn't come
+ * back. GitHub isn't asked.
  *
  * Nothing changes unless site.list answered: it fails as a whole when the
  * agent can't read one site, and then so does this, so the agent puts the
@@ -47,6 +52,12 @@ final class ReconcileSites
     /** @var Collection<string, Site>|null the sites just before the restore, by name; null when nothing is compared with them */
     private ?Collection $before = null;
 
+    /** @var Collection<int, GithubConnection> the GitHub connections just before the restore; set together with the sites above */
+    private Collection $connections;
+
+    /** An undo puts back a database whose own rows were the current ones, so nothing is compared. */
+    private bool $undo = false;
+
     /**
      * @param  string|null  $kept  the database from just before the restore; null for an undo, which puts a database back with its own secrets
      * @return list<string> what changed, as the banner lists it (D7)
@@ -57,11 +68,15 @@ final class ReconcileSites
     {
         $listed = self::sites(app(AgentClient::class)->call(new SiteList)->data);
         $this->changes = [];
-        $this->before = $kept === null ? null : self::before($kept);
-        if ($kept !== null && $this->before === null) {
+        $this->undo = $kept === null;
+        $this->before = null;
+        if ($kept !== null && ! $this->readBefore($kept)) {
             $this->changes[] = __('zimam.panel_restore.change.not_compared');
         }
         DB::transaction(function () use ($listed): void {
+            if (! $this->undo) {
+                $this->githubConnections();
+            }
             $byName = array_column($listed, null, 'name');
             // First what the server no longer has, so a domain or database
             // that moved to another site is free when that site takes it.
@@ -92,6 +107,34 @@ final class ReconcileSites
         });
 
         return $this->changes;
+    }
+
+    /**
+     * The GitHub connections of just before the restore, in place of the
+     * backup's. When they aren't known, the backup's stay, as not checked.
+     */
+    private function githubConnections(): void
+    {
+        $restored = GithubConnection::orderBy('account_login')->get();
+        if ($this->before === null) {
+            GithubConnection::query()->update(['checked_at' => null]);
+            foreach ($restored as $connection) {
+                $this->changes[] = __('zimam.panel_restore.change.github_unchecked', ['account' => $connection->account_login]);
+            }
+
+            return;
+        }
+        GithubConnection::query()->delete();
+        foreach ($this->connections as $connection) {
+            // As it is stored, its id and its encrypted values included.
+            GithubConnection::query()->insert(Arr::except($connection->getAttributes(), self::unknownColumns($connection)));
+            if (! $restored->contains('app_id', $connection->app_id)) {
+                $this->changes[] = __('zimam.panel_restore.change.github_kept', ['account' => $connection->account_login]);
+            }
+        }
+        foreach ($restored->whereNotIn('account_id', $this->connections->pluck('account_id')) as $connection) {
+            $this->changes[] = __('zimam.panel_restore.change.github_removed', ['account' => $connection->account_login]);
+        }
     }
 
     /** @param array<string, mixed> $server */
@@ -238,16 +281,28 @@ final class ReconcileSites
     }
 
     /**
-     * The repository and branch from the server. A site without a restored
-     * row takes a copy of the one from just before the restore, when that has
-     * the server's repository: its webhook secret, deploy token, deploy key
-     * and deploy settings. Else the new row gets a new webhook secret and
-     * deploy token, which only the panel ever had, so the owner must set them
-     * at GitHub again. A restored row takes the secret and token
-     * from just before the restore, also when the site's repository was
-     * changed since the backup: that leaves them alone, so GitHub uses them
-     * now. Without a kept row for the server's repository, a restored row
-     * with another one gets new ones too: its own may be an earlier site's.
+     * The repository, its branch and its source from the server. A site
+     * without a restored row takes a copy of the one from just before the
+     * restore, when that has the server's repository: its webhook secret,
+     * deploy token, deploy key and deploy settings. Else the new row gets a
+     * new webhook secret and deploy token, which only the panel ever had:
+     * the owner must set the secret at GitHub again for a site on a deploy
+     * key, and replace the deploy URL where it is used. A restored row takes
+     * the secret and token from just before the restore, also when the site's
+     * repository was changed since the backup: that leaves them alone, so
+     * GitHub uses them now. Without a kept row for the server's repository, a
+     * restored row with another one gets new ones too: its own may be an
+     * earlier site's.
+     *
+     * The panel's copy of the deploy key, which may have been replaced or
+     * deleted since the backup, and since when GitHub refuses the repository
+     * come from the kept row, when it has the server's repository and source.
+     * An undo, which has no kept row, takes them from the restored row by the
+     * same rule. Without such a row a site on GitHub gets none of them.
+     *
+     * The name of a repository that was renamed comes from that row too,
+     * whatever its source: a deploy tells the panel the new name for all its
+     * sites, and the server only for the site it deploys.
      *
      * @param  array<string, mixed>  $server
      */
@@ -257,28 +312,46 @@ final class ReconcileSites
         if (($server['repository'] ?? '') === '') {
             return $repository?->delete() ?? false;
         }
+        $github = $server['github'] ?? null;
+        $isServerRepository = fn (?SiteRepository $row): bool => $row?->isFor($server['repository'], $github['repository_id'] ?? null) ?? false;
         $before = $this->before?->get($site->name)?->repository;
+        // The panel's row as it was just before the restore.
+        $current = $this->undo ? $repository : $before;
+        $source = $github === null ? SiteRepository::SOURCE_DEPLOY_KEY : SiteRepository::SOURCE_GITHUB_APP;
+        $fromServer = [
+            'repository' => $isServerRepository($current) ? $current->repository : $server['repository'],
+            'branch' => $server['branch'],
+            'source' => $source,
+            'github_account_id' => $github['account_id'] ?? null,
+            'github_repository_id' => $github['repository_id'] ?? null,
+        ];
+        $fromCurrent = match (true) {
+            $isServerRepository($current) && $current->source === $source => $current->only(['deploy_key_public', 'deploy_key_fingerprint', 'access_lost_at']),
+            $github !== null => ['deploy_key_public' => null, 'deploy_key_fingerprint' => null, 'access_lost_at' => null],
+            default => ['access_lost_at' => null],
+        };
         if ($repository === null) {
-            if ($before?->repository === $server['repository']) {
+            if ($isServerRepository($before)) {
                 // All the row holds but its ids and dates.
-                $repository = $before->replicate(['site_id'])->fill(['branch' => $server['branch']]);
+                $repository = $before->replicate(['site_id', ...self::unknownColumns($before)])->fill([...$fromServer, ...$fromCurrent]);
                 $repository->site()->associate($site);
                 $repository->save();
                 $this->changes[] = __('zimam.panel_restore.change.hooks_kept', ['site' => $site->name]);
             } else {
-                SiteRepository::createFor($site, $server['repository'], $server['branch']);
-                $this->changes[] = __('zimam.panel_restore.change.webhook_new', ['site' => $site->name]);
+                SiteRepository::createFor($site, $server['repository'], $server['branch'])->update($fromServer);
+                $this->changes[] = __('zimam.panel_restore.change.'.($github === null ? 'webhook_new' : 'github_site_new'), ['site' => $site->name]);
             }
 
             return true;
         }
-        $repository->fill(['repository' => $server['repository'], 'branch' => $server['branch']]);
+        $moved = ! $isServerRepository($repository);
+        $repository->fill($fromServer);
         $changed = $repository->isDirty();
-        $moved = $repository->isDirty('repository');
-        if ($moved && $before?->repository !== $repository->repository) {
+        $repository->fill($fromCurrent);
+        if ($moved && ! $isServerRepository($before)) {
             $repository->regenerateWebhookSecret(save: false);
             $repository->regenerateDeployToken(save: false);
-            $this->changes[] = __('zimam.panel_restore.change.webhook_changed', ['site' => $site->name]);
+            $this->changes[] = __('zimam.panel_restore.change.'.($github === null ? 'webhook_changed' : 'github_site_changed'), ['site' => $site->name]);
         } elseif ($before !== null && ($moved || $before->webhook_secret !== $repository->webhook_secret || $before->deploy_token_hash !== $repository->deploy_token_hash)) {
             $repository->webhook_secret = $before->webhook_secret;
             $repository->deploy_token_hash = $before->deploy_token_hash;
@@ -350,24 +423,40 @@ final class ReconcileSites
     }
 
     /**
-     * The sites with their repository and password users as the panel had
-     * them just before the restore, by name: a site made again since the
-     * backup has another id. Null when that database can't be read, a
-     * webhook secret that doesn't decrypt included.
-     *
-     * @return Collection<string, Site>|null
+     * Reads the sites with their repository and password users as the panel
+     * had them just before the restore, by name: a site made again since the
+     * backup has another id. And its GitHub connections. False, with none of
+     * it, when that database can't be read, a secret in it that doesn't
+     * decrypt included.
      */
-    private static function before(string $path): ?Collection
+    private function readBefore(string $path): bool
     {
         try {
-            return Site::on(RestoreConnection::open($path, readOnly: true))->with(['repository', 'basicAuthUsers'])->get()
+            $db = RestoreConnection::open($path, readOnly: true);
+            $sites = Site::on($db)->with(['repository', 'basicAuthUsers'])->get()
                 ->each(fn (Site $site) => $site->repository?->webhook_secret)
                 ->keyBy('name');
+            $this->connections = GithubConnection::on($db)->orderBy('account_login')->get()
+                ->each(fn (GithubConnection $connection) => [$connection->private_key, $connection->webhook_secret]);
+            $this->before = $sites;
+
+            return true;
         } catch (Throwable) {
-            return null;
+            return false;
         } finally {
             DB::purge(RestoreConnection::NAME);
         }
+    }
+
+    /**
+     * The columns of a kept row that this release's table doesn't have: a
+     * later release made them, and was rolled back since.
+     *
+     * @return list<string>
+     */
+    private static function unknownColumns(Model $kept): array
+    {
+        return array_values(array_diff(array_keys($kept->getAttributes()), Schema::getColumnListing($kept->getTable())));
     }
 
     /** Saves the row; whether it was new or changed. */
@@ -381,7 +470,7 @@ final class ReconcileSites
 
     /**
      * site.list's sites, checked for what the reconcile relies on: a name,
-     * a main domain, and lists where lists go.
+     * a main domain, GitHub's ids, and lists where lists go.
      *
      * @param  array<string, mixed>  $reply
      * @return list<array<string, mixed>>
@@ -399,6 +488,8 @@ final class ReconcileSites
                 && is_string($site['name'] ?? null) && preg_match(Site::NAME_PATTERN, $site['name']) === 1
                 && is_string($site['domain'] ?? null) && is_string($site['type'] ?? null)
                 && is_bool($site['https'] ?? null) && is_bool($site['db_user'] ?? null) && is_array($site['security'] ?? null);
+            $github = is_array($site) ? $site['github'] ?? null : null;
+            $ok = $ok && ($github === null || is_int($github['account_id'] ?? null) && is_int($github['repository_id'] ?? null));
             foreach (['aliases', 'databases', 'workers'] as $key) {
                 $ok = $ok && is_array($site[$key] ?? null) && array_is_list($site[$key]);
             }

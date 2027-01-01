@@ -237,8 +237,8 @@ final class AfterRestore extends Command
         }
         $made = [];
         foreach (SiteRepository::whereNotIn('id', $rows)->with('site')->get() as $row) {
-            $knew = $before === null ? null : ($before[$row->site->name] ?? null)?->repository;
-            if ($before === null || $knew !== null && $knew !== $row->repository) {
+            $keptSite = $before[$row->site->name] ?? null;
+            if ($before === null || $keptSite?->repository !== null && ! $row->isFor($keptSite->repository, $keptSite->github_repository_id ?? null)) {
                 $made[] = $row->id;
             }
         }
@@ -249,9 +249,9 @@ final class AfterRestore extends Command
 
     /**
      * What the database of just before says of each site's code, by name: its
-     * repository and the two AI marks. Empty for one from before AI access,
-     * null when it can't be read, as when it has no repository table at all:
-     * an empty file opens without an error.
+     * repository, with GitHub's id if it has one, and the two AI marks. Empty
+     * for one from before AI access, null when it can't be read, as when it
+     * has no repository table at all: an empty file opens without an error.
      *
      * @return array<string, stdClass>|null
      */
@@ -263,10 +263,12 @@ final class AfterRestore extends Command
             if (! $schema->hasColumn('site_repositories', 'ai_changed_at')) {
                 return $schema->hasTable('site_repositories') ? [] : null;
             }
+            // One from before v1.2.0 has no ids.
+            $githubColumns = $schema->hasColumn('site_repositories', 'github_repository_id') ? ['site_repositories.github_repository_id'] : [];
 
             return DB::connection($db)->table('sites')
                 ->leftJoin('site_repositories', 'site_repositories.site_id', '=', 'sites.id')
-                ->get(['sites.name', 'sites.ai_setup_connection_id', 'site_repositories.repository', 'site_repositories.ai_changed_at'])
+                ->get(['sites.name', 'sites.ai_setup_connection_id', 'site_repositories.repository', 'site_repositories.ai_changed_at', ...$githubColumns])
                 ->keyBy('name')->all();
         } catch (Throwable) {
             return null;

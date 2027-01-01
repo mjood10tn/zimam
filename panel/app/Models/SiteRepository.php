@@ -176,13 +176,13 @@ class SiteRepository extends Model
     /**
      * Whether this is the repository with that name and GitHub id. The ids
      * decide when both are known: a repository can be renamed, and another
-     * can take its old name.
+     * can take its old name. GitHub doesn't mind the case of a name.
      */
     public function isFor(string $repository, ?int $githubId): bool
     {
         return $this->github_repository_id !== null && $githubId !== null
             ? $this->github_repository_id === $githubId
-            : $this->repository === $repository;
+            : strcasecmp($this->repository, $repository) === 0;
     }
 
     /** Whether site.repo has made the deploy key or stored GitHub's ids, so the site can deploy. */

@@ -4,6 +4,7 @@ namespace Tests\Feature\Backups;
 
 use App\Actions\SyncPhpVersions;
 use App\Agent\Exceptions\AgentException;
+use App\Github\RepositoryAccess;
 use App\Mcp\AiAccess;
 use App\Models\AgentJob;
 use App\Models\AiConnection;
@@ -15,6 +16,7 @@ use App\Models\Certificate;
 use App\Models\Database;
 use App\Models\Deployment;
 use App\Models\Domain;
+use App\Models\GithubConnection;
 use App\Models\NotificationState;
 use App\Models\Site;
 use App\Models\SiteCredential;
@@ -23,8 +25,10 @@ use App\Models\SiteRepository;
 use App\Models\SiteWorker;
 use App\Models\User;
 use App\Settings\PanelSettings;
+use Illuminate\Encryption\Encrypter;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\PendingCommand;
 use Laravel\Passport\ClientRepository;
 use Laravel\Passport\Passport;
@@ -32,10 +36,13 @@ use Mockery;
 use PDO;
 use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
+use Tests\Support\GithubSites;
 
 /** zimam:after-restore brings a restored panel database in line with the server (D9 step 7, D10). */
 final class AfterRestoreTest extends BackupsTestCase
 {
+    use GithubSites;
+
     private const JOB = '01JBX7Q3A1B2C3D4E5F6G7H8J9';
 
     private const BACKUP = '20261215T020000Z';
@@ -81,7 +88,7 @@ final class AfterRestoreTest extends BackupsTestCase
             unlink($this->kept());
         }
         $pdo = new PDO('sqlite:'.$this->kept());
-        foreach (['sites' => 'id', 'site_repositories' => 'site_id', 'site_basic_auth_users' => 'site_id'] as $table => $id) {
+        foreach (['sites' => 'id', 'site_repositories' => 'site_id', 'site_basic_auth_users' => 'site_id', 'github_connections' => 'id'] as $table => $id) {
             $pdo->exec(DB::table('sqlite_master')->where('type', 'table')->where('name', $table)->value('sql'));
             foreach (DB::table($table)->get() as $row) {
                 $row->{$id} += 100;
@@ -556,6 +563,244 @@ final class AfterRestoreTest extends BackupsTestCase
         $this->assertFalse($this->unread('shop'));
     }
 
+    /** Four accounts: in both databases, connected since the backup, connected again since with another app, and disconnected since. */
+    public function testGithubConnectionsAreTheOnesFromJustBeforeTheRestore(): void
+    {
+        $both = $this->githubConnection(['checked_at' => '2026-12-22 10:00:00']);
+        $late = $this->githubConnection(['app_id' => 1002, 'account_id' => 2003, 'account_login' => 'late', 'private_key' => 'late-key', 'webhook_secret' => 'late-secret']);
+        $again = $this->githubConnection(['app_id' => 1003, 'account_id' => 2004, 'account_login' => 'again']);
+        $this->keep();
+        $kept = array_map(fn (GithubConnection $c): array => $c->fresh()->getAttributes(), [$both, $late, $again]);
+        // The backup: an older state of one, not yet the second, an earlier app of the third, and one disconnected since.
+        $both->update(['installation_id' => null, 'checked_at' => '2026-12-15 02:00:00']);
+        $late->delete();
+        $again->update(['app_id' => 999]);
+        $this->githubConnection(['app_id' => 1005, 'account_id' => 2005, 'account_login' => 'gone']);
+
+        $this->afterRestore()->assertSuccessful();
+
+        $this->assertSame(['acme', 'again', 'late'], GithubConnection::orderBy('account_login')->pluck('account_login')->all());
+        foreach ($kept as $row) {
+            // keep() gives other ids.
+            $this->assertEquals(['id' => $row['id'] + 100] + $row, GithubConnection::where('app_id', $row['app_id'])->sole()->getAttributes());
+        }
+        $this->assertSame('late-key', GithubConnection::where('account_login', 'late')->sole()->private_key);
+        $this->assertSame([
+            __('zimam.panel_restore.change.github_kept', ['account' => 'again']),
+            __('zimam.panel_restore.change.github_kept', ['account' => 'late']),
+            __('zimam.panel_restore.change.github_removed', ['account' => 'gone']),
+        ], array_slice($this->changes(), 0, 3));
+        $this->assertStringNotContainsString('late-', json_encode($this->changes()));
+        Http::assertNothingSent();
+    }
+
+    /** Its site deploys nothing until the account is connected again, and still says which one it needs. */
+    public function testAnAccountDisconnectedSinceTheBackupIsNotBroughtBack(): void
+    {
+        $connection = $this->githubConnection();
+        $shop = $this->site();
+        $this->onServer('shop');
+        $this->onGithub($shop);
+        $connection->delete();
+        $this->keep();
+        $this->githubConnection();
+
+        $this->afterRestore()->assertSuccessful();
+
+        $this->assertSame(0, GithubConnection::count());
+        $repository = $shop->repository()->sole();
+        $this->assertSame([true, 2002], [$repository->usesGithub(), $repository->github_account_id]);
+        $this->assertSame(__('zimam.github.access.disconnected', ['account' => 'acme']), RepositoryAccess::problem($repository, null));
+    }
+
+    /** One secret that another key sealed makes the kept database unreadable. The backup's rows are then the best there is. */
+    public function testUnreadableKeptDatabaseLeavesTheBackupsConnectionsUnchecked(): void
+    {
+        $this->githubConnection(['checked_at' => now()]);
+        $shop = $this->site();
+        $this->onServer('shop');
+        $this->onGithub($shop, ['deploy_key_public' => 'ssh-ed25519 AAAA old', 'deploy_key_fingerprint' => 'SHA256:old']);
+        $this->keep();
+        (new PDO('sqlite:'.$this->kept()))->prepare('UPDATE github_connections SET webhook_secret = ?')->execute([(new Encrypter(random_bytes(32), 'AES-256-CBC'))->encryptString('x')]);
+
+        $this->afterRestore()->assertSuccessful();
+
+        $connection = GithubConnection::sole();
+        $this->assertSame([3003, null, 'hook-secret-value'], [$connection->installation_id, $connection->checked_at, $connection->webhook_secret]);
+        $this->assertSame([
+            __('zimam.panel_restore.change.not_compared'),
+            __('zimam.panel_restore.change.github_unchecked', ['account' => 'acme']),
+        ], array_slice($this->changes(), 0, 2));
+        // Whether the server still has the old key isn't known.
+        $repository = $shop->repository()->sole();
+        $this->assertSame([true, null, null], [$repository->usesGithub(), $repository->deploy_key_public, $repository->deploy_key_fingerprint]);
+    }
+
+    public function testAnUndoLeavesGithubAsItsDatabaseHasIt(): void
+    {
+        $shop = $this->site();
+        $this->onServer('shop');
+        $this->keep();
+        $this->githubConnection(['checked_at' => '2026-12-22 10:00:00']);
+        $key = ['deploy_key_public' => 'ssh-ed25519 AAAA zimam', 'deploy_key_fingerprint' => 'SHA256:abc'];
+        // Renamed on GitHub: a deploy of another site told the panel, and the server has the old name for this one.
+        $this->onGithub($shop, $key + ['access_lost_at' => '2026-12-22 09:00:00', 'repository' => 'acme/store']);
+
+        $this->afterRestore(backup: null)->assertSuccessful();
+
+        $this->assertSame('2026-12-22 10:00:00', GithubConnection::sole()->checked_at->toDateTimeString());
+        $repository = $shop->repository()->sole();
+        $this->assertSame($key + ['repository' => 'acme/store'], $repository->only([...array_keys($key), 'repository']));
+        $this->assertNotNull($repository->access_lost_at);
+        $this->assertStringNotContainsString('GitHub', implode("\n", $this->changes()));
+    }
+
+    /**
+     * Its key is on the server until the first deploy that succeeds, so what
+     * the panel had of it just before the restore counts, not the backup.
+     *
+     * @param  ?string  $key  the fingerprint just before the restore; null once the server deleted the key
+     */
+    #[TestWith(['SHA256:abc'])]
+    #[TestWith([null])]
+    public function testASiteMovedToGithubSinceTheBackupStaysThere(?string $key): void
+    {
+        $shop = $this->site();
+        $this->onServer('shop');
+        $row = $this->onGithub($shop, ['deploy_key_public' => $key === null ? null : 'ssh-ed25519 AAAA zimam', 'deploy_key_fingerprint' => $key, 'access_lost_at' => '2026-12-22 09:00:00']);
+        $this->keep();
+        $row->update([
+            'source' => SiteRepository::SOURCE_DEPLOY_KEY, 'github_account_id' => null, 'github_repository_id' => null, 'access_lost_at' => null,
+            'deploy_key_public' => 'ssh-ed25519 AAAA zimam', 'deploy_key_fingerprint' => 'SHA256:abc',
+        ]);
+
+        $this->afterRestore()->assertSuccessful();
+
+        $after = $shop->repository()->sole();
+        $this->assertSame(
+            [SiteRepository::SOURCE_GITHUB_APP, 2002, self::REPOSITORY_ID, $key, $row->webhook_secret],
+            [$after->source, $after->github_account_id, $after->github_repository_id, $after->deploy_key_fingerprint, $after->webhook_secret],
+        );
+        $this->assertSame('2026-12-22 09:00:00', $after->access_lost_at->toDateTimeString());
+        $this->assertSame(__('zimam.panel_restore.change.site_updated', ['site' => 'shop']), $this->changes()[0]);
+    }
+
+    public function testASiteBackOnItsKeySinceTheBackupShowsTheCurrentKey(): void
+    {
+        $shop = $this->site();
+        $this->onServer('shop', 'acme/shop');
+        $current = $this->secrets($shop, [], 'acme/shop');
+        $key = ['deploy_key_public' => 'ssh-ed25519 AAAA new', 'deploy_key_fingerprint' => 'SHA256:new'];
+        $shop->repository()->update($key);
+        $this->keep();
+        $shop->repository()->update([
+            'source' => SiteRepository::SOURCE_GITHUB_APP, 'github_account_id' => 2002, 'github_repository_id' => self::REPOSITORY_ID,
+            'deploy_key_public' => 'ssh-ed25519 AAAA old', 'deploy_key_fingerprint' => 'SHA256:old', 'access_lost_at' => now(),
+        ]);
+
+        $this->afterRestore()->assertSuccessful();
+
+        $repository = $shop->repository()->sole();
+        $this->assertHooks($current, $shop);
+        $this->assertSame($key + ['source' => SiteRepository::SOURCE_DEPLOY_KEY, 'github_account_id' => null, 'github_repository_id' => null, 'access_lost_at' => null],
+            $repository->only([...array_keys($key), 'source', 'github_account_id', 'github_repository_id', 'access_lost_at']));
+    }
+
+    /**
+     * The repository was renamed after the backup. A deploy of one site gave
+     * both rows the new name, and the server only that site's.
+     */
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function testTwoSitesOfARenamedRepositoryKeepTheirHooks(bool $inBackup): void
+    {
+        $rows = [];
+        foreach (['blog', 'shop'] as $name) {
+            $this->onServer($name);
+            $rows[$name] = $this->onGithub($this->site($name));
+        }
+        $this->agent->connectRepository('shop', 'acme/store', 'main', ['account_id' => 2002, 'repository_id' => self::REPOSITORY_ID]);
+        SiteRepository::query()->update(['repository' => 'acme/store']);
+        $this->keep();
+        if ($inBackup) {
+            SiteRepository::query()->update(['repository' => 'acme/shop']);
+        } else {
+            SiteRepository::query()->delete();
+        }
+
+        $this->afterRestore()->assertSuccessful();
+
+        foreach ($rows as $name => $row) {
+            $after = Site::where('name', $name)->sole()->repository;
+            $this->assertSame(['acme/store', $row->webhook_secret, $row->deploy_token_hash], [$after->repository, $after->webhook_secret, $after->deploy_token_hash]);
+            $this->assertFalse($this->unread($name));
+            $this->assertNotContains(__('zimam.panel_restore.change.github_site_changed', ['site' => $name]), $this->changes());
+        }
+    }
+
+    /** GitHub doesn't mind the case of a name, and the owner may have typed it another way. */
+    public function testTheCaseOfARepositorysNameMakesNoOtherRepository(): void
+    {
+        $shop = $this->site();
+        $this->onServer('shop');
+        $current = $this->secrets($shop, [], 'Octo/Shop');
+        $this->keep();
+        $shop->repository()->delete();
+
+        $this->afterRestore()->assertSuccessful();
+
+        $this->assertHooks($current, $shop);
+        $this->assertFalse($this->unread('shop'));
+    }
+
+    /** As after a later release's migration and a rollback. */
+    public function testColumnsThatThisReleaseDoesNotKnowAreLeftOut(): void
+    {
+        $this->githubConnection();
+        $shop = $this->site();
+        $this->onServer('shop');
+        $current = $this->secrets($shop, []);
+        $this->keep();
+        foreach (['github_connections', 'site_repositories'] as $table) {
+            (new PDO('sqlite:'.$this->kept()))->exec("ALTER TABLE {$table} ADD COLUMN later TEXT DEFAULT 'x'");
+        }
+        $shop->repository()->delete();
+
+        $this->afterRestore()->assertSuccessful();
+
+        $this->assertSame('acme', GithubConnection::sole()->account_login);
+        $this->assertHooks($current, $shop);
+    }
+
+    /** Someone else's repository under the old name is another one: the ids say so. */
+    public function testAnotherRepositoryUnderTheSameNameGetsNewHooks(): void
+    {
+        $shop = $this->site();
+        $this->onServer('shop');
+        $old = $this->onGithub($shop, ['github_repository_id' => 5005]);
+        $this->keep();
+
+        $this->afterRestore()->assertSuccessful();
+
+        $repository = $shop->repository()->sole();
+        $this->assertSame(self::REPOSITORY_ID, $repository->github_repository_id);
+        $this->assertNotSame($old->deploy_token_hash, $repository->deploy_token_hash);
+        $this->assertContains(__('zimam.panel_restore.change.github_site_changed', ['site' => 'shop']), $this->changes());
+    }
+
+    /** No database knows the site's repository: it is on GitHub all the same, and needs no key and no webhook. */
+    public function testASiteOnGithubThatOnlyTheServerKnows(): void
+    {
+        $this->onServer('shop');
+        $this->agent->connectRepository('shop', 'acme/shop', 'main', ['account_id' => 2002, 'repository_id' => self::REPOSITORY_ID]);
+
+        $this->afterRestore()->assertSuccessful();
+
+        $repository = Site::sole()->repository;
+        $this->assertSame([true, true, 2002], [$repository->usesGithub(), $repository->isConnected(), $repository->github_account_id]);
+        $this->assertContains(__('zimam.panel_restore.change.github_site_new', ['site' => 'shop']), $this->changes());
+    }
+
     /** An undo puts a whole database back, with its own secrets. */
     public function testUndoComparesWithNothing(): void
     {
@@ -798,6 +1043,7 @@ final class AfterRestoreTest extends BackupsTestCase
         Passport::token()->forceFill(['id' => 'token', 'user_id' => $userId, 'client_id' => $client->getKey(), 'revoked' => false, 'expires_at' => now()->addHour()])->save();
         $request = $tool->requests()->create(['tool' => 'delete_site', 'arguments' => [], 'status' => AiRequest::OPEN, 'expires_at' => now()->addHour()]);
         $shop->update(['ai_setup_connection_id' => $tool->id]);
+        $this->githubConnection(['checked_at' => now()]);
 
         $this->byHand()->assertSuccessful();
 
@@ -810,6 +1056,8 @@ final class AfterRestoreTest extends BackupsTestCase
         $this->assertSame(0, AgentJob::count());
         $this->assertNull(app(PanelSettings::class)->panelRestore());
         $this->assertSame([], $this->agent->calls());
+        // The recovery guide says that the connected GitHub accounts stay.
+        $this->assertNotNull(GithubConnection::sole()->checked_at);
     }
 
     public function testByHandCarriesTheKeptDatabasesNotesOver(): void
