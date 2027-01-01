@@ -4,6 +4,7 @@ namespace App\Mcp\Tools;
 
 use App\Mcp\LogText;
 use App\Models\AiConnection;
+use App\Models\GithubConnection;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 
 /** A site's repository and deploy settings: never the webhook secret or the deploy URL. */
@@ -27,6 +28,10 @@ final class GetRepository extends ZimamTool
 
         return [
             'connected' => $repository?->isConnected() ?? false,
+            'source' => $repository?->isConnected() ? $repository->source : null,
+            'github_account' => $repository?->isConnected() && $repository->usesGithub()
+                ? GithubConnection::where('account_id', $repository->github_account_id)->value('account_login')
+                : null,
             'repository' => $repository?->repository,
             'branch' => $repository?->branch,
             'public_key' => $key?->deploy_key_public,

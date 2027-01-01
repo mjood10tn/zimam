@@ -103,6 +103,30 @@ final class Repositories
     }
 
     /**
+     * One repository by its name, as GitHub has it now. Not cached. Null when
+     * the connection can't see it. A public one can be seen without being
+     * allowed: RepositoryAccess::allows() tells.
+     *
+     * @param  string  $name  one that SiteRepository::isValidRepository() takes: it goes into the path
+     * @return ?array{id: int, name: string, private: bool, default_branch: string, usable: bool}
+     *
+     * @throws GithubError also Unexpected for a name that a renamed or moved one had before: redirects aren't followed
+     */
+    public function find(GithubConnection $connection, string $name): ?array
+    {
+        return $this->tokens->withListingToken($connection, function (#[SensitiveParameter] string $token) use ($name): ?array {
+            try {
+                $answer = $this->api->send('GET', "/repos/{$name}", bearer: $token);
+            } catch (GithubError $e) {
+                // Only here: a 404 for the token means that the installation is gone.
+                return $e->kind === GithubErrorKind::NotFound ? null : throw $e;
+            }
+
+            return self::repository($answer) ?? throw new GithubError(GithubErrorKind::Unexpected);
+        });
+    }
+
+    /**
      * Every page of a list, up to $max entries.
      *
      * @param  ?string  $field  where the answer holds the entries; null when it is the list

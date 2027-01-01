@@ -243,6 +243,17 @@ abstract class ApprovalTool extends ZimamTool
     }
 
     /**
+     * Whether it asks also while its tool sets the site up, as what it would
+     * do reaches beyond that site.
+     *
+     * @param  array<string, mixed>  $arguments  as check() gave them
+     */
+    protected function alwaysAsks(array $arguments): bool
+    {
+        return false;
+    }
+
+    /**
      * What a call that ran at once answers. Without a job it is done by then.
      *
      * @param  array<string, mixed>  $arguments
@@ -288,7 +299,7 @@ abstract class ApprovalTool extends ZimamTool
      * for a release: one can be live that the panel never heard of.
      *
      * @param  array<string, mixed>  $input
-     * @return array<string, mixed>|null null when the setup is over, so that the call asks
+     * @return array<string, mixed>|null null when the call has to ask: the setup is over, or the tool always asks for this
      */
     private function inSetup(array $input, Site $site, AiConnection $connection): ?array
     {
@@ -305,7 +316,7 @@ abstract class ApprovalTool extends ZimamTool
             }
             $arguments = $this->check($input);
             // check() may have waited for the agent: the setup may have ended, or the name may be another site's.
-            if (! SiteSetup::covers($site, $connection) || ! $site->is($this->target($arguments))) {
+            if (! SiteSetup::covers($site, $connection) || ! $site->is($this->target($arguments)) || $this->alwaysAsks($arguments)) {
                 return null;
             }
 

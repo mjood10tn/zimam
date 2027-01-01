@@ -2,6 +2,7 @@
 
 namespace App\Mcp;
 
+use App\Github\Feature;
 use App\Mcp\OAuth\SigningKeys;
 use App\Models\AiConnection;
 use App\Models\AiRequest;
@@ -58,6 +59,18 @@ class AiAccess
         });
     }
 
+    /** Whether a tool may connect a private repository to a site it is setting up without asking: the owner's option. */
+    public function connectsPrivateUnasked(): bool
+    {
+        return Feature::available() && $this->settings->aiPrivateRepositories();
+    }
+
+    /** Never on while AI access is off: it would count from the next time that is turned on. */
+    public function setConnectsPrivateUnasked(bool $on): void
+    {
+        DB::transaction(fn () => $this->settings->setAiPrivateRepositories($on && $this->enabled()));
+    }
+
     /** Cuts the tool off at once: its client, its tokens, its open requests and its sites' setup. */
     public function disconnect(AiConnection $c): void
     {
@@ -92,15 +105,18 @@ class AiAccess
         });
     }
 
+    /** Every tool, and what the owner let them all do unasked: the next one starts without it. */
     public function disconnectAll(): void
     {
+        $this->settings->setAiPrivateRepositories(false);
         AiConnection::connected()->get()->each($this->disconnect(...));
     }
 
     /**
      * For a restored database (D3): what a backup holds can't be trusted to
-     * match its tools, so nothing in it signs in again, no request waits and
-     * no site is in setup, whichever tool it names or none.
+     * match its tools, so nothing in it signs in again, no request waits, no
+     * site is in setup, whichever tool it names or none, and a private
+     * repository asks again.
      */
     public function cutOffAll(): void
     {

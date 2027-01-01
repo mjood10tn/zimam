@@ -56,6 +56,23 @@ final class RepositoryAccess
         return $access;
     }
 
+    /**
+     * Whether the connection may read the repository with this id. Asked with
+     * a token of its own: a public one can be seen without being allowed.
+     *
+     * @throws GithubError when GitHub refuses the connection itself, or doesn't answer
+     */
+    public function allows(GithubConnection $connection, int $repositoryId): bool
+    {
+        try {
+            $this->revoke($this->tokens->create($connection, $repositoryId)['token']);
+        } catch (GithubError $e) {
+            return $e->kind === GithubErrorKind::Invalid ? false : throw $e;
+        }
+
+        return true;
+    }
+
     public function revoke(#[SensitiveParameter] string $token): void
     {
         $this->tokens->revoke($token);
@@ -71,6 +88,16 @@ final class RepositoryAccess
             GithubErrorKind::Invalid => 'gone',
             default => 'unexpected',
         }, ['account' => $account, 'repository' => $repository]);
+    }
+
+    /** Why an account's list of repositories can't be read, or null when GitHub only didn't answer as it should. */
+    public static function listProblem(GithubError $error, string $account): ?string
+    {
+        return match ($error->kind) {
+            GithubErrorKind::RateLimited => self::waiting($error),
+            GithubErrorKind::NotFound, GithubErrorKind::Suspended, GithubErrorKind::Unauthorized => self::refusal($error, $account, ''),
+            default => null,
+        };
     }
 
     /** Why the next deploy of a site on GitHub would fail, as far as the panel knows without asking GitHub, or null. */
@@ -96,6 +123,12 @@ final class RepositoryAccess
     private static function disconnected(string $repository): string
     {
         return __('zimam.github.access.disconnected', ['account' => explode('/', $repository)[0]]);
+    }
+
+    /** Why a site can't be connected right now, while GitHub doesn't answer or asks for time. */
+    public static function notNow(GithubError $error): string
+    {
+        return $error->kind === GithubErrorKind::RateLimited ? self::waiting($error) : __('zimam.github.access.unreachable');
     }
 
     /** What a deploy waits for, while GitHub doesn't answer or asks for time. */

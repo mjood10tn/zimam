@@ -186,6 +186,10 @@ class GithubApp:
             lines = git(os.path.join(self.directory, found[1] + ".git"), "for-each-ref", "--format=%(objectname) %(refname:lstrip=2)", "refs/heads")
             branches = [line.split(" ", 1) for line in lines.splitlines()]
             return answer(200, self.part([{"name": name, "commit": {"sha": commit}, "protected": False} for commit, name in branches], query))
+        if method == "GET" and (found := re.fullmatch(r"/repos/([^/]+/[^/]+)", path)):
+            # A name in any case, as GitHub takes it.
+            repository = next((repository for repository in token if repository["full_name"].lower() == found[1].lower()), None)
+            return answer(404, {"message": "Not Found"}) if repository is None else answer(200, repository)
         return answer(404, {"message": "Not Found"})
 
     @staticmethod

@@ -955,6 +955,16 @@ final class AfterRestoreTest extends BackupsTestCase
         $this->assertStringContainsString('Left as restored: backup destinations and plans', $said);
     }
 
+    /** On in the backup, it may have been turned off since. */
+    public function testPrivateRepositoriesAreAskedForAgain(): void
+    {
+        app(PanelSettings::class)->setAiPrivateRepositories(true);
+
+        $this->afterRestore()->assertSuccessful();
+
+        $this->assertFalse(app(PanelSettings::class)->aiPrivateRepositories());
+    }
+
     public function testNoChangesStillRecordsRestore(): void
     {
         app(SyncPhpVersions::class)->run();
@@ -1044,12 +1054,14 @@ final class AfterRestoreTest extends BackupsTestCase
         $request = $tool->requests()->create(['tool' => 'delete_site', 'arguments' => [], 'status' => AiRequest::OPEN, 'expires_at' => now()->addHour()]);
         $shop->update(['ai_setup_connection_id' => $tool->id]);
         $this->githubConnection(['checked_at' => now()]);
+        app(PanelSettings::class)->setAiPrivateRepositories(true);
 
         $this->byHand()->assertSuccessful();
 
         $this->assertNotNull($tool->fresh()->disconnected_at);
         $this->assertSame(0, Passport::token()->newQuery()->where('revoked', false)->count());
         $this->assertSame(AiRequest::ENDED, $request->fresh()->status);
+        $this->assertFalse(app(PanelSettings::class)->aiPrivateRepositories());
         $this->assertNull($shop->fresh()->ai_setup_connection_id);
         // In setup in the chosen database, though the kept one doesn't say so (D7).
         $this->assertTrue($this->unread('shop'));

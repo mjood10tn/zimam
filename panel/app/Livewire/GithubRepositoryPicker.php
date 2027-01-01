@@ -366,12 +366,8 @@ class GithubRepositoryPicker extends Component implements HasSchemas
 
     private static function problem(GithubError $error, string $account): string
     {
-        return match ($error->kind) {
-            GithubErrorKind::RateLimited => RepositoryAccess::waiting($error),
-            GithubErrorKind::Unreachable => __('zimam.deployments.github.unreachable'),
-            GithubErrorKind::NotFound, GithubErrorKind::Suspended, GithubErrorKind::Unauthorized => RepositoryAccess::refusal($error, $account, ''),
-            default => __('zimam.deployments.github.unexpected'),
-        };
+        return RepositoryAccess::listProblem($error, $account)
+            ?? __('zimam.deployments.github.'.($error->kind === GithubErrorKind::Unreachable ? 'unreachable' : 'unexpected'));
     }
 
     public function render(): View

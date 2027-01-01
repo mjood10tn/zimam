@@ -51,6 +51,8 @@ final class ToolCatalog
         'set_deploy_script' => [Row::Deploys, ToolKind::SetupApproval],
         'rollback_site' => [Row::Deploys, ToolKind::Approval],
 
+        'list_github_repositories' => [Row::GithubRepositories, ToolKind::Read],
+
         'list_env_keys' => [Row::Env, ToolKind::Read],
         'set_env_values' => [Row::Env, ToolKind::Approval],
 

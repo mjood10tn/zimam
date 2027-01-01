@@ -8,7 +8,6 @@ use App\Agent\Exceptions\AgentException;
 use App\Agent\Exceptions\AgentValidationFailed;
 use App\Agent\Exceptions\NoAnswer;
 use App\Github\GithubError;
-use App\Github\GithubErrorKind;
 use App\Github\RepositoryAccess;
 use App\Mcp\SiteSetup;
 use App\Models\AgentJob;
@@ -37,9 +36,10 @@ final class ConnectRepository
      *
      * @param  string  $shown  the name the owner chose, for the messages
      * @param  bool  $switch  as run()'s
+     * @param  bool  $unasked  as run()'s
      * @return array{repository: SiteRepository, job: AgentJob, new: bool}
      */
-    public function fromGithub(Site $site, int $accountId, int $repositoryId, string $shown, string $branch, bool $switch = false): array
+    public function fromGithub(Site $site, int $accountId, int $repositoryId, string $shown, string $branch, bool $switch = false, bool $unasked = false): array
     {
         if (($blocker = $site->jobBlocker()) !== null) {
             throw new AgentConflict($blocker);
@@ -52,14 +52,12 @@ final class ConnectRepository
         try {
             $access = $this->access->token($accountId, $repositoryId, $shown);
         } catch (GithubError $e) {
-            throw new AgentConflict($e->kind === GithubErrorKind::RateLimited
-                ? RepositoryAccess::waiting($e)
-                : __('zimam.github.access.unreachable'));
+            throw new AgentConflict(RepositoryAccess::notNow($e));
         }
         $this->access->revoke($access['token']);
 
         try {
-            return $this->run($site, $access['repository'], $branch, github: ['account_id' => $accountId, 'repository_id' => $access['repository_id']], switch: $switch);
+            return $this->run($site, $access['repository'], $branch, unasked: $unasked, github: ['account_id' => $accountId, 'repository_id' => $access['repository_id']], switch: $switch);
         } catch (AgentValidationFailed $e) {
             // The owner typed neither the name nor the ids, so there is no field to show this at.
             throw new AgentConflict(implode("\n", $e->fields()) ?: $e->getMessage());

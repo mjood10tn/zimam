@@ -75,7 +75,7 @@ Tick the boxes, enter your password and press **Connect**, or press **Cancel**. 
 
 ### Choose the boxes
 
-At first, **Read** is ticked everywhere except **Environment (.env)**, and no **Write** is ticked. Ticking **Write** ticks **Read**. Connecting a tool again starts from its boxes as they are now.
+At first, **Read** is ticked everywhere except **Environment (.env)** and **GitHub repositories**, and no **Write** is ticked. Ticking **Write** ticks **Read**. Connecting a tool again starts from its boxes as they are now.
 
 | Row | **Read** shows | **Write** runs at once | **Write** asks you each time |
 | --- | --- | --- | --- |
@@ -87,6 +87,7 @@ At first, **Read** is ticked everywhere except **Environment (.env)**, and no **
 | Domains and HTTPS | `get_domains` | `add_domain`, `issue_certificate` | `remove_domain` |
 | Site security | `get_site_security` | nothing | `set_site_security` |
 | Repository and deploys | `get_repository`, `list_deployments`, `list_releases` | `deploy`, `set_deploy_settings` | `connect_repository`, `set_deploy_script`, `rollback_site` |
+| GitHub repositories (only with the [GitHub connection](#private-repositories-over-the-github-connection)) | `list_github_repositories` | nothing | nothing |
 | Environment (.env) | `list_env_keys` (names only) | nothing | `set_env_values` |
 | Databases and cache | `list_databases` | `create_database` | `connect_database`, `connect_cache`, `drop_database` |
 | Workers and cron jobs | `list_workers`, `list_cron_jobs` | `restart_workers`, `set_scheduler` | `save_worker`, `delete_worker`, `save_cron_job`, `delete_cron_job` |
@@ -104,10 +105,12 @@ Things to know before you tick:
 - **Read also shows deploy scripts, worker commands and cron commands.** Keep passwords out of them.
 - **Logs, job errors, deploy scripts, worker commands and cron commands can hold passwords** that a program or you wrote there. Zimam masks only the tokens in setup links and deploy URLs, and the SMTP username where a mail server's refusal names it. Everything else reaches the AI app as it stands.
 - **Write for Repository and deploys lets a tool read a site's `.env`** through the code it deploys, although no tool returns the values. The same holds for anything else the site's user can read. If the tool can also push to your GitHub repository, leave this **Write** off.
+- **Read for GitHub repositories shows the tool the names of all repositories you allowed on GitHub**, the private ones too, with their default branches. It shows no code. Without this row, a tool that has **Write** for **Repository and deploys** can still try a name with `connect_repository`, and learns whether the connection can read it.
 - **`cancel_job` works on every job**, also one that you approved, such as a restore. It runs at once.
 - **`run_backup` runs at once**, up to once an hour for each plan, and each run deletes what the plan no longer keeps. With **Keep the last** 7 and no daily, weekly or monthly keeps, seven hours of runs can push out every older backup. Give the plan such keeps, or leave **Write** for Backups off.
 - A backup plan that a tool makes gets `-` and four random characters after its name. A deleted plan's backups stay on the destination under its name, and a new plan with the same name that keeps fewer would delete them.
 - `test_channel` and `set_channel_events` never show a channel's address or token. Adding channels, backup destinations and password-protection users stays in the panel, because they need secrets.
+- No tool can connect or disconnect a GitHub account.
 - No tool can change your sign-in, two-factor authentication, the IP allowlist, panel settings, AI access or setup links, or restore the panel's database.
 
 ### Full access
@@ -128,6 +131,7 @@ Actions in the middle column of the table, such as `deploy`, `run_backup` and `c
 
 - A request ends after 1 hour, when you disconnect the tool, or when you take away its **Write** for that row. Each runs at most once.
 - If the server changed since the page was drawn, nothing runs, and the page shows what would happen now. Read it again.
+- For `connect_repository` through the GitHub connection, the page names the GitHub account and says whether the repository is private. If another repository has that name by the time you approve, nothing is connected.
 - For `set_env_values`, the tool sends only the key names. You type the values on the page. They go straight to the site, and Zimam doesn't keep them or show them to the tool.
 - A firewall, SSH or Cloudflare change that has a countdown keeps it. After you approve, you land on **Server security**, and only you can press **Keep**. Without that, the change goes back. `get_request` tells the tool whether it still waits, was kept, or wasn't recorded as kept in time. See [Server security](server-security.md).
 
@@ -146,6 +150,12 @@ The domain must already point at the server, and MySQL must be installed if the 
 5. `deploy` deploys it, and the tool reads the log.
 6. `issue_certificate` gets the certificate.
 
+If your panel has the **GitHub** page and `acme` is an account you connected there, with `acme/blog` among the repositories you allowed, step 4 falls away: Zimam reads the repository through that connection, without a deploy key. If the connection can't read the repository, the site gets a deploy key as above. If GitHub doesn't answer or refuses the connection, the tool gets an error and connects nothing.
+
+If `acme/blog` is private, step 3 then waits for your approval, unless you turned on [**Connect private repositories without asking**](#private-repositories-over-the-github-connection). Approving it ends the site's setup, so from then on `set_deploy_script`, `connect_database` and `connect_cache` ask you too.
+
+A site that is connected already keeps its way. A tool can choose another repository for it, but it can't move a site from a deploy key to the GitHub connection or back. You do that on the site's **Deployments** tab. For a site on the GitHub connection, the other repository must be one that the same connection can read. If the panel and the server don't agree on how a site is connected, the tool gets an error that sends you to that tab.
+
 The webhook secret and the deploy URL are never returned. For deploy on push, use **Regenerate secret** on the site's **Deployments** tab. See [Deploys](deploys.md).
 
 #### While the site is being set up
@@ -156,6 +166,8 @@ A site that a tool created is **in setup** for that tool. On that site, four too
 - `set_deploy_script`
 - `connect_database`
 - `connect_cache`
+
+One case still asks: `connect_repository` for a private repository that Zimam would read through the GitHub connection (see [below](#private-repositories-over-the-github-connection)).
 
 Until setup ends, the site's `.env` holds only what Zimam made, such as `APP_KEY` and the site's own database and cache passwords. A deploy script can still print those into a log that the tool can read.
 
@@ -169,6 +181,12 @@ Setup ends for good at the first of:
 - a backup is restored into the site, by you or by a request you approved;
 - you press **I checked it** (below);
 - the tool is disconnected, also by turning AI access off, an account recovery or a panel restore.
+
+#### Private repositories over the GitHub connection
+
+This is for panels that have the **GitHub** page. With a deploy key, a tool can't put a private repository on a site alone, because you have to add the key on GitHub. Through the GitHub connection that step is gone. So a private repository always waits for your approval, also on a site that is being set up. Zimam asks GitHub at that moment whether the repository is private. A public one is connected without asking during setup.
+
+**Connect private repositories without asking**, on the **AI access** page, turns that question off for sites that are being set up. It is off until you turn it on, which needs your password. **While it is on, an AI tool can put the code of any private repository you allowed on a public site, without asking you.** Turning it off works at once. It also goes off when you turn AI access off, at an account recovery, and at a panel restore.
 
 #### After setup: check the code
 

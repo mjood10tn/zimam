@@ -18,7 +18,7 @@ final class PermissionsTest extends AiTestCase
     {
         $p = Permissions::defaults();
         foreach (Row::cases() as $row) {
-            $this->assertSame($row !== Row::Env, $p->allows($row, Access::Read), $row->value);
+            $this->assertSame(! in_array($row, [Row::Env, Row::GithubRepositories], true), $p->allows($row, Access::Read), $row->value);
             $this->assertFalse($p->allows($row, Access::Write), $row->value);
         }
     }
@@ -34,7 +34,7 @@ final class PermissionsTest extends AiTestCase
 
     public function testNoWriteWhereThereIsNone(): void
     {
-        foreach (['status', 'logs'] as $row) {
+        foreach (['status', 'logs', 'github_repositories'] as $row) {
             $this->assertSame([], Permissions::fromForm([$row => ['write' => '1']])->toArray());
             $this->assertSame([$row => 'read'], Permissions::fromForm([$row => ['read' => '1', 'write' => '1']])->toArray());
             $this->assertFalse(Permissions::fromArray([$row => 'write'])->allows(Row::from($row), Access::Write));
@@ -60,13 +60,31 @@ final class PermissionsTest extends AiTestCase
     public function testARowThatWasNotStoredStaysOff(): void
     {
         $stored = array_fill_keys(array_column(Row::cases(), 'value'), 'write');
-        unset($stored[Row::Env->value]);
+        unset($stored[Row::Env->value], $stored[Row::GithubRepositories->value]);
 
         $p = Permissions::fromArray($stored);
 
         $this->assertFalse($p->allows(Row::Env, Access::Read));
         $this->assertFalse($p->allows(Row::Env, Access::Write));
+        $this->assertFalse($p->allows(Row::GithubRepositories, Access::Read));
         $this->assertTrue($p->allows(Row::Sites, Access::Write));
+        $this->assertNotContains('list_github_repositories', $this->toolNames($this->connection($stored)));
+    }
+
+    /** Ticked or stored, it gives nothing on a server that has no GitHub connection to offer. */
+    public function testGithubRepositoriesAreOnlyThereWithTheGithubConnection(): void
+    {
+        $stored = ['github_repositories' => 'read'];
+        $this->assertContains('list_github_repositories', $this->toolNames($this->connection($stored)));
+
+        config(['zimam.github.available' => false]);
+
+        $this->assertNotContains(Row::GithubRepositories, Row::shown());
+        $this->assertSame([], Permissions::fromForm(['github_repositories' => ['read' => '1']])->toArray());
+        $this->assertSame([], Permissions::fromArray($stored)->toArray());
+        $tool = $this->connection($stored);
+        $this->assertNotContains('list_github_repositories', $this->toolNames($tool));
+        $this->callTool('list_github_repositories', [], $tool)->assertJsonPath('error.code', -32602);
     }
 
     public function testAddsIsTrueOnlyForMoreAccess(): void
@@ -93,6 +111,7 @@ final class PermissionsTest extends AiTestCase
             'domains' => ['Read' => 'get_domains', 'Write' => 'add_domain, issue_certificate', 'Approval' => 'remove_domain'],
             'site_security' => ['Read' => 'get_site_security', 'Approval' => 'set_site_security'],
             'deploys' => ['Read' => 'get_repository, list_deployments, list_releases', 'Write' => 'deploy, set_deploy_settings', 'SetupApproval' => 'connect_repository, set_deploy_script', 'Approval' => 'rollback_site'],
+            'github_repositories' => ['Read' => 'list_github_repositories'],
             'env' => ['Read' => 'list_env_keys', 'Approval' => 'set_env_values'],
             'databases' => ['Read' => 'list_databases', 'Write' => 'create_database', 'SetupApproval' => 'connect_database, connect_cache', 'Approval' => 'drop_database'],
             'workers' => ['Read' => 'list_workers, list_cron_jobs', 'Write' => 'restart_workers, set_scheduler', 'Approval' => 'save_worker, delete_worker, save_cron_job, delete_cron_job'],
@@ -109,7 +128,7 @@ final class PermissionsTest extends AiTestCase
         }
 
         $this->assertEquals($spec, array_map(fn (array $kinds): array => array_map(fn (array $names): string => implode(', ', $names), $kinds), $catalogue));
-        $this->assertCount(78, ToolCatalog::TOOLS);
+        $this->assertCount(79, ToolCatalog::TOOLS);
         $this->assertSame(['get_request', 'get_job'], ToolCatalog::ALWAYS);
         foreach (Row::cases() as $row) {
             $tools = array_filter(ToolCatalog::TOOLS, fn (array $tool): bool => $tool[0] === $row);

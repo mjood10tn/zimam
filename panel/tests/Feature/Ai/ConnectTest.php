@@ -418,6 +418,7 @@ final class ConnectTest extends AiTestCase
         $this->assertCount(16, $boxes);
         $this->assertSame(['read'], array_values(array_unique($boxes)));
         $this->assertArrayNotHasKey('env', $boxes);
+        $this->assertArrayNotHasKey('github_repositories', $boxes);
     }
 
     /** Disconnected in another tab while its page was open: Connect must not bring it back. */
@@ -506,10 +507,26 @@ final class ConnectTest extends AiTestCase
     {
         $page = $this->open($this->register([self::CLAUDE]))->getContent();
 
-        $this->assertSame(17, preg_match_all('/<th scope="row"/', $page));
-        $this->assertSame(17 + 15, preg_match_all('/<input\s[^>]*name="permissions\[[a-z_]+\]\[(?:read|write)\]"/', $page));
+        $this->assertSame(18, preg_match_all('/<th scope="row"/', $page));
+        $this->assertSame(18 + 15, preg_match_all('/<input\s[^>]*name="permissions\[[a-z_]+\]\[(?:read|write)\]"/', $page));
         $this->assertStringNotContainsString('permissions[logs][write]', $page);
         $this->assertStringContainsString('Write: Sites and PHP version', $page);
+        $this->assertStringContainsString(e(__('zimam.ai.connect.github_warning')), $page);
+    }
+
+    public function testWithoutTheGithubConnectionThereIsNoBoxForIt(): void
+    {
+        config(['zimam.github.available' => false]);
+        $id = $this->register([self::CLAUDE]);
+
+        $page = $this->open($id)->getContent();
+
+        $this->assertSame(17, preg_match_all('/<th scope="row"/', $page));
+        $this->assertStringNotContainsString('github_repositories', $page);
+        $this->assertStringNotContainsString(e(__('zimam.ai.connect.github_warning')), $page);
+        // Sent by hand, it isn't stored.
+        $this->connect(['github_repositories' => ['read' => '1'], 'jobs' => ['read' => '1']])->assertRedirect();
+        $this->assertSame(['jobs' => 'read'], AiConnection::sole()->permissions);
     }
 
     private function register(array $addresses, string $name = 'Claude'): string

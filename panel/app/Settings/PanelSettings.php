@@ -205,6 +205,17 @@ class PanelSettings
         $this->set('ai_access', $on);
     }
 
+    /** Whether an AI tool may connect a private GitHub repository to a site it is setting up without asking. */
+    public function aiPrivateRepositories(): bool
+    {
+        return (bool) $this->get('ai_private_repositories', false);
+    }
+
+    public function setAiPrivateRepositories(bool $on): void
+    {
+        $this->set('ai_private_repositories', $on);
+    }
+
     private function get(string $key, mixed $default): mixed
     {
         $setting = Setting::query()->where('key', $key)->first();

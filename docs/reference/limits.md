@@ -186,6 +186,7 @@ These apply to [AI access](../guide/ai-access.md).
 | Backups a tool starts | One an hour for each plan; any run of the plan that left a backup counts, also a scheduled one or yours | `RunBackup::ranWithinTheHour`, `panel/app/Mcp/Tools/RunBackup.php` |
 | Backup plans after which a tool adds none | 20 | `CreateBackupPlan::MAX_PLANS`, `panel/app/Mcp/Tools/CreateBackupPlan.php` |
 | `connect_database` and `connect_cache` | 15 seconds | `ConnectService::SECONDS`, `panel/app/Actions/ConnectService.php` |
+| `list_github_repositories` | 100 repositories a page, at most 2,000 for each GitHub account. Lists come from the panel's copy, at most 5 minutes old. After 25 seconds it asks GitHub about no further account. The order is another each time | `ListGithubRepositories::PER_PAGE`, `LOAD_SECONDS`, `panel/app/Mcp/Tools/ListGithubRepositories.php`; `Repositories::MAX_REPOSITORIES`, `panel/app/Github/Repositories.php` |
 | One log answer | 200 lines or 64 KiB; a line 4 KiB | `LogText::MAX_LINES`, `MAX_BYTES`, `LINE_BYTES`, `panel/app/Mcp/LogText.php` |
 | Lines a search goes through, in a log that can hold tokens | At most the newest 2,000; long lines mean fewer | `ReadLog::WINDOW_LINES`, `ReadLog::WINDOWS`, `panel/app/Mcp/Tools/ReadLog.php` |
 

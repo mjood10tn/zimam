@@ -4,6 +4,7 @@ namespace App\Filament\Pages;
 
 use App\Filament\Actions\ConfirmsPassword;
 use App\Filament\NavigationGroup;
+use App\Github\Feature;
 use App\Http\Controllers\Ai\RegisterController;
 use App\Mcp\Access;
 use App\Mcp\AiAccess as AiSwitch;
@@ -108,6 +109,8 @@ class AiAccess extends Page
 
         return [
             'on' => $access->enabled(),
+            // null while there is no GitHub connection to have the option for.
+            'privateUnasked' => Feature::available() ? $access->connectsPrivateUnasked() : null,
             'blocker' => $access->blocker(),
             'url' => $access->url(),
             'tools' => $tools,
@@ -145,6 +148,34 @@ class AiAccess extends Page
             })
             ->modalSubmitActionLabel(__('zimam.ai.page.turn_off'))
             ->action(fn () => $access->turnOff());
+    }
+
+    public function allowPrivateAction(): Action
+    {
+        $access = app(AiSwitch::class);
+
+        return ConfirmsPassword::apply(Action::make('allowPrivate'))
+            ->label(__('zimam.ai.page.private.turn_on'))
+            ->color('gray')
+            ->extraAttributes(['aria-label' => __('zimam.ai.page.private.turn_on_label')])
+            ->modalHeading(__('zimam.ai.page.private.heading'))
+            ->modalDescription(__('zimam.ai.page.private.warning'))
+            ->modalSubmitActionLabel(__('zimam.ai.page.private.turn_on'))
+            ->visible(fn (): bool => Feature::available() && $access->enabled() && ! $access->connectsPrivateUnasked())
+            ->action(fn () => $access->setConnectsPrivateUnasked(true));
+    }
+
+    /** At once, with no password: it takes something away. */
+    public function askPrivateAction(): Action
+    {
+        $access = app(AiSwitch::class);
+
+        return Action::make('askPrivate')
+            ->label(__('zimam.ai.page.private.turn_off'))
+            ->color('gray')
+            ->extraAttributes(['aria-label' => __('zimam.ai.page.private.turn_off_label')])
+            ->visible(fn (): bool => $access->connectsPrivateUnasked())
+            ->action(fn () => $access->setConnectsPrivateUnasked(false));
     }
 
     /**
@@ -383,7 +414,7 @@ class AiAccess extends Page
     private static function ticks(Permissions $has): array
     {
         $boxes = [];
-        foreach (Row::cases() as $row) {
+        foreach (Row::shown() as $row) {
             foreach (Access::cases() as $access) {
                 $boxes[$row->value][$access->value] = $has->allows($row, $access);
             }

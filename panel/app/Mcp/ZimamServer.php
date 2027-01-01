@@ -31,7 +31,7 @@ final class ZimamServer extends Server
         'tools/call' => CallTool::class,
     ];
 
-    /** All 79 tools on one page: an AI app may read only the first. */
+    /** All 80 tools on one page: an AI app may read only the first. */
     public int $maxPaginationLength = 100;
 
     public int $defaultPaginationLength = 100;

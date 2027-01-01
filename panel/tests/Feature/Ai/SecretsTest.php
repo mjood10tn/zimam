@@ -22,6 +22,7 @@ use App\Models\AgentJob;
 use App\Models\AiConnection;
 use App\Models\AiRequest;
 use App\Models\BackupDestination;
+use App\Models\GithubConnection;
 use App\Models\NotificationChannel;
 use App\Models\Site;
 use App\Notifications\PanelEvent;
@@ -44,6 +45,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use SensitiveParameter;
 use Symfony\Component\Process\Process;
 use Tests\Support\Ai\ApprovalCases;
+use Tests\Support\GithubFixtures;
 
 /**
  * No secret gets out through AI access (D9). Every secret on the server of
@@ -55,6 +57,7 @@ use Tests\Support\Ai\ApprovalCases;
 final class SecretsTest extends AiTestCase
 {
     use ApprovalCases { setUp as setUpServer; }
+    use GithubFixtures;
 
     private const MARK = 'zimam-secret-';
 
@@ -73,6 +76,9 @@ final class SecretsTest extends AiTestCase
     private const REFUSED = 'Failed to authenticate on SMTP server with username "%s" using the following authenticators: "LOGIN".';
 
     private ?Process $mail = null;
+
+    /** @var array<string, mixed> the connected GitHub account as it was planted */
+    private array $github = [];
 
     /** @var list<string> every body /mcp answered with, and every page the owner was shown */
     private array $seen = [];
@@ -116,6 +122,8 @@ final class SecretsTest extends AiTestCase
     /** Puts a secret everywhere the panel or the server keeps one. */
     private function plant(): void
     {
+        $this->githubConnection(['webhook_secret' => self::MARK.'15']);
+        $this->github = GithubConnection::sole()->getAttributes();
         foreach (['shop', 'blog'] as $site) {
             $this->agent->env($site, 'APP_KEY='.self::MARK."5\nDB_PASSWORD=".self::MARK."6\n");
         }
@@ -149,6 +157,11 @@ final class SecretsTest extends AiTestCase
     public function testNoReadOrWriteToolTellsASecret(): void
     {
         $connection = $this->signIn();
+        Http::fake([
+            'api.github.com/app/installations/*' => Http::response(['token' => self::MARK.'16'], 201),
+            'api.github.com/installation/token' => Http::response('', 204),
+            'api.github.com/installation/repositories*' => Http::response(['repositories' => [['id' => 1, 'full_name' => 'acme/shop', 'private' => true, 'default_branch' => 'main']]]),
+        ]);
 
         $this->failedJob();
         $this->readEverything($connection);
@@ -335,6 +348,7 @@ final class SecretsTest extends AiTestCase
         }
         $this->toolError($this->callTool('get_request', ['request' => 'none'], $connection));
 
+        $this->assertSame(['acme/shop'], $this->callLater('list_github_repositories', [], $connection)->json('result.structuredContent.repositories.*.name'));
         // The secrets were there to be told: the answers say what they left out.
         $this->assertStringContainsString('[redacted]', (string) $this->callLater('get_repository', ['site' => 'blog'], $connection)->json('result.structuredContent.deploy_script'));
         $this->assertSame(['APP_KEY', 'DB_PASSWORD'], array_slice($this->callLater('list_env_keys', ['site' => 'blog'], $connection)->json('result.structuredContent.keys'), 0, 2));
@@ -518,6 +532,8 @@ final class SecretsTest extends AiTestCase
 
     private function assertNoSecrets(): void
     {
+        // And no tool connects, changes or disconnects a GitHub account.
+        $this->assertSame($this->github, GithubConnection::sole()->getAttributes());
         $where = ['answers and pages' => implode("\n", $this->seen)];
         foreach (['ai_connections', 'ai_requests', 'agent_actions', 'jobs'] as $table) {
             $where[$table] = json_encode(DB::table($table)->get(), JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);

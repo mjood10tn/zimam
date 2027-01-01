@@ -2,16 +2,16 @@
 
 namespace App\Mcp;
 
-/** One connected tool's boxes (D1). A row that isn't ticked isn't here, and unknown rows are dropped. */
+/** One connected tool's boxes (D1). A row that isn't ticked isn't here, and one that is unknown or not shown is dropped. */
 final readonly class Permissions
 {
     /** @param array<string, Access> $boxes the most each row allows, by the row's value */
     private function __construct(private array $boxes) {}
 
-    /** What the page starts from: Read on everything except the environment, and no Write. */
+    /** What the page starts from: Read on everything except the environment and the names of GitHub repositories, and no Write. */
     public static function defaults(): self
     {
-        return self::each(fn (Row $row): ?Access => $row === Row::Env ? null : Access::Read);
+        return self::each(fn (Row $row): ?Access => in_array($row, [Row::Env, Row::GithubRepositories], true) ? null : Access::Read);
     }
 
     /**
@@ -67,7 +67,7 @@ final readonly class Permissions
     private static function each(callable $access): self
     {
         $boxes = [];
-        foreach (Row::cases() as $row) {
+        foreach (Row::shown() as $row) {
             $boxes[$row->value] = $access($row);
         }
 

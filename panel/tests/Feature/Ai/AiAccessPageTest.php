@@ -74,6 +74,39 @@ final class AiAccessPageTest extends AiTestCase
         $this->assertFalse($this->enabled());
     }
 
+    /** Private repositories without asking: on with the password and its warning, off at once. */
+    public function testTheOptionForPrivateRepositories(): void
+    {
+        $access = app(AiSwitch::class);
+
+        $page = $this->page()->assertSee(__('zimam.ai.page.private.is_off'))->assertActionHidden('askPrivate')
+            ->mountAction('allowPrivate')->assertMountedActionModalSee(__('zimam.ai.page.private.warning'))
+            ->callMountedAction()->assertHasActionErrors(['current_password']);
+        $page->setActionData(['current_password' => 'not the password'])->callMountedAction()->assertHasActionErrors(['current_password']);
+        $this->assertFalse($access->connectsPrivateUnasked());
+
+        $page->setActionData(['current_password' => self::PASSWORD])->callMountedAction()->assertHasNoActionErrors()
+            ->assertSee(__('zimam.ai.page.private.is_on'))->assertActionHidden('allowPrivate');
+        $this->assertTrue($access->connectsPrivateUnasked());
+
+        $page->callAction('askPrivate')->assertActionNotMounted()->assertSee(__('zimam.ai.page.private.is_off'));
+        $this->assertFalse($access->connectsPrivateUnasked());
+    }
+
+    public function testTheOptionAndItsBoxAreThereOnlyWithTheGithubConnection(): void
+    {
+        $this->connection();
+        $this->page()->assertSee(__('zimam.ai.rows.github_repositories'))->assertSee(__('zimam.ai.connect.github_warning'));
+
+        config(['zimam.github.available' => false]);
+        $this->page()->assertDontSee(__('zimam.ai.page.private.heading'))->assertActionHidden('allowPrivate')
+            ->assertDontSee(__('zimam.ai.rows.github_repositories'))->assertDontSee(__('zimam.ai.connect.github_warning'));
+
+        config(['zimam.github.available' => true]);
+        app(AiSwitch::class)->turnOff();
+        $this->page()->assertDontSee(__('zimam.ai.page.private.heading'))->assertActionHidden('allowPrivate');
+    }
+
     public function testAddingAccessAsksForThePassword(): void
     {
         $c = $this->connection(['sites' => 'read', 'jobs' => 'write']);

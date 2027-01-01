@@ -8,6 +8,7 @@
     a page has several tools, $toolName goes into each button's name.
 --}}
 @php
+    use App\Github\Feature;
     use App\Mcp\Access;
     use App\Mcp\Permissions;
     use App\Mcp\Row;
@@ -50,7 +51,7 @@
             </tr>
         </thead>
         <tbody>
-            @foreach (Row::cases() as $row)
+            @foreach (Row::shown() as $row)
                 @php($note = $row->approvalNote())
                 <tr>
                     <th scope="row">{{ $row->label() }}</th>
@@ -84,7 +85,7 @@
 
 <div class="zimam-text">
     <p id="{{ $ids }}asks">{{ __('zimam.ai.connect.asks') }}</p>
-    @foreach (['deploys_warning', 'read_warning'] as $warning)
+    @foreach (['deploys_warning', ...Feature::available() ? ['github_warning'] : [], 'read_warning'] as $warning)
         <p class="zimam-connect-warning">
             <x-filament::icon :icon="Heroicon::OutlinedExclamationTriangle" class="zimam-icon" />
             <span><strong class="zimam-word-warning">{{ __('zimam.dashboard.severity.warning') }}</strong> {{ __("zimam.ai.connect.{$warning}") }}</span>

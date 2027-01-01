@@ -40,6 +40,8 @@ final class GithubSitesTest extends AiTestCase
 
         $answer = $this->answer('get_repository');
 
+        $this->assertSame([SiteRepository::SOURCE_GITHUB_APP, 'acme'], [$answer['source'], $answer['github_account']]);
+        $this->assertSame([], array_filter(['2002', '4004', '3003'], fn (string $id): bool => str_contains((string) json_encode($answer), $id)));
         $this->assertSame([true, 'acme/shop', 'main', null, null, null], [$answer['connected'], $answer['repository'], $answer['branch'], $answer['public_key'], $answer['key_fingerprint'], $answer['key_page']]);
     }
 
@@ -76,8 +78,10 @@ final class GithubSitesTest extends AiTestCase
     }
 
     /** It would take the site off the connection and give it a key that nobody has added on GitHub. */
-    public function testConnectRepositoryDoesNotGiveTheSiteAKey(): void
+    public function testWithTheConnectionSwitchedOffTheSiteGetsNoKey(): void
     {
+        config(['zimam.github.available' => false]);
+
         $this->assertSame('site: '.__('zimam.deployments.repository.uses_github'), $this->toolError($this->callTool('connect_repository', ['site' => 'shop', 'repository' => 'octo/shop'])));
         $this->assertSame([], $this->submitted('site.repo'));
     }

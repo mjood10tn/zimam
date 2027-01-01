@@ -40,19 +40,24 @@ trait GithubSites
      *
      * @param  list<Closure|null>  $access  null for a token
      * @param  array<string, mixed>  $more
+     * @param  non-empty-list<int>  $allowed  the ids the owner allowed
      */
-    protected function tokens(array $access = [], string $name = 'acme/shop', array $more = []): void
+    protected function tokens(array $access = [], string $name = 'acme/shop', array $more = [], array $allowed = [self::REPOSITORY_ID]): void
     {
         $this->github($more + [
             'DELETE /installation/token' => Http::response('', 204),
-            'POST /app/installations/3003/access_tokens' => function () use (&$access, $name) {
+            'POST /app/installations/3003/access_tokens' => function (Request $request) use (&$access, $name, $allowed) {
                 $answer = array_shift($access);
                 if ($answer !== null) {
                     return $answer();
                 }
+                $id = $request['repository_ids'][0] ?? $allowed[0];
+                if (! in_array($id, $allowed, true)) {
+                    return Http::response('', 422);
+                }
                 $this->tokens[] = $token = 'ghs_secret-token-number-'.(count($this->tokens) + 1);
 
-                return Http::response(['token' => $token, 'repositories' => [['id' => self::REPOSITORY_ID, 'full_name' => $name]]], 201);
+                return Http::response(['token' => $token, 'repositories' => [['id' => $id, 'full_name' => $name]]], 201);
             },
         ]);
     }
