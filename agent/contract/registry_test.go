@@ -244,6 +244,59 @@ func TestParamsHaveNoMaps(t *testing.T) {
 	}
 }
 
+// volatileProblems lists the fields in t tagged volatile that would reach the
+// audit log (they aren't secret) or a job's spec.json: the jobs package cuts
+// only strings, in structs and pointers to them, from a job's params. cut says
+// whether it does so for t.
+func volatileProblems(t reflect.Type, path string, cut bool) []string {
+	switch t.Kind() {
+	case reflect.Pointer:
+		return volatileProblems(t.Elem(), path, cut)
+	case reflect.Slice, reflect.Array, reflect.Map:
+		return volatileProblems(t.Elem(), path+"[]", false)
+	case reflect.Struct:
+		var problems []string
+		for i := range t.NumField() {
+			f := t.Field(i)
+			at := path + "." + f.Name
+			if tag, ok := f.Tag.Lookup("volatile"); ok &&
+				(tag != "true" || f.Tag.Get("secret") != "true" || !cut || f.Type.Kind() != reflect.String || !f.IsExported()) {
+				problems = append(problems, at)
+			}
+			problems = append(problems, volatileProblems(f.Type, at, cut)...)
+		}
+		return problems
+	}
+	return nil
+}
+
+func TestVolatileFields(t *testing.T) {
+	type access struct {
+		Good      string `secret:"true" volatile:"true"`
+		NotSecret string `volatile:"true"`
+		NotString []byte `secret:"true" volatile:"true"`
+		Typo      string `secret:"true" volatile:"yes"`
+		hidden    string `secret:"true" volatile:"true"`
+	}
+	type params struct {
+		Access *access
+		Many   []struct {
+			Token string `secret:"true" volatile:"true"`
+		}
+	}
+	want := []string{"p.Access.NotSecret", "p.Access.NotString", "p.Access.Typo", "p.Access.hidden", "p.Many[].Token"}
+	if got := volatileProblems(reflect.TypeFor[params](), "p", true); !slices.Equal(got, want) {
+		t.Fatalf("volatileProblems = %q, want %q", got, want)
+	}
+	for _, d := range All() {
+		problems := volatileProblems(reflect.TypeOf(d.Params()), d.Name+" params", d.Kind == KindJob)
+		problems = append(problems, volatileProblems(reflect.TypeOf(d.Result), d.Name+" result", false)...)
+		for _, p := range problems {
+			t.Errorf("%s: a volatile field must be a string that is also secret, in a job's params and in no list", p)
+		}
+	}
+}
+
 func TestEveryParamsValidates(t *testing.T) {
 	for _, d := range All() {
 		t.Run(d.Name, func(t *testing.T) {

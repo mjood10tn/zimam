@@ -74,6 +74,9 @@ type execProgram struct {
 	stdin bool     // takes its script from the agent, on the helper's stdin; the program's own stdin is always /dev/null
 	php   bool     // may take a PHP version, only to put that php first in PATH
 	env   []string // environment keys the agent may set, besides PATH, HOME and LANG
+	// secretEnv is the environment key for ExecRequest.Secret; "" takes none.
+	// It is never set together with stdin: both arrive on the helper's stdin.
+	secretEnv string
 }
 
 // scriptFD is where the deploy script reaches bash. It can't be bash's
@@ -88,8 +91,12 @@ const scriptFD = "/dev/fd/3"
 // the script out of every command it starts.
 const scriptPrologue = "exec 3<&-;"
 
+// GitSecretEnv is the environment variable git gets ExecRequest.Secret in,
+// for its --config-env.
+const GitSecretEnv = "ZIMAM_GIT_AUTH"
+
 var execPrograms = map[string]execProgram{
-	"git":        {path: "/usr/bin/git", env: []string{"GIT_SSH_COMMAND"}},
+	"git":        {path: "/usr/bin/git", env: []string{"GIT_SSH_COMMAND"}, secretEnv: GitSecretEnv},
 	"ssh-keygen": {path: "/usr/bin/ssh-keygen"},
 	"php":        {},
 	"artisan":    {lead: []string{"artisan"}},
@@ -126,6 +133,7 @@ type execSpec struct {
 	Dir        string              `json:"dir,omitempty"`         // relative to the home; "" is the home
 	Env        []string            `json:"env,omitempty"`         // KEY=value, keys unique
 	CaptureMax int64               `json:"capture_max,omitempty"` // > 0: capture mode
+	Secret     bool                `json:"secret,omitempty"`      // the helper's stdin is the program's secret
 }
 
 func (s execSpec) validate() error {
@@ -144,6 +152,9 @@ func (s execSpec) validate() error {
 		if err := s.PHP.Validate(); err != nil {
 			return fmt.Errorf("exec %s: PHP version %q %w", s.Program, s.PHP, err)
 		}
+	}
+	if s.Secret && p.secretEnv == "" {
+		return fmt.Errorf("exec %s: takes no secret", s.Program)
 	}
 	if p.noArg && len(s.Args) > 0 {
 		return fmt.Errorf("exec %s: takes no arguments", s.Program)
@@ -246,6 +257,34 @@ func readScript(stdin io.Reader) ([]byte, error) {
 		return nil, usageError{fmt.Errorf("the script is over %d bytes", contract.MaxTextFileBytes)}
 	}
 	return text, nil
+}
+
+// MaxExecSecretBytes bounds ExecRequest.Secret. A token of 4,096 characters
+// as an "Authorization: Basic" header is about 5,500 bytes.
+const MaxExecSecretBytes = 6 << 10
+
+// checkSecret accepts printable ASCII and spaces, so a secret can't add a
+// line to an HTTP header. Its errors never hold the secret.
+func checkSecret(secret string) error {
+	if secret == "" || len(secret) > MaxExecSecretBytes {
+		return fmt.Errorf("the secret must have 1 to %d bytes", MaxExecSecretBytes)
+	}
+	if strings.ContainsFunc(secret, func(r rune) bool { return r < ' ' || r > '~' }) {
+		return errors.New("the secret must be printable ASCII")
+	}
+	return nil
+}
+
+// readSecret reads the program's secret from the helper's stdin.
+func readSecret(stdin io.Reader) (string, error) {
+	b, err := io.ReadAll(io.LimitReader(stdin, MaxExecSecretBytes+1))
+	if err != nil {
+		return "", fmt.Errorf("reading the secret: %w", err)
+	}
+	if err := checkSecret(string(b)); err != nil {
+		return "", usageError{err}
+	}
+	return string(b), nil
 }
 
 // envList turns the client's map into execSpec's sorted KEY=value list.
@@ -399,6 +438,13 @@ func runExec(root *os.Root, arg string, stdin io.Reader, stdout io.Writer) (any,
 		if err := ensurePHPBinDir(root, s.PHP); err != nil {
 			return nil, fmt.Errorf("exec %s: making PHP %s the script's php: %w", s.Program, s.PHP, err)
 		}
+	}
+	if s.Secret {
+		secret, err := readSecret(stdin)
+		if err != nil {
+			return nil, fmt.Errorf("exec %s: %w", s.Program, err)
+		}
+		cmd.Env = append(cmd.Env, execPrograms[s.Program].secretEnv+"="+secret)
 	}
 	// The program's stdin is /dev/null (cmd.Stdin stays nil). A script goes
 	// to bash through a pipe on descriptor 3 (scriptFD).
@@ -617,11 +663,16 @@ type ExecRequest struct {
 	// Args, built by the agent from validated values, and Env, the
 	// program's allowlisted keys only, travel in the helper's argv, which
 	// any local user can read in /proc/<pid>/cmdline: never put a secret in
-	// them. Secrets go on Stdin.
+	// them. Secrets go on Stdin or in Secret.
 	Args  []string
 	Dir   string // relative to the home; "" is the home
 	Env   map[string]string
 	Stdin io.Reader // deploy-script only: the script, which bash doesn't read as its stdin; nil is empty
+	// Secret, for git only, reaches the helper on its stdin and git in the
+	// environment variable GitSecretEnv, which root and the account's own
+	// processes can read while git runs. Printable ASCII, at most
+	// MaxExecSecretBytes; "" is none.
+	Secret string
 	// Capture, with CaptureMax > 0, receives the program's raw stdout instead
 	// of the job log (spike amendment A8). More than CaptureMax bytes fails
 	// the run.
@@ -637,12 +688,17 @@ func (c *Client) Exec(ctx context.Context, a Account, r ExecRequest) (int, error
 	if a.UID == 0 || a.GID == 0 || slices.Contains(a.Groups, 0) {
 		return 0, fmt.Errorf("as-user exec as %s: refusing an account with root's uid, gid or group", a.Name)
 	}
-	s := execSpec{Program: r.Program, PHP: r.PHP, Args: r.Args, Dir: r.Dir, Env: envList(r.Env), CaptureMax: r.CaptureMax}
+	s := execSpec{Program: r.Program, PHP: r.PHP, Args: r.Args, Dir: r.Dir, Env: envList(r.Env), CaptureMax: r.CaptureMax, Secret: r.Secret != ""}
 	if err := s.validate(); err != nil {
 		return 0, err
 	}
 	if r.Stdin != nil && !execPrograms[r.Program].stdin {
 		return 0, fmt.Errorf("exec %s: takes no stdin", r.Program)
+	}
+	if s.Secret {
+		if err := checkSecret(r.Secret); err != nil {
+			return 0, fmt.Errorf("exec %s: %w", r.Program, err)
+		}
 	}
 	if (r.Capture == nil) != (r.CaptureMax == 0) {
 		return 0, fmt.Errorf("exec %s: capture needs both a writer and a limit", r.Program)
@@ -665,6 +721,9 @@ func (c *Client) Exec(ctx context.Context, a Account, r ExecRequest) (int, error
 		c.prepare(cmd)
 	}
 	cmd.Stdin = r.Stdin
+	if s.Secret {
+		cmd.Stdin = strings.NewReader(r.Secret)
+	}
 	stderr := &capped{max: maxStderr}
 	cmd.Stderr = stderr
 	stdout, err := cmd.StdoutPipe()

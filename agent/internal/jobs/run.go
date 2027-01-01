@@ -139,8 +139,8 @@ func (m *Manager) RunJob(ctx context.Context, id contract.JobID) error {
 	return m.record(ctx, id, result, runErr)
 }
 
-// call decodes the job's params and runs its handler; a panic becomes an
-// error.
+// call decodes the job's params, puts their volatile values back and runs
+// its handler; a panic becomes an error.
 func (m *Manager) call(ctx context.Context, id contract.JobID, sp spec, logf func(string, ...any)) (result any, err error) {
 	d, ok := m.descriptor(sp.Command)
 	h := m.Handlers[sp.Command]
@@ -150,6 +150,9 @@ func (m *Manager) call(ctx context.Context, id contract.JobID, sp spec, logf fun
 	p := d.Params()
 	if err := contract.DecodeStrict(sp.Params, p); err != nil {
 		return nil, fmt.Errorf("decoding the params: %w", err)
+	}
+	if err := m.takeVolatile(id, p); err != nil {
+		return nil, err
 	}
 	// Dispatch validated them; again here, so the runner never rests only
 	// on spec.json having no other writer (R07-D13).

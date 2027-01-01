@@ -46,6 +46,8 @@ Zimam splits a server into parts that trust each other as little as they can. Th
 ### Secrets
 
 - Secrets never go into command-line arguments, which every local user can read. They go through standard input or root-only files.
+- A job's parameters are kept in a root-only file until the job ends. A one-use access token is left out of that file: it waits in memory (`/run`, root only), and the job deletes it there before it does anything else. If the server uses swap, that memory can be written to it.
+- Git gets such a token in its environment, never in its arguments, its settings or the remote's address. While Git runs, root and the site's own user can read it there. No other site can.
 - The audit log and the panel's record of agent calls remove secret parameters.
 - MySQL and Valkey passwords are made in the panel, shown once, and never stored or queued. A site's `.env` is read from the server when you open it, and the panel doesn't keep it.
 - Backup credentials and encryption keys are kept only in the root-only `/etc/zimam/backup/rclone.conf`.

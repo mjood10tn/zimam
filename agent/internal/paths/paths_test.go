@@ -31,6 +31,8 @@ var production = map[string]string{
 	"SitesLock":               "/run/zimam/locks/sites.lock",
 	"UIDLock":                 "/run/zimam/locks/uid.lock",
 	"SubjectLock":             "/run/zimam/locks/site:shop.lock",
+	"JobSecretsDir":           "/run/zimam/job-secrets",
+	"JobSecrets":              "/run/zimam/job-secrets/" + testJob,
 	"StateDir":                "/var/lib/zimam",
 	"ConfigTxDir":             "/var/lib/zimam/configtx",
 	"JobsDir":                 "/var/lib/zimam/jobs",

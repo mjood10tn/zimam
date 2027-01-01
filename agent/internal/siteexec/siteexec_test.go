@@ -77,6 +77,24 @@ func TestRunRefusesBadRequests(t *testing.T) {
 	}
 }
 
+type execerFunc func(helper.ExecRequest)
+
+func (f execerFunc) Exec(_ context.Context, _ helper.Account, r helper.ExecRequest) (int, error) {
+	f(r)
+	return 0, nil
+}
+
+func TestRunPassesTheSecretOn(t *testing.T) {
+	var got helper.ExecRequest
+	r := Request{Program: Git, Secret: "s3cret"}
+	if _, err := Run(context.Background(), sysexec.Deps{}, execerFunc(func(r helper.ExecRequest) { got = r }), helper.Account{}, r); err != nil {
+		t.Fatal(err)
+	}
+	if got.Secret != "s3cret" || len(got.Args)+len(got.Env) != 0 {
+		t.Errorf("the helper got %+v, want the secret in its own field only", got)
+	}
+}
+
 func TestLogLinesArePrefixed(t *testing.T) {
 	var got []string
 	d := sysexec.Deps{Logf: func(format string, args ...any) { got = append(got, fmt.Sprintf(format, args...)) }}

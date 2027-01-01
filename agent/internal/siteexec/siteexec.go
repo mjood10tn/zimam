@@ -25,6 +25,9 @@ type Request struct {
 	Dir   string            // relative to the site user's home; "" is the home
 	Env   map[string]string // the program's allowlisted keys only
 	Stdin io.Reader         // the deploy script; nil (empty) for the others
+	// Secret is git's alone and reaches it as $ZIMAM_GIT_AUTH; see
+	// helper.ExecRequest.
+	Secret string
 	// LogPrefix starts each output line in the job log.
 	LogPrefix string
 	// Capture, with CaptureMax > 0, takes the raw stdout instead of the job
@@ -52,6 +55,7 @@ func Run(ctx context.Context, d sysexec.Deps, h Execer, a helper.Account, r Requ
 		Dir:        r.Dir,
 		Env:        r.Env,
 		Stdin:      r.Stdin,
+		Secret:     r.Secret,
 		Capture:    r.Capture,
 		CaptureMax: r.CaptureMax,
 		Log:        logTo(d, r.LogPrefix),

@@ -60,6 +60,13 @@ func (p Paths) SubjectLock(subject string) string {
 	return p.at("run/zimam/locks", subject+".lock")
 }
 
+// JobSecretsDir holds, for each job that waits for its unit, the values
+// that must never be on disk; /run is a tmpfs. Root only: 0700, files 0600.
+func (p Paths) JobSecretsDir() string { return p.at("run/zimam/job-secrets") }
+func (p Paths) JobSecrets(id contract.JobID) string {
+	return filepath.Join(p.JobSecretsDir(), string(id))
+}
+
 // FPMReloadDir holds a root-owned mark per PHP version whose pools a deploy
 // has served new code from; maintenance reloads each marked version
 // gracefully and clears its mark (spike amendment A3).

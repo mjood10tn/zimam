@@ -63,8 +63,9 @@ func (m *Manager) writeAudit(e audit.Entry) {
 	}
 }
 
-// spec is spec.json: what the runner needs, secrets included. Only root can
-// read it, and it's deleted when the job ends (§5.7).
+// spec is spec.json: what the runner needs, secrets included, but volatile
+// fields empty (volatile.go). Only root can read it, and it's deleted when
+// the job ends (§5.7).
 type spec struct {
 	Command string          `json:"command"`
 	Subject string          `json:"subject"`
@@ -214,7 +215,8 @@ func (m *Manager) update(ctx context.Context, id contract.JobID, change func(*st
 }
 
 // finish gives a job that isn't final yet its final state, set by set, and
-// deletes spec.json, whose secrets mustn't outlive the job (§5.7). Every
+// deletes spec.json and the volatile values the runner didn't take, since
+// secrets mustn't outlive the job (§5.7). Every
 // path that ends a job goes through it: the runner, Reconcile, Cancel and a
 // failed start. It returns the spec as it was, for the audit entry, and
 // false when the job was already final.
@@ -235,6 +237,11 @@ func (m *Manager) finishFrom(ctx context.Context, id contract.JobID, from contra
 	st, err := m.readState(id)
 	if err != nil || st.final() || (from != "" && st.Status != from) {
 		return st, nil, false, err
+	}
+	// Before the final state: a crash in between leaves a job that is still
+	// settled later, not a file that nothing looks for any more.
+	if err := os.Remove(m.Paths.JobSecrets(id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		log.Printf("job %s: deleting its volatile values: %v", id, err)
 	}
 	set(&st)
 	now := m.now()

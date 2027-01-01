@@ -27,6 +27,7 @@ These live in `/run`, so a reboot clears them.
 | --- | --- |
 | `/run/zimam/agent.sock` | The socket the panel uses to reach the agent. |
 | `/run/zimam/locks/` | Lock files. Each job subject has `<subject>.lock`, such as `site_<name>.lock` or `server.lock`. Other locks: `submit`, `audit`, `reload`, `maintenance`, `apt-repo`, `composer`, `sites`, `logrotate`, `changes`, `agent-config`, `release-swap`, `panel-restore`, `rclone`, `backup-plans`, `backup-<plan>`, `valkey-acl` and `uid`. |
+| `/run/zimam/job-secrets/<id>` | A secret of a job that must never be on disk, such as a one-use access token (root only). It is there only until the job starts or is cancelled. |
 | `/run/zimam/fpm-reload/<v>` | A mark that says PHP-FPM `<v>` serves new code and needs a graceful reload. |
 | `/run/zimam-valkey-test/` | A scratch directory for testing a Valkey config before it goes live. |
 

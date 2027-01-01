@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/binary"
-	"encoding/json"
 	"fmt"
 	"log"
 	"time"
@@ -26,8 +25,8 @@ const maxActive = 2
 // while a panel restore is queued or running, while a panel restore would
 // start beside another job, while the job's subject has a queued or running
 // job or 2 jobs are, runs
-// the precheck, writes the accepted audit entry, writes spec.json and
-// state.json, and starts the job's unit. The caller comes from ctx; every
+// the precheck, writes the accepted audit entry, writes spec.json,
+// state.json and the volatile values, and starts the job's unit. The caller comes from ctx; every
 // outcome is audited, and a job whose accepted entry can't be written is
 // refused before it exists (§5.8: a change that can't be audited doesn't
 // happen).
@@ -58,7 +57,7 @@ func (m *Manager) submit(ctx context.Context, d contract.Descriptor, p contract.
 		return "", fmt.Errorf("jobs: %s isn't a job command with limits and a handler", d.Name)
 	}
 	subject := d.Subject(p)
-	params, err := json.Marshal(p)
+	params, volatile, err := encodeParams(p)
 	if err != nil {
 		return "", err
 	}
@@ -97,9 +96,15 @@ func (m *Manager) submit(ctx context.Context, d contract.Descriptor, p contract.
 	if err := m.create(id, sp, now); err != nil {
 		return "", err
 	}
-	argv := []string{m.Paths.AgentBinary(), "job", "run", string(id)}
-	if err := m.Systemd.StartTransient(ctx, unitName(id), lim.properties(), argv); err != nil {
-		err = fmt.Errorf("starting %s: %w", unitName(id), err)
+	if err = m.storeVolatile(ctx, id, volatile); err != nil {
+		err = fmt.Errorf("storing the job's secrets: %w", err)
+	} else {
+		argv := []string{m.Paths.AgentBinary(), "job", "run", string(id)}
+		if err = m.Systemd.StartTransient(ctx, unitName(id), lim.properties(), argv); err != nil {
+			err = fmt.Errorf("starting %s: %w", unitName(id), err)
+		}
+	}
+	if err != nil {
 		if _, _, _, ferr := m.finish(ctx, id, func(st *state) { fail(st, contract.ErrInternal, err.Error()) }); ferr != nil {
 			log.Printf("job %s: recording the failed start: %v", id, ferr)
 		}
