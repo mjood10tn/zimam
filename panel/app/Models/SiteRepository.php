@@ -14,12 +14,15 @@ use SensitiveParameter;
  */
 class SiteRepository extends Model
 {
+    /** The part before the slash: a GitHub user's or organization's name. */
+    public const OWNER_PATTERN = '[A-Za-z0-9][A-Za-z0-9-]{0,38}';
+
     /**
      * The agent's Repository and Branch patterns (agent/contract/deploy.go),
      * anchored with \z (global rule 9). A value must match the first and not
      * the second.
      */
-    public const REPOSITORY_PATTERN = '/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}\z/';
+    public const REPOSITORY_PATTERN = '/^'.self::OWNER_PATTERN.'\/[A-Za-z0-9._-]{1,100}\z/';
 
     public const REPOSITORY_FORBIDDEN = '/\.[gG][iI][tT]\z|\/\.\.?\z/';
 

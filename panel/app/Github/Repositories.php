@@ -48,6 +48,17 @@ final class Repositories
         return $list;
     }
 
+    /** How many repositories the owner allowed. Not cached, and without loading the list. */
+    public function count(GithubConnection $connection): int
+    {
+        $answer = $this->tokens->withListingToken($connection, fn (#[SensitiveParameter] string $token): array => $this->api->send(
+            'GET', '/installation/repositories', ['per_page' => 1], $token,
+        ));
+        $count = $answer['total_count'] ?? null;
+
+        return is_int($count) ? $count : throw new GithubError(GithubErrorKind::Unexpected);
+    }
+
     /**
      * Not cached. An empty list means the repository has no commits yet.
      *

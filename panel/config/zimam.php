@@ -21,4 +21,9 @@ return [
     // same way (R05-D9).
     'backup_logs' => env('ZIMAM_BACKUP_LOGS', '/var/log/zimam/backups'),
 
+    // The GitHub connection, while it is being built: App\Github\Feature.
+    'github' => [
+        'available' => env('ZIMAM_GITHUB_AVAILABLE', false),
+    ],
+
 ];

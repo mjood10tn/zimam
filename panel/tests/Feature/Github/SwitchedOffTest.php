@@ -1,0 +1,48 @@
+<?php
+
+namespace Tests\Feature\Github;
+
+use App\Filament\Pages\Github;
+use Livewire\Livewire;
+
+/** While the connection isn't finished, nothing shows that it is coming. */
+final class SwitchedOffTest extends GithubTestCase
+{
+    protected function setUp(): void
+    {
+        // Read when the app starts, as on a server.
+        $_ENV['ZIMAM_GITHUB_AVAILABLE'] = $_SERVER['ZIMAM_GITHUB_AVAILABLE'] = 'false';
+        parent::setUp();
+    }
+
+    protected function tearDown(): void
+    {
+        $_ENV['ZIMAM_GITHUB_AVAILABLE'] = $_SERVER['ZIMAM_GITHUB_AVAILABLE'] = 'true';
+        parent::tearDown();
+    }
+
+    public function testItIsOffUnlessTurnedOn(): void
+    {
+        unset($_ENV['ZIMAM_GITHUB_AVAILABLE'], $_SERVER['ZIMAM_GITHUB_AVAILABLE']);
+        putenv('ZIMAM_GITHUB_AVAILABLE');
+
+        $this->assertFalse((require config_path('zimam.php'))['github']['available']);
+    }
+
+    public function testNoAddressExists(): void
+    {
+        foreach (['/admin/github', '/github/callback?code=x&state=y', '/github/installed', '/hooks/github-app'] as $address) {
+            $this->get("https://panel.test{$address}")->assertNotFound();
+            $this->post("https://panel.test{$address}")->assertNotFound();
+        }
+        auth()->logout();
+        $this->get('https://panel.test/github/callback')->assertNotFound();
+        $this->get('https://panel.test/admin/github')->assertNotFound();
+    }
+
+    public function testNoPageMentionsIt(): void
+    {
+        $this->get('https://panel.test/admin')->assertOk()->assertDontSee('admin/github');
+        Livewire::test(Github::class)->assertForbidden();
+    }
+}

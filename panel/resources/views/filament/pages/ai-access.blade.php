@@ -79,7 +79,7 @@
             @if ($tools->isEmpty())
                 <p class="zimam-quiet">{{ __('zimam.ai.page.none') }}</p>
             @else
-                <ul class="zimam-ai-tools">
+                <ul class="zimam-entries">
                     @foreach ($tools as $tool)
                         <li wire:key="tool-{{ $tool->id }}">
                             <h3><bdi>{{ $tool->name }}</bdi></h3>

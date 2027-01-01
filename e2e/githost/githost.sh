@@ -21,8 +21,9 @@
 #                               api.github.com: two names in its /etc/hosts and
 #                               a CA in its trust store, so what a deploy with
 #                               an access token runs is the release build's.
-#                               LXD only: over the VPS's tunnel there is no
-#                               port 443
+#                               It also plays a GitHub App's side of both, for
+#                               the panel's GitHub page (github_app.py). LXD
+#                               only: over the VPS's tunnel there is no port 443
 #   githost.sh token            let the access token on stdin fetch over HTTPS
 #   githost.sh github-log       print the HTTPS requests, "<status> <method>
 #                               <host><path>" each
@@ -128,6 +129,7 @@ github_up() {
 	# shellcheck source=/dev/null
 	source "$dir/githost.env"
 	gexec bash -c 'cat >/root/github.py' <"$E2E_ROOT/e2e/githost/github.py"
+	gexec bash -c 'cat >/root/github_app.py' <"$E2E_ROOT/e2e/githost/github_app.py"
 	server github
 	lxc file pull -q "$name/root/github/ca.pem" "$dir/github-ca.pem"
 	lxc file push -q --mode 0644 "$dir/github-ca.pem" "$E2E_CONTAINER$github_ca"
@@ -144,6 +146,7 @@ github_up() {
 github_down() {
 	in_c bash -c "sed -i '/$github_tag\$/d' /etc/hosts && rm -f $github_ca && update-ca-certificates --fresh >/dev/null"
 	gexec systemctl stop e2e-github
+	rm -f "$dir/github-ca.pem"
 	log "the server reaches the real github.com again"
 }
 

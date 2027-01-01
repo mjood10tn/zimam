@@ -1,5 +1,6 @@
 <?php
 
+use App\Github\Feature;
 use App\Http\Middleware\EnforcePanelIpAllowlist;
 use App\Http\Middleware\ForbidFraming;
 use Illuminate\Foundation\Application;
@@ -22,6 +23,9 @@ return Application::configure(basePath: dirname(__DIR__))
         then: function (): void {
             Route::group([], __DIR__.'/../routes/hooks.php');
             Route::group([], __DIR__.'/../routes/ai-access.php');
+            if (Feature::available()) {
+                Route::group([], __DIR__.'/../routes/github.php');
+            }
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {

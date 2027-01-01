@@ -11,10 +11,10 @@
 #   server.sh revoke <key>      take that back
 #   server.sh commit <marker>   release.txt = <marker>, committed and pushed
 #                               to main; prints the commit
-#   server.sh github            serve the repository over HTTPS as github.com,
-#                               and api.github.com's token revocation
-#                               (/root/github.py), with a certificate from a
-#                               CA made here, /root/github/ca.pem
+#   server.sh github            play github.com and api.github.com over HTTPS
+#                               (/root/github.py and github_app.py), with a
+#                               certificate from a CA made here,
+#                               /root/github/ca.pem
 #   server.sh token             let the access token on stdin fetch over HTTPS
 #   server.sh github-log        print that server's requests, oldest first
 set -Eeuo pipefail
