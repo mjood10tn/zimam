@@ -20,8 +20,12 @@ final class ListGithubRepositories extends ZimamTool
 
     private const MAX_SEARCH = 100;
 
-    /** GitHub is asked about no further account after this: all tools share two calls at once. */
-    private const LOAD_SECONDS = 25;
+    /**
+     * GitHub is asked about no further account after this: all tools share two
+     * calls at once. An account started just before it can take about 45 s
+     * more, and Nginx waits 60 s for the answer.
+     */
+    private const LOAD_SECONDS = 10;
 
     public function schema(JsonSchema $schema): array
     {

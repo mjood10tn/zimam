@@ -7,8 +7,6 @@ use App\Github\Repositories;
 use App\Jobs\CheckGithubConnection;
 use App\Models\GithubConnection;
 use App\Models\SiteRepository;
-use Closure;
-use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
@@ -38,19 +36,7 @@ final class CheckGithubConnectionTest extends HooksTestCase
     /** @param  array<string, mixed>  $with */
     private static function installations(array $with = []): mixed
     {
-        return Http::response([$with + ['id' => 3003, 'account' => ['id' => 2002, 'login' => 'acme'], 'repository_selection' => 'selected', 'suspended_at' => null]]);
-    }
-
-    /** GitHub gives a token for each of these repositories, and refuses the others. */
-    private static function allows(int ...$ids): Closure
-    {
-        return function (Request $request) use ($ids) {
-            $id = $request->data()['repository_ids'][0];
-
-            return in_array($id, $ids, true)
-                ? Http::response(['token' => "ghs_{$id}", 'repositories' => [['id' => $id, 'full_name' => "acme/repository-{$id}"]]], 201)
-                : Http::response(['message' => 'There is at least one repository that does not exist or is not accessible'], 422);
-        };
+        return Http::response([self::installation($with)]);
     }
 
     private function queued(): int
@@ -94,7 +80,7 @@ final class CheckGithubConnectionTest extends HooksTestCase
         SiteRepository::createFor($this->site(name: 'unfinished'), 'acme/shop', 'main', SiteRepository::SOURCE_GITHUB_APP)->update(['github_account_id' => 2002]);
         Cache::put("github.repositories.{$this->connection->id}.3003", [['id' => 4001]], 300);
         $this->assertNotNull(app(Repositories::class)->cached($this->connection));
-        $this->github([self::INSTALLATIONS => self::installations(), self::TOKENS => self::allows(4002), 'DELETE /installation/token' => Http::response('', 204)]);
+        $this->tokens(name: 'acme/repository-4002', more: [self::INSTALLATIONS => self::installations()], allowed: [4002]);
 
         CheckGithubConnection::dispatch($this->connection->id);
         $this->work();
@@ -103,7 +89,8 @@ final class CheckGithubConnectionTest extends HooksTestCase
         $this->assertSame([null, 'acme/repository-4002'], [$back->refresh()->access_lost_at, $back->repository]);
         $this->assertNull($twin->refresh()->access_lost_at);
         $this->assertNull($stranger->refresh()->access_lost_at);
-        $this->assertSame(['ghs_4002'], $this->revoked());
+        $this->assertSame($this->tokens, $this->revoked());
+        $this->assertCount(1, $this->tokens);
         // The installations, two repositories, and one token given back.
         Http::assertSentCount(4);
         $this->assertNull(app(Repositories::class)->cached($this->connection));
@@ -140,7 +127,8 @@ final class CheckGithubConnectionTest extends HooksTestCase
         // Not before the time that GitHub named.
         $this->assertSame(now()->addSeconds(301)->getTimestamp(), (int) DB::table('jobs')->value('available_at'));
 
-        $this->github([self::INSTALLATIONS => self::installations(), self::TOKENS => self::allows()]);
+        // None of the site's repositories is allowed any more.
+        $this->tokens(more: [self::INSTALLATIONS => self::installations()], allowed: [0]);
         $this->work();
 
         $this->assertNotNull($repository->refresh()->access_lost_at);

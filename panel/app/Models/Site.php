@@ -299,6 +299,11 @@ class Site extends Model
         ];
     }
 
+    public function isConnectingRepository(): bool
+    {
+        return $this->jobs()->where('command', 'site.repo')->whereNotIn('status', AgentJob::FINISHED)->exists();
+    }
+
     /**
      * Why the site can't take a job now, in words that match its state, or
      * null when it can: it is active and none of its jobs is unfinished.

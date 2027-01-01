@@ -13,7 +13,6 @@ use App\Models\AgentJob;
 use App\Models\Deployment;
 use App\Models\Site;
 use App\Models\SiteRepository;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
@@ -70,10 +69,7 @@ final class SwitchSourceTest extends GithubTestCase
     /** @param list<array<string, mixed>> $repositories */
     private function listing(array $repositories, string $name = 'Octo/Shop'): void
     {
-        $this->tokens(name: $name, more: [
-            'GET /installation/repositories' => Http::response(['total_count' => count($repositories), 'repositories' => $repositories]),
-            "GET /repos/{$name}/branches" => Http::response([['name' => 'develop'], ['name' => 'main']]),
-        ]);
+        $this->tokens(name: $name, more: self::lists($repositories, name: $name));
     }
 
     /** The owner typed the name of a key's repository, in any case; the branch is the site's, not GitHub's default. */

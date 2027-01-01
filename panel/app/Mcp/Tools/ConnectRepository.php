@@ -93,7 +93,7 @@ final class ConnectRepository extends ApprovalTool
             new Change($this->text('changes.branch'), $now['branch'], $arguments['branch']),
         ];
         if (isset($arguments['github'])) {
-            $changes[] = new Change($this->text('changes.account'), $now['github'] === null ? null : self::owner($now['repository']), self::owner($arguments['repository']));
+            $changes[] = new Change($this->text('changes.account'), $now['github'] === null ? null : SiteRepository::owner($now['repository']), SiteRepository::owner($arguments['repository']));
             $changes[] = Change::fact($this->text('changes.visibility'), $this->text($arguments['github']['private'] ? 'changes.private' : 'changes.public'));
         }
 
@@ -140,11 +140,11 @@ final class ConnectRepository extends ApprovalTool
     {
         return parent::answer($arguments, $job) + (isset($arguments['github']) ? [
             'source' => SiteRepository::SOURCE_GITHUB_APP,
-            'github_account' => self::owner($arguments['repository']),
+            'github_account' => SiteRepository::owner($arguments['repository']),
             'next' => __('zimam.ai.tools.connect_repository.next_github'),
         ] : [
             'source' => SiteRepository::SOURCE_DEPLOY_KEY,
-            'key_page' => "https://github.com/{$arguments['repository']}/settings/keys/new",
+            'key_page' => SiteRepository::settingsUrl($arguments['repository'], 'keys/new'),
             'next' => __('zimam.ai.tools.connect_repository.next'),
         ]);
     }
@@ -162,7 +162,7 @@ final class ConnectRepository extends ApprovalTool
         if ($now['repository'] === null) {
             return $row;
         }
-        $source = $now['github'] === null ? SiteRepository::SOURCE_DEPLOY_KEY : SiteRepository::SOURCE_GITHUB_APP;
+        $source = SiteRepository::sourceFor($now['github']);
 
         return $row === null || $row === $source ? $source : $this->refuse('site', 'tools.connect_repository.other_source');
     }
@@ -188,7 +188,7 @@ final class ConnectRepository extends ApprovalTool
         if ($source !== null || ! Feature::available()) {
             return null;
         }
-        $connection = GithubConnection::whereRaw('lower(account_login) = ?', [strtolower(self::owner($repository))])->first()
+        $connection = GithubConnection::whereRaw('lower(account_login) = ?', [strtolower(SiteRepository::owner($repository))])->first()
             // An account renamed on GitHub has its old name here, and the new one in the names of its repositories.
             ?? GithubConnection::all()->first(fn (GithubConnection $connection): bool => collect(app(Repositories::class)->cached($connection))
                 ->contains(fn (array $known): bool => strcasecmp($known['name'], $repository) === 0));
@@ -224,12 +224,6 @@ final class ConnectRepository extends ApprovalTool
     private static function ids(?array $github): ?array
     {
         return $github === null ? null : [$github['account_id'], $github['repository_id']];
-    }
-
-    /** The GitHub account a repository belongs to. */
-    private static function owner(string $repository): string
-    {
-        return explode('/', $repository)[0];
     }
 
     /** @return array{repository: string|null, branch: string|null, github: array{account_id: int, repository_id: int}|null} */

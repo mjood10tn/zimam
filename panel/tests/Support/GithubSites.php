@@ -62,6 +62,28 @@ trait GithubSites
         ]);
     }
 
+    /** @param array<string, mixed> $with */
+    protected static function listed(int $id, string $name, array $with = []): array
+    {
+        return $with + ['id' => $id, 'full_name' => $name, 'private' => true, 'default_branch' => 'main'];
+    }
+
+    /**
+     * What GitHub answers about the account's repositories and one's branches.
+     *
+     * @param  list<array<string, mixed>>  $repositories
+     * @param  list<string>|null  $branches  null for an answer that never comes
+     * @param  string  $name  the repository whose branches are asked for
+     * @return array<string, mixed>
+     */
+    protected static function lists(array $repositories, ?array $branches = ['develop', 'main'], string $name = 'acme/shop'): array
+    {
+        return [
+            'GET /installation/repositories' => Http::response(['total_count' => count($repositories), 'repositories' => $repositories]),
+            "GET /repos/{$name}/branches" => $branches === null ? Http::response('', 503) : Http::response(array_map(fn (string $branch): array => ['name' => $branch], $branches)),
+        ];
+    }
+
     /** @return list<string> the tokens that were revoked, in order */
     protected function revoked(): array
     {

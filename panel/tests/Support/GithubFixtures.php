@@ -55,6 +55,19 @@ trait GithubFixtures
         $this->fail('No GithubError.');
     }
 
+    /**
+     * One entry of GET /app/installations.
+     *
+     * @param  array<string, mixed>  $with
+     * @return array<string, mixed>
+     */
+    protected static function installation(array $with = []): array
+    {
+        return $with + [
+            'id' => 3003, 'account' => ['id' => 2002, 'login' => 'acme'], 'repository_selection' => 'selected', 'suspended_at' => null,
+        ];
+    }
+
     /** @param array<string, mixed> $attributes */
     protected function githubConnection(array $attributes = []): GithubConnection
     {

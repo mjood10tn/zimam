@@ -37,7 +37,7 @@ final class DeploymentOutcomes
             $site->repository?->update([
                 'repository' => $result['repository'],
                 'branch' => $result['branch'],
-                'source' => $github === null ? SiteRepository::SOURCE_DEPLOY_KEY : SiteRepository::SOURCE_GITHUB_APP,
+                'source' => SiteRepository::sourceFor($github),
                 'github_account_id' => $github['account_id'] ?? null,
                 'github_repository_id' => $github['repository_id'] ?? null,
                 'access_lost_at' => null,

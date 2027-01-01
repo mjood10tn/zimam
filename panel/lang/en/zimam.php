@@ -3638,6 +3638,8 @@ return [
             'webhook_new' => 'Site :site’s repository was added from the server with a new webhook secret and deploy URL. On its Deployments tab, connect the repository again, regenerate both, and update them at GitHub.',
             'webhook_changed' => 'Site :site deploys from another repository than in the backup, so it has a new webhook secret and deploy URL. On its Deployments tab, regenerate both, and update them at GitHub.',
             'hooks_kept' => 'Site :site keeps the webhook secret and deploy URL from just before the restore.',
+            'deploy_key_unknown' => 'Site :site deploys with a deploy key that the panel doesn’t know. Save its repository again on its Deployments tab, and check that GitHub has the key shown there.',
+            'deploy_key_old' => 'Site :site went back to a deploy key, and the key shown on its Deployments tab may be an old one. Save its repository again there, and check that GitHub has the key it then shows.',
             'worker_unread' => 'Site :site’s worker :worker wasn’t added: its command couldn’t be read from the server. Add the worker again.',
             'cron_unread' => 'Site :site’s cron job :job wasn’t added: its command couldn’t be read from the server. Add the job again.',
             'password_users' => 'Site :site is password protected, but its users stay on the server. Add them again on its Security tab before you change its settings.',

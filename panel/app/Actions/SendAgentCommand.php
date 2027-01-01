@@ -40,7 +40,7 @@ final class SendAgentCommand
             : null;
         // While the server connects the repository, the row may still say how the site deployed before, and
         // the server would refuse a deploy that fits it. A push must not be lost over that: it waits.
-        if ($repository?->site->jobs()->where('command', 'site.repo')->whereNotIn('status', AgentJob::FINISHED)->exists()) {
+        if ($repository?->site->isConnectingRepository()) {
             throw new AgentBusy(__('zimam.sites.busy'));
         }
         // Read now, not when the deploy was queued: the site may have another repository since.

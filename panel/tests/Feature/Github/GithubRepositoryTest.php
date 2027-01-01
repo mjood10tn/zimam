@@ -28,27 +28,6 @@ final class GithubRepositoryTest extends GithubTestCase
 {
     use GithubSites;
 
-    /** @param array<string, mixed> $with */
-    private static function repository(int $id, string $name, array $with = []): array
-    {
-        return $with + ['id' => $id, 'full_name' => $name, 'private' => true, 'default_branch' => 'main'];
-    }
-
-    /**
-     * What GitHub answers about the account's repositories and one's branches.
-     *
-     * @param  list<array<string, mixed>>  $repositories
-     * @param  list<string>|null  $branches  null for an answer that never comes
-     * @return array<string, mixed>
-     */
-    private static function lists(array $repositories, ?array $branches = ['develop', 'main']): array
-    {
-        return [
-            'GET /installation/repositories' => Http::response(['total_count' => count($repositories), 'repositories' => $repositories]),
-            'GET /repos/acme/shop/branches' => $branches === null ? Http::response('', 503) : Http::response(array_map(fn (string $name): array => ['name' => $name], $branches)),
-        ];
-    }
-
     private function picker(?Site $site = null): Testable
     {
         return Livewire::test(GithubRepositoryPicker::class, ['site' => $site ?? $this->site(), 'primary' => true]);
@@ -69,7 +48,7 @@ final class GithubRepositoryTest extends GithubTestCase
 
     public function testTheTabAsksGithubOnlyOnceItIsOnScreen(): void
     {
-        $this->tokens(more: self::lists([self::repository(self::REPOSITORY_ID, 'acme/shop')]));
+        $this->tokens(more: self::lists([self::listed(self::REPOSITORY_ID, 'acme/shop')]));
         $connection = $this->githubConnection();
 
         $this->tab($this->site())
@@ -83,7 +62,7 @@ final class GithubRepositoryTest extends GithubTestCase
     public function testChoosingARepositoryPreselectsItsDefaultBranchAndConnectsWithoutAKey(): void
     {
         $connection = $this->githubConnection();
-        $this->tokens(more: self::lists([self::repository(self::REPOSITORY_ID, 'acme/shop', ['default_branch' => 'develop']), self::repository(5, 'acme/blog')]));
+        $this->tokens(more: self::lists([self::listed(self::REPOSITORY_ID, 'acme/shop', ['default_branch' => 'develop']), self::listed(5, 'acme/blog')]));
         $site = $this->site();
         $key = "{$connection->id}:".self::REPOSITORY_ID;
 
@@ -142,7 +121,7 @@ final class GithubRepositoryTest extends GithubTestCase
             'POST /app/installations/3003/access_tokens' => Http::response(['token' => 'one'], 201),
             'POST /app/installations/3004/access_tokens' => Http::response('', 503),
             'DELETE /installation/token' => Http::response('', 204),
-        ] + self::lists([self::repository(1, 'acme/shop'), self::repository(2, 'acme/site.git'), self::repository(3, 'acme/open', ['private' => false])]));
+        ] + self::lists([self::listed(1, 'acme/shop'), self::listed(2, 'acme/site.git'), self::listed(3, 'acme/open', ['private' => false])]));
 
         $picker = $this->picker()->call('load', $first->id)
             ->assertSee('wire:init="load('.$second->id.')"', false)
@@ -170,7 +149,7 @@ final class GithubRepositoryTest extends GithubTestCase
     public function testAChoiceFromAListThatRanOutWaitsForItsReload(): void
     {
         $connection = $this->githubConnection();
-        $this->tokens([null, fn () => Http::response('', 503)], more: self::lists([self::repository(self::REPOSITORY_ID, 'acme/shop')]));
+        $this->tokens([null, fn () => Http::response('', 503)], more: self::lists([self::listed(self::REPOSITORY_ID, 'acme/shop')]));
         $key = "{$connection->id}:".self::REPOSITORY_ID;
         $picker = $this->picker()->call('load', $connection->id);
 
@@ -193,7 +172,7 @@ final class GithubRepositoryTest extends GithubTestCase
         $first = $this->githubConnection();
         $second = $this->githubConnection(['app_id' => 1002, 'account_id' => 2003, 'account_login' => 'octo', 'installation_id' => 3004]);
         $this->tokens(more: ['POST /app/installations/3004/access_tokens' => Http::response(['token' => 'two'], 201)]
-            + self::lists([self::repository(5, 'acme/blog'), self::repository(self::REPOSITORY_ID, 'acme/shop')]));
+            + self::lists([self::listed(5, 'acme/blog'), self::listed(self::REPOSITORY_ID, 'acme/shop')]));
         $site = $this->site();
         $this->connected($site);
         SiteRepository::sole()->update(['repository' => 'acme/shop']);
@@ -209,7 +188,7 @@ final class GithubRepositoryTest extends GithubTestCase
     public function testAnEmptyRepositoryCannotBeConnected(): void
     {
         $connection = $this->githubConnection();
-        $this->tokens(more: self::lists([self::repository(self::REPOSITORY_ID, 'acme/shop')], branches: []));
+        $this->tokens(more: self::lists([self::listed(self::REPOSITORY_ID, 'acme/shop')], branches: []));
 
         $this->picker()->call('load', $connection->id)
             ->fillForm(['repository' => "{$connection->id}:".self::REPOSITORY_ID])
@@ -224,7 +203,7 @@ final class GithubRepositoryTest extends GithubTestCase
     public function testABranchCanBeTyped(?array $branches): void
     {
         $connection = $this->githubConnection();
-        $this->tokens(more: self::lists([self::repository(self::REPOSITORY_ID, 'acme/shop')], $branches));
+        $this->tokens(more: self::lists([self::listed(self::REPOSITORY_ID, 'acme/shop')], $branches));
         $picker = $this->picker()->call('load', $connection->id)
             ->fillForm(['repository' => "{$connection->id}:".self::REPOSITORY_ID])
             ->call('loadBranches');
@@ -282,9 +261,9 @@ final class GithubRepositoryTest extends GithubTestCase
     public function testRefreshReplacesTheKeptListAndAFailedOneKeepsIt(): void
     {
         $connection = $this->githubConnection();
-        $this->tokens(more: self::lists([self::repository(1, 'acme/old')]));
+        $this->tokens(more: self::lists([self::listed(1, 'acme/old')]));
         $picker = $this->picker()->call('load', $connection->id);
-        $this->tokens([fn () => Http::response('', 503)], more: self::lists([self::repository(2, 'acme/new')]));
+        $this->tokens([fn () => Http::response('', 503)], more: self::lists([self::listed(2, 'acme/new')]));
 
         $picker->call('refresh')->call('load', $connection->id)->assertSee(__('zimam.deployments.github.unreachable'));
         $this->assertSame('acme/old', app(Repositories::class)->cached($connection)[0]['name']);

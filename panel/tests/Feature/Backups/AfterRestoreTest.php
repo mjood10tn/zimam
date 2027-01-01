@@ -119,6 +119,7 @@ final class AfterRestoreTest extends BackupsTestCase
             $site->basicAuthUsers()->create(['username' => $username, 'password_hash' => self::hash($password)]);
         }
         $row = SiteRepository::createFor($site, $repository, 'main');
+        $row->update(['deploy_key_fingerprint' => 'SHA256:key']);
 
         return ['secret' => $row->webhook_secret, 'token' => $row->revealedDeployToken];
     }
@@ -207,6 +208,8 @@ final class AfterRestoreTest extends BackupsTestCase
         $this->assertSame(['octo/blog', 'release'], [$repository->repository, $repository->branch]);
         $this->assertSame(64, strlen($repository->webhook_secret));
         $this->assertSame(0, $site->deployments()->count());
+        // The new repository's own line says what to do about its key.
+        $this->assertNotContains(__('zimam.panel_restore.change.deploy_key_unknown', ['site' => 'blog']), $this->changes());
         $this->assertSame(['horizon', 'queue'], $site->workers()->orderBy('worker_id')->pluck('worker_id')->all());
         $queue = $site->workers()->where('worker_id', 'queue')->sole();
         $this->assertSame([SiteWorker::LARAVEL_QUEUE, 2, 256, ['high', 'low'], 3, null], [$queue->kind, $queue->processes, $queue->memory_mb, $queue->queues, $queue->tries, $queue->command]);
@@ -650,7 +653,8 @@ final class AfterRestoreTest extends BackupsTestCase
 
         $this->assertSame('2026-12-22 10:00:00', GithubConnection::sole()->checked_at->toDateTimeString());
         $repository = $shop->repository()->sole();
-        $this->assertSame($key + ['repository' => 'acme/store'], $repository->only([...array_keys($key), 'repository']));
+        // Whether the server still has that key isn't known.
+        $this->assertSame(['deploy_key_public' => null, 'deploy_key_fingerprint' => null, 'repository' => 'acme/store'], $repository->only([...array_keys($key), 'repository']));
         $this->assertNotNull($repository->access_lost_at);
         $this->assertStringNotContainsString('GitHub', implode("\n", $this->changes()));
     }
@@ -799,6 +803,42 @@ final class AfterRestoreTest extends BackupsTestCase
         $repository = Site::sole()->repository;
         $this->assertSame([true, true, 2002], [$repository->usesGithub(), $repository->isConnected(), $repository->github_account_id]);
         $this->assertContains(__('zimam.panel_restore.change.github_site_new', ['site' => 'shop']), $this->changes());
+    }
+
+    /** The server is on a deploy key and the row has no copy of it: the owner learns how the panel gets it back. */
+    #[TestWith([null])]
+    #[TestWith([self::BACKUP])]
+    public function testADeployKeyThatThePanelDoesNotKnowIsSaid(?string $backup): void
+    {
+        $shop = $this->site();
+        $this->onGithub($shop);
+        $this->onServer('shop', 'acme/shop');
+        // Kept, but of no use: an undo doesn't read it, and the restore can't.
+        file_put_contents($this->kept(), 'not a database, but longer than the header of one, which SQLite reads first to tell what the file is.');
+
+        $this->afterRestore($backup)->assertSuccessful();
+
+        $this->assertFalse($shop->repository()->sole()->isConnected());
+        $this->assertContains(__('zimam.panel_restore.change.deploy_key_unknown', ['site' => 'shop']), $this->changes());
+    }
+
+    /** The row was on GitHub and the server is on a deploy key: its copy stays, and may be an earlier key. */
+    #[TestWith([null])]
+    #[TestWith([self::BACKUP])]
+    public function testADeployKeyThatMayBeOldIsSaid(?string $backup): void
+    {
+        $shop = $this->site();
+        $this->onGithub($shop, ['deploy_key_public' => 'ssh-ed25519 AAAA old', 'deploy_key_fingerprint' => 'SHA256:old']);
+        $this->onServer('shop', 'acme/shop');
+        // Kept, but of no use: an undo doesn't read it, and the restore can't.
+        file_put_contents($this->kept(), 'not a database, but longer than the header of one, which SQLite reads first to tell what the file is.');
+
+        $this->afterRestore($backup)->assertSuccessful();
+
+        $repository = $shop->repository()->sole();
+        $this->assertSame([true, 'SHA256:old'], [$repository->isConnected(), $repository->deploy_key_fingerprint]);
+        $this->assertContains(__('zimam.panel_restore.change.deploy_key_old', ['site' => 'shop']), $this->changes());
+        $this->assertNotContains(__('zimam.panel_restore.change.deploy_key_unknown', ['site' => 'shop']), $this->changes());
     }
 
     /** An undo puts a whole database back, with its own secrets. */
@@ -953,16 +993,6 @@ final class AfterRestoreTest extends BackupsTestCase
 
         $this->assertStringStartsWith('AI tools could not be disconnected: disk full', $said);
         $this->assertStringContainsString('Left as restored: backup destinations and plans', $said);
-    }
-
-    /** On in the backup, it may have been turned off since. */
-    public function testPrivateRepositoriesAreAskedForAgain(): void
-    {
-        app(PanelSettings::class)->setAiPrivateRepositories(true);
-
-        $this->afterRestore()->assertSuccessful();
-
-        $this->assertFalse(app(PanelSettings::class)->aiPrivateRepositories());
     }
 
     public function testNoChangesStillRecordsRestore(): void

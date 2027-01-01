@@ -17,7 +17,7 @@ return Application::configure(basePath: dirname(__DIR__))
         web: __DIR__.'/../routes/web.php',
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
-        // GitHub's webhook and the deploy URL: outside the web group, so
+        // GitHub's webhooks and the deploy URL: outside the web group, so
         // they get no session, cookies or CSRF check (R02-D11). The addresses
         // AI apps use are the same (v1.1.0 D3).
         then: function (): void {

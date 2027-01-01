@@ -31,6 +31,11 @@ use LogicException;
  * ones, which end as superseded. Only pushes handled at the same moment can
  * each wait under their own commit. That is safe: the agent refuses a
  * commit older than the live one.
+ *
+ * Pushes wait side by side in the same way while the server connects the
+ * site's repository: the head may be another repository's by the time it is
+ * sent, and the agent refuses a commit that isn't on the branch. A push
+ * still joins a waiting deploy of the head.
  */
 final class StartDeployment
 {
@@ -42,7 +47,8 @@ final class StartDeployment
         if ($repository === null || ! $repository->isConnected()) {
             throw new LogicException("Site {$site->name} has no connected repository");
         }
-        if ($commit !== null && $this->waitingJobs($site)->exists()) {
+        if ($commit !== null && $this->waitingJobs($site)->exists()
+            && (! $site->isConnectingRepository() || $this->waitingHeadDeploy($site) !== null)) {
             $commit = null;
         }
         // The head, whatever it is when the waiting deploy starts, is what

@@ -149,10 +149,22 @@ class SiteRepository extends Model
         return self::settingsUrl($this->repository, 'keys');
     }
 
-    /** One of GitHub's pages about a repository: `keys` or `hooks`. */
+    /** One of GitHub's pages about a repository: `keys`, `keys/new` or `hooks`. */
     public static function settingsUrl(string $repository, string $page): string
     {
         return "https://github.com/{$repository}/settings/{$page}";
+    }
+
+    /** The GitHub account a repository belongs to. */
+    public static function owner(string $repository): string
+    {
+        return explode('/', $repository)[0];
+    }
+
+    /** @param  ?array{account_id: int, repository_id: int}  $github  null for a deploy key */
+    public static function sourceFor(?array $github): string
+    {
+        return $github === null ? self::SOURCE_DEPLOY_KEY : self::SOURCE_GITHUB_APP;
     }
 
     /** Where GitHub sends push events (R02-D11). */

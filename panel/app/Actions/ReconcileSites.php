@@ -298,7 +298,11 @@ final class ReconcileSites
      * deleted since the backup, and since when GitHub refuses the repository
      * come from the kept row, when it has the server's repository and source.
      * An undo, which has no kept row, takes them from the restored row by the
-     * same rule. Without such a row a site on GitHub gets none of them.
+     * same rule, but not the key of a site on GitHub: whether the server
+     * still has it isn't known. Without such a row a site on GitHub gets none
+     * of them. A site on a deploy key that ends without its copy gets a line
+     * in the banner, and so does one whose restored row was on GitHub and
+     * keeps a copy that may be an old key.
      *
      * The name of a repository that was renamed comes from that row too,
      * whatever its source: a deploy tells the panel the new name for all its
@@ -317,7 +321,7 @@ final class ReconcileSites
         $before = $this->before?->get($site->name)?->repository;
         // The panel's row as it was just before the restore.
         $current = $this->undo ? $repository : $before;
-        $source = $github === null ? SiteRepository::SOURCE_DEPLOY_KEY : SiteRepository::SOURCE_GITHUB_APP;
+        $source = SiteRepository::sourceFor($github);
         $fromServer = [
             'repository' => $isServerRepository($current) ? $current->repository : $server['repository'],
             'branch' => $server['branch'],
@@ -325,11 +329,15 @@ final class ReconcileSites
             'github_account_id' => $github['account_id'] ?? null,
             'github_repository_id' => $github['repository_id'] ?? null,
         ];
+        $currentMatches = $isServerRepository($current) && $current->source === $source;
         $fromCurrent = match (true) {
-            $isServerRepository($current) && $current->source === $source => $current->only(['deploy_key_public', 'deploy_key_fingerprint', 'access_lost_at']),
+            $currentMatches => $current->only(['deploy_key_public', 'deploy_key_fingerprint', 'access_lost_at']),
             $github !== null => ['deploy_key_public' => null, 'deploy_key_fingerprint' => null, 'access_lost_at' => null],
             default => ['access_lost_at' => null],
         };
+        if ($this->undo && $github !== null) {
+            $fromCurrent = ['deploy_key_public' => null, 'deploy_key_fingerprint' => null] + $fromCurrent;
+        }
         if ($repository === null) {
             if ($isServerRepository($before)) {
                 // All the row holds but its ids and dates.
@@ -337,6 +345,7 @@ final class ReconcileSites
                 $repository->site()->associate($site);
                 $repository->save();
                 $this->changes[] = __('zimam.panel_restore.change.hooks_kept', ['site' => $site->name]);
+                $this->noteUnknownDeployKey($site, $repository);
             } else {
                 SiteRepository::createFor($site, $server['repository'], $server['branch'])->update($fromServer);
                 $this->changes[] = __('zimam.panel_restore.change.'.($github === null ? 'webhook_new' : 'github_site_new'), ['site' => $site->name]);
@@ -345,6 +354,9 @@ final class ReconcileSites
             return true;
         }
         $moved = ! $isServerRepository($repository);
+        // Its copy is kept: without one the site counts as not connected.
+        $keyMayBeOld = $github === null && $repository->usesGithub() && filled($repository->deploy_key_fingerprint)
+            && ! $currentMatches;
         $repository->fill($fromServer);
         $changed = $repository->isDirty();
         $repository->fill($fromCurrent);
@@ -358,8 +370,20 @@ final class ReconcileSites
             $this->changes[] = __('zimam.panel_restore.change.hooks_kept', ['site' => $site->name]);
         }
         $repository->save();
+        $this->noteUnknownDeployKey($site, $repository);
+        if ($keyMayBeOld) {
+            $this->changes[] = __('zimam.panel_restore.change.deploy_key_old', ['site' => $site->name]);
+        }
 
         return $changed;
+    }
+
+    /** Adds a banner line for a site on a deploy key without a copy of it: nothing on the page shows the one to add at GitHub. */
+    private function noteUnknownDeployKey(Site $site, SiteRepository $repository): void
+    {
+        if (! $repository->usesGithub() && blank($repository->deploy_key_fingerprint)) {
+            $this->changes[] = __('zimam.panel_restore.change.deploy_key_unknown', ['site' => $site->name]);
+        }
     }
 
     /** @param list<array<string, mixed>> $workers WorkerSpecs */

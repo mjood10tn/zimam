@@ -10,8 +10,9 @@ use SensitiveParameter;
 use Throwable;
 
 /**
- * A token for one repository of a connected account, for a deploy or to prove
- * the access before a site is connected. What GitHub answers also keeps the
+ * A token for one repository of a connected account, for a deploy, to prove
+ * the access before a site is connected, or to see whether a repository can
+ * still be read. What GitHub answers also keeps the
  * rows of the sites that use the repository right: its current name, and
  * whether it can still be read.
  */
@@ -122,7 +123,7 @@ final class RepositoryAccess
     /** Without its connection, only the repository's name still says the account. */
     private static function disconnected(string $repository): string
     {
-        return __('zimam.github.access.disconnected', ['account' => explode('/', $repository)[0]]);
+        return __('zimam.github.access.disconnected', ['account' => SiteRepository::owner($repository)]);
     }
 
     /** Why a site can't be connected right now, while GitHub doesn't answer or asks for time. */

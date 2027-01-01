@@ -85,7 +85,7 @@ final class ConnectRepository
         $this->refuseOtherSource($model, github: $github !== null, switch: $switch);
         $new = $model === null;
         $command = new SiteRepo($site->name, $repository, $branch, ! $new && $rotateKey, $github);
-        $source = $github === null ? SiteRepository::SOURCE_DEPLOY_KEY : SiteRepository::SOURCE_GITHUB_APP;
+        $source = SiteRepository::sourceFor($github);
         if ($new) {
             $model = SiteRepository::createFor($site, $repository, $branch, $source);
         } elseif (! $model->isConnected()) {
