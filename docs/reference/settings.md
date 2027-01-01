@@ -16,7 +16,7 @@ The main settings you can change in the panel, with their ranges and defaults. T
 
 Each section has its own save button and saves only itself. The three log settings are one request to the agent. The time zone and the allowlist are kept in the panel only.
 
-A [panel restore](../guide/backups.md#restore-the-panel) brings what the panel keeps back to the backup's day, the IP allowlist and whether AI access was on included, and leaves the server as it is. It disconnects every AI tool. Each site's webhook secret, deploy URL and password users stay the ones from just before the restore, if Zimam can read that database. The log settings, Cloudflare mode and the fail2ban never-ban list can differ from what the server uses: check them and save them again. If the restored allowlist locks you out, see [Recovery](../guide/recovery.md#get-a-new-setup-link).
+A [panel restore](../guide/backups.md#restore-the-panel) brings what the panel keeps back to the backup's day, the IP allowlist and whether AI access was on included, and leaves the server as it is. It disconnects every AI tool, and turns **Connect private repositories without asking** off. Each site's webhook secret, deploy URL and password users stay the ones from just before the restore, if Zimam can read that database. The log settings, Cloudflare mode and the fail2ban never-ban list can differ from what the server uses: check them and save them again. If the restored allowlist locks you out, see [Recovery](../guide/recovery.md#get-a-new-setup-link).
 
 ### AI access
 
@@ -25,7 +25,8 @@ On the **AI access** page, not under **Settings**. See [AI access](../guide/ai-a
 | Setting | Range | Default | Notes |
 | --- | --- | --- | --- |
 | Access for AI tools | On or off | Off | Turning it on needs HTTPS and your password. Turning it off disconnects every tool. |
-| A tool's boxes | **Read** and, where something can change, **Write**, for each of 17 rows | **Read** everywhere except **Environment (.env)**, no **Write** | Set when you connect the tool. Adding access asks for your password. |
+| A tool's boxes | **Read** and, where something can change, **Write**, for each of 18 rows | **Read** everywhere except **Environment (.env)** and **GitHub repositories**, no **Write** | Set when you connect the tool. Adding access asks for your password. |
+| Connect private repositories without asking | On or off | Off | Only while AI access is on. Turning it on asks for your password. Off, a tool always asks you before it connects a private repository through GitHub. Turning AI access off, an account recovery and a panel restore turn it off. |
 | A tool's name | Up to 64 characters | The name the app gives | Change it with **Rename**. |
 
 Finished requests and disconnected tools are deleted after the audit log's retention.

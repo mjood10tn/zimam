@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\Route;
 use PHPUnit\Framework\Attributes\TestWith;
 
 /**
- * What both hooks share (R02-D11, OQ2): a throttle per site, no session, and
+ * What a site's webhook and its deploy URL share (R02-D11, OQ2): a throttle per site, no session, and
  * no panel IP allowlist, since they authenticate by signature or token.
  */
 final class HookAccessTest extends HooksTestCase

@@ -36,9 +36,13 @@ final class GetJob extends ZimamTool
         }
 
         return ListJobs::summary($job) + [
-            'error' => $job->error_message === null ? null : implode("\n", LogText::tail(explode("\n", $job->error_message))['lines']),
+            'error' => $job->error_message === null || $job->status === AgentJob::WAITING ? null : implode("\n", LogText::tail(explode("\n", $job->error_message))['lines']),
             'log' => self::log($job),
-        ] + (self::cutOff($job) ? ['note' => ConnectService::afterwards($job)] : []);
+        ] + match (true) {
+            self::cutOff($job) => ['note' => ConnectService::afterwards($job)],
+            $job->waitingForGithub() !== null => ['note' => $job->waitingForGithub()],
+            default => [],
+        };
     }
 
     /**

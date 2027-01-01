@@ -9,6 +9,8 @@
 #      project);
 #   3. provision up-static and up-php (on the default PHP) through the
 #      socket, and check both answer;
+#   3a. in LXD, with the Git host up (e2e/githost), the old panel creates
+#      up-repo, connects its repository with a deploy key and deploys it;
 #   3b. in LXD, the sinks play a backup destination, and the old agent
 #      backs up the panel and up-static (the manifest names the previous release);
 #   4. serve this tree's release and run the installer again. Then the agent
@@ -23,13 +25,16 @@
 #      one (R07-D12: both vhosts and up-php's pool change, the log rules
 #      don't); otherwise they keep their version and every file byte for
 #      byte. up-php's PHP-FPM socket, given to s_up-php before the upgrade,
-#      belongs to root again.
+#      belongs to root again. up-repo's state file has no github, site.list
+#      gives it none, its deploy key is the same file with the same content,
+#      and it deploys again;
 #      With an IP allowlist that leaves out 127.0.0.1, the server's own
 #      GET /up answers 200, /admin/login answers 403, and panel setup-link
 #      --clear-ip-allowlist exits 0 and empties the list;
 #   4b. in LXD, panel.restore of that backup succeeds on the new release: the
 #      panel database is migrated, up-new is taken from the server, the
-#      login page answers and the sites answer;
+#      login page answers and the sites answer, and the panel's row for
+#      up-repo says deploy_key, with that key's fingerprint;
 #   5. serve the previous release again and run its installer: D25 refuses
 #      the downgrade and changes nothing.
 # shellcheck source=../probes/lib.sh
@@ -173,6 +178,45 @@ for site in up-static up-php; do
 	tv_before[$site]=$(in_c python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["template_version"])' "/var/lib/zimam/sites/$site.json") || die "FAIL sites: $site's state file can't be read on $old"
 	[[ ${tv_before[$site]} =~ ^[0-9]+$ ]] || die "FAIL sites: $site's template_version on $old is '${tv_before[$site]}'"
 done
+
+# 3a. A site that deploys with a deploy key, set up through $old's panel as the
+# owner's clicks would be: the upgrade must leave it deploying. The Git host is
+# LXD's; down.sh removes it.
+repo_site=up-repo
+repo_model="App\Models\Site::where('name', '$repo_site')->firstOrFail()"
+repo_key=/home/s_$repo_site/.ssh/zimam_deploy
+v02() {
+	V02_SITE=$repo_site bash "$E2E_ROOT/e2e/scenarios/v02-deploy.sh" "$@" || die "FAIL $repo_site: v02-deploy.sh $* failed"
+}
+# in_panel <php> marks the jobs, then runs it in the installed panel; v02 wait follows its job.
+in_panel() {
+	v02 mark
+	artisan tinker --execute "$1" >&2 || die "FAIL $repo_site: the panel couldn't run: $1"
+}
+repo_row() {
+	panel_sql 'select r.* from site_repositories r join sites s on s.id = r.site_id where s.name = ?' "$repo_site" |
+		e2e_jq "d[0].get('$1') or ''"
+}
+# deploys <marker> commits it, deploys through the panel and asks the site.
+deploys() {
+	v02 commit "$1"
+	in_panel "app(App\Actions\StartDeployment::class)->run($repo_model, 'manual');"
+	v02 wait site.deploy succeeded manual
+	v02 serves "$1"
+}
+if [[ $E2E_TARGET == lxd ]]; then
+	bash "$E2E_ROOT/e2e/githost/githost.sh" up
+	in_panel "app(App\Actions\CreateSite::class)->run(['name' => '$repo_site', 'domain' => '$repo_site.$E2E_DOMAIN', 'type' => 'laravel', 'php_version' => '$php']);"
+	v02 wait site.provision succeeded
+	in_panel "app(App\Actions\ConnectRepository::class)->run($repo_model, 'zimam-e2e/laravel-app', 'main');"
+	v02 wait site.repo succeeded
+	v02 authorize
+	deploys up-1
+	repo_key_before=$(in_c sha256sum "$repo_key" "$repo_key.pub") || die "FAIL $repo_site: its deploy key can't be read on $old"
+	repo_fingerprint=$(repo_row deploy_key_fingerprint)
+	[[ -n $repo_fingerprint ]] || die "FAIL $repo_site: the panel on $old has no fingerprint of its key"
+	echo "PASS  repository: $repo_site deploys with its deploy key on $old"
+fi
 
 # 3b. A backup of the panel and a site, made by $old's agent, for the restore
 # after the upgrade (v0.9.0 D9). The sinks play the destination; a VPS has none.
@@ -382,6 +426,23 @@ if [[ $sock_owner == "660 root:www-data" ]]; then
 else
 	fail "upgrade: up-php's running socket is '$sock_owner', want 660 root:www-data"
 fi
+# A site from before the GitHub connection stays on its deploy key.
+if [[ $E2E_TARGET == lxd ]]; then
+	listed=$(request site.list '{}' | e2e_jq "[s.get('github') for s in d['data']['sites'] if s['name'] == '$repo_site']") || listed=unreadable
+	has_github=$(in_c python3 -I -c 'import json, sys; print("github" in json.load(open(sys.argv[1])))' "/var/lib/zimam/sites/$repo_site.json") || has_github=unreadable
+	if [[ $has_github == False && $listed == '[None]' ]]; then
+		pass "upgrade: $repo_site's state has no github, and site.list gives none"
+	else
+		fail "upgrade: $repo_site's state has github: $has_github; site.list gives $listed"
+	fi
+	key=$(in_c sha256sum "$repo_key" "$repo_key.pub") || key=unreadable
+	if [[ $key == "$repo_key_before" ]]; then
+		pass "upgrade: $repo_site's deploy key is the same file with the same content"
+	else
+		fail "upgrade: $repo_site's deploy key changed: $repo_key_before before, $key after"
+	fi
+	deploys up-2
+fi
 end=$(audit_lines)
 before=$(bootstrap_steps 0 "$first")
 after=$(bootstrap_steps "$mark" "$end")
@@ -434,6 +495,13 @@ if [[ -n $bk_old ]]; then
 		fail "restore: the panel lists '$names', redirect_aliases default '$column', /admin/login answered $code"
 	fi
 	check_sites "after the restore on $new"
+	row_source=$(repo_row source)
+	row_fingerprint=$(repo_row deploy_key_fingerprint)
+	if [[ $names == *$repo_site* && $row_source == deploy_key && $row_fingerprint == "$repo_fingerprint" ]]; then
+		pass "restore: the panel's row for $repo_site says deploy_key, with its key's fingerprint"
+	else
+		fail "restore: the panel's row for $repo_site says source '$row_source', fingerprint '$row_fingerprint', want deploy_key and $repo_fingerprint"
+	fi
 fi
 
 # 5. The previous release again: D25 refuses to move the server back.

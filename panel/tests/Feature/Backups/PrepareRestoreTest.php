@@ -3,6 +3,8 @@
 namespace Tests\Feature\Backups;
 
 use App\Models\AgentJob;
+use App\Models\Site;
+use App\Models\SiteRepository;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cookie;
@@ -126,6 +128,25 @@ final class PrepareRestoreTest extends TestCase
             $this->fromCopy($path, 'SELECT migration FROM migrations ORDER BY migration'),
         );
         $this->assertContains('redirect_aliases', $this->fromCopy($path, "SELECT name FROM pragma_table_info('sites')"));
+    }
+
+    /** A backup from before v1.2.0, whose sites all have a deploy key. */
+    public function testACopyFromBeforeTheGithubConnectionIsAcceptedAndMigrated(): void
+    {
+        $this->seedPanel();
+        SiteRepository::createFor(Site::create(['name' => 'shop', 'type' => Site::PHP, 'status' => Site::ACTIVE]), 'octo/shop', 'main');
+        $path = $this->copy();
+        $this->onCopy($path, 'DROP TABLE github_connections');
+        foreach (['source', 'github_account_id', 'github_repository_id', 'access_lost_at'] as $column) {
+            $this->onCopy($path, "ALTER TABLE site_repositories DROP COLUMN {$column}");
+        }
+        $this->onCopy($path, "DELETE FROM migrations WHERE migration LIKE '%github%'");
+
+        $this->artisan('zimam:check-restore', ['path' => $path])->assertSuccessful();
+        $this->artisan('zimam:prepare-restore', ['path' => $path])->assertSuccessful();
+
+        $this->assertSame([0], $this->fromCopy($path, 'SELECT COUNT(*) FROM github_connections'));
+        $this->assertSame([SiteRepository::SOURCE_DEPLOY_KEY], $this->fromCopy($path, 'SELECT source FROM site_repositories'));
     }
 
     public function testPrepareRefusesAMissingFile(): void

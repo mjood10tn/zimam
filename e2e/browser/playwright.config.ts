@@ -5,10 +5,15 @@
 // recovery spec reuses the admin the setup spec creates, and the milestone
 // 2 specs the one recovery leaves, so they run in that order, one at a
 // time.
+import { existsSync, readFileSync } from 'node:fs';
 import { defineConfig, devices } from '@playwright/test';
 import { domain, readState, work } from './support.ts';
 
 const { CIP } = readState();
+const resolve = `MAP *.${domain} ${CIP}`;
+// The Git host's address, once githost.sh up has run: github.com for v12-github.
+const githost = `${work}/githost/githost.env`;
+const github = existsSync(githost) ? readFileSync(githost, 'utf8').match(/^GIT_ADDRESS=(.+)$/m)?.[1] : undefined;
 
 export default defineConfig({
   testDir: '.',
@@ -23,7 +28,7 @@ export default defineConfig({
     ...devices['Desktop Chrome'],
     actionTimeout: 15_000,
     navigationTimeout: 30_000,
-    launchOptions: { args: [`--host-resolver-rules=MAP *.${domain} ${CIP}`] },
+    launchOptions: { args: [`--host-resolver-rules=${resolve}`] },
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
@@ -44,7 +49,10 @@ export default defineConfig({
   // from the Updates page (--project v07-upgrade, then v07-rollback) run in
   // e2e/scenarios/v07-upgrade.sh's own container, after its setup project.
   // v0.9.0's panel restore (--project v09-restore) needs the sinks and the
-  // backup e2e/scenarios/v09-panel-restore.sh prepares.
+  // backup e2e/scenarios/v09-panel-restore.sh prepares. v1.2.0's GitHub connection
+  // (--project v12-github) runs in e2e/scenarios/v12-github-page.sh, which
+  // lets the Git host play GitHub. The browser maps the name itself, since
+  // Playwright's own routing doesn't see a redirect.
   projects: [
     { name: 'setup', testMatch: 'setup.spec.ts' },
     { name: 'recovery', testMatch: 'recovery.spec.ts', dependencies: ['setup'] },
@@ -56,6 +64,11 @@ export default defineConfig({
     { name: 'm3-settings', testMatch: 'settings.spec.ts', dependencies: ['m3-security'] },
     { name: 'v02-deploy', testMatch: 'deploy.spec.ts' },
     { name: 'v03-databases', testMatch: 'databases.spec.ts' },
+    {
+      name: 'v12-github',
+      testMatch: 'github.spec.ts',
+      use: { launchOptions: { args: [`--host-resolver-rules=${resolve}, MAP github.com ${github ?? '~NOTFOUND'}`] } },
+    },
     { name: 'v11-ai', testMatch: 'ai-access.spec.ts' },
     { name: 'v04-workers', testMatch: 'workers.spec.ts' },
     { name: 'v05-backups', testMatch: 'backups.spec.ts' },

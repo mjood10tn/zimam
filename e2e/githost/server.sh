@@ -11,6 +11,17 @@
 #   server.sh revoke <key>      take that back
 #   server.sh commit <marker>   release.txt = <marker>, committed and pushed
 #                               to main; prints the commit
+#   server.sh github            play github.com and api.github.com over HTTPS
+#                               (/root/github.py and github_app.py), with a
+#                               certificate from a CA made here,
+#                               /root/github/ca.pem
+#   server.sh token             let the access token on stdin fetch over HTTPS
+#   server.sh fail-once         answer the app's next request for a token with 503
+#   server.sh push <commit>     print the signed push event of that commit on main
+#                               that GitHub would send the app's webhook, as JSON:
+#                               url, headers and body
+#   server.sh made              print every token the app was given, revoked or not
+#   server.sh github-log        print that server's requests, oldest first
 set -Eeuo pipefail
 cd /
 
@@ -76,8 +87,51 @@ commit)
 	git_in_work push -q origin main
 	git_in_work rev-parse HEAD
 	;;
+github)
+	if ! type -P curl openssl python3 >/dev/null; then
+		export DEBIAN_FRONTEND=noninteractive
+		apt-get update -qq
+		apt-get install -y -qq --no-install-recommends curl openssl python3 >/dev/null
+	fi
+	systemctl stop e2e-github 2>/dev/null || true
+	systemctl reset-failed e2e-github 2>/dev/null || true
+	rm -rf /root/github
+	install -d -m 0700 /root/github
+	cd /root/github
+	openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -subj "/CN=Zimam e2e GitHub CA" \
+		-keyout ca.key -out ca.pem 2>/dev/null
+	openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -subj "/CN=github.com" -keyout github.key -out github.csr 2>/dev/null
+	printf 'subjectAltName=DNS:github.com,DNS:api.github.com\nextendedKeyUsage=serverAuth\n' >github.ext
+	openssl x509 -req -in github.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 2 -extfile github.ext -out github.pem 2>/dev/null
+	touch tokens made requests.log
+	systemd-run -q --unit=e2e-github python3 -I /root/github.py "$PWD/github.pem" "$PWD/github.key" /home/git "$PWD/tokens" "$PWD/requests.log"
+	for _ in $(seq 30); do
+		if (exec 3<>/dev/tcp/127.0.0.1/443) 2>/dev/null; then
+			exit 0
+		fi
+		sleep 1
+	done
+	echo "the HTTPS server didn't start: $(journalctl -u e2e-github -n 20 --no-pager)" >&2
+	exit 1
+	;;
+token)
+	cat >>/root/github/tokens
+	;;
+fail-once)
+	touch /root/github/fail-once
+	;;
+push)
+	commit=${2:?usage: server.sh push <commit>}
+	curl -fsS --max-time 10 --cacert /root/github/ca.pem --resolve github.com:443:127.0.0.1 --data-urlencode "commit=$commit" https://github.com/e2e/push
+	;;
+made)
+	cat /root/github/made
+	;;
+github-log)
+	cat /root/github/requests.log
+	;;
 *)
-	echo "usage: server.sh setup | authorize <key> | revoke <key> | commit <marker>" >&2
+	echo "usage: server.sh setup | authorize <key> | revoke <key> | commit <marker> | github | token | fail-once | push <commit> | made | github-log" >&2
 	exit 2
 	;;
 esac

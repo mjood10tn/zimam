@@ -2,6 +2,7 @@ package contract
 
 import (
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -76,6 +77,7 @@ var (
 	commitSHARe       = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	releaseIDRe       = regexp.MustCompile(`^[0-9]{14}-[0-9a-f]{7}$`)
 	noNULRe           = regexp.MustCompile(`^[^\x00]*$`)
+	accessTokenRe     = regexp.MustCompile(`^[!-~]+$`)
 )
 
 // Repository is a GitHub repository as owner/name. The agent adds ".git"
@@ -205,14 +207,70 @@ func (t DeployTrigger) Validate() error {
 
 func (DeployTrigger) JSONSchema() Schema { return Schema{"type": "string", "enum": deployTriggers} }
 
+// GithubID is GitHub's number for an account or a repository. It stays the
+// same when either is renamed.
+type GithubID int64
+
+func (i GithubID) Validate() error {
+	if i < 1 {
+		return errors.New("must be a positive number")
+	}
+	return nil
+}
+
+func (GithubID) JSONSchema() Schema { return Schema{"type": "integer", "minimum": 1} }
+
+// GithubRepository says that a site is fetched over HTTPS through the
+// owner's GitHub App, and from which repository. A name can change hands; the
+// ids can't, so they decide what a deploy may fetch.
+type GithubRepository struct {
+	AccountID    GithubID `json:"account_id"`
+	RepositoryID GithubID `json:"repository_id"`
+}
+
+func (g GithubRepository) Check(f FieldErrors, prefix string) {
+	f.Check(prefix+"account_id", g.AccountID)
+	f.Check(prefix+"repository_id", g.RepositoryID)
+}
+
+// maxAccessTokenBytes caps an access token. GitHub's had about 40 characters
+// for years and has about 520 since October 2026, so no shape is assumed.
+const maxAccessTokenBytes = 4096
+
+// AccessToken is a GitHub installation token, good for one fetch. Fields of
+// this type are tagged secret:"true" volatile:"true".
+type AccessToken string
+
+func (t AccessToken) Validate() error {
+	if len(t) > maxAccessTokenBytes || !accessTokenRe.MatchString(string(t)) {
+		return fmt.Errorf("must be 1–%d printable ASCII characters without spaces", maxAccessTokenBytes)
+	}
+	return nil
+}
+
+func (AccessToken) JSONSchema() Schema {
+	return Schema{"type": "string", "pattern": accessTokenRe.String(), "maxLength": maxAccessTokenBytes}
+}
+
+// DeployAccess is what one deploy of a GitHub-connected site fetches with.
+// Repository is the repository's name on GitHub now, which is what the URL is
+// made of; RepositoryID must be the site's.
+type DeployAccess struct {
+	RepositoryID GithubID    `json:"repository_id"`
+	Repository   Repository  `json:"repository"`
+	Token        AccessToken `json:"token" secret:"true" volatile:"true"`
+}
+
 // SiteRepoParams is site.repo's params: the repository and branch a site
 // deploys from. The site's deploy key is kept unless RotateKey is set
-// (R02-D4).
+// (R02-D4). With Github the site needs no key: none is made, and one it has
+// is left alone. Without it the site deploys with a key.
 type SiteRepoParams struct {
-	Name       SiteName   `json:"name"`
-	Repository Repository `json:"repository"`
-	Branch     Branch     `json:"branch"`
-	RotateKey  bool       `json:"rotate_key,omitempty"`
+	Name       SiteName          `json:"name"`
+	Repository Repository        `json:"repository"`
+	Branch     Branch            `json:"branch"`
+	RotateKey  bool              `json:"rotate_key,omitempty"`
+	Github     *GithubRepository `json:"github,omitempty"`
 }
 
 func (p *SiteRepoParams) Validate() error {
@@ -220,18 +278,27 @@ func (p *SiteRepoParams) Validate() error {
 	f.Check("name", p.Name)
 	f.Check("repository", p.Repository)
 	f.Check("branch", p.Branch)
+	if p.Github != nil {
+		p.Github.Check(f, "github.")
+		if p.RotateKey {
+			f["rotate_key"] = "is only for a site with a deploy key"
+		}
+	}
 	return f.Err()
 }
 
 // SiteRepoResult is the deploy key's public half and its SHA-256
 // fingerprint ("SHA256:…"), for the owner to add to the repository. The
-// private half never leaves the site's home (R02-D4).
+// private half never leaves the site's home (R02-D4). With Github, PublicKey
+// is empty, and Fingerprint is the unused key's that the site still has, or
+// empty when it has none.
 type SiteRepoResult struct {
-	Name        SiteName   `json:"name"`
-	Repository  Repository `json:"repository"`
-	Branch      Branch     `json:"branch"`
-	PublicKey   string     `json:"public_key"`
-	Fingerprint string     `json:"fingerprint"`
+	Name        SiteName          `json:"name"`
+	Repository  Repository        `json:"repository"`
+	Branch      Branch            `json:"branch"`
+	PublicKey   string            `json:"public_key"`
+	Fingerprint string            `json:"fingerprint"`
+	Github      *GithubRepository `json:"github,omitempty"`
 }
 
 // KeepReleases is how many releases a site keeps: 1–20 (OQ5).
@@ -258,7 +325,8 @@ func (KeepReleases) JSONSchema() Schema {
 // SiteDeployParams is site.deploy's params (R02-D5). Without a commit the
 // deploy takes the branch's head; a given commit must be on the branch.
 // Without keep_releases the site keeps its stored value; with it, the agent
-// stores the new value and prunes by it.
+// stores the new value and prunes by it. A GitHub-connected site needs Access,
+// and no other site takes it.
 type SiteDeployParams struct {
 	Name         SiteName      `json:"name"`
 	Commit       *CommitSHA    `json:"commit,omitempty"`
@@ -266,6 +334,7 @@ type SiteDeployParams struct {
 	Composer     bool          `json:"composer"`
 	Trigger      DeployTrigger `json:"trigger"`
 	KeepReleases *KeepReleases `json:"keep_releases,omitempty"`
+	Access       *DeployAccess `json:"access,omitempty"`
 }
 
 func (p *SiteDeployParams) Validate() error {
@@ -279,17 +348,25 @@ func (p *SiteDeployParams) Validate() error {
 	if p.KeepReleases != nil {
 		f.Check("keep_releases", *p.KeepReleases)
 	}
+	if a := p.Access; a != nil {
+		f.Check("access.repository_id", a.RepositoryID)
+		f.Check("access.repository", a.Repository)
+		f.Check("access.token", a.Token)
+	}
 	return f.Err()
 }
 
 // SiteDeployResult is the release a deploy made live and its commit, and the
 // release that was live before it. PreviousRelease is left out when that was
 // no deployed release, such as a provisioned site's "initial".
+// DeployKeyRemoved says that the site, which deploys through the GitHub App,
+// still had the deploy key it no longer uses, and that this deploy deleted it.
 type SiteDeployResult struct {
-	Name            SiteName   `json:"name"`
-	Release         ReleaseID  `json:"release"`
-	Commit          CommitSHA  `json:"commit"`
-	PreviousRelease *ReleaseID `json:"previous_release,omitempty"`
+	Name             SiteName   `json:"name"`
+	Release          ReleaseID  `json:"release"`
+	Commit           CommitSHA  `json:"commit"`
+	PreviousRelease  *ReleaseID `json:"previous_release,omitempty"`
+	DeployKeyRemoved bool       `json:"deploy_key_removed,omitempty"`
 }
 
 // SiteRollbackParams is site.rollback's params: a kept release to make live

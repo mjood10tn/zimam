@@ -5,12 +5,14 @@ namespace Tests\Feature\Backups;
 use App\Console\Commands\CheckRestore;
 use App\Filament\Auth\LongSecretAppAuthentication;
 use Illuminate\Support\Facades\DB;
+use Tests\Support\GithubFixtures;
 use Tests\TestCase;
 
 /** zimam:check-restore decides whether a copy of the panel's database came from this panel (D8). */
 final class CheckRestoreTest extends TestCase
 {
     use BuildsRestoreCopy;
+    use GithubFixtures;
 
     protected function setUp(): void
     {
@@ -54,6 +56,17 @@ final class CheckRestoreTest extends TestCase
         $this->seedPanel();
         $path = $this->copy();
         $this->onCopy($path, 'UPDATE notification_channels SET settings = ?', [$this->sealedByAnotherKey('{"token":"x"}')]);
+
+        $this->refused($path, 'foreign');
+    }
+
+    public function testRefusesAGithubConnectionSealedWithAnotherKey(): void
+    {
+        $this->seedPanel();
+        $this->githubConnection(['private_key' => 'pem']);
+        $path = $this->copy();
+        $this->artisan('zimam:check-restore', ['path' => $path])->assertSuccessful();
+        $this->onCopy($path, 'UPDATE github_connections SET private_key = ?', [$this->sealedByAnotherKey('pem')]);
 
         $this->refused($path, 'foreign');
     }

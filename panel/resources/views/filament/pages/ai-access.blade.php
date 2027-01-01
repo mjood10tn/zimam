@@ -1,7 +1,8 @@
 {{--
     AI access (v1.1.0, D1, D2): the switch, then while it is on the address and
-    how to give it to a tool, then the connected tools. An app chose its name
-    and the host it returns to, so both stand apart from the text around them.
+    how to give it to a tool, then the connected tools, and last what they may do
+    without asking. An app chose its name and the host it returns to, so both
+    stand apart from the text around them.
 --}}
 @php
     use App\Filament\Pages\AiRequestPage;
@@ -79,7 +80,7 @@
             @if ($tools->isEmpty())
                 <p class="zimam-quiet">{{ __('zimam.ai.page.none') }}</p>
             @else
-                <ul class="zimam-ai-tools">
+                <ul class="zimam-entries">
                     @foreach ($tools as $tool)
                         <li wire:key="tool-{{ $tool->id }}">
                             <h3><bdi>{{ $tool->name }}</bdi></h3>
@@ -107,6 +108,7 @@
                                 <form wire:submit="save({{ $tool->id }})">
                                     @include('ai.partials.boxes', [
                                         'ids' => "tool-{$tool->id}-",
+                                        'toolName' => $tool->name,
                                         'field' => fn (Row $row, Access $access): array => ['wire:model' => "boxes.{$tool->id}.{$row->value}.{$access->value}"],
                                     ])
                                     <div class="zimam-buttons">
@@ -123,6 +125,17 @@
                     @endforeach
                 </ul>
             @endif
+        </x-filament::section>
+    @endif
+
+    @if ($on)
+        <x-filament::section wire:key="sheet-private" :heading="__('zimam.ai.page.private.heading')">
+            <div class="zimam-text">
+                <p>{{ __($privateUnasked ? 'zimam.ai.page.private.is_on' : 'zimam.ai.page.private.is_off') }}</p>
+            </div>
+            <div class="zimam-buttons">
+                {{ $privateUnasked ? $this->askPrivateAction : $this->allowPrivateAction }}
+            </div>
         </x-filament::section>
     @endif
 </x-filament-panels::page>

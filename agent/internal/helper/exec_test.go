@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -108,6 +109,7 @@ func TestExecRefusesEnvOutsideAllowlist(t *testing.T) {
 		{"git", "", []string{"GIT_SSH_COMMAND=ssh\x00x"}},
 		{"git", "", []string{"GIT_SSH_COMMAND"}}, // no value
 		{"git", "", []string{"GIT_DIR=/"}},
+		{"git", "", []string{"ZIMAM_GIT_AUTH=x"}}, // a secret, so only on stdin
 		{"git", "", []string{"=x"}},
 		{"composer", "8.3", []string{"GIT_SSH_COMMAND=ssh"}},
 		{"composer", "8.3", []string{"COMPOSER_NO_INTERACTION=0"}},
@@ -129,6 +131,7 @@ func TestExecRefusesEnvOutsideAllowlist(t *testing.T) {
 func TestExecEnvAllowlistAccepts(t *testing.T) {
 	for _, s := range []execSpec{
 		{Program: "git", Env: []string{"GIT_SSH_COMMAND=ssh -i ~/.ssh/zimam_deploy -o IdentitiesOnly=yes"}},
+		{Program: "git", Env: []string{"GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_ALLOW_PROTOCOL=https"}},
 		{Program: "composer", PHP: "8.3", Env: envList(map[string]string{
 			"COMPOSER_HOME": "/home/s_x/.composer", "COMPOSER_CACHE_DIR": "/home/s_x/.cache/composer", "COMPOSER_NO_INTERACTION": "1",
 		})},
@@ -300,6 +303,98 @@ func TestExecStdinOnlyForDeployScript(t *testing.T) {
 	}
 }
 
+// git's secret arrives in its environment, whole, and is in no argument of
+// the helper. helper_root_test.go looks at every process.
+func TestExecSecretReachesGitOnly(t *testing.T) {
+	c, a := testClient(t)
+	// The largest token as a Basic header.
+	secret := "Authorization: Basic " + strings.Repeat("Ab1+", 5484/4)
+	var argv []string
+	prepare := c.prepare
+	c.prepare = func(cmd *exec.Cmd) { prepare(cmd); argv = cmd.Args }
+	var out bytes.Buffer
+	code, err := c.Exec(context.Background(), a, ExecRequest{
+		Program: "git", Args: []string{"--config-env=zimam.test=" + GitSecretEnv, "config", "zimam.test"},
+		Secret: secret, Capture: &out, CaptureMax: 1 << 20,
+	})
+	if err != nil || code != 0 {
+		t.Fatalf("Exec = %d, %v", code, err)
+	}
+	if out.String() != secret+"\n" {
+		t.Errorf("git read %q, want the secret", out.String())
+	}
+	if strings.Contains(strings.Join(argv, " "), "Basic") {
+		t.Errorf("the helper's arguments hold the secret: %q", argv)
+	}
+}
+
+func TestExecRefusesSecrets(t *testing.T) {
+	const marker = "MARKER"
+	root, _, _ := testHome(t)
+	c := &Client{AgentBinary: "/nonexistent/zimam-agent"}
+	a := Account{Name: "s_test", UID: 1001, GID: 1001, Home: "/home/s_test"}
+	// refused checks the client, then the helper, which doesn't rest on it.
+	refused := func(program, secret, want string) {
+		t.Helper()
+		s := execSpec{Program: program, Secret: true}
+		if execPrograms[program].path == "" {
+			s.PHP = "8.4"
+		}
+		if secret != "" { // to the client that is no secret
+			_, err := c.Exec(context.Background(), a, ExecRequest{Program: program, PHP: s.PHP, Secret: secret})
+			if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), marker) {
+				t.Errorf("Client.Exec(%s) = %v; want %q without the secret", program, err, want)
+			}
+		}
+		arg, err := json.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var stdout, stderr bytes.Buffer
+		code := Serve(root, "exec", []string{string(arg)}, strings.NewReader(secret), &stdout, &stderr)
+		if msg := stderr.String(); code != exitUsage || stdout.Len() != 0 || !strings.Contains(msg, want) || strings.Contains(msg, marker) {
+			t.Errorf("the helper's exec %s = %d, %q, %q; want %q without the secret", program, code, stdout.String(), msg, want)
+		}
+	}
+	for program := range execPrograms {
+		if program != "git" {
+			refused(program, marker, "takes no secret")
+		}
+	}
+	refused("git", "", "bytes")
+	refused("git", marker+strings.Repeat("x", MaxExecSecretBytes), "bytes")
+	for _, bad := range []string{"\nHost: x", "\r", "\x00", "\x7f", "é", "\xff"} {
+		refused("git", marker+bad, "printable")
+	}
+}
+
+// What the helper gets for a run without a secret is what it got before
+// there were any.
+func TestExecRequestWithoutSecretIsUnchanged(t *testing.T) {
+	stdin := strings.NewReader("true\n")
+	for _, c := range []struct {
+		r    ExecRequest
+		want string
+	}{
+		{ExecRequest{Program: "git", Args: []string{"fetch", "origin"}, Dir: "site/repo.git", Env: map[string]string{"GIT_SSH_COMMAND": "ssh"}},
+			`{"program":"git","args":["fetch","origin"],"dir":"site/repo.git","env":["GIT_SSH_COMMAND=ssh"]}`},
+		{ExecRequest{Program: "deploy-script", PHP: "8.4", Stdin: stdin, Capture: io.Discard, CaptureMax: 9},
+			`{"program":"deploy-script","php":"8.4","capture_max":9}`},
+	} {
+		var cmd *exec.Cmd
+		client := &Client{AgentBinary: "/nonexistent/zimam-agent", prepare: func(c *exec.Cmd) { cmd = c }}
+		if _, err := client.Exec(context.Background(), Account{Name: "s_test", UID: 1001, GID: 1001, Home: "/home/s_test"}, c.r); err == nil {
+			t.Fatal("Exec with no agent binary = nil error")
+		}
+		if want := []string{"/nonexistent/zimam-agent", "as-user", "--home", "/home/s_test", "exec", c.want}; !slices.Equal(cmd.Args, want) {
+			t.Errorf("arguments = %q, want %q", cmd.Args, want)
+		}
+		if cmd.Stdin != c.r.Stdin {
+			t.Errorf("%s: stdin = %v, want the caller's own", c.r.Program, cmd.Stdin)
+		}
+	}
+}
+
 func TestExecExitCode(t *testing.T) {
 	c, a := testClient(t)
 	lines, code, err := script(t, context.Background(), c, a, "echo out\necho err >&2\nexit 7\n")
@@ -310,6 +405,16 @@ func TestExecExitCode(t *testing.T) {
 	_, code, err = script(t, context.Background(), c, a, "kill -KILL $$\n")
 	if err != nil || code != 128+int(syscall.SIGKILL) {
 		t.Errorf("killed script = %d, %v; want %d", code, err, 128+int(syscall.SIGKILL))
+	}
+}
+
+// A line written in pieces reaches the log whole: whoever looks for a value
+// in it, as a deploy's scrubber does, can't miss one split between writes.
+func TestExecJoinsSplitWrites(t *testing.T) {
+	c, a := testClient(t)
+	lines, code, err := script(t, context.Background(), c, a, "printf 'x tok'; sleep 0.2; printf 'en y' >&2; echo\n")
+	if err != nil || code != 0 || !slices.Equal(lines, []string{"x token y"}) {
+		t.Errorf("script = %q, %d, %v; want one line", lines, code, err)
 	}
 }
 

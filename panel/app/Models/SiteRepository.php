@@ -14,12 +14,15 @@ use SensitiveParameter;
  */
 class SiteRepository extends Model
 {
+    /** The part before the slash: a GitHub user's or organization's name. */
+    public const OWNER_PATTERN = '[A-Za-z0-9][A-Za-z0-9-]{0,38}';
+
     /**
      * The agent's Repository and Branch patterns (agent/contract/deploy.go),
      * anchored with \z (global rule 9). A value must match the first and not
      * the second.
      */
-    public const REPOSITORY_PATTERN = '/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}\z/';
+    public const REPOSITORY_PATTERN = '/^'.self::OWNER_PATTERN.'\/[A-Za-z0-9._-]{1,100}\z/';
 
     public const REPOSITORY_FORBIDDEN = '/\.[gG][iI][tT]\z|\/\.\.?\z/';
 
@@ -34,6 +37,11 @@ class SiteRepository extends Model
 
     public const MAX_KEEP_RELEASES = 20;
 
+    /** How the server reads the repository: the site's own deploy key, or a GitHub connection (v1.2.0). */
+    public const SOURCE_DEPLOY_KEY = 'deploy_key';
+
+    public const SOURCE_GITHUB_APP = 'github_app';
+
     /** R02-D8's deploy preset for Laravel sites, with Composer on. Shell text, run by the site user's bash. */
     public const LARAVEL_PRESET = <<<'SH'
         php artisan storage:link
@@ -47,6 +55,7 @@ class SiteRepository extends Model
     protected $fillable = [
         'repository', 'branch', 'deploy_key_public', 'deploy_key_fingerprint',
         'auto_deploy', 'deploy_script', 'run_composer', 'keep_releases', 'ai_changed_at',
+        'source', 'github_account_id', 'github_repository_id', 'access_lost_at',
     ];
 
     protected $hidden = ['webhook_secret', 'deploy_token_hash'];
@@ -57,6 +66,7 @@ class SiteRepository extends Model
         'deploy_script' => '',
         'run_composer' => true,
         'keep_releases' => 5,
+        'source' => self::SOURCE_DEPLOY_KEY,
     ];
 
     protected function casts(): array
@@ -67,6 +77,9 @@ class SiteRepository extends Model
             'run_composer' => 'boolean',
             'keep_releases' => 'integer',
             'ai_changed_at' => 'immutable_datetime',
+            'github_account_id' => 'integer',
+            'github_repository_id' => 'integer',
+            'access_lost_at' => 'immutable_datetime',
         ];
     }
 
@@ -81,11 +94,12 @@ class SiteRepository extends Model
      * Laravel ones. The token is returned in $revealedDeployToken, the only
      * time it exists in plain.
      */
-    public static function createFor(Site $site, string $repository, string $branch): self
+    public static function createFor(Site $site, string $repository, string $branch, string $source = self::SOURCE_DEPLOY_KEY): self
     {
         $model = new self([
             'repository' => $repository,
             'branch' => $branch,
+            'source' => $source,
             'run_composer' => $site->runsPhp(),
             'deploy_script' => $site->type === Site::LARAVEL ? self::LARAVEL_PRESET : '',
         ]);
@@ -132,7 +146,25 @@ class SiteRepository extends Model
     /** GitHub's page where the deploy key is added. */
     public function keyPageUrl(): string
     {
-        return "https://github.com/{$this->repository}/settings/keys";
+        return self::settingsUrl($this->repository, 'keys');
+    }
+
+    /** One of GitHub's pages about a repository: `keys`, `keys/new` or `hooks`. */
+    public static function settingsUrl(string $repository, string $page): string
+    {
+        return "https://github.com/{$repository}/settings/{$page}";
+    }
+
+    /** The GitHub account a repository belongs to. */
+    public static function owner(string $repository): string
+    {
+        return explode('/', $repository)[0];
+    }
+
+    /** @param  ?array{account_id: int, repository_id: int}  $github  null for a deploy key */
+    public static function sourceFor(?array $github): string
+    {
+        return $github === null ? self::SOURCE_DEPLOY_KEY : self::SOURCE_GITHUB_APP;
     }
 
     /** Where GitHub sends push events (R02-D11). */
@@ -147,10 +179,34 @@ class SiteRepository extends Model
         return url('hooks/deploy/'.$this->site->name.'/'.$token);
     }
 
-    /** Whether site.repo has made the deploy key, so the site can deploy. */
+    /** Whether the server reads the repository through the GitHub connection: then no deploy key of the site counts. */
+    public function usesGithub(): bool
+    {
+        return $this->source === self::SOURCE_GITHUB_APP;
+    }
+
+    /**
+     * Whether this is the repository with that name and GitHub id. The ids
+     * decide when both are known: a repository can be renamed, and another
+     * can take its old name. GitHub doesn't mind the case of a name.
+     */
+    public function isFor(string $repository, ?int $githubId): bool
+    {
+        return $this->github_repository_id !== null && $githubId !== null
+            ? $this->github_repository_id === $githubId
+            : strcasecmp($this->repository, $repository) === 0;
+    }
+
+    /** Whether site.repo has made the deploy key or stored GitHub's ids, so the site can deploy. */
     public function isConnected(): bool
     {
-        return filled($this->deploy_key_fingerprint);
+        return $this->usesGithub() ? $this->github_repository_id !== null : filled($this->deploy_key_fingerprint);
+    }
+
+    /** Whether the site is connected, and deploys with its deploy key. */
+    public function usesDeployKey(): bool
+    {
+        return $this->isConnected() && ! $this->usesGithub();
     }
 
     public static function isValidRepository(string $value): bool

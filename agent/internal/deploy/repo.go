@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/mjood10tn/zimam/agent/contract"
 	"github.com/mjood10tn/zimam/agent/internal/helper"
@@ -101,13 +102,17 @@ func loadSite(d sysexec.Deps, name contract.SiteName) (sites.State, error) {
 //  4. ~/.ssh/known_hosts is GitHub's pinned keys, rewritten every time
 //     (R02-D3);
 //  6. a changed repository or branch drops the bare mirror, so the next
-//     deploy starts fresh;
+//     deploy starts fresh; a repository that GitHub only renamed keeps it;
 //  7. the state file records the repository, the branch and the
 //     fingerprint;
 //  8. a new key replaces the old one, last: every step that can fail has
 //     passed by then, so a failed connect leaves the key the panel shows
 //     and GitHub has. If the replacing itself fails, the state goes back
 //     to the old fingerprint.
+//
+// With p.Github the site is fetched with a token for each deploy (https.go):
+// steps 2 to 4 and 8 are left out, and a key the site has stays as it is,
+// until a deploy that way has succeeded (dropKey).
 //
 // The result holds only the public key, without a comment, and its
 // fingerprint.
@@ -126,19 +131,21 @@ func Repo(ctx context.Context, d sysexec.Deps, h Helper, lookup sites.Lookup, p 
 	if err != nil {
 		return contract.SiteRepoResult{}, err
 	}
-	if err := h.Mkdir(ctx, a, sshDir, 0o700); err != nil {
-		return contract.SiteRepoResult{}, err
-	}
 	old := st
-	pub, fp, fresh, err := ensureKey(ctx, d, h, a, p)
-	if err != nil {
-		return contract.SiteRepoResult{}, err
+	pub, fp, fresh := "", st.DeployKeyFingerprint, false
+	if p.Github == nil {
+		if err := h.Mkdir(ctx, a, sshDir, 0o700); err != nil {
+			return contract.SiteRepoResult{}, err
+		}
+		if pub, fp, fresh, err = ensureKey(ctx, d, h, a, p); err != nil {
+			return contract.SiteRepoResult{}, err
+		}
+		d.Logf("Writing GitHub's pinned host keys to ~/%s", knownHosts)
+		if err := h.Write(ctx, a, knownHosts, 0o600, strings.NewReader(pinnedHosts(d.Config))); err != nil {
+			return contract.SiteRepoResult{}, err
+		}
 	}
-	d.Logf("Writing GitHub's pinned host keys to ~/%s", knownHosts)
-	if err := h.Write(ctx, a, knownHosts, 0o600, strings.NewReader(pinnedHosts(d.Config))); err != nil {
-		return contract.SiteRepoResult{}, err
-	}
-	if st.Repository != p.Repository || st.Branch != p.Branch {
+	if !sameRepository(st, p) || st.Branch != p.Branch {
 		// Dropped before the state changes: a mirror of the old repository
 		// must never be fetched under the new one's name.
 		d.Logf("Removing ~/%s, so the next deploy fetches %s of %s fresh", MirrorDir, p.Branch, p.Repository)
@@ -146,7 +153,7 @@ func Repo(ctx context.Context, d sysexec.Deps, h Helper, lookup sites.Lookup, p 
 			return contract.SiteRepoResult{}, err
 		}
 	}
-	st.Repository, st.Branch, st.DeployKeyFingerprint = p.Repository, p.Branch, fp
+	st.Repository, st.Branch, st.DeployKeyFingerprint, st.Github = p.Repository, p.Branch, fp, p.Github
 	if err := sites.Save(d.Paths, st); err != nil {
 		return contract.SiteRepoResult{}, err
 	}
@@ -158,8 +165,22 @@ func Repo(ctx context.Context, d sysexec.Deps, h Helper, lookup sites.Lookup, p 
 			return contract.SiteRepoResult{}, fmt.Errorf("putting the new deploy key in place: %w", err)
 		}
 	}
-	d.Logf("Site %s deploys %s from %s; its deploy key is %s", p.Name, p.Branch, p.Repository, fp)
-	return contract.SiteRepoResult{Name: p.Name, Repository: p.Repository, Branch: p.Branch, PublicKey: pub, Fingerprint: fp}, nil
+	if p.Github != nil {
+		d.Logf("Site %s deploys %s from %s through the GitHub connection", p.Name, p.Branch, p.Repository)
+	} else {
+		d.Logf("Site %s deploys %s from %s; its deploy key is %s", p.Name, p.Branch, p.Repository, fp)
+	}
+	return contract.SiteRepoResult{Name: p.Name, Repository: p.Repository, Branch: p.Branch, PublicKey: pub, Fingerprint: fp, Github: p.Github}, nil
+}
+
+// sameRepository reports whether the site's mirror is p's repository. The
+// ids decide where both have one: a rename keeps the mirror, and another
+// repository under the old name doesn't. Without them only the name is known.
+func sameRepository(st sites.State, p contract.SiteRepoParams) bool {
+	if st.Github != nil && p.Github != nil {
+		return st.Github.RepositoryID == p.Github.RepositoryID
+	}
+	return st.Repository == p.Repository
 }
 
 // ensurePackages installs git and unzip when either is missing (R02-D7).
@@ -244,6 +265,40 @@ func installKey(ctx context.Context, d sysexec.Deps, h Helper, a helper.Account)
 		d.Logf("Moving the public half to ~/%s.pub failed (%v); the key itself is in place", keyFile, err)
 	}
 	return nil
+}
+
+// keyRemovalTimeout bounds dropKey, which goes on when the job is stopped
+// half way.
+const keyRemovalTimeout = 10 * time.Second
+
+// dropKey deletes the deploy key of a site that now deploys through the
+// GitHub App, and reports whether it did. Until a deploy has fully succeeded
+// that way, the key is the way back. The files go first and the state's
+// fingerprint last: a key that no state names would never be looked at again.
+// A failure is one line in the job log, and the next deploy tries again. A job
+// that was already stopped leaves the key to that one too.
+func dropKey(ctx context.Context, d sysexec.Deps, h Helper, a helper.Account, st sites.State) bool {
+	if st.Github == nil || st.DeployKeyFingerprint == "" {
+		return false
+	}
+	err := ctx.Err()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), keyRemovalTimeout)
+	defer cancel()
+	for _, name := range []string{keyFile, keyFile + ".pub", newKeyFile, newKeyFile + ".pub"} {
+		if err == nil {
+			err = h.RemoveTree(ctx, a, name)
+		}
+	}
+	if err == nil {
+		st.DeployKeyFingerprint = ""
+		err = sites.Save(d.Paths, st)
+	}
+	if err != nil {
+		d.Logf("Deleting the site's old deploy key failed (%v); the next deploy tries again", err)
+		return false
+	}
+	d.Logf("Deleted the site's old deploy key: it deploys through the GitHub connection now")
+	return true
 }
 
 // publicKey reads the public half of the deploy key at file as ssh-keygen

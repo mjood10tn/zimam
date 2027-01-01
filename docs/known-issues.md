@@ -24,6 +24,26 @@ You have no point-in-time recovery and no replication unless you turn binary log
 **The panel can't uninstall MySQL or Valkey.**
 Once installed, they stay. Removing them is manual, over SSH.
 
+### The GitHub connection
+
+**A push during a move can deploy twice, or not at all.**
+When you move a site between a deploy key and the GitHub connection, a push that reaches GitHub at that moment can arrive at both webhooks. It then deploys twice, or neither takes it. Check the **Deployments** list after the move, and press **Deploy now** if the last push is missing. To avoid it, move while nobody pushes.
+
+**A push right after you install the app again may be ignored.**
+Until the panel has read the new installation from GitHub, a push from it is answered **Ignored: the event is from an installation the panel doesn’t use.** Open the **GitHub** page, then redeliver the push on GitHub or press **Deploy now**.
+
+**"Waiting for approval on GitHub" shows for every organization app that was never installed.**
+GitHub doesn't tell Zimam whether an approval was asked for. If you closed the installation page, nobody has a request to approve: press **Continue on GitHub**. A personal account shows **Not finished**. An app that was installed before shows **Not connected any more**.
+
+**Connecting a lost account again leaves its old app on GitHub.**
+**Connect again** makes a new app. Delete the old one on GitHub: in the account's or organization's settings, under **Developer settings**, then **GitHub Apps**, open it and choose **Advanced**.
+
+**A wrong server clock shows as a refused key.**
+GitHub checks the time in what the panel signs. With a clock that is off, the account shows **Key refused**. Run `timedatectl` over SSH, set the time, then press **Check again**.
+
+**After you rename an account, an AI tool may give a new site a deploy key.**
+The panel finds the account by the name it last read. Open the **GitHub** page after a rename, so it reads the new one. A site that got a key can be [moved](guide/github.md#move-a-live-site-from-a-deploy-key).
+
 ### WebSockets
 
 **Laravel Reverb starts but isn't supported.**

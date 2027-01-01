@@ -161,14 +161,14 @@ abstract class ZimamTool extends Tool
 
     /**
      * What a tool that started a job answers. A job that waits for the site to
-     * be free says so.
+     * be free, or for GitHub, says so.
      *
      * @return array<string, mixed>
      */
     protected function started(AgentJob $job): array
     {
         return ['job' => $job->id, 'title' => $job->title(), 'status' => $job->status]
-            + ($job->status === AgentJob::WAITING ? ['note' => __('zimam.ai.waiting')] : []);
+            + ($job->status === AgentJob::WAITING ? ['note' => $job->waitingForGithub() ?? __('zimam.ai.waiting')] : []);
     }
 
     /**

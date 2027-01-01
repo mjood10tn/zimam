@@ -64,7 +64,7 @@ func TestSiteListReturnsEveryState(t *testing.T) {
 		Type: contract.SiteLaravel, PHPVersion: "8.4", TemplateVersion: 3,
 		Security: sites.Security{ForceHTTPS: true, HSTSMaxAge: age, HSTSIncludeSubdomains: true, HeadersPreset: true, PasswordProtection: true,
 			IPAllow: contract.IPList{"10.0.0.1"}, IPDeny: contract.IPList{}},
-		Repository: "acme/shop", Branch: "main", DeployKeyFingerprint: "SHA256:" + strings.Repeat("A", 43),
+		Repository: "acme/shop", Branch: "main", Github: &contract.GithubRepository{AccountID: 11, RepositoryID: 22},
 		Databases: []contract.DatabaseName{"s_shop_db"}, DBUser: true, CacheUserHash: strings.Repeat("a", 64),
 		Workers: []sites.WorkerState{
 			{ID: "q", Kind: contract.WorkerLaravelQueue, Processes: 2},
@@ -101,6 +101,9 @@ func TestSiteListReturnsEveryState(t *testing.T) {
 	shop := res.Sites[1]
 	if !shop.HTTPS || !shop.RedirectAliases || len(shop.Aliases) != 2 || shop.PHPVersion != "8.4" || !shop.DBUser || shop.Branch != "main" {
 		t.Errorf("shop = %+v", shop)
+	}
+	if shop.Github == nil || *shop.Github != (contract.GithubRepository{AccountID: 11, RepositoryID: 22}) || blog.Github != nil {
+		t.Errorf("github = %+v and %+v", shop.Github, blog.Github)
 	}
 	if s := shop.Security; !s.ForceHTTPS || s.HSTS.MaxAge == nil || *s.HSTS.MaxAge != 31536000 || !s.HSTS.IncludeSubdomains || !s.PasswordProtection || len(s.IPAllow) != 1 {
 		t.Errorf("security = %+v", s)

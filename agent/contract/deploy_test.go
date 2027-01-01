@@ -118,6 +118,7 @@ func TestSiteRepoParams(t *testing.T) {
 	for _, p := range []*SiteRepoParams{
 		{Name: "shop", Repository: "octo/app", Branch: "main"},
 		{Name: "shop", Repository: "octo/app", Branch: "release/2", RotateKey: true},
+		{Name: "shop", Repository: "octo/app", Branch: "main", Github: &GithubRepository{AccountID: 1, RepositoryID: 1 << 40}},
 	} {
 		if f := fields(t, p); f != nil {
 			t.Errorf("%+v: %v", p, f)
@@ -125,6 +126,31 @@ func TestSiteRepoParams(t *testing.T) {
 	}
 	wantRefused(t, &SiteRepoParams{Name: "Shop", Repository: "octo/app.git", Branch: "-rf"}, "name", "repository", "branch")
 	wantRefused(t, &SiteRepoParams{Name: "shop"}, "repository", "branch")
+	wantRefused(t, &SiteRepoParams{Name: "shop", Repository: "octo/app", Branch: "main", RotateKey: true, Github: &GithubRepository{AccountID: -1}},
+		"rotate_key", "github.account_id", "github.repository_id")
+}
+
+func TestGithubID(t *testing.T) {
+	checkValues(t, []GithubID{1, 583231, 1 << 53}, []GithubID{0, -1})
+}
+
+func TestAccessToken(t *testing.T) {
+	checkValues(t,
+		[]AccessToken{"x", "ghs_16C7e42F292c6912E7710c838347Ae178B4a", AccessToken(strings.Repeat("~", 4096)), "!a.b-c_d/e+f="},
+		[]AccessToken{"", "a b", " a", "a\n", "a\nb", "a\x00", "a\x7f", "é", AccessToken(strings.Repeat("a", 4097))})
+}
+
+func TestSiteDeployAccess(t *testing.T) {
+	good := DeployAccess{RepositoryID: 7, Repository: "octo/app", Token: "ghs_abc"}
+	if f := fields(t, &SiteDeployParams{Name: "shop", Trigger: DeployManual, Access: &good}); f != nil {
+		t.Errorf("valid access: %v", f)
+	}
+	const token = "ghs_marker with a space"
+	bad := &SiteDeployParams{Name: "shop", Trigger: DeployManual, Access: &DeployAccess{Repository: "octo/app.git", Token: token}}
+	wantRefused(t, bad, "access.repository_id", "access.repository", "access.token")
+	if f := fields(t, bad); strings.Contains(f["access.token"], "marker") {
+		t.Errorf("the refusal repeats the token: %v", f)
+	}
 }
 
 func TestSiteDeployParams(t *testing.T) {
@@ -258,8 +284,9 @@ func TestSiteDeployKeepReleases(t *testing.T) {
 
 // site.deploy's result names the release live before the deploy, when that
 // was a deployed release: a provisioned site's first deploy replaces
-// "initial", which is no release id, so the field is left out.
-func TestSiteDeployResultPreviousRelease(t *testing.T) {
+// "initial", which is no release id, so the field is left out. So is
+// deploy_key_removed, unless the deploy deleted the site's old key.
+func TestSiteDeployResultOptionalFields(t *testing.T) {
 	prev := ReleaseID("20261115120000-1111111")
 	for _, c := range []struct {
 		res  SiteDeployResult
@@ -269,6 +296,8 @@ func TestSiteDeployResultPreviousRelease(t *testing.T) {
 			`{"name":"shop","release":"20261115120100-2222222","commit":"2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}`},
 		{SiteDeployResult{Name: "shop", Release: "20261115120100-2222222", Commit: "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", PreviousRelease: &prev},
 			`{"name":"shop","release":"20261115120100-2222222","commit":"2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","previous_release":"20261115120000-1111111"}`},
+		{SiteDeployResult{Name: "shop", Release: "20261115120100-2222222", Commit: "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", DeployKeyRemoved: true},
+			`{"name":"shop","release":"20261115120100-2222222","commit":"2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","deploy_key_removed":true}`},
 	} {
 		b, err := json.Marshal(c.res)
 		if err != nil || string(b) != c.want {

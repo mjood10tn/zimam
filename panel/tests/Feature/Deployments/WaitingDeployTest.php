@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Deployments;
 
+use App\Actions\ConnectRepository;
 use App\Actions\StartDeployment;
 use App\Agent\AgentJobStatus;
 use App\Agent\Commands\SiteDeploy;
@@ -14,6 +15,7 @@ use App\Models\AgentJob;
 use App\Models\Deployment;
 use App\Models\Site;
 use App\Models\SiteRepository;
+use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
 
 /**
@@ -87,6 +89,42 @@ final class WaitingDeployTest extends DeploymentsTestCase
 
         $this->assertSame([Deployment::WAITING, self::NEWER], [$newer->fresh()->status, $newer->commit]);
         $this->assertSame([Deployment::WAITING, self::OLDER], [$older->status, $older->commit]);
+    }
+
+    /**
+     * The head is the new repository's by the time such a deploy is sent, and
+     * the pushes were for the old one. The agent refuses a commit that isn't
+     * on the branch it deploys from.
+     */
+    public function testAPushWhileTheRepositoryMovesKeepsItsCommit(): void
+    {
+        $site = $this->site();
+        $this->connected($site);
+        $move = app(ConnectRepository::class)->run($site->refresh(), 'octo/other', 'main')['job'];
+
+        $first = app(StartDeployment::class)->run($site->refresh(), Deployment::WEBHOOK, self::OLDER);
+        $second = app(StartDeployment::class)->run($site->refresh(), Deployment::WEBHOOK, self::NEWER);
+
+        $this->assertSame([Deployment::WAITING, self::OLDER], [$first->refresh()->status, $first->commit]);
+        $this->assertSame([Deployment::WAITING, self::NEWER], [$second->status, $second->commit]);
+
+        $this->trackToTheEnd($move);
+        Queue::pushed(SubmitAgentJob::class)->each(fn (SubmitAgentJob $job) => app()->call([$job->withFakeQueueInteractions(), 'handle']));
+
+        $this->assertSame([self::OLDER, self::NEWER], array_column($this->submitted('site.deploy'), 'commit'));
+    }
+
+    /** Deliveries can come out of order, and the repository may be the same after the move. */
+    public function testAnOlderPushWhileTheRepositoryIsSavedCancelsNoNewerOne(): void
+    {
+        $site = $this->site();
+        $this->connected($site);
+        app(ConnectRepository::class)->run($site->refresh(), 'octo/shop', 'main');
+
+        $newer = app(StartDeployment::class)->run($site->refresh(), Deployment::WEBHOOK, self::NEWER);
+        app(StartDeployment::class)->run($site->refresh(), Deployment::WEBHOOK, self::OLDER);
+
+        $this->assertSame([Deployment::WAITING, self::NEWER], [$newer->refresh()->status, $newer->commit]);
     }
 
     /** Deploy now and the deploy URL deploy the head: one that already waits is the same deploy. */

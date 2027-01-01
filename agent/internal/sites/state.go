@@ -31,10 +31,13 @@ type State struct {
 	TemplateVersion int                 `json:"template_version"`
 	Security        Security            `json:"security"`
 	// Repository, Branch and DeployKeyFingerprint are set by site.repo
-	// (v0.2.0); a site that never had one leaves them out.
-	Repository           contract.Repository `json:"repository,omitempty"`
-	Branch               contract.Branch     `json:"branch,omitempty"`
-	DeployKeyFingerprint string              `json:"deploy_key_fingerprint,omitempty"`
+	// (v0.2.0); a site that never had one leaves them out. Github is set for a
+	// site that deploys through the owner's GitHub App (v1.2.0); such a site
+	// may have no deploy key, so no fingerprint.
+	Repository           contract.Repository        `json:"repository,omitempty"`
+	Branch               contract.Branch            `json:"branch,omitempty"`
+	DeployKeyFingerprint string                     `json:"deploy_key_fingerprint,omitempty"`
+	Github               *contract.GithubRepository `json:"github,omitempty"`
 	// KeepReleases and Releases are set by site.deploy: how many releases the
 	// site keeps (0 is contract.DefaultKeepReleases), and the releases that
 	// deploys built and that are still kept, oldest first, with the live one
@@ -172,10 +175,13 @@ func (s State) validate() error {
 	if s.Type.RunsPHP() {
 		f.Check("php_version", s.PHPVersion)
 	}
-	if s.Repository != "" || s.Branch != "" || s.DeployKeyFingerprint != "" {
+	if s.Repository != "" || s.Branch != "" || s.DeployKeyFingerprint != "" || s.Github != nil {
 		f.Check("repository", s.Repository)
 		f.Check("branch", s.Branch)
-		if !KeyFingerprint.MatchString(s.DeployKeyFingerprint) {
+		if s.Github != nil {
+			s.Github.Check(f, "github.")
+		}
+		if (s.Github == nil || s.DeployKeyFingerprint != "") && !KeyFingerprint.MatchString(s.DeployKeyFingerprint) {
 			f["deploy_key_fingerprint"] = "must be an OpenSSH SHA-256 fingerprint"
 		}
 	}

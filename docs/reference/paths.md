@@ -27,6 +27,7 @@ These live in `/run`, so a reboot clears them.
 | --- | --- |
 | `/run/zimam/agent.sock` | The socket the panel uses to reach the agent. |
 | `/run/zimam/locks/` | Lock files. Each job subject has `<subject>.lock`, such as `site_<name>.lock` or `server.lock`. Other locks: `submit`, `audit`, `reload`, `maintenance`, `apt-repo`, `composer`, `sites`, `logrotate`, `changes`, `agent-config`, `release-swap`, `panel-restore`, `rclone`, `backup-plans`, `backup-<plan>`, `valkey-acl` and `uid`. |
+| `/run/zimam/job-secrets/<id>` | A secret of a job that must never be on disk, such as a one-use access token (root only). It is there only until the job starts or is cancelled. |
 | `/run/zimam/fpm-reload/<v>` | A mark that says PHP-FPM `<v>` serves new code and needs a graceful reload. |
 | `/run/zimam-valkey-test/` | A scratch directory for testing a Valkey config before it goes live. |
 
@@ -131,7 +132,7 @@ A site's home is `/home/s_<name>/`. Only the site's own user and the agent's hel
 | `/home/s_<name>/site/current` | The release being served. |
 | `/home/s_<name>/site/shared/` | Files that stay across deploys: `.env` and `storage`, which each release links to. |
 | `/home/s_<name>/site/repo.git` | The site's bare Git repository, fetched as the site user. |
-| `/home/s_<name>/.ssh/` | The site's deploy key `zimam_deploy` (a new key waits as `zimam_deploy.new` until it replaces it) and its own `known_hosts`. |
+| `/home/s_<name>/.ssh/` | The site's deploy key `zimam_deploy` (a new key waits as `zimam_deploy.new` until it replaces it) and its own `known_hosts`. A site that uses the GitHub connection needs no key: one from before is deleted after the first deploy through the connection that succeeds. |
 | `/home/s_<name>/.zimam/workers/` and `/home/s_<name>/.zimam/cron/` | The scripts for the site's workers and cron jobs. The Laravel scheduler's script is `cron/scheduler.sh`. |
 | `/home/s_<name>/.zimam/site.env.sh` | Holds the site's PHP version for its workers and cron jobs. Switching PHP rewrites this file, and the site's workers restart onto it. |
 | `/home/s_<name>/tmp/` | The site's temporary files. |

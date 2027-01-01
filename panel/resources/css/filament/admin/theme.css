@@ -986,7 +986,7 @@ a.fi-in-entry-content,
         color: var(--z-ink);
     }
 
-    & form > .zimam-buttons {
+    & form .zimam-buttons {
         padding-top: 20px;
     }
 }
@@ -1091,8 +1091,8 @@ a.fi-in-entry-content,
     }
 }
 
-/* AI access (v1.1.0, D2): one tool under another, each with its facts, its boxes folded and its buttons. */
-.zimam-ai-tools > li {
+/* AI access (v1.1.0, D2) and GitHub (v1.2.0): one tool or account under another, each with its name, facts and buttons. */
+.zimam-entries > li {
     padding-block: 16px;
     border-top: 1px solid var(--z-rule);
 
@@ -1101,7 +1101,7 @@ a.fi-in-entry-content,
         border-top: 0;
     }
 
-    /* The app chose its name: whatever it draws stays off the facts below. */
+    /* An AI tool chose its name: whatever it draws stays off the facts below. */
     & > h3 {
         overflow: clip;
         padding-block: 8px;

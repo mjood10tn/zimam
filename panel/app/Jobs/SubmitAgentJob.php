@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Actions\SendAgentCommand;
 use App\Agent\AgentClient;
 use App\Agent\AgentCommand;
 use App\Agent\Commands\JobCancel;
@@ -10,9 +11,12 @@ use App\Agent\Exceptions\AgentBusy;
 use App\Agent\Exceptions\AgentException;
 use App\Agent\Exceptions\AgentUnavailable;
 use App\Agent\JobOutcomes;
+use App\Github\GithubError;
+use App\Github\RepositoryAccess;
 use App\Mcp\SiteSetup;
 use App\Models\AgentJob;
 use App\Models\Site;
+use Carbon\CarbonImmutable;
 use DateTimeInterface;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -22,9 +26,10 @@ use Throwable;
 
 /**
  * Retries a submit that met `busy`, for up to 15 minutes (D8), or 35 for a
- * deploy. The payload holds the full command, secrets included, so the
- * queue stores it encrypted. A job that was cancelled or superseded while
- * it waited is dropped.
+ * deploy. A deploy that GitHub holds up waits the same way. The payload holds
+ * the full command, secrets included, so the queue stores it encrypted; never
+ * a GitHub token, which each try gets anew. A job that was cancelled or
+ * superseded while it waited is dropped.
  */
 final class SubmitAgentJob implements ShouldBeEncrypted, ShouldQueue
 {
@@ -45,6 +50,9 @@ final class SubmitAgentJob implements ShouldBeEncrypted, ShouldQueue
     /** An unexpected error fails the job instead of retrying it at once until retryUntil. */
     public int $maxExceptions = 3;
 
+    /** GitHub and the agent may each use up their time in one try. Below the queue's retry_after, or a second try would start beside it. */
+    public int $timeout = 85;
+
     public function __construct(public AgentJob $agentJob, public AgentCommand $command) {}
 
     public function handle(AgentClient $agent): void
@@ -57,10 +65,16 @@ final class SubmitAgentJob implements ShouldBeEncrypted, ShouldQueue
             return;
         }
         try {
-            $accepted = $agent->submit($this->command);
+            $accepted = app(SendAgentCommand::class)->run($this->command, $this->agentJob);
+        } catch (GithubError $e) {
+            $this->agentJob->waitFor(RepositoryAccess::waiting($e));
+            $this->release($this->wait($this->attempts(), $e->retryAt));
+
+            return;
         } catch (AgentBusy|AgentUnavailable $e) {
             $this->mayHaveArrived($e);
-            $this->release(self::BACKOFF[min($this->attempts(), count(self::BACKOFF) - 1)]);
+            $this->agentJob->waitFor(null);
+            $this->release($this->wait($this->attempts()));
 
             return;
         } catch (AgentException $e) {
@@ -68,6 +82,11 @@ final class SubmitAgentJob implements ShouldBeEncrypted, ShouldQueue
             // Something changed while it waited, and the agent now refuses it.
             app(JobOutcomes::class)->fail($this->agentJob, $e->outcomeUnknown() ? AgentJob::LOST : $e->agentCode(), $e->getMessage());
 
+            return;
+        }
+
+        // It ended while GitHub was asked, so it wasn't sent.
+        if ($accepted === null) {
             return;
         }
 
@@ -102,6 +121,18 @@ final class SubmitAgentJob implements ShouldBeEncrypted, ShouldQueue
         }
     }
 
+    /** Seconds before the next try. When GitHub named a time, not before it, but never past the end of the tries. */
+    public function wait(int $tries, ?CarbonImmutable $until = null): int
+    {
+        $backoff = self::BACKOFF[min($tries, count(self::BACKOFF) - 1)];
+        if ($until === null) {
+            return $backoff;
+        }
+        $seconds = fn (DateTimeInterface $at): int => (int) ceil(now()->diffInSeconds($at)) + 1;
+
+        return max($backoff, min($seconds($until), $seconds($this->retryUntil())));
+    }
+
     public function retryUntil(): DateTimeInterface
     {
         return $this->agentJob->created_at->copy()->addMinutes($this->giveUpMinutes());
@@ -119,7 +150,13 @@ final class SubmitAgentJob implements ShouldBeEncrypted, ShouldQueue
             return;
         }
         if ($e === null || $e instanceof MaxAttemptsExceededException) {
-            app(JobOutcomes::class)->giveUp($this->agentJob, 'busy', __('zimam.jobs.busy', ['minutes' => $this->giveUpMinutes()]));
+            [$code, $reason] = match (true) {
+                $this->agentJob->error_code !== AgentJob::GITHUB => ['busy', 'zimam.jobs.busy'],
+                // An earlier try may have reached the agent: mayHaveArrived().
+                $this->agentJob->started_at !== null => [AgentJob::GITHUB, 'zimam.github.access.unanswered_sent'],
+                default => [AgentJob::GITHUB, 'zimam.github.access.unanswered'],
+            };
+            app(JobOutcomes::class)->giveUp($this->agentJob, $code, __($reason, ['minutes' => $this->giveUpMinutes()]));
         } else {
             app(JobOutcomes::class)->giveUp($this->agentJob, 'internal', $e->getMessage());
         }

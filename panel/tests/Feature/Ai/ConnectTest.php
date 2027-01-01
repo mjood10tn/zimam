@@ -129,6 +129,15 @@ final class ConnectTest extends AiTestCase
         ];
     }
 
+    public function testThePageOffersTheBoxButtons(): void
+    {
+        $page = $this->open($this->register([self::CLAUDE]));
+
+        $page->assertSeeInOrder([__('zimam.ai.connect.read_only'), __('zimam.ai.connect.full_access'), __('zimam.ai.connect.clear'), __('zimam.ai.connect.table')]);
+        // One tool on this page: the buttons go by their words.
+        $page->assertDontSee('aria-label="'.__('zimam.ai.connect.full_access'), false);
+    }
+
     public function testWrongPasswordKeepsTheBoxes(): void
     {
         $id = $this->register([self::CLAUDE]);
@@ -409,6 +418,7 @@ final class ConnectTest extends AiTestCase
         $this->assertCount(16, $boxes);
         $this->assertSame(['read'], array_values(array_unique($boxes)));
         $this->assertArrayNotHasKey('env', $boxes);
+        $this->assertArrayNotHasKey('github_repositories', $boxes);
     }
 
     /** Disconnected in another tab while its page was open: Connect must not bring it back. */
@@ -497,10 +507,11 @@ final class ConnectTest extends AiTestCase
     {
         $page = $this->open($this->register([self::CLAUDE]))->getContent();
 
-        $this->assertSame(17, preg_match_all('/<th scope="row"/', $page));
-        $this->assertSame(17 + 15, preg_match_all('/<input\s[^>]*name="permissions\[[a-z_]+\]\[(?:read|write)\]"/', $page));
+        $this->assertSame(18, preg_match_all('/<th scope="row"/', $page));
+        $this->assertSame(18 + 15, preg_match_all('/<input\s[^>]*name="permissions\[[a-z_]+\]\[(?:read|write)\]"/', $page));
         $this->assertStringNotContainsString('permissions[logs][write]', $page);
         $this->assertStringContainsString('Write: Sites and PHP version', $page);
+        $this->assertStringContainsString(e(__('zimam.ai.connect.github_warning')), $page);
     }
 
     private function register(array $addresses, string $name = 'Claude'): string

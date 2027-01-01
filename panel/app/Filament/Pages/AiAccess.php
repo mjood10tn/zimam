@@ -108,6 +108,7 @@ class AiAccess extends Page
 
         return [
             'on' => $access->enabled(),
+            'privateUnasked' => $access->connectsPrivateUnasked(),
             'blocker' => $access->blocker(),
             'url' => $access->url(),
             'tools' => $tools,
@@ -145,6 +146,34 @@ class AiAccess extends Page
             })
             ->modalSubmitActionLabel(__('zimam.ai.page.turn_off'))
             ->action(fn () => $access->turnOff());
+    }
+
+    public function allowPrivateAction(): Action
+    {
+        $access = app(AiSwitch::class);
+
+        return ConfirmsPassword::apply(Action::make('allowPrivate'))
+            ->label(__('zimam.ai.page.private.turn_on'))
+            ->color('gray')
+            ->extraAttributes(['aria-label' => __('zimam.ai.page.private.turn_on_label')])
+            ->modalHeading(__('zimam.ai.page.private.heading'))
+            ->modalDescription(__('zimam.ai.page.private.warning'))
+            ->modalSubmitActionLabel(__('zimam.ai.page.private.turn_on'))
+            ->visible(fn (): bool => $access->enabled() && ! $access->connectsPrivateUnasked())
+            ->action(fn () => $access->setConnectsPrivateUnasked(true));
+    }
+
+    /** At once, with no password: it takes something away. */
+    public function askPrivateAction(): Action
+    {
+        $access = app(AiSwitch::class);
+
+        return Action::make('askPrivate')
+            ->label(__('zimam.ai.page.private.turn_off'))
+            ->color('gray')
+            ->extraAttributes(['aria-label' => __('zimam.ai.page.private.turn_off_label')])
+            ->visible(fn (): bool => $access->connectsPrivateUnasked())
+            ->action(fn () => $access->setConnectsPrivateUnasked(false));
     }
 
     /**

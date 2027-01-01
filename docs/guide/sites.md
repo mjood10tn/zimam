@@ -43,7 +43,7 @@ The top of the site's page says how many warnings the site has and names them. U
 | Site | **Overview** | The site's warnings with their details, then its status, address, type, PHP version, certificate, last deploy, latest job, security checks and config template version. |
 | | **Domains** | The main domain and the extra ones. See below. |
 | | **Security** | Per-site security settings. See below. |
-| Code | **Deployments** | Git deploys, releases and rollback. See [Deploys](deploys.md). |
+| Code | **Deployments** | Git deploys, releases and rollback. See [Deploys](deploys.md) and [GitHub](github.md). |
 | | **Environment** | The site's `.env`, shown after you confirm your password. See [Laravel sites](laravel.md). |
 | | **Workers** | Queue workers (PHP and Laravel sites only). See [Queue workers](workers.md). |
 | | **Schedule** | Cron jobs, and the Laravel scheduler. See [Scheduler](scheduler.md). |

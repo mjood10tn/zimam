@@ -165,3 +165,54 @@ func TestRootExecCancelLeavesNoProcess(t *testing.T) {
 	out, _ := exec.Command("/usr/bin/ps", "-u", rootTestUser, "-o", "pid,stat,cmd").CombinedOutput()
 	t.Errorf("processes of %s left after cancel:\n%s", rootTestUser, out)
 }
+
+// While git runs with a secret, no process on the server shows it in its
+// arguments, which every local user can read.
+func TestRootExecSecretIsInNoArguments(t *testing.T) {
+	a, c := rootSetup(t)
+	const marker = "ghs_ROOTTESTMARKER"
+	ctx, cancel := context.WithCancel(context.Background())
+	started := make(chan struct{}, 1)
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.Exec(ctx, a, ExecRequest{
+			Program: "git",
+			// The alias keeps git and a child of it running.
+			Args:   []string{"--config-env=zimam.test=" + GitSecretEnv, "-c", "alias.wait=!echo started; sleep 600", "wait"},
+			Secret: "Authorization: Basic " + marker,
+			Log:    func(string) { started <- struct{}{} },
+		})
+		done <- err
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	select {
+	case <-started:
+	case err := <-done:
+		done <- nil
+		t.Fatalf("Exec ended early: %v", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("git didn't start within 10s")
+	}
+	holds := func(file string) (pids []string) {
+		files, err := filepath.Glob("/proc/[0-9]*/" + file)
+		if err != nil || len(files) == 0 {
+			t.Fatalf("no %s to read: %v", file, err)
+		}
+		for _, f := range files {
+			data, _ := os.ReadFile(f) // the process may have ended
+			if strings.Contains(string(data), marker) {
+				pids = append(pids, f)
+			}
+		}
+		return pids
+	}
+	if found := holds("cmdline"); len(found) > 0 {
+		t.Errorf("the secret is in the arguments of %q", found)
+	}
+	if found := holds("environ"); len(found) == 0 {
+		t.Error("no process has the secret in its environment, so the check above proves nothing")
+	}
+}

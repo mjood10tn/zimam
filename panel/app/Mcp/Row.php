@@ -13,6 +13,7 @@ enum Row: string
     case Domains = 'domains';
     case SiteSecurity = 'site_security';
     case Deploys = 'deploys';
+    case GithubRepositories = 'github_repositories';
     case Env = 'env';
     case Databases = 'databases';
     case Workers = 'workers';
@@ -26,7 +27,7 @@ enum Row: string
     /** Whether there is anything to change here, so whether the row has a Write box. */
     public function hasWrite(): bool
     {
-        return ! in_array($this, [self::Status, self::Logs], true);
+        return ! in_array($this, [self::Status, self::Logs, self::GithubRepositories], true);
     }
 
     public function label(): string
@@ -38,7 +39,7 @@ enum Row: string
     public function approvalNote(): ?string
     {
         return match ($this) {
-            self::Status, self::Checks, self::Logs => null,
+            self::Status, self::Checks, self::Logs, self::GithubRepositories => null,
             default => __("zimam.ai.row_notes.{$this->value}"),
         };
     }

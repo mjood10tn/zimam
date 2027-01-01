@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Ai;
 
+use App\Actions\DisconnectGithub;
+use App\Github\ManifestFlow;
 use App\Mcp\Access;
 use App\Mcp\Row;
 use App\Mcp\ToolCatalog;
@@ -9,6 +11,7 @@ use App\Mcp\ToolKind;
 use App\Mcp\Tools\ApprovalTool;
 use App\Mcp\Tools\ZimamTool;
 use Illuminate\Support\Facades\Lang;
+use ReflectionClass;
 use ReflectionMethod;
 
 /** What holds for the whole list of AI tools (D4, D10), whichever one is added next. */
@@ -124,6 +127,18 @@ final class CatalogueTest extends AiTestCase
         }
         if (isset($schema['items'])) {
             $this->assertDescribed($tool, $schema['items'], "{$path}*.", $rules);
+        }
+    }
+
+    /** That is the owner's, on the Settings page: a tool reads what is connected, and no more. */
+    public function testNoToolConnectsOrDisconnectsAGithubAccount(): void
+    {
+        $this->assertSame(['list_github_repositories'], array_values(array_filter(self::names(), fn (string $name): bool => str_contains($name, 'github'))));
+        foreach (self::names() as $name) {
+            $source = (string) file_get_contents((string) (new ReflectionClass(ToolCatalog::className($name)))->getFileName());
+            foreach ([ManifestFlow::class, DisconnectGithub::class] as $class) {
+                $this->assertStringNotContainsString(class_basename($class), $source, $name);
+            }
         }
     }
 

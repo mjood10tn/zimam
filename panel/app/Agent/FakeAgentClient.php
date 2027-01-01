@@ -29,6 +29,7 @@ use Closure;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use LogicException;
+use SensitiveParameter;
 
 /**
  * Stands in for the agent in tests and under Herd (design §6, §14.6). It
@@ -85,8 +86,11 @@ final class FakeAgentClient implements AgentClient
     /** @var array<string, true> the sites with a certificate, by name, as succeeded cert.issue jobs left them */
     private array $certified = [];
 
-    /** @var array<string, array{repository: string, branch: string}> each site's repository, as succeeded site.repo jobs left it */
+    /** @var array<string, array{repository: string, branch: string, github?: array{account_id: int, repository_id: int}}> each site's repository, as succeeded site.repo jobs left it */
     private array $repositories = [];
+
+    /** @var array<string, ?array{public_key: string, fingerprint: string}> each site's deploy key, or null once a deploy through the GitHub connection deleted it */
+    private array $deployKeys = [];
 
     /** @var array<string, list<array{id: string, commit: string, created: string, active: bool}>> each site's kept releases, newest first */
     private array $releases = [];
@@ -307,17 +311,24 @@ final class FakeAgentClient implements AgentClient
                 'databases' => array_keys(array_filter($this->databases, fn (array $d): bool => $d['site'] === $name)),
                 'db_user' => isset($this->dbUsers[$name]),
                 'workers' => $this->workers[$name] ?? [],
-            ] + ($repository === null ? [] : ['repository' => $repository['repository'], 'branch' => $repository['branch']])
+            ] + ($repository === null ? [] : $repository)
               + ($cron === null ? [] : ['cron' => $cron]);
         }
 
         return ['sites' => $list];
     }
 
-    /** Connects a site to a repository on the fake's server, as a succeeded site.repo would. */
-    public function connectRepository(string $site, string $repository = 'octo/shop', string $branch = 'main'): static
+    /**
+     * Connects a site to a repository on the fake's server, as a succeeded site.repo would.
+     *
+     * @param  ?array{account_id: int, repository_id: int}  $github  for one read through the GitHub connection
+     */
+    public function connectRepository(string $site, string $repository = 'octo/shop', string $branch = 'main', ?array $github = null): static
     {
-        $this->repositories[$site] = ['repository' => $repository, 'branch' => $branch];
+        $this->repositories[$site] = ['repository' => $repository, 'branch' => $branch] + ($github === null ? [] : ['github' => $github]);
+        if ($github === null) {
+            $this->deployKeys[$site] ??= self::deployKey($site);
+        }
 
         return $this;
     }
@@ -633,7 +644,7 @@ final class FakeAgentClient implements AgentClient
         }
 
         return new AgentResult(match (true) {
-            $command->name() === 'agent.version' => ['version' => '0.1.0', 'protocols' => [1], 'build' => 'release'],
+            $command->name() === 'agent.version' => ['version' => '1.2.0', 'protocols' => [1], 'build' => 'release'],
             $command->name() === 'system.status' => $this->systemStatus,
             $command->name() === 'system.metrics' => $this->metrics(),
             $command->name() === 'logs.list' => $this->logsList($command->params()),
@@ -728,6 +739,9 @@ final class FakeAgentClient implements AgentClient
             if (! isset($this->repositories[$name])) {
                 throw new AgentConflict("Site {$name} has no repository. Connect one first.");
             }
+            if ($command->name() === 'site.deploy') {
+                $this->precheckAccess($name, $command->params()['access'] ?? null);
+            }
             if ($command->name() === 'site.rollback' && ! in_array($command->params()['release'], array_column($this->releases[$name] ?? [], 'id'), true)) {
                 throw new AgentNotFound("Site {$name} has no kept release {$command->params()['release']}.");
             }
@@ -782,6 +796,18 @@ final class FakeAgentClient implements AgentClient
         };
     }
 
+    /** @param ?array<string, mixed> $access site.deploy's: only a site on the GitHub connection takes a token, and needs one */
+    private function precheckAccess(string $name, #[SensitiveParameter] ?array $access): void
+    {
+        $id = $this->repositories[$name]['github']['repository_id'] ?? null;
+        match (true) {
+            $id !== null && $access === null => throw new AgentConflict("Site {$name} deploys through the GitHub connection, so it needs an access token."),
+            $id === null && $access !== null => throw new AgentConflict("Site {$name} deploys with its deploy key, so it takes no access token."),
+            $access !== null && $access['repository_id'] !== $id => throw new AgentConflict("Site {$name} is connected to GitHub repository {$id}, but the access token is for {$access['repository_id']}. Connect the repository again."),
+            default => null,
+        };
+    }
+
     /**
      * What a job command answers when it succeeds, as the agent's result types are (§5.3).
      *
@@ -796,7 +822,9 @@ final class FakeAgentClient implements AgentClient
                 'name' => $params['name'],
                 'repository' => $params['repository'],
                 'branch' => $params['branch'],
-                ...self::deployKey($params['name'].(($params['rotate_key'] ?? false) ? '/'.Str::random(8) : '')),
+                ...(isset($params['github'])
+                    ? ['public_key' => '', 'fingerprint' => $this->deployKeys[$params['name']]['fingerprint'] ?? '', 'github' => $params['github']]
+                    : $this->keyFor($params['name'], $params['rotate_key'] ?? false)),
             ],
             'site.deploy' => $this->deployResult($params),
             'site.rollback' => ['name' => $params['name'], 'release' => $params['release']],
@@ -850,6 +878,14 @@ final class FakeAgentClient implements AgentClient
         };
     }
 
+    /** @return array{public_key: string, fingerprint: string} the key the site has, or a new one */
+    private function keyFor(string $site, bool $rotate): array
+    {
+        $deleted = array_key_exists($site, $this->deployKeys) && $this->deployKeys[$site] === null;
+
+        return $rotate || $deleted ? self::deployKey($site.'/'.Str::random(8)) : $this->deployKeys[$site] ?? self::deployKey($site);
+    }
+
     /**
      * An Ed25519 public key as site.repo reports it, without a comment, and
      * its fingerprint as ssh-keygen -l prints it; made from $seed, so the
@@ -870,7 +906,8 @@ final class FakeAgentClient implements AgentClient
     /**
      * site.deploy's result: the release named from now and the commit (the
      * given one, or a new head), and the live release before it, left out
-     * when there was none, as after provisioning.
+     * when there was none, as after provisioning. A site that moved to the
+     * GitHub connection loses the key it no longer uses.
      *
      * @param  array<string, mixed>  $params
      * @return array<string, mixed>
@@ -883,6 +920,9 @@ final class FakeAgentClient implements AgentClient
             if ($release['active']) {
                 $result['previous_release'] = $release['id'];
             }
+        }
+        if (isset($this->repositories[$params['name']]['github'], $this->deployKeys[$params['name']])) {
+            $result['deploy_key_removed'] = true;
         }
 
         return $result;
@@ -1061,8 +1101,14 @@ final class FakeAgentClient implements AgentClient
     private function applyDeployEffect(string $command, array $params, array $result): void
     {
         $name = $params['name'] ?? '';
+        if ($command === 'site.repo' && ! isset($params['github'])) {
+            $this->deployKeys[$name] = isset($result['public_key'], $result['fingerprint']) ? ['public_key' => $result['public_key'], 'fingerprint' => $result['fingerprint']] : null;
+        }
+        if ($command === 'site.deploy' && ($result['deploy_key_removed'] ?? false)) {
+            $this->deployKeys[$name] = null;
+        }
         match ($command) {
-            'site.repo' => $this->connectRepository($name, $params['repository'], $params['branch']),
+            'site.repo' => $this->connectRepository($name, $params['repository'], $params['branch'], $params['github'] ?? null),
             'site.deploy' => $this->keepReleases($name, $result, $params['keep_releases'] ?? 5),
             'site.rollback' => $this->releases[$name] = array_map(
                 fn (array $r): array => array_merge($r, ['active' => $r['id'] === $params['release']]),
@@ -1246,7 +1292,7 @@ final class FakeAgentClient implements AgentClient
 
     private function forget(string $name): void
     {
-        unset($this->sites[$name], $this->repositories[$name], $this->releases[$name], $this->envs[$name], $this->dbUsers[$name], $this->cacheUsers[$name], $this->workers[$name], $this->crons[$name]);
+        unset($this->sites[$name], $this->repositories[$name], $this->deployKeys[$name], $this->releases[$name], $this->envs[$name], $this->dbUsers[$name], $this->cacheUsers[$name], $this->workers[$name], $this->crons[$name]);
         $this->databases = array_filter($this->databases, fn (array $database): bool => $database['site'] !== $name);
         $this->plans = array_map(fn (array $p): array => array_merge($p, ['sites' => array_values(array_diff($p['sites'] ?? [], [$name]))]), $this->plans);
     }
@@ -1723,8 +1769,19 @@ final class FakeAgentClient implements AgentClient
             if (! SiteRepository::isValidBranch($params['branch'])) {
                 $fields['branch'] = 'must be 1–200 letters, digits, dots, underscores, hyphens or slashes, as git allows in a branch name';
             }
+            foreach ($params['github'] ?? [] as $field => $id) {
+                if ($id < 1) {
+                    $fields["github.{$field}"] = 'must be a positive number';
+                }
+            }
+            if (isset($params['github']) && ($params['rotate_key'] ?? false)) {
+                $fields['rotate_key'] = 'is only for a site with a deploy key';
+            }
         }
         if ($command === 'site.deploy') {
+            if (isset($params['access']) && ! preg_match('/^[!-~]{1,4096}\z/', $params['access']['token'])) {
+                $fields['access.token'] = 'must be 1–4096 printable ASCII characters without spaces';
+            }
             if (isset($params['commit']) && ! preg_match('/^[0-9a-f]{40}\z/', $params['commit'])) {
                 $fields['commit'] = 'must be 40 lowercase hex digits';
             }

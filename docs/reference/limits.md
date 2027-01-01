@@ -87,10 +87,23 @@ Each job runs in its own systemd unit with a memory limit and a run-time limit. 
 | Deploy script and `.env` file | 64 KiB each, UTF-8, no NUL | `MaxTextFileBytes`, `agent/contract/deploy.go` |
 | Releases kept per site | 1 to 20, 5 until a deploy says otherwise | `minKeepReleases`, `maxKeepReleases`, `DefaultKeepReleases`, `agent/contract/deploy.go` |
 | One release's export | 1 GiB unpacked, 200,000 files, and a 1 GiB archive from Git | `extractLimits`, `maxArchiveBytes`, `agent/internal/deploy/pipeline.go` |
+| Access token of one deploy | 4,096 printable ASCII characters | `maxAccessTokenBytes`, `agent/contract/deploy.go` |
+| Time to revoke that token at GitHub | 10 seconds, also after the job's own time is over | `revokeTimeout`, `agent/internal/deploy/https.go` |
+| Repositories listed for one GitHub account | 2,000; the list on the tab shows 50 at a time | `Repositories::MAX_REPOSITORIES`, `panel/app/Github/Repositories.php`; `GithubRepositoryPicker::SHOWN`, `panel/app/Livewire/GithubRepositoryPicker.php` |
+| Branches listed for one repository | 1,000 | `Repositories::MAX_BRANCHES` |
+| Time the panel keeps a list of repositories | 5 minutes | `Repositories::CACHE_SECONDS` |
+| Time to load one whole list | 25 seconds | `Repositories::LOAD_SECONDS` |
+| One call of the panel to GitHub | 5 seconds to connect, 10 seconds in all | `panel/app/Github/GithubApi.php` |
+| Connecting a GitHub account | 1 hour from **Continue to GitHub** until GitHub sends you back with the app. Installing the app can wait | `ManifestFlow::VALID_SECONDS`, `panel/app/Github/ManifestFlow.php` |
+| Time a deploy waits for GitHub or a busy server | 35 minutes | `SubmitAgentJob::DEPLOY_GIVE_UP_MINUTES`, `panel/app/Jobs/SubmitAgentJob.php` |
+| Body of one hook request, the GitHub App's included | 1 MiB | `LimitHookBody::MAX_BYTES`, `panel/app/Http/Middleware/LimitHookBody.php` |
 | Time to remove a failed release | 5 minutes | `cleanupTimeout`, `agent/internal/deploy/pipeline.go` |
-| Deploys a hook may start for one site | 6 a minute, both hooks together; deploys by an AI tool count towards it | `HookGate::PER_SITE_PER_MINUTE`, `panel/app/Http/Controllers/Hooks/HookGate.php` |
+| Deploys a hook may start for one site | 6 a minute, all hooks together; deploys by an AI tool count towards it | `HookGate::PER_SITE_PER_MINUTE`, `panel/app/Http/Controllers/Hooks/HookGate.php` |
 | Authenticated hook requests for one site | 60 a minute | `HookGate::AUTHENTICATED_PER_MINUTE` |
-| Failed hook requests from one address for one site name | 30 a minute | `HookGate::FAILURES_PER_MINUTE` |
+| Authenticated requests from one connected GitHub account | 600 a minute. Only a push to a site's repository and branch, with auto-deploy on, also counts towards that site's limits | `HookGate::CONNECTION_PER_MINUTE` |
+| New tries to read the state of a GitHub connection after GitHub reported a change to it, while GitHub doesn't answer | 3: after 30 seconds, 2 minutes and 10 minutes, or later when GitHub asks for more time | `CheckGithubConnection::BACKOFF`, `panel/app/Jobs/CheckGithubConnection.php` |
+| Time after which such a check starts on no further repository | 50 seconds. The rest are checked at their site's next deploy | `CheckGithubConnection::LAST_START_SECONDS` |
+| Failed hook requests from one address for one site name or GitHub App | 30 a minute | `HookGate::FAILURES_PER_MINUTE` |
 | Failed hook requests from one address | 120 a minute | `HookGate::ADDRESS_FAILURES_PER_MINUTE` |
 
 A hook over a limit gets HTTP 429. The two limits for failed requests hold back only requests with a wrong signature or token.
@@ -181,6 +194,7 @@ These apply to [AI access](../guide/ai-access.md).
 | Backups a tool starts | One an hour for each plan; any run of the plan that left a backup counts, also a scheduled one or yours | `RunBackup::ranWithinTheHour`, `panel/app/Mcp/Tools/RunBackup.php` |
 | Backup plans after which a tool adds none | 20 | `CreateBackupPlan::MAX_PLANS`, `panel/app/Mcp/Tools/CreateBackupPlan.php` |
 | `connect_database` and `connect_cache` | 15 seconds | `ConnectService::SECONDS`, `panel/app/Actions/ConnectService.php` |
+| `list_github_repositories` | 100 repositories a page, at most 2,000 for each GitHub account. Lists come from the panel's copy, at most 5 minutes old. After 10 seconds it asks GitHub about no further account. Accounts are asked in random order and listed by name | `ListGithubRepositories::PER_PAGE`, `LOAD_SECONDS`, `panel/app/Mcp/Tools/ListGithubRepositories.php`; `Repositories::MAX_REPOSITORIES`, `panel/app/Github/Repositories.php` |
 | One log answer | 200 lines or 64 KiB; a line 4 KiB | `LogText::MAX_LINES`, `MAX_BYTES`, `LINE_BYTES`, `panel/app/Mcp/LogText.php` |
 | Lines a search goes through, in a log that can hold tokens | At most the newest 2,000; long lines mean fewer | `ReadLog::WINDOW_LINES`, `ReadLog::WINDOWS`, `panel/app/Mcp/Tools/ReadLog.php` |
 

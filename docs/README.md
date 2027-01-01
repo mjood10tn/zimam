@@ -10,6 +10,7 @@ Zimam is a self-hosted server control panel for Ubuntu 26.04 LTS. These pages co
 - [Sites](guide/sites.md)
 - [Certificates](guide/certificates.md)
 - [Deploys](guide/deploys.md)
+- [GitHub](guide/github.md) (from v1.2.0)
 - [Laravel sites](guide/laravel.md)
 - [Databases](guide/databases.md)
 - [Cache](guide/cache.md)

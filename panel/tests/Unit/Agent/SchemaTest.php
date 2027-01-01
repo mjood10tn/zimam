@@ -434,6 +434,11 @@ final class SchemaTest extends TestCase
         $repo = new SiteRepo('shop', 'octo/shop', 'main');
         $this->assertSame(['name' => 'shop', 'repository' => 'octo/shop', 'branch' => 'main'], $repo->params());
         $this->assertValid(self::wire($repo->jsonParams()), file_get_contents($this->schemaPath('site.repo.params')), 'site.repo params without rotate_key');
+        $github = new SiteRepo('shop', 'octo/shop', 'main', github: ['account_id' => 11, 'repository_id' => 22]);
+        $this->assertSame(['account_id' => 11, 'repository_id' => 22], $github->params()['github']);
+        $this->assertValid(self::wire($github->jsonParams()), file_get_contents($this->schemaPath('site.repo.params')), 'site.repo params through the GitHub connection');
+        $access = $deploy->withAccess(['repository_id' => 22, 'repository' => 'octo/shop', 'token' => 'ghs_x']);
+        $this->assertValid(self::wire($access->jsonParams()), file_get_contents($this->schemaPath('site.deploy.params')), 'site.deploy params with an access token');
     }
 
     /** What a failed site.destroy's result may carry, and what the panel reads from it, match the schema. */
@@ -484,6 +489,33 @@ final class SchemaTest extends TestCase
 
         $fake->database('shop', 's_shop_main', 4096);
         $this->assertResult('db.list', $fake->call(new DbList('shop'))->data, 'db.list with a database');
+    }
+
+    /**
+     * A site that moves from its deploy key to the GitHub connection: the
+     * fake's key stays until a deploy succeeded, as on a server, and going
+     * back then makes a new one.
+     */
+    public function testFakeKeepsAnUnusedDeployKeyUntilADeploySucceeds(): void
+    {
+        $fake = new FakeAgentClient;
+        $run = function (AgentCommand $command) use ($fake): array {
+            $final = $fake->follow($fake->submit($command)->id, 0, function (): void {});
+            $this->assertResult($command->name(), $final->result, "fake {$command->name()} result");
+
+            return $final->result;
+        };
+        $deploy = fn (): array => $run((new SiteDeploy('shop', 'manual', true, 5))->withAccess(['repository_id' => 22, 'repository' => 'octo/shop', 'token' => 'x']));
+        $github = new SiteRepo('shop', 'octo/shop', 'main', github: ['account_id' => 11, 'repository_id' => 22]);
+        $key = $run(new SiteRepo('shop', 'octo/shop', 'main', rotateKey: true));
+        $this->assertSame(['', $key['fingerprint']], [$run($github)['public_key'], $run($github)['fingerprint']]);
+        $this->assertSame($key, $run(new SiteRepo('shop', 'octo/shop', 'main')));
+
+        $run($github);
+        $this->assertTrue($deploy()['deploy_key_removed']);
+        $this->assertArrayNotHasKey('deploy_key_removed', $deploy());
+        $this->assertSame('', $run($github)['fingerprint']);
+        $this->assertNotSame($key['fingerprint'], $run(new SiteRepo('shop', 'octo/shop', 'main'))['fingerprint']);
     }
 
     /**

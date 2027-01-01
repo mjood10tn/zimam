@@ -19,7 +19,7 @@ Open **Sites**, press **New site** and pick the type **Laravel**. Pick a **PHP v
 
 ### Connect the repository
 
-On the **Deployments** tab, connect your repository as described in [Deploys](deploys.md). For a Laravel site, the deploy settings start with the Laravel preset, and **Run Composer** is on. The preset is:
+On the **Deployments** tab, connect your repository through the [GitHub connection](github.md) or with a deploy key, as described in [Deploys](deploys.md). For a Laravel site, the deploy settings start with the Laravel preset, and **Run Composer** is on. The preset is:
 
 ```bash
 php artisan storage:link

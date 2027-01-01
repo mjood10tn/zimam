@@ -16,16 +16,16 @@
 // It takes screenshots of the connect and the approval page at 400 and 1280 px
 // into $E2E_WORK/screens, which aren't checked.
 import { execFileSync } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
-import http from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { expect, type BrowserContext, type Page, type Request } from '@playwright/test';
 import {
+  AiTool,
+  approve,
   code,
   confirm,
   domain,
+  livewireCall,
   loadAdmin,
   panel,
   panelRequest,
@@ -49,13 +49,9 @@ test.describe.configure({ mode: 'serial' });
 // The owner's browser, one for the whole file, so it stays signed in.
 let owner: BrowserContext;
 let page: Page;
-// What the AI app holds.
-let clientId = '';
-let token = '';
-let refreshToken = '';
-// Every token the app was given, which no log may hold.
-const issued: string[] = [];
-let calls = 0;
+// The AI app, and every token it was given, which no log may hold.
+const ai = new AiTool(app);
+const { mcp, offered, tool, job, exchange } = ai;
 
 test.beforeAll(async ({ browser }) => {
   owner = await browser.newContext();
@@ -86,63 +82,6 @@ async function names(add: boolean): Promise<void> {
     body: JSON.stringify({ host: `${host}.`, addresses: [CIP] }),
   });
   expect(answer.status).toBe(200);
-}
-
-function mcp(method: string, params: object, bearer = token) {
-  return panelRequest(`${panel}/mcp`, {
-    method: 'POST',
-    headers: {
-      accept: 'application/json, text/event-stream',
-      'content-type': 'application/json',
-      ...(bearer === '' ? {} : { authorization: `Bearer ${bearer}` }),
-    },
-    body: JSON.stringify({ jsonrpc: '2.0', id: ++calls, method, params }),
-  });
-}
-
-// tool calls one tool and returns its answer; a refusal fails the test with
-// the tool's own words.
-async function tool<T = Record<string, any>>(name: string, args: object = {}): Promise<T> {
-  const answer = await mcp('tools/call', { name, arguments: args });
-  expect(answer.status, `${name}: ${answer.body}`).toBe(200);
-  const { result, error } = JSON.parse(answer.body);
-  if (error || result.isError) {
-    throw new Error(`${name}: ${error?.message ?? result.content[0].text}`);
-  }
-  return result.structuredContent as T;
-}
-
-// job follows a job with get_job until it has ended, a call every 5 s, well
-// within the 60 a minute of a connection (D9).
-async function job(id: number, timeout = 10 * minutes): Promise<void> {
-  const end = Date.now() + timeout;
-  for (;;) {
-    const state = await tool('get_job', { job: id });
-    if (state.finished_at !== null) {
-      expect(state.status, `job ${id} (${state.title}): ${state.error}\n${state.log.lines.join('\n')}`).toBe('succeeded');
-      return;
-    }
-    expect(Date.now(), `job ${id} (${state.title}) is still ${state.status}`).toBeLessThan(end);
-    await new Promise((resolve) => setTimeout(resolve, 5_000));
-  }
-}
-
-// exchange asks the token address, as the app does for its code and for a new
-// pair. From a 200 the calls use the new tokens.
-async function exchange(form: Record<string, string>): Promise<{ status: number; error?: string; expiresIn?: number }> {
-  const answer = await panelRequest(`${panel}/oauth/token`, {
-    method: 'POST',
-    headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ client_id: clientId, ...form }).toString(),
-  });
-  const body = JSON.parse(answer.body);
-  if (answer.status === 200) {
-    token = body.access_token ?? '';
-    refreshToken = body.refresh_token ?? '';
-    expect(token !== '' && refreshToken !== '', 'the answer holds both tokens').toBe(true);
-    issued.push(token, refreshToken);
-  }
-  return { status: answer.status, error: body.error, expiresIn: body.expires_in };
 }
 
 const listed = async () => (await tool<{ sites: any[] }>('list_sites')).sites.find((s) => s.name === site);
@@ -191,39 +130,7 @@ test('AI access is turned on, and /mcp without a token says where to sign in', a
 });
 
 test('an AI app registers, the owner signs in with 2FA and connects it, and the app exchanges the code', async () => {
-  // The app's return address, on this computer.
-  const returned: URL[] = [];
-  const listener = http.createServer((request, response) => {
-    const url = new URL(request.url ?? '/', 'http://127.0.0.1');
-    if (url.pathname === '/callback') {
-      returned.push(url);
-    }
-    response.end('Connected. You can close this page.');
-  });
-  await new Promise<void>((resolve) => listener.listen(0, '127.0.0.1', resolve));
-  try {
-    const redirect = `http://127.0.0.1:${(listener.address() as AddressInfo).port}/callback`;
-    const registered = await panelRequest(`${panel}/oauth/register`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ client_name: app, redirect_uris: [redirect] }),
-    });
-    expect(registered.status, registered.body).toBe(201);
-    clientId = JSON.parse(registered.body).client_id;
-
-    const verifier = randomBytes(48).toString('base64url');
-    const state = randomBytes(16).toString('base64url');
-    const authorize = `${panel}/oauth/authorize?${new URLSearchParams({
-      response_type: 'code',
-      client_id: clientId,
-      redirect_uri: redirect,
-      scope: 'mcp:use',
-      state,
-      code_challenge: createHash('sha256').update(verifier).digest('base64url'),
-      code_challenge_method: 'S256',
-      resource: `${panel}/mcp`,
-    })}`;
-
+  const exchanged = await ai.connect(page, async (authorize) => {
     // Signed out, the link leads to the sign-in page and, after 2FA, back.
     await page.context().clearCookies();
     await page.goto(authorize);
@@ -242,7 +149,7 @@ test('an AI app registers, the owner signs in with 2FA and connects it, and the 
     const box = (row: string, access: 'read' | 'write') => page.locator(`input[name="permissions[${row}][${access}]"]`);
     const button = (name: string) => page.getByRole('button', { name, exact: true });
 
-    await button('Read and write all').click();
+    await button('Full access').click();
     await expect(box('server_security', 'write')).toBeChecked();
     await button('Read only').click();
     await expect(box('sites', 'read')).toBeChecked();
@@ -272,29 +179,13 @@ test('an AI app registers, the owner signs in with 2FA and connects it, and the 
     await page.waitForURL((url) => url.hostname === '127.0.0.1');
     page.off('request', count);
     expect(posts, 'Connect pressed twice sends one form').toBe(1);
+  });
+  expect(exchanged.status).toBe(200);
+  expect(exchanged.expiresIn).toBeLessThanOrEqual(3600);
 
-    // Not the addresses themselves: a failure would print the code.
-    expect(returned.length).toBe(1);
-    expect(returned[0].searchParams.get('state') === state, 'the state comes back').toBe(true);
-    const grant = returned[0].searchParams.get('code') ?? '';
-    expect(grant !== '', 'the return address got a code').toBe(true);
-
-    const exchanged = await exchange({
-      grant_type: 'authorization_code',
-      redirect_uri: redirect,
-      code: grant,
-      code_verifier: verifier,
-    });
-    expect(exchanged.status).toBe(200);
-    expect(exchanged.expiresIn).toBeLessThanOrEqual(3600);
-  } finally {
-    listener.closeAllConnections();
-    listener.close();
-  }
-
-  const offered = JSON.parse((await mcp('tools/list', {})).body).result.tools.map((t: { name: string }) => t.name);
-  expect(offered).toContain('create_site');
-  expect(offered).not.toContain('set_firewall_rules');
+  const tools = await offered();
+  expect(tools).toContain('create_site');
+  expect(tools).not.toContain('set_firewall_rules');
 });
 
 test('the app sets up a new site, with a database and a certificate, and deploys it without asking', async () => {
@@ -354,7 +245,6 @@ test('deleting the site asks, and happens when the owner approves in the browser
   await expect(page.getByText(database, { exact: true }).first()).toBeVisible();
   await shoot('ai-request');
 
-  await page.getByLabel('Password').fill(loadAdmin().password);
   let approvals = 0;
   // The calls themselves: one request can carry two.
   const count = (request: Request) => {
@@ -364,9 +254,7 @@ test('deleting the site asks, and happens when the owner approves in the browser
     }
   };
   page.on('request', count);
-  await settle(page);
-  await page.getByRole('button', { name: 'Approve', exact: true }).dblclick();
-  await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
+  await approve(page);
   page.off('request', count);
   expect(approvals, 'Approve pressed twice acts once').toBe(1);
 
@@ -382,11 +270,42 @@ test('deleting the site asks, and happens when the owner approves in the browser
   await names(false);
 });
 
+test('the owner gives the connected tool full access, with the password, and takes it back', async () => {
+  await page.goto(`${panel}/admin/ai-access`);
+  const entry = page.locator('.zimam-entries > li').filter({ hasText: app });
+  // Each button's name ends with the tool's.
+  const button = (name: string) => entry.getByRole('button', { name: `${name} for ${app}`, exact: true });
+  const save = button('Save access');
+  const ticked = entry.locator('input[data-access]:checked');
+  await entry.locator('summary').click();
+  // The five rows ticked when it connected, Read and Write each.
+  await expect(ticked).toHaveCount(10);
+
+  await button('Full access').click();
+  await expect(entry.locator('input[data-access]:not(:checked)')).toHaveCount(0);
+  await confirm(page, save, `Add access for ${app}`, 'Add access', 'save');
+  await expect(page.getByText('Access saved')).toBeVisible();
+  expect(await offered()).toContain('set_firewall_rules');
+
+  // Back to what it had, at once: taking access away asks for no password.
+  await button('Clear').click();
+  await expect(ticked).toHaveCount(0);
+  for (const row of ['Sites and PHP version', 'Domains and HTTPS', 'Repository and deploys', 'Databases and cache', 'Jobs']) {
+    await entry.getByRole('checkbox', { name: `Write: ${row}`, exact: true }).check();
+  }
+  await expect(ticked).toHaveCount(10);
+  // The first notice may still be up, so it is the call that is waited for.
+  const saved = livewireCall(page, 'save');
+  await save.click();
+  await saved;
+  expect(await offered()).not.toContain('set_firewall_rules');
+});
+
 test('Disconnect ends the tokens at once, and no log holds one', async () => {
   // A new pair for the refresh token, as after an hour.
-  const first = refreshToken;
+  const first = ai.refreshToken;
   expect((await exchange({ grant_type: 'refresh_token', refresh_token: first })).status).toBe(200);
-  expect(refreshToken !== first, 'the refresh token is new').toBe(true);
+  expect(ai.refreshToken !== first, 'the refresh token is new').toBe(true);
 
   await page.goto(`${panel}/admin/ai-access`);
   expect((await mcp('tools/list', {})).status).toBe(200);
@@ -394,7 +313,7 @@ test('Disconnect ends the tokens at once, and no log holds one', async () => {
   await expect(page.getByText('Tool disconnected')).toBeVisible();
   expect((await mcp('tools/list', {})).status).toBe(401);
   // The app itself is refused now, before its newest refresh token is read.
-  expect(await exchange({ grant_type: 'refresh_token', refresh_token: refreshToken })).toMatchObject({
+  expect(await exchange({ grant_type: 'refresh_token', refresh_token: ai.refreshToken })).toMatchObject({
     status: 401,
     error: 'invalid_client',
   });
@@ -402,7 +321,7 @@ test('Disconnect ends the tokens at once, and no log holds one', async () => {
   // The panel's log, Nginx's logs and the journal. The tokens go in on stdin,
   // to a shell builtin, so they are in no command line. The panel may have
   // logged nothing, but its log folder is there and the journal has lines.
-  expect(issued.length === 4 && issued.every((t) => t !== ''), 'both pairs are searched for').toBe(true);
+  expect(ai.issued.length === 4 && ai.issued.every((t) => t !== ''), 'both pairs are searched for').toBe(true);
   const found = asRoot(
     [
       'bash',
@@ -414,7 +333,7 @@ test('Disconnect ends the tokens at once, and no log holds one', async () => {
       there=0; [[ -d $folder ]] && there=1
       echo "$(logs | grep -c -F -f <(printf '%s\\n' "$patterns")) $(logs | grep -c -F /oauth/token) $there $(journal | wc -l)"`,
     ],
-    `${issued.join('\n')}\n`,
+    `${ai.issued.join('\n')}\n`,
   );
   const [leaked, seen, folder, journal] = found.trim().split(' ').map(Number);
   expect(folder, "the panel's log folder is there").toBe(1);

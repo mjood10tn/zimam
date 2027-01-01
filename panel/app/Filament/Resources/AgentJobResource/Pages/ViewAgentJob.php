@@ -18,7 +18,7 @@ use Illuminate\Contracts\View\View;
 
 /**
  * A job's page: status, times, error and the live log; Cancel while it's
- * queued or running (§7.3), and while it waits after `busy`. A waiting job
+ * queued or running (§7.3), and while it waits after `busy` or for GitHub. A waiting job
  * is only the panel's so far, so cancelling it needs nothing of the agent.
  */
 class ViewAgentJob extends ViewRecord
@@ -46,6 +46,9 @@ class ViewAgentJob extends ViewRecord
         $job = $this->getRecord();
         if ($job->status === AgentJob::CANCELLED && filled($job->error_message)) {
             return $job->error_message;
+        }
+        if (($reason = $job->waitingForGithub()) !== null) {
+            return $reason;
         }
         $ran = $job->started_at === null || $job->finished_at === null ? null : TimeLine::duration((int) $job->started_at->diffInSeconds($job->finished_at, true));
 
@@ -84,7 +87,7 @@ class ViewAgentJob extends ViewRecord
                 ->color('danger')
                 ->requiresConfirmation()
                 ->modalHeading(__('zimam.jobs.cancel.heading'))
-                ->modalDescription(__('zimam.jobs.cancel.waiting_description'))
+                ->modalDescription(fn (AgentJob $record): string => __('zimam.jobs.cancel.'.($record->waitingForGithub() === null ? 'waiting_description' : 'github_description')))
                 ->visible(fn (AgentJob $record): bool => $record->status === AgentJob::WAITING)
                 ->action(function (AgentJob $record): void {
                     if (! app(JobOutcomes::class)->cancelWaiting($record, 'cancelled', __('zimam.jobs.cancel.waiting_reason'))) {

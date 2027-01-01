@@ -57,11 +57,12 @@ It has two parts:
   A broken config never goes live: Zimam tests every change and rolls it back if the test fails.
 
 **Git deploys and Laravel sites**
-- Connect a GitHub repository (`owner/repo`) and a branch. Each site gets its own deploy key, which you add on GitHub with write access off. The key can be rotated.
+- From v1.2.0, connect your GitHub account once and choose a repository and branch from a list, with no key or webhook to add. See [GitHub](docs/guide/github.md).
+- Or connect a repository (`owner/repo`) with a deploy key: each site gets its own, which you add on GitHub with write access off. The key can be rotated.
 - The site is served from the repository's `public/` folder. A deploy without one is refused, and the live release stays.
 - Zero-downtime releases. Each deploy fetches the branch, unpacks the commit into a new release folder, runs `composer install` and your deploy script as the site's user, then switches the site's `current` link to it in one step.
 - Zimam keeps the last 5 releases by default (1 to 20). You can roll back to any kept release.
-- Deploy from the panel, on push through a GitHub webhook (signed with HMAC-SHA256 and filtered by branch), or by calling the site's secret deploy URL. A newer deploy replaces older ones still waiting.
+- Deploy from the panel, on push through GitHub (signed with HMAC-SHA256 and filtered by branch), or by calling the site's secret deploy URL. A newer deploy replaces older ones still waiting.
 - Laravel sites share one `.env` and one `storage/` folder across releases, and start with a ready-made deploy script. Their Laravel log shows in the log viewer.
 - An Environment tab edits the site's `.env`, behind a password confirmation. Connecting or changing the repository, changing the deploy script, and adding or editing a worker or a cron job also ask for the password.
 

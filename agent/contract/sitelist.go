@@ -37,6 +37,7 @@ type SiteSummary struct {
 	DBUser          bool                `json:"db_user"`
 	Repository      Repository          `json:"repository,omitempty"`
 	Branch          Branch              `json:"branch,omitempty"`
+	Github          *GithubRepository   `json:"github,omitempty"`
 	Workers         []SiteSummaryWorker `json:"workers"`
 	Cron            *SiteSummaryCron    `json:"cron,omitempty"`
 }

@@ -7,7 +7,6 @@
 --}}
 @php
     use App\Mcp\Access;
-    use App\Mcp\Permissions;
     use App\Mcp\Row;
     use Filament\Support\Enums\Width;
     use Filament\Support\Icons\Heroicon;
@@ -68,26 +67,11 @@
                 <form
                     method="POST"
                     action="{{ route('passport.authorizations.approve') }}"
-                    x-data="{
-                        sent: false,
-                        boxes(access) {
-                            return this.$root.querySelectorAll(`[data-access=${access}]`)
-                        },
-                        tick(read, write) {
-                            this.boxes('read').forEach((box) => (box.checked = read(box)))
-                            this.boxes('write').forEach((box) => (box.checked = write))
-                        },
-                    }"
+                    x-data="{ sent: false }"
                     x-on:submit="sent ? $event.preventDefault() : (sent = true)"
                 >
                     @csrf
                     <input type="hidden" name="auth_token" value="{{ $authToken }}" />
-
-                    <div class="zimam-buttons" x-cloak>
-                        <x-filament::button color="gray" x-on:click="tick((box) => 'default' in box.dataset, false)">{{ __('zimam.ai.connect.read_only') }}</x-filament::button>
-                        <x-filament::button color="gray" x-on:click="tick(() => true, true)">{{ __('zimam.ai.connect.read_write') }}</x-filament::button>
-                        <x-filament::button color="gray" x-on:click="tick(() => false, false)">{{ __('zimam.ai.connect.clear') }}</x-filament::button>
-                    </div>
 
                     @include('ai.partials.boxes', [
                         'ids' => '',
@@ -95,7 +79,6 @@
                             'name' => "permissions[{$row->value}][{$access->value}]",
                             'value' => '1',
                             'checked' => $boxes->allows($row, $access),
-                            'data-default' => $access === Access::Read && Permissions::defaults()->allows($row, $access),
                         ],
                     ])
 

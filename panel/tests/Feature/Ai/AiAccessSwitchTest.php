@@ -6,9 +6,11 @@ use App\Mcp\AiAccess;
 use App\Mcp\OAuth\SigningKeys;
 use App\Models\AiConnection;
 use App\Models\AiRequest;
+use App\Settings\PanelSettings;
 use Illuminate\Support\Facades\DB;
 use Laravel\Passport\Passport;
 use LogicException;
+use PHPUnit\Framework\Attributes\TestWith;
 
 /** The switch: AI access on and off, and what disconnecting a tool cuts (D1, D9). */
 final class AiAccessSwitchTest extends AiTestCase
@@ -69,6 +71,30 @@ final class AiAccessSwitchTest extends AiTestCase
         $this->assertNotNull($c->refresh()->disconnected_at);
         $this->assertSame(AiRequest::ENDED, $request->refresh()->status);
         $this->assertTrue((bool) DB::table('oauth_clients')->where('id', $c->oauth_client_id)->value('revoked'));
+    }
+
+    /** Connecting private repositories without asking: a choice for the tools that are connected now. */
+    #[TestWith(['turnOff'])]
+    #[TestWith(['cutOffAll'])]
+    public function testWhatDisconnectsEveryToolEndsTheOptionToo(string $all): void
+    {
+        $access = app(AiAccess::class);
+        $access->setConnectsPrivateUnasked(true);
+        $this->assertTrue($access->connectsPrivateUnasked());
+
+        $access->{$all}();
+        // Not back with the switch either.
+        $access->turnOn();
+
+        $this->assertFalse($access->connectsPrivateUnasked());
+    }
+
+    public function testTheOptionCannotBeTurnedOnWhileAiAccessIsOff(): void
+    {
+        $access = app(AiAccess::class);
+        $access->turnOff();
+        $access->setConnectsPrivateUnasked(true);
+        $this->assertFalse(app(PanelSettings::class)->aiPrivateRepositories());
     }
 
     public function testDisconnectingRevokesOnlyThatToolsTokensAndEndsItsSiteSetup(): void

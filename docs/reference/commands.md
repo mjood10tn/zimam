@@ -403,6 +403,10 @@ Kind: job. Audited: yes.
 
 Params:
 
+- `access` (object or null)
+- `access.repository` (string, required): pattern `^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$`, not matching `\.[gG][iI][tT]$|/\.\.?$`
+- `access.repository_id` (integer, required): minimum 1
+- `access.token` (string, required, secret): pattern `^[!-~]+$`, max length 4096
 - `commit` (string or null): pattern `^[0-9a-f]{40}$`
 - `composer` (boolean, required)
 - `keep_releases` (integer or null): minimum 1, maximum 20
@@ -489,6 +493,9 @@ Kind: job. Audited: yes.
 Params:
 
 - `branch` (string, required): pattern `^[A-Za-z0-9._/-]{1,200}$`, not matching `^[-/]|\.\.|//|(^|/)\.|[/.]$|\.lock(/|$)`
+- `github` (object or null)
+- `github.account_id` (integer, required): minimum 1
+- `github.repository_id` (integer, required): minimum 1
 - `name` (string, required): pattern `^[a-z][a-z0-9-]{0,22}[a-z0-9]$`, not `zimam`, `panel`, `default`, `acme`
 - `repository` (string, required): pattern `^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$`, not matching `\.[gG][iI][tT]$|/\.\.?$`
 - `rotate_key` (boolean)

@@ -14,14 +14,18 @@ use App\Agent\Exceptions\AgentValidationFailed;
 use App\Agent\ServerStatus;
 use App\Filament\Actions\ConfirmsPassword;
 use App\Filament\Pages\Node;
+use App\Github\RepositoryAccess;
 use App\Mcp\SiteSetup;
+use App\Models\AgentJob;
 use App\Models\Deployment;
+use App\Models\GithubConnection;
 use App\Models\Site;
 use App\Models\SiteRepository;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
+use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -34,6 +38,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\HtmlString;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\On;
 use Livewire\Component;
 
 /**
@@ -42,7 +47,11 @@ use Livewire\Component;
  * settings, Deploy now, the deployments with their live log, and the kept
  * releases with Roll back. The webhook secret and deploy token are shown
  * once, when made; regenerating them, rolling back and changing the deploy
- * script ask for the password.
+ * script ask for the password. With a connected GitHub account the repository
+ * is chosen from a list instead (GithubRepositoryPicker), and there is no key
+ * and no webhook to set up: the app of the account reports the pushes. A
+ * connected site moves from its key to a GitHub account and back only by a
+ * choice of its own, here.
  */
 class DeploymentsTab extends Component implements HasActions, HasSchemas
 {
@@ -59,6 +68,12 @@ class DeploymentsTab extends Component implements HasActions, HasSchemas
 
     /** @var array<string, mixed>|null */
     public ?array $settingsData = [];
+
+    /** @var array<string, mixed>|null how a site without a repository gets one: a source of SiteRepository's */
+    public ?array $sourceData = [];
+
+    /** Whether a connected site is choosing a repository and branch from the list: another one, or to leave its deploy key. */
+    public bool $choosing = false;
 
     /**
      * The webhook secret and the deploy URL's token, only in the response of
@@ -125,9 +140,30 @@ class DeploymentsTab extends Component implements HasActions, HasSchemas
             'branch' => $repository?->branch ?? 'main',
             'rotate_key' => false,
         ]);
+        $this->sourceForm->fill(['source' => $repository?->source
+            ?? (GithubConnection::exists() ? SiteRepository::SOURCE_GITHUB_APP : SiteRepository::SOURCE_DEPLOY_KEY)]);
         if ($repository !== null) {
             $this->fillSettings($repository);
         }
+    }
+
+    public function sourceForm(Schema $schema): Schema
+    {
+        return $schema
+            ->statePath('sourceData')
+            ->components([
+                Radio::make('source')
+                    ->label(__('zimam.deployments.github.source'))
+                    ->options([
+                        SiteRepository::SOURCE_GITHUB_APP => __('zimam.deployments.github.from_github'),
+                        SiteRepository::SOURCE_DEPLOY_KEY => __('zimam.deployments.github.with_key'),
+                    ])
+                    ->descriptions([
+                        SiteRepository::SOURCE_GITHUB_APP => __('zimam.deployments.github.from_github_help'),
+                        SiteRepository::SOURCE_DEPLOY_KEY => __('zimam.deployments.github.with_key_help'),
+                    ])
+                    ->live(),
+            ]);
     }
 
     private function fillSettings(SiteRepository $repository): void
@@ -177,7 +213,7 @@ class DeploymentsTab extends Component implements HasActions, HasSchemas
             ->components([
                 Toggle::make('auto_deploy')
                     ->label(__('zimam.deployments.settings.auto_deploy'))
-                    ->helperText(__('zimam.deployments.settings.auto_deploy_help')),
+                    ->helperText(fn (): string => __($this->repository()?->usesGithub() ? 'zimam.deployments.settings.auto_deploy_help_github' : 'zimam.deployments.settings.auto_deploy_help')),
                 Textarea::make('deploy_script')
                     ->label(__('zimam.deployments.settings.script'))
                     ->helperText(fn (): HtmlString => $this->scriptHint())
@@ -275,41 +311,139 @@ class DeploymentsTab extends Component implements HasActions, HasSchemas
     }
 
     /**
-     * Connects or changes the repository. A first connect shows its webhook
-     * secret and deploy token now and never again.
+     * Connects or changes a repository that is read with a deploy key. A first
+     * connect shows its webhook secret and deploy token now and never again.
      *
      * @param  array<string, mixed>  $state
      */
     private function submitRepository(array $state): void
     {
+        if ($this->submitConnect(fn (ConnectRepository $connect): array => $connect->run($this->site, $state['repository'], $state['branch'], (bool) ($state['rotate_key'] ?? false)))) {
+            $this->repositoryData['rotate_key'] = false;
+        }
+    }
+
+    /** The picker's choice. As everywhere, connecting asks for the password. */
+    #[On('github-repository-chosen')]
+    public function chooseGithubRepository(int $accountId, int $repositoryId, string $name, string $branch): void
+    {
+        if ($this->canSubmit()) {
+            // What the dialog says is what is asked for: a site that has moved meanwhile isn't moved again by it.
+            $this->mountAction('confirmGithubRepository', ['accountId' => $accountId, 'repositoryId' => $repositoryId, 'name' => $name, 'branch' => $branch, 'switch' => (bool) $this->repository()?->usesDeployKey()]);
+        }
+    }
+
+    public function confirmGithubRepositoryAction(): Action
+    {
+        return ConfirmsPassword::apply(
+            Action::make('confirmGithubRepository')
+                ->label(__('zimam.deployments.github.connect'))
+                ->modalHeading(fn (array $arguments): string => __('zimam.deployments.github.'.(($arguments['switch'] ?? false) ? 'switch_heading' : 'confirm_heading'), ['repository' => $arguments['name'] ?? '', 'branch' => $arguments['branch'] ?? '']))
+                ->modalDescription(fn (array $arguments): string => __(($arguments['switch'] ?? false) ? 'zimam.deployments.github.switch_description' : 'zimam.deployments.repository.confirm_description'))
+                ->modalSubmitActionLabel(fn (array $arguments): string => __('zimam.deployments.github.'.(($arguments['switch'] ?? false) ? 'switch' : 'connect')))
+                // The arguments are the browser's: GitHub's answer for the id decides which repository it is.
+                ->action(function (array $arguments): void {
+                    $done = $this->submitConnect(fn (ConnectRepository $connect): array => $connect->fromGithub(
+                        $this->site,
+                        (int) ($arguments['accountId'] ?? 0),
+                        (int) ($arguments['repositoryId'] ?? 0),
+                        (string) ($arguments['name'] ?? ''),
+                        (string) ($arguments['branch'] ?? ''),
+                        switch: (bool) ($arguments['switch'] ?? false),
+                    ));
+                    if ($done) {
+                        $this->choosing = false;
+                    }
+                }),
+        );
+    }
+
+    /** Back from the GitHub connection to a deploy key, for the repository and branch the site has now. */
+    public function useDeployKeyAction(): Action
+    {
+        return AgentHealth::guard(
+            ConfirmsPassword::apply(
+                Action::make('useDeployKey')
+                    ->label(__('zimam.deployments.github.back'))
+                    ->color('gray')
+                    ->modalHeading(__('zimam.deployments.github.back_heading'))
+                    ->modalDescription(fn (): string => __('zimam.deployments.github.'.(filled($this->repository()?->deploy_key_fingerprint) ? 'back_same_key' : 'back_new_key'), ['repository' => $this->repository()?->repository]))
+                    ->modalSubmitActionLabel(__('zimam.deployments.github.back'))
+                    ->visible(fn (): bool => $this->repository()?->usesGithub() && $this->repository()->isConnected())
+                    ->action(function (): void {
+                        $repository = $this->repository();
+                        if ($this->submitConnect(fn (ConnectRepository $connect): array => $connect->run($this->site, $repository->repository, $repository->branch, switch: true))) {
+                            $this->choosing = false;
+                            // The form of a site with a key, as it is once the server is done.
+                            $this->repositoryForm->fill(['repository' => $repository->repository, 'branch' => $repository->branch, 'rotate_key' => false]);
+                        }
+                    }),
+            ),
+            fn (): ?string => $this->site->hasUnfinishedJob() ? __('zimam.sites.busy') : null,
+        );
+    }
+
+    /**
+     * Whether the owner may still have an old deploy key and webhook to delete
+     * on GitHub: while the deployment that deleted the server's half is in the
+     * list.
+     *
+     * @param  Collection<int, Deployment>  $deployments
+     */
+    private function oldKeyWasDeleted(?SiteRepository $repository, Collection $deployments): bool
+    {
+        return $repository !== null && $repository->usesGithub() && blank($repository->deploy_key_fingerprint)
+            && $deployments->contains(fn (Deployment $d): bool => (bool) ($d->agentJob?->result['deploy_key_removed'] ?? false));
+    }
+
+    /**
+     * The last repository the site had a deploy key for, which may not be the
+     * one it has now. Null once that job is out of the history.
+     */
+    private function repositoryWithOldKey(): ?string
+    {
+        return $this->site->jobs()->where('command', 'site.repo')->where('status', AgentJob::SUCCEEDED)
+            ->whereNull('params->github')->latest('id')->first()?->params['repository'];
+    }
+
+    /**
+     * What connecting shares, with a key or through GitHub.
+     *
+     * @param  Closure(ConnectRepository): array{repository: SiteRepository, job: AgentJob, new: bool}  $connect
+     * @return bool whether the server has taken it, or will once it is free
+     */
+    private function submitConnect(Closure $connect): bool
+    {
         if (! $this->canSubmit()) {
-            return;
+            return false;
         }
         // The owner's own choice: an AI tool that sets the site up asks from here on (v1.1.0, D7).
         SiteSetup::end($this->site);
         try {
-            $result = app(ConnectRepository::class)->run($this->site, $state['repository'], $state['branch'], (bool) ($state['rotate_key'] ?? false));
+            $result = $connect(app(ConnectRepository::class));
         } catch (Halt) {
-            return;
+            return false;
         } catch (AgentValidationFailed $e) {
             foreach ($e->fields() as $field => $message) {
                 $this->addError('repositoryData.'.(in_array($field, ['repository', 'branch'], true) ? $field : 'repository'), $message);
             }
 
-            return;
+            return false;
         } catch (AgentException $e) {
             Notification::make()->title($e->getMessage())->danger()->send();
 
-            return;
+            return false;
         }
         if ($result['new']) {
             $repository = $result['repository'];
-            $this->reveal($repository->webhook_secret, $repository->revealedDeployToken);
+            // Through GitHub the site needs no webhook of its own.
+            $this->reveal($repository->usesGithub() ? null : $repository->webhook_secret, $repository->revealedDeployToken);
             $this->site->setRelation('repository', $repository);
             $this->fillSettings($repository);
         }
-        $this->repositoryData['rotate_key'] = false;
         Notification::make()->title(__('zimam.deployments.repository.submitted', ['name' => $this->site->name]))->body(__('zimam.php.submitted_body'))->success()->send();
+
+        return true;
     }
 
     /**
@@ -424,7 +558,7 @@ class DeploymentsTab extends Component implements HasActions, HasSchemas
                 ->modalHeading(__('zimam.deployments.webhook.regenerate_heading'))
                 ->modalDescription(__('zimam.deployments.webhook.regenerate_description'))
                 ->modalSubmitActionLabel(__('zimam.deployments.webhook.regenerate'))
-                ->visible(fn (): bool => $this->repository() !== null)
+                ->visible(fn (): bool => $this->repository()?->usesGithub() === false)
                 ->action(function (): void {
                     $this->reveal(webhookSecret: $this->repository()->regenerateWebhookSecret());
                     Notification::make()->title(__('zimam.deployments.webhook.regenerated'))->success()->send();
@@ -544,14 +678,23 @@ class DeploymentsTab extends Component implements HasActions, HasSchemas
         $deployments = $this->deployments();
         $log = $deployments->firstWhere('id', $this->logDeployment) ?? $deployments->first();
 
+        $repository = $this->repository();
+        $connection = $repository?->usesGithub() ? GithubConnection::firstWhere('account_id', $repository->github_account_id) : null;
+        $oldKeyDeleted = $this->oldKeyWasDeleted($repository, $deployments);
+
         return view('filament.sites.deployments-tab', [
-            'repository' => $this->repository(),
+            'repository' => $repository,
             'deployments' => $deployments,
             'logDeploymentRow' => $log,
             'releases' => $this->releases(),
             'releasesError' => $this->releasesError,
             'revealedWebhookSecret' => $this->revealedWebhookSecret,
             'revealedDeployToken' => $this->revealedDeployToken,
+            'hasGithubConnection' => GithubConnection::exists(),
+            'githubConnection' => $connection,
+            'githubProblem' => $repository === null ? null : RepositoryAccess::problem($repository, $connection),
+            'oldKeyDeleted' => $oldKeyDeleted,
+            'oldKeyRepository' => $oldKeyDeleted ? $this->repositoryWithOldKey() : null,
             'polling' => $deployments->contains(fn (Deployment $d): bool => ! $d->isFinished()) || $this->site->hasUnfinishedJob(),
         ]);
     }

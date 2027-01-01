@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -61,29 +62,30 @@ var ensureComposer = composer.Ensure
 // composerArgs is Composer's command line (R02-D5 step 6).
 var composerArgs = []string{"install", "--no-dev", "--no-interaction", "--prefer-dist", "--optimize-autoloader", "--no-progress"}
 
-// CheckDeploy is site.deploy's precheck: the site must exist (not_found)
-// and have a repository (conflict).
+// CheckDeploy is site.deploy's precheck: the site must exist (not_found),
+// have a repository, and get the access it needs (conflict).
 func CheckDeploy(d sysexec.Deps, p contract.SiteDeployParams) error {
-	_, err := deployable(d, p.Name)
+	_, err := deployable(d, p)
 	return err
 }
 
-func deployable(d sysexec.Deps, name contract.SiteName) (sites.State, error) {
-	st, err := loadSite(d, name)
+func deployable(d sysexec.Deps, p contract.SiteDeployParams) (sites.State, error) {
+	st, err := loadSite(d, p.Name)
 	if err != nil {
 		return sites.State{}, err
 	}
 	if st.Repository == "" {
-		return sites.State{}, &contract.AgentError{Code: contract.ErrConflict, Message: fmt.Sprintf("Site %s has no repository to deploy from; connect one first.", name)}
+		return sites.State{}, &contract.AgentError{Code: contract.ErrConflict, Message: fmt.Sprintf("Site %s has no repository to deploy from; connect one first.", p.Name)}
 	}
-	return st, nil
+	return st, checkAccess(st, p.Access)
 }
 
 // Run is site.deploy, the release pipeline of R02-D5 as the spike amended
 // it (A1-A3). The job's subject already holds the site's lock (step 1).
 //
 //  2. fetch the branch into site/repo.git, made on the first deploy as an
-//     empty bare repository with GitHub as origin (A2);
+//     empty bare repository with GitHub as origin (A2). A GitHub-connected
+//     site's token is revoked straight after (https.go);
 //  3. resolve the commit: the branch's head, or the given one, which the
 //     branch must reach and which may not be behind the live release's
 //     commit (a push that waited while a newer one deployed, or a replayed
@@ -100,27 +102,55 @@ func deployable(d sysexec.Deps, name contract.SiteName) (sites.State, error) {
 //  10. mark the site's PHP version for maintenance's graceful reload (A3),
 //     and restart the site's workers gracefully, by name (R04-D4);
 //  11. prune releases beyond keep_releases, never the live one or the one
-//     before it.
+//     before it;
+//  12. after all of that succeeded, delete the deploy key that a
+//     GitHub-connected site still has from before (dropKey).
 //
 // Every program runs as the site user through the helper. A failure in
 // steps 4-8 removes the new release and leaves current alone; one after
 // step 9 is reported with the new release live.
 func Run(ctx context.Context, d sysexec.Deps, h DeployHelper, lookup sites.Lookup, p contract.SiteDeployParams) (contract.SiteDeployResult, error) {
+	if p.Access == nil {
+		return run(ctx, d, h, lookup, p, func() {})
+	}
+	s := newScrubber(p.Access.Token)
+	d.Logf = s.logf(d.Logf)
+	revoke := revoker(ctx, d, p.Access.Token)
+	defer revoke() // for a deploy that ends before its fetch, a panic included
+	res, err := run(ctx, d, h, lookup, p, revoke)
+	return res, s.err(err)
+}
+
+func run(ctx context.Context, d sysexec.Deps, h DeployHelper, lookup sites.Lookup, p contract.SiteDeployParams, revoke func()) (contract.SiteDeployResult, error) {
 	if err := p.Validate(); err != nil {
 		return contract.SiteDeployResult{}, err
 	}
-	st, err := deployable(d, p.Name)
+	st, err := deployable(d, p)
 	if err != nil {
 		return contract.SiteDeployResult{}, err
+	}
+	// GitHub's name for the repository now; its id is the site's.
+	renamed := p.Access != nil && p.Access.Repository != st.Repository
+	if renamed {
+		d.Logf("%s is %s on GitHub now", st.Repository, p.Access.Repository)
+		st.Repository = p.Access.Repository
 	}
 	a, err := lookup("s_" + string(p.Name))
 	if err != nil {
 		return contract.SiteDeployResult{}, err
 	}
-	b := &build{ctx: ctx, d: d, h: h, a: a, st: st, p: p}
+	b := &build{ctx: ctx, d: d, h: h, a: a, st: st, p: p, revoke: revoke}
 	sha, err := b.fetch()
 	if err != nil {
 		return contract.SiteDeployResult{}, err
+	}
+	if renamed {
+		// Recorded only once the new name has fetched. Until then the state
+		// keeps the old one; the mirror is the same repository's either way,
+		// and every deploy points its origin at the name it was given.
+		if err := sites.Save(d.Paths, st); err != nil {
+			return contract.SiteDeployResult{}, err
+		}
 	}
 	now := time.Now()
 	if d.Now != nil {
@@ -200,6 +230,7 @@ func Run(ctx context.Context, d sysexec.Deps, h DeployHelper, lookup sites.Looku
 		return res, liveBut(id, after)
 	}
 	d.Logf("Site %s now serves %s at %s", p.Name, sha, id)
+	res.DeployKeyRemoved = dropKey(ctx, d, h, a, st)
 	return res, nil
 }
 
@@ -211,15 +242,22 @@ type build struct {
 	a   helper.Account
 	st  sites.State
 	p   contract.SiteDeployParams
+	// revoke ends the deploy's access token, once; see revoker.
+	revoke func()
 }
 
-// git runs git as the site user in dir, through the pinned SSH command.
+// git runs git as the site user in dir, through the pinned SSH command, or
+// with httpsEnv for a deploy with a token.
 func (b *build) git(d sysexec.Deps, dir string, capture io.Writer, max int64, args ...string) error {
+	env := map[string]string{"GIT_SSH_COMMAND": gitSSHCommand(d.Config)}
+	if b.p.Access != nil {
+		env = httpsEnv
+	}
 	_, err := siteexec.Run(b.ctx, d, b.h, b.a, siteexec.Request{
 		Program:    siteexec.Git,
 		Args:       args,
 		Dir:        dir,
-		Env:        map[string]string{"GIT_SSH_COMMAND": gitSSHCommand(d.Config)},
+		Env:        env,
 		LogPrefix:  "git: ",
 		Capture:    capture,
 		CaptureMax: max,
@@ -227,14 +265,14 @@ func (b *build) git(d sysexec.Deps, dir string, capture io.Writer, max int64, ar
 	return err
 }
 
-// watching is d with a Logf that also reports whether a line contained
-// text, so a git failure can be told apart by what git said.
-func watching(d sysexec.Deps, text string) (sysexec.Deps, *bool) {
+// watching is d with a Logf that also reports whether a line contained one
+// of texts, so a git failure can be told apart by what git said.
+func watching(d sysexec.Deps, texts ...string) (sysexec.Deps, *bool) {
 	seen := new(bool)
 	logf := d.Logf
 	d.Logf = func(format string, args ...any) {
 		line := fmt.Sprintf(format, args...)
-		if strings.Contains(line, text) {
+		if slices.ContainsFunc(texts, func(text string) bool { return strings.Contains(line, text) }) {
 			*seen = true
 		}
 		logf("%s", line)
@@ -249,13 +287,33 @@ func (b *build) fetch() (contract.CommitSHA, error) {
 	if err := b.ensureRepo(ref); err != nil {
 		return "", err
 	}
+	if b.p.Access != nil {
+		// Again, for what was planted during the repair: nothing runs between
+		// this look and the fetch.
+		dropped, err := b.dropPlanted()
+		if err == nil && dropped {
+			err = b.ensureRepo(ref)
+		}
+		if err != nil {
+			return "", err
+		}
+	}
 	b.d.Logf("Fetching %s from %s", branch, b.st.Repository)
 	// --refmap= ignores origin's configured refspec, so git updates only the
 	// branch, never a refs/remotes/origin/ copy of it (A2). git says
 	// "couldn't find remote ref" for a branch the repository lacks; that
 	// becomes a clear error rather than git's.
 	d, missing := watching(b.d, "couldn't find remote ref")
-	if err := b.git(d, MirrorDir, nil, 0, "fetch", "--prune", "--no-tags", "--refmap=", "origin", "+"+ref+":"+ref); err != nil {
+	args := []string{"fetch", "--prune", "--no-tags", "--refmap=", "origin", "+" + ref + ":" + ref}
+	var err error
+	if b.p.Access != nil {
+		// For a submodule git would start a second fetch, which has the token
+		// too and reads the submodule's own settings.
+		err = b.fetchHTTPS(d, slices.Insert(args, 1, "--no-recurse-submodules"))
+	} else {
+		err = b.git(d, MirrorDir, nil, 0, args...)
+	}
+	if err != nil {
 		if *missing {
 			return "", &contract.AgentError{Code: contract.ErrNotFound, Message: fmt.Sprintf("Branch %s isn't in %s.", branch, b.st.Repository)}
 		}
@@ -324,11 +382,19 @@ func (b *build) notSuperseded(sha contract.CommitSHA, live string) error {
 // ensureRepo makes site/repo.git on the first deploy: an empty bare
 // repository with GitHub as origin, never a mirror clone (A2). A failure
 // half way drops it, so the next deploy starts again. An existing one is
-// repaired first (repairRepo).
+// repaired first (repairRepo); for a deploy with a token, one with other
+// settings than Zimam's is made again instead, since git may not even repair it.
 func (b *build) ensureRepo(ref string) error {
 	ok, err := present(b.ctx, b.h, b.a, MirrorDir)
 	if err != nil {
 		return err
+	}
+	if ok && b.p.Access != nil {
+		dropped, err := b.dropPlanted()
+		if err != nil {
+			return err
+		}
+		ok = !dropped
 	}
 	if ok {
 		return b.repairRepo(ref)
@@ -339,7 +405,7 @@ func (b *build) ensureRepo(ref string) error {
 		err = b.h.Chmod(b.ctx, b.a, MirrorDir, mirrorMode)
 	}
 	if err == nil {
-		err = b.git(b.d, MirrorDir, nil, 0, "remote", "add", "origin", RemoteURL(b.st.Repository))
+		err = b.git(b.d, MirrorDir, nil, 0, "remote", "add", "origin", remoteURL(b.st))
 	}
 	if err != nil {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(b.ctx), cleanupTimeout)
@@ -380,7 +446,7 @@ func (b *build) repairRepo(ref string) error {
 			}
 		}
 	}
-	want := RemoteURL(b.st.Repository)
+	want := remoteURL(b.st)
 	var out bytes.Buffer
 	err := b.git(b.d, MirrorDir, &out, maxRemoteURL, "config", "--get", "remote.origin.url")
 	var exit *sysexec.ExitError

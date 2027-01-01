@@ -128,6 +128,32 @@ While a [panel restore](backups.md#restore-the-panel) runs, every other job is r
 4. Open **Security checks**. If **Config matches Zimam's template** doesn't pass for the site, it is in the list at the top.
 5. If you set an IP allow list or password protection, a request from outside the list is refused on purpose.
 
+### GitHub connection
+
+These are for sites and accounts that use the [GitHub connection](github.md). A failed deploy leaves the live release as it was.
+
+| What you see | What it means and what to do |
+| --- | --- |
+| **A GitHub account can only be connected over HTTPS.** | Give the panel a certificate and open it over `https`. |
+| **This connection attempt has expired. Start again.** | Creating the app took over an hour, or you came back in another session. Start again. Delete any app GitHub made for it. |
+| **GitHub created the app, but Zimam couldn’t finish.** | Delete that app on GitHub, then start again. |
+| **Waiting for GitHub.** under a deploy | GitHub doesn't answer. The deploy tries again by itself for up to 35 minutes. |
+| **GitHub asked Zimam to wait until …** | A GitHub rate limit. The deploy goes on after that time. |
+| **Gave up after 35 minutes: at the last try, GitHub didn’t answer or asked for more time.** | Deploy again when GitHub works. If the message says an earlier try may have run, check the live release first. |
+| **GitHub didn’t answer, so nothing was changed.** | Connecting a repository didn't happen. Try again in a few minutes. |
+| **Zimam can’t read … any more.** | The repository was removed from the app, deleted or transferred. Allow it on GitHub, or choose another. |
+| **The GitHub connection for … is suspended.** | Unsuspend the app on GitHub. |
+| **The GitHub account … isn’t connected.** or **isn’t connected any more.** | Connect the account again on the **GitHub** page, or [go back to a deploy key](github.md#go-back-to-a-deploy-key). |
+| **GitHub refuses the key of the connection for …** | Check the server's clock. If it is right, disconnect and connect again. |
+| **GitHub refused access to the repository. Deploy again.** | GitHub refused the token during the fetch. Deploy again. If it repeats, check the account's state on the **GitHub** page. |
+| **The access token is gone. Deploy again.** | The token was lost before the job started, for example by a restart. Deploy again. |
+| **Finish the Zimam upgrade first.** | The agent is older than 1.2.0. Finish the [upgrade](upgrades.md). |
+| **This repository has no commits yet.** | Push a commit, then **Refresh the list**. |
+| **… (Zimam can’t use this name)** | The repository or branch name has characters Zimam doesn't take. Rename it on GitHub. See [the rules](deploys.md#limits-and-defaults). |
+| A line in the job log: `GitHub didn't revoke the access token …` | The deploy goes on. The token ends by itself within the hour. |
+| A line in the job log: `Deleting the site's old deploy key failed …` | The next successful deploy tries again. |
+| **… is disconnected here only** | GitHub couldn't be told. Uninstall and delete the app on GitHub. |
+
 ### A certificate fails
 
 See [Certificates](certificates.md), or [Cloudflare](cloudflare.md) if the origin restriction is on.

@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Models\GithubConnection;
 use App\Models\NotificationChannel;
 use App\Models\SiteRepository;
 use App\Models\User;
@@ -30,7 +31,7 @@ final class CheckRestore extends Command
     protected $description = 'Check that a copy of the panel database was made by this panel';
 
     /** The models whose casts hold encrypted columns. */
-    private const MODELS = [User::class, NotificationChannel::class, SiteRepository::class];
+    private const MODELS = [User::class, NotificationChannel::class, SiteRepository::class, GithubConnection::class];
 
     public function handle(): int
     {

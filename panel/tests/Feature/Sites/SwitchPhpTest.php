@@ -29,6 +29,8 @@ final class SwitchPhpTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // A day when PHP 8.2, which one test switches to, still had security support.
+        $this->travelTo('2026-12-01');
         Queue::fake();
         $this->agent = (new FakeAgentClient)->changeServer(function (array $status): array {
             $status['php']['installed'] = [
