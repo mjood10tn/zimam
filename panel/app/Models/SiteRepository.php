@@ -34,6 +34,11 @@ class SiteRepository extends Model
 
     public const MAX_KEEP_RELEASES = 20;
 
+    /** How the server reads the repository: the site's own deploy key, or a GitHub connection (v1.2.0). */
+    public const SOURCE_DEPLOY_KEY = 'deploy_key';
+
+    public const SOURCE_GITHUB_APP = 'github_app';
+
     /** R02-D8's deploy preset for Laravel sites, with Composer on. Shell text, run by the site user's bash. */
     public const LARAVEL_PRESET = <<<'SH'
         php artisan storage:link
@@ -47,6 +52,7 @@ class SiteRepository extends Model
     protected $fillable = [
         'repository', 'branch', 'deploy_key_public', 'deploy_key_fingerprint',
         'auto_deploy', 'deploy_script', 'run_composer', 'keep_releases', 'ai_changed_at',
+        'source', 'github_account_id', 'github_repository_id', 'access_lost_at',
     ];
 
     protected $hidden = ['webhook_secret', 'deploy_token_hash'];
@@ -57,6 +63,7 @@ class SiteRepository extends Model
         'deploy_script' => '',
         'run_composer' => true,
         'keep_releases' => 5,
+        'source' => self::SOURCE_DEPLOY_KEY,
     ];
 
     protected function casts(): array
@@ -67,6 +74,9 @@ class SiteRepository extends Model
             'run_composer' => 'boolean',
             'keep_releases' => 'integer',
             'ai_changed_at' => 'immutable_datetime',
+            'github_account_id' => 'integer',
+            'github_repository_id' => 'integer',
+            'access_lost_at' => 'immutable_datetime',
         ];
     }
 
