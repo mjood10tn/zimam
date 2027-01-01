@@ -49,7 +49,7 @@ export default defineConfig({
   // from the Updates page (--project v07-upgrade, then v07-rollback) run in
   // e2e/scenarios/v07-upgrade.sh's own container, after its setup project.
   // v0.9.0's panel restore (--project v09-restore) needs the sinks and the
-  // backup e2e/scenarios/v09-panel-restore.sh prepares. v1.2.0's GitHub page
+  // backup e2e/scenarios/v09-panel-restore.sh prepares. v1.2.0's GitHub connection
   // (--project v12-github) runs in e2e/scenarios/v12-github-page.sh, which
   // lets the Git host play GitHub. The browser maps the name itself, since
   // Playwright's own routing doesn't see a redirect.

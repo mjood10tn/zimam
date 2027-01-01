@@ -231,17 +231,31 @@ final class CallbackTest extends GithubTestCase
         $this->assertSame(0, GithubConnection::count());
     }
 
-    /** The account is still connected, or GitHub can't say whether it is: the old connection stays. */
-    #[TestWith([200])]
-    #[TestWith([503])]
-    public function testASecondAppForAConnectedAccountIsRefused(int $status): void
+    /** The old connection stays, also when its installation wasn't known here yet. */
+    #[TestWith([3003, 2])]
+    #[TestWith([null, 3])]
+    public function testASecondAppForAConnectedAccountIsRefused(?int $known, int $calls): void
     {
-        $old = $this->githubConnection();
-        $this->github([self::conversion() => Http::response(self::conversionAnswer()), self::INSTALLATIONS => Http::response([self::installation()], $status)]);
+        $old = $this->githubConnection(['installation_id' => $known]);
+        $this->github([self::conversion() => Http::response(self::conversionAnswer()), self::INSTALLATIONS => Http::response([self::installation()]), self::HOOK => Http::response([])]);
 
-        $this->assertFailed($this->comeBack($this->attempt()), 'connected', calls: 2, link: 'https://github.com/organizations/acme/settings/apps/zimam-new');
+        $this->assertFailed($this->comeBack($this->attempt()), 'connected', calls: $calls, link: 'https://github.com/organizations/acme/settings/apps/zimam-new');
 
-        $this->assertSame([$old->id, 1001], [GithubConnection::sole()->id, GithubConnection::sole()->app_id]);
+        $this->assertSame([$old->id, 1001, 3003], array_values(GithubConnection::sole()->only('id', 'app_id', 'installation_id')));
+    }
+
+    /** GitHub doesn't say whether the app is installed, or doesn't take the setting that comes first when it is. */
+    #[TestWith([3003, 503, 200, 2])]
+    #[TestWith([null, 429, 200, 2])]
+    #[TestWith([null, 200, 503, 3])]
+    public function testAConnectionGithubSaysNothingAboutIsNotReplaced(?int $known, int $list, int $hook, int $calls): void
+    {
+        $old = $this->githubConnection(['installation_id' => $known]);
+        $this->github([self::conversion() => Http::response(self::conversionAnswer()), self::INSTALLATIONS => Http::response([self::installation()], $list), self::HOOK => Http::response([], $hook)]);
+
+        $this->assertFailed($this->comeBack($this->attempt()), 'unanswered', calls: $calls, link: 'https://github.com/organizations/acme/settings/apps/zimam-new');
+
+        $this->assertSame([$old->id, 1001, $known], array_values(GithubConnection::sole()->only('id', 'app_id', 'installation_id')));
     }
 
     /** It may work: a wrong clock is refused too. Whether GitHub refuses the key or it can't be read here, the old connection stays. */

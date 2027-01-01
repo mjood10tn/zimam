@@ -25,6 +25,9 @@
 #                               the panel's GitHub page (github_app.py). LXD
 #                               only: over the VPS's tunnel there is no port 443
 #   githost.sh token            let the access token on stdin fetch over HTTPS
+#   githost.sh fail-once        answer the panel's next request for an access
+#                               token with 503
+#   githost.sh made             print every access token the panel got
 #   githost.sh github-log       print the HTTPS requests, "<status> <method>
 #                               <host><path>" each
 #   githost.sh github-down      the server reaches the real GitHub again
@@ -181,8 +184,10 @@ commit)
 	;;
 github-up) github_up ;;
 token) server token ;;
+fail-once) server fail-once ;;
+made) server made ;;
 github-log) server github-log ;;
 github-down) github_down ;;
 down) down_quietly ;;
-*) die "usage: githost.sh up | authorize <key> | revoke <key> | commit <marker> | github-up | token | github-log | github-down | down" ;;
+*) die "usage: githost.sh up | authorize <key> | revoke <key> | commit <marker> | github-up | token | fail-once | made | github-log | github-down | down" ;;
 esac

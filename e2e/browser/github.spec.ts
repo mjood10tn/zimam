@@ -1,12 +1,15 @@
-// v1.2.0's GitHub page, end to end (--project v12-github): the owner connects
-// an organization's account, installs the app, and disconnects it.
+// v1.2.0's GitHub connection, end to end (--project v12-github): the owner
+// connects an organization's account and installs the app; a site takes its
+// private repository from the list, deploys it without a deploy key, and
+// deploys again after GitHub failed once; the account is disconnected.
 // e2e/scenarios/v12-github-page.sh runs it: there the Git host plays
 // github.com for this browser and api.github.com for the panel, and the
 // page's switch is on. It leaves no connection.
 //
-// The code that GitHub sends back stands for the app's private key. It and the
-// state are looked for in the logs and the panel's database, on stdin, and an
-// assertion about them says only whether it held.
+// The code that GitHub sends back stands for the app's private key, and an
+// access token reads the repository. The code, the state and the tokens are
+// looked for in the logs and the panel's database, on stdin, and an assertion
+// about them says only whether it held.
 //
 // It takes screenshots at 400 and 1280 px into $E2E_WORK/screens, which
 // aren't checked.
@@ -14,17 +17,68 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, type Page } from '@playwright/test';
-import { confirm, panel, panelRequest, signInAsAdmin, test, work } from './support.ts';
+import { confirm, domain, openTab, panel, panelRequest, scenario, signInAsAdmin, test, untilText, work } from './support.ts';
 
+const minutes = 60_000;
 const organization = 'zimam-e2e';
+const repository = `${organization}/laravel-app`;
+const site = 'cloud';
 const screens = `${work}/screens`;
 const asSh = fileURLToPath(new URL('../scripts/as.sh', import.meta.url));
+const githostSh = fileURLToPath(new URL('../githost/githost.sh', import.meta.url));
+
+// v02-deploy.sh's steps are for this site.
+process.env.V02_SITE = site;
+
+const accountRow = (page: Page) => page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: organization, exact: true }) });
 
 // search runs a command in the container that gets the values on stdin, and
 // returns the numbers it prints.
 function search(user: string, command: string[], values: string[]): number[] {
   const found = execFileSync('bash', [asSh, user, ...command], { encoding: 'utf8', input: `${values.join('\n')}\n` });
   return found.trim().split(' ').map(Number);
+}
+
+// inLogs counts the lines with one of the values in Nginx's, the panel's and
+// the journal's logs, and the lines with a masked callback.
+function inLogs(values: string[]): number[] {
+  return search(
+    'root',
+    [
+      'bash',
+      '-c',
+      `patterns=$(cat)
+      logs() { zcat -f /var/log/nginx/*log* /home/zimam/panel/shared/storage/logs/* 2>/dev/null; journalctl -a --no-pager; }
+      echo "$(logs | grep -c -F -f <(printf '%s\\n' "$patterns")) $(logs | grep -c -F '/github/callback?[redacted]')"`,
+    ],
+    values,
+  );
+}
+
+// inDatabase counts the values in the rows of every table of the panel's
+// database, and its sessions, which are Base64 there.
+function inDatabase(values: string[]): number[] {
+  return search(
+    'zimam',
+    [
+      'python3',
+      '-I',
+      '-c',
+      `import base64, sqlite3, sys
+values = sys.stdin.read().split()
+db = sqlite3.connect("/home/zimam/panel/shared/database.sqlite")
+sessions = [base64.b64decode(payload).decode() for (payload,) in db.execute("select payload from sessions")]
+tables = [name for (name,) in db.execute("select name from sqlite_master where type = 'table'")]
+rest = [str(row) for table in tables for row in db.execute(f'select * from "{table}"')]
+print(sum(value in text for value in values for text in sessions + rest), len(sessions))`,
+    ],
+    values,
+  );
+}
+
+// githost runs one of the Git host's commands, and returns what it prints.
+function githost(command: string): string {
+  return execFileSync('bash', [githostSh, command], { encoding: 'utf8' });
 }
 
 async function screenshots(page: Page, name: string): Promise<void> {
@@ -39,7 +93,7 @@ async function screenshots(page: Page, name: string): Promise<void> {
   }
 }
 
-test('a GitHub account is connected through an app of its own, and disconnected', async ({ page }) => {
+test('a GitHub account is connected through an app of its own', async ({ page }) => {
   await signInAsAdmin(page);
   await page.goto(`${panel}/admin/github`);
   await screenshots(page, 'github-empty');
@@ -65,7 +119,7 @@ test('a GitHub account is connected through an app of its own, and disconnected'
   // Anyone can write the address GitHub sends the owner back to: the page asks GitHub, which knows no installation yet.
   await page.goto(`${panel}/github/installed?installation_id=33000&setup_action=install`);
   await expect(page).toHaveURL(`${panel}/admin/github`);
-  const account = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: organization, exact: true }) });
+  const account = accountRow(page);
   await expect(account.getByText('Waiting for approval on GitHub')).toBeVisible();
   await screenshots(page, 'github-waiting');
 
@@ -78,38 +132,102 @@ test('a GitHub account is connected through an app of its own, and disconnected'
 
   // An error page stays at the callback's address, and the browser then names it as the referrer.
   await panelRequest(`${panel}/admin/login`, { headers: { referer: `${panel}/github/callback?code=${kept[0]}&state=${kept[1]}` } });
-  const [inLogs, masked] = search(
-    'root',
-    [
-      'bash',
-      '-c',
-      `patterns=$(cat)
-      logs() { zcat -f /var/log/nginx/*log* /home/zimam/panel/shared/storage/logs/* 2>/dev/null; journalctl -a --no-pager; }
-      echo "$(logs | grep -c -F -f <(printf '%s\\n' "$patterns")) $(logs | grep -c -F '/github/callback?[redacted]')"`,
-    ],
-    kept,
-  );
+  const [logged, masked] = inLogs(kept);
   expect(masked, "Nginx's log has the callback and the referrer, both masked").toBeGreaterThanOrEqual(2);
-  expect(inLogs, 'lines with the code or the state in the logs').toBe(0);
-  // The panel's sessions are Base64 in its database.
-  const [inDatabase, sessions] = search(
-    'zimam',
-    [
-      'python3',
-      '-I',
-      '-c',
-      `import base64, sqlite3, sys
-values = sys.stdin.read().split()
-db = sqlite3.connect("/home/zimam/panel/shared/database.sqlite")
-sessions = [base64.b64decode(payload).decode() for (payload,) in db.execute("select payload from sessions")]
-rest = [str(row) for table in ("cache", "github_connections", "jobs", "failed_jobs", "agent_actions") for row in db.execute(f"select * from {table}")]
-print(sum(value in text for value in values for text in sessions + rest), len(sessions))`,
-    ],
-    kept,
-  );
+  expect(logged, 'lines with the code or the state in the logs').toBe(0);
+  const [stored, sessions] = inDatabase(kept);
   expect(sessions, "the search reads the panel's sessions").toBeGreaterThan(0);
-  expect(inDatabase, "rows with the code or the state in the panel's database").toBe(0);
+  expect(stored, "rows with the code or the state in the panel's database").toBe(0);
+});
 
+test('a site deploys a private repository from the list, without a deploy key', async ({ page }) => {
+  test.setTimeout(30 * minutes);
+  await signInAsAdmin(page);
+  await page.goto(`${panel}/admin/sites/create`);
+  await page.getByRole('textbox', { name: /^Name/ }).fill(site);
+  await page.getByRole('textbox', { name: /^Domain/ }).fill(`${site}.${domain}`);
+  await page.locator('label[for="form.type-laravel"]').click();
+  await page.getByRole('combobox', { name: /^PHP version/ }).selectOption('8.4');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/sites\/\d+$/);
+  const url = page.url();
+  await untilText(page, /Status\s+Active/, /Status\s+Failed/, 5 * minutes);
+
+  await test.step('the repository comes from the list, with its default branch', async () => {
+    await openTab(page, url, 'Deployments');
+    await page.getByRole('radio', { name: 'From GitHub' }).check();
+    await expect(page.getByText('Asking GitHub for the repositories')).toHaveCount(0);
+    await page.getByRole('button', { name: /^Repository/ }).click();
+    await page.getByRole('combobox', { name: /^Repository.*: Search$/ }).fill('laravel');
+    await page.getByRole('option', { name: `${repository} (private)` }).click();
+    await expect(page.getByRole('button', { name: /^Branch/ })).toHaveText('main');
+    await screenshots(page, 'github-repository');
+    scenario('v02-deploy.sh', 'mark');
+    // The list hands its choice to the tab with an event, and the tab asks for the password.
+    await confirm(page, page.getByRole('button', { name: 'Connect repository', exact: true }), `Connect ${repository}, branch main?`, 'Connect repository', '__dispatch');
+    scenario('v02-deploy.sh', 'wait', 'site.repo', 'succeeded');
+    await openTab(page, url, 'Deployments');
+    await expect(page.getByText(`The GitHub connection for ${organization}`)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Deploy key' })).toHaveCount(0);
+    const [keys] = search('root', ['bash', '-c', `find /home/s_${site} -name zimam_deploy | wc -l`], []);
+    expect(keys, 'deploy keys in the home of the site').toBe(0);
+  });
+
+  await test.step('it deploys', async () => {
+    scenario('v02-deploy.sh', 'commit', 'cloud-1');
+    scenario('v02-deploy.sh', 'mark');
+    await page.getByRole('button', { name: 'Deploy now', exact: true }).click();
+    await expect(page.getByText(`Deploying ${site}`)).toBeVisible();
+    scenario('v02-deploy.sh', 'wait', 'site.deploy', 'succeeded', 'manual');
+    scenario('v02-deploy.sh', 'serves', 'cloud-1');
+  });
+
+  await test.step('a deploy that GitHub answers with 503 waits, and then goes live', async () => {
+    scenario('v02-deploy.sh', 'commit', 'cloud-2');
+    await openTab(page, url, 'Deployments');
+    githost('fail-once');
+    scenario('v02-deploy.sh', 'mark');
+    await page.getByRole('button', { name: 'Deploy now', exact: true }).click();
+    await expect(page.getByText('Waiting for GitHub.').first()).toBeVisible();
+    scenario('v02-deploy.sh', 'wait', 'site.deploy', 'succeeded', 'manual');
+    scenario('v02-deploy.sh', 'serves', 'cloud-2');
+  });
+
+  await test.step('no token stayed anywhere', async () => {
+    // As v12-github.sh: the start of each token, and of its form in the HTTP header.
+    const tokens = githost('made').trim().split('\n');
+    // The list, the connection and two deploys each had one at least.
+    expect(tokens.length, 'tokens that GitHub made').toBeGreaterThanOrEqual(4);
+    const starts = tokens.map((token) => token.slice(0, 30));
+    const values = [...starts, ...starts.map((start) => Buffer.from(start).toString('base64'))];
+    expect(inLogs(values)[0], 'lines with a token in the logs').toBe(0);
+    expect(inDatabase(values)[0], "rows with a token in the panel's database").toBe(0);
+    // A file that holds the first one shows that the search finds what is there.
+    const [files] = search(
+      'root',
+      [
+        'bash',
+        '-c',
+        `values=$(cat) canary=/home/s_${site}/e2e-canary
+        head -n 1 <<<"$values" >"$canary"
+        grep -rlaF -f - /var/lib/zimam /var/log/zimam /run/zimam /home/zimam/panel/shared /home/s_${site} <<<"$values" | wc -l
+        rm -f "$canary"`,
+      ],
+      values,
+    );
+    expect(files, 'files with a token, with the one made here').toBe(1);
+  });
+
+  await page.goto(url);
+  scenario('v02-deploy.sh', 'mark');
+  await confirm(page, page.getByRole('button', { name: 'Delete', exact: true }), `Delete ${site}`, 'Delete');
+  scenario('v02-deploy.sh', 'wait', 'site.destroy', 'succeeded');
+});
+
+test('the GitHub account is disconnected', async ({ page }) => {
+  await signInAsAdmin(page);
+  await page.goto(`${panel}/admin/github`);
+  const account = accountRow(page);
   await confirm(page, account.getByRole('button', { name: `Disconnect ${organization}` }), `Disconnect ${organization}?`, 'Disconnect');
   await expect(page.getByText(`${organization} is disconnected`, { exact: true })).toBeVisible();
   await expect(account).toHaveCount(0);

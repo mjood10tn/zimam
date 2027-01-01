@@ -3,6 +3,8 @@
 namespace Tests\Feature\Github;
 
 use App\Filament\Pages\Github;
+use App\Filament\Resources\SiteResource\Pages\DeploymentsTab;
+use App\Livewire\GithubRepositoryPicker;
 use Livewire\Livewire;
 
 /** While the connection isn't finished, nothing shows that it is coming. */
@@ -44,5 +46,16 @@ final class SwitchedOffTest extends GithubTestCase
     {
         $this->get('https://panel.test/admin')->assertOk()->assertDontSee('admin/github');
         Livewire::test(Github::class)->assertForbidden();
+    }
+
+    /** Not even when an account is still connected from before. */
+    public function testTheDeploymentsTabHasOnlyTheKeyForm(): void
+    {
+        $this->githubConnection();
+
+        Livewire::test(DeploymentsTab::class, ['site' => $this->site()])
+            ->assertSee(__('zimam.deployments.help.repository'))
+            ->assertDontSee(__('zimam.deployments.github.source'))
+            ->assertDontSeeLivewire(GithubRepositoryPicker::class);
     }
 }

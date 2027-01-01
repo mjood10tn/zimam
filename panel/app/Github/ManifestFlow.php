@@ -178,9 +178,9 @@ final class ManifestFlow
     }
 
     /**
-     * One connection per account. One that is installed stays, also when
-     * GitHub can't say now whether it still is, and so does one whose key
-     * GitHub refuses, since it may be installed. Any other is replaced.
+     * One connection per account. The old one is replaced only when GitHub
+     * says that its app isn't installed: a new row would lose the only key to
+     * an app that may be.
      *
      * @param  array<string, int|string>  $app
      *
@@ -198,9 +198,8 @@ final class ManifestFlow
                 $this->refresh->run($old);
             } catch (GithubError $e) {
                 report($e);
-                if ($e->kind === GithubErrorKind::Unauthorized) {
-                    throw $refuse('refused');
-                }
+
+                throw $refuse($e->kind === GithubErrorKind::Unauthorized ? 'refused' : 'unanswered');
             }
         }
         try {

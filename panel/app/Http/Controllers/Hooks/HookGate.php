@@ -128,7 +128,11 @@ final class HookGate
             return self::answer(502, 'refused');
         }
 
-        return self::answer(202, $deployment->status === Deployment::WAITING ? 'waiting' : 'deploying');
+        return self::answer(202, match (true) {
+            $deployment->status !== Deployment::WAITING => 'deploying',
+            $repository->usesGithub() => 'queued',
+            default => 'waiting',
+        });
     }
 
     public static function answer(int $status, string $key): JsonResponse

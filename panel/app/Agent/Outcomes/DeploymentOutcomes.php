@@ -6,6 +6,7 @@ use App\Agent\AgentJobStatus;
 use App\Agent\JobOutcomes;
 use App\Models\AgentJob;
 use App\Models\Site;
+use App\Models\SiteRepository;
 
 /**
  * What site.repo's, site.rollback's and site.env.write's outcomes change
@@ -18,7 +19,7 @@ final class DeploymentOutcomes
 {
     public static function register(JobOutcomes $outcomes): void
     {
-        // The repository, branch and key are stored once the agent has them;
+        // The repository, branch and key, or GitHub's ids, are stored once the agent has them;
         // a failed connect keeps the ones before it.
         $outcomes->register('site.repo', function (AgentJob $job, AgentJobStatus $status): void {
             $site = $job->related;
@@ -31,11 +32,19 @@ final class DeploymentOutcomes
 
                 return;
             }
+            $github = $result['github'] ?? null;
             $site->repository?->update([
                 'repository' => $result['repository'],
                 'branch' => $result['branch'],
-                'deploy_key_public' => $result['public_key'],
-                'deploy_key_fingerprint' => $result['fingerprint'],
+                'source' => $github === null ? SiteRepository::SOURCE_DEPLOY_KEY : SiteRepository::SOURCE_GITHUB_APP,
+                'github_account_id' => $github['account_id'] ?? null,
+                'github_repository_id' => $github['repository_id'] ?? null,
+                'access_lost_at' => null,
+                // Through the GitHub connection no key is made, and one from before stays as it is.
+                ...($github === null ? [
+                    'deploy_key_public' => $result['public_key'],
+                    'deploy_key_fingerprint' => $result['fingerprint'],
+                ] : []),
             ]);
             $site->update(['last_error' => null]);
         });

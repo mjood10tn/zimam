@@ -51,7 +51,7 @@ Zimam splits a server into parts that trust each other as little as they can. Th
 - The audit log and the panel's record of agent calls remove secret parameters.
 - MySQL and Valkey passwords are made in the panel, shown once, and never stored or queued. A site's `.env` is read from the server when you open it, and the panel doesn't keep it.
 - Backup credentials and encryption keys are kept only in the root-only `/etc/zimam/backup/rclone.conf`.
-- The panel keeps notification tokens, webhook URLs, the SMTP password and each site's webhook secret encrypted with its app key. It keeps only a SHA-256 hash of the deploy token and of setup tokens.
+- The panel encrypts these with its own app key: notification tokens, webhook URLs, the SMTP password, each site's webhook secret, and the private key and webhook secret of each GitHub App it made. It keeps only a SHA-256 hash of the deploy token and of setup tokens.
 
 ### Panel sign-in
 
@@ -115,6 +115,8 @@ Someone who controls the panel, or code running as the `zimam` user, holds every
 - change firewall, SSH and fail2ban settings within the fields the agent accepts, and confirm those changes themselves;
 - upgrade to a newer signed release, or roll back one step.
 
+If you connected a GitHub account, they also hold the key of its GitHub App. With it they can read every repository you allowed the app, also those no site uses.
+
 They can't:
 
 - become root, or run anything as root that isn't one of the agent's commands;
@@ -141,7 +143,7 @@ A deploy script, a Composer package or anything else a deploy runs, runs as the 
 
 That includes reading the site's secrets: its `.env` with the database and Valkey passwords, and the deploy key's private half in `~/.ssh/zimam_deploy`. Outgoing traffic isn't filtered, so it can send them anywhere. Give the deploy key read-only access to the repository, so a stolen key can't push code.
 
-A site connected through a GitHub App has no use for a deploy key. Each deploy gets an access token for that one repository, read-only and valid for an hour, and git fetches over HTTPS with it. The agent keeps the token out of its files on disk, out of arguments and out of logs, and asks GitHub to revoke it as soon as the fetch is over, before Composer or the deploy script runs. The site's user can write to its copy of the repository, so the agent takes precautions. It makes the copy again when Git would read settings there that Zimam didn't write, and the fetch ignores submodules and hooks. That doesn't keep the token from the site's own code: whatever runs as the site's user during the fetch can get it (see [Accepted risks](#accepted-risks)).
+A site can use the GitHub connection instead: a private GitHub App in your own account, whose private key the panel keeps. Such a site has no use for a deploy key. Each deploy gets an access token for that one repository, read-only and valid for an hour, and git fetches over HTTPS with it. The agent keeps the token out of its files on disk, out of arguments and out of logs, and asks GitHub to revoke it as soon as the fetch is over, before Composer or the deploy script runs. The site's user can write to its copy of the repository, so the agent takes precautions. It makes the copy again when Git would read settings there that Zimam didn't write, and the fetch ignores submodules and hooks. That doesn't keep the token from the site's own code: whatever runs as the site's user during the fetch can get it (see [Accepted risks](#accepted-risks)).
 
 ### A compromised backup destination
 
@@ -170,7 +172,8 @@ GitHub's signature has no nonce or timestamp, so a signed push someone captured 
 - **Sites share one Valkey.** Each site can see the names of other sites' keys. One Valkey per site is needed before you host sites of different owners.
 - **The deploy URL can still be in Nginx's error log.** The access log shows `/hooks/deploy/<site>/[redacted]`, so the URL as the panel shows it is masked. The same URL written another way, such as with percent-encoding, is not, but only someone who holds the token can do that. Nginx can't mask the request line in its error log, which holds it after an upstream error. Only root and the `adm` group can read both logs. Access log lines from before the upgrade keep the token until they rotate. If that worries you, make a new deploy URL.
 - **In Cloudflare mode, a name that isn't proxied has no reliable visitor address.** Nginx takes the address from a header, on connections from Cloudflare's ranges. Cloudflare's other customers use those ranges too, and Cloudflare sets the header itself only for names it proxies. If the panel's name isn't proxied, its IP allowlist, sign-in limits and bans can't rely on the address. Proxy the panel too, or leave the mode off. See [Cloudflare](../guide/cloudflare.md).
-- **A compromised site can catch its own access token.** Git fetches as the site's user, so other code of that user that runs at the same moment can read the token from git's environment. The token reads that site's repository and nothing else, and that code can read the site's files anyway. When GitHub can't be reached for the revocation, or the server stops during the fetch, the token stays valid for the rest of its hour. The same goes for a deploy that is cancelled while it still waits, or whose job can't start: its token never reaches the site.
+- **A compromised site can catch its own access token.** Git fetches as the site's user, so other code of that user that runs at the same moment can read the token from git's environment. The token reads that site's repository and nothing else, and that code can read the site's files anyway.
+- **An access token that isn't revoked stays valid for the rest of its hour.** That happens when GitHub can't be reached for the revocation, or the server stops during the fetch. It also happens when a deploy is cancelled while it still waits, or its job can't start, and when the panel stops before it could hand over a new token, or gets no clear answer from the agent. The token the panel uses to list repositories and count them can read all that you allowed. It goes neither to the agent nor to a site.
 - **No per-site quotas.** A site can fill the disk or use the CPU and memory other sites need. Queue workers have a memory limit, and each PHP-FPM pool runs at most 5 processes.
 - **A restored routine or view with `SQL SECURITY INVOKER` runs with its caller's rights.** A database restore keeps the backup's views, triggers, routines and events. A trigger, an event, and a routine or view with `SQL SECURITY DEFINER` run as the target database's definer account, which reaches only that database. An `INVOKER` one runs as whoever calls it: if the site's app calls one that was planted in a backup, it reaches all of that site's databases, but no other site's. Planting one takes the backup's encryption keys or control of the site itself.
 - **Calling a restored object as MySQL's root runs it as root.** If you call such a routine or view with `sudo mysql`, it can write to any database. A site can already plant one in its own database, but until 0.8.2 a restore kept none. Look at a restored copy as the site's MySQL user instead.
@@ -185,9 +188,11 @@ Zimam has no telemetry. It sends no usage data, crash reports or analytics, and 
 | Destination | When | What for |
 | --- | --- | --- |
 | `github.com`, which sends downloads on to `release-assets.githubusercontent.com` | Install, repair, upgrades, and once a day for the release list | `install.sh`, the manifest, the agent, the panel and the signed `channel.json` |
-| `github.com` over SSH (port 22) | Each deploy | Fetching the site's repository with its deploy key. GitHub's host keys are pinned. |
-| `github.com` over HTTPS | Each deploy of a site connected through a GitHub App | Fetching the site's repository with an access token for it |
-| `api.github.com` | After that fetch, or when the deploy ends without one | The agent revokes the access token |
+| `github.com` over SSH (port 22) | Each deploy of a site that uses a deploy key | Fetching the site's repository with its deploy key. GitHub's host keys are pinned. |
+| `github.com` over HTTPS | Each deploy of a site that uses the GitHub connection | Fetching the site's repository with an access token for it |
+| `api.github.com` | When you connect or disconnect a GitHub account, and each time you open the panel's GitHub page or check an account again | The panel gets the new app's key with GitHub's one-time code, sets the format of the app's webhook, reads whether the app is installed and counts the repositories you allowed. Disconnecting uninstalls the app. |
+| `api.github.com` | When a site's **Deployments** tab lists the repositories to choose from, which it does by itself for a site without one, when you connect one, and at each deploy of a site that uses the GitHub connection | The panel lists the repositories and branches, and gets an access token for the site's repository. It revokes the tokens it used itself, and those the agent didn't take. While GitHub doesn't answer, a deploy asks again for up to 35 minutes. |
+| `api.github.com` | After the fetch of such a deploy, or when the deploy ends without one | The agent revokes the access token |
 | Let's Encrypt (`acme-v02.api.letsencrypt.org`), or the ACME server given with `--acme-server` | Each certificate, and each renewal by Certbot's timer | Certificates for the panel and for sites |
 | Ubuntu's archive, as set in the server's APT sources | Each `apt-get update` (see below), each package Zimam installs from Ubuntu (MySQL, Valkey, fail2ban, Git and others), and, while they are on, the daily automatic security updates | Ubuntu's packages |
 | `packages.sury.org` | Each `apt-get update`, each PHP install or update, and a weekly download of its key | PHP packages. Its key's fingerprint is pinned. |

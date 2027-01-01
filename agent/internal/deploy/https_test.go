@@ -330,16 +330,21 @@ func TestGithubEndsBeforeFetch(t *testing.T) {
 }
 
 // TestRevocationFails: the deploy goes on, with one line in its log, and a
-// redirect of the revocation isn't followed.
+// redirect of the revocation isn't followed. A 401 is no failure: the token
+// doesn't work any more.
 func TestRevocationFails(t *testing.T) {
-	for name, fail := range map[string]func(g *fakeGithub){
-		"unreachable": func(g *fakeGithub) { g.revokeErr = errors.New("dial tcp: no route, not even for " + string(testToken)) },
-		"a 500":       func(g *fakeGithub) { g.revokeAnswer = 500 },
-		"a 302":       func(g *fakeGithub) { g.revokeAnswer = 302 },
+	for name, c := range map[string]struct {
+		fail  func(g *fakeGithub)
+		lines int
+	}{
+		"unreachable": {func(g *fakeGithub) { g.revokeErr = errors.New("dial tcp: no route, not even for " + string(testToken)) }, 1},
+		"a 500":       {func(g *fakeGithub) { g.revokeAnswer = 500 }, 1},
+		"a 302":       {func(g *fakeGithub) { g.revokeAnswer = 302 }, 1},
+		"a 401":       {func(g *fakeGithub) { g.revokeAnswer = 401 }, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e, g := newGithubEnv(t)
-			fail(g)
+			c.fail(g)
 			e.mustGithubDeploy()
 			e.wantRevokedFirst(0)
 			e.wantNoToken(nil)
@@ -349,8 +354,8 @@ func TestRevocationFails(t *testing.T) {
 					n++
 				}
 			}
-			if n != 1 {
-				t.Errorf("%d log lines about the revocation, want 1", n)
+			if n != c.lines {
+				t.Errorf("%d log lines about the revocation, want %d", n, c.lines)
 			}
 		})
 	}

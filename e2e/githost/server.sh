@@ -16,6 +16,8 @@
 #                               certificate from a CA made here,
 #                               /root/github/ca.pem
 #   server.sh token             let the access token on stdin fetch over HTTPS
+#   server.sh fail-once         answer the app's next request for a token with 503
+#   server.sh made              print every token the app was given, revoked or not
 #   server.sh github-log        print that server's requests, oldest first
 set -Eeuo pipefail
 cd /
@@ -98,7 +100,7 @@ github)
 	openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -subj "/CN=github.com" -keyout github.key -out github.csr 2>/dev/null
 	printf 'subjectAltName=DNS:github.com,DNS:api.github.com\nextendedKeyUsage=serverAuth\n' >github.ext
 	openssl x509 -req -in github.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 2 -extfile github.ext -out github.pem 2>/dev/null
-	touch tokens requests.log
+	touch tokens made requests.log
 	systemd-run -q --unit=e2e-github python3 -I /root/github.py "$PWD/github.pem" "$PWD/github.key" /home/git "$PWD/tokens" "$PWD/requests.log"
 	for _ in $(seq 30); do
 		if (exec 3<>/dev/tcp/127.0.0.1/443) 2>/dev/null; then
@@ -112,11 +114,17 @@ github)
 token)
 	cat >>/root/github/tokens
 	;;
+fail-once)
+	touch /root/github/fail-once
+	;;
+made)
+	cat /root/github/made
+	;;
 github-log)
 	cat /root/github/requests.log
 	;;
 *)
-	echo "usage: server.sh setup | authorize <key> | revoke <key> | commit <marker> | github | token | github-log" >&2
+	echo "usage: server.sh setup | authorize <key> | revoke <key> | commit <marker> | github | token | fail-once | made | github-log" >&2
 	exit 2
 	;;
 esac

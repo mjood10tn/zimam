@@ -2,12 +2,13 @@
 
 namespace App\Actions;
 
-use App\Agent\AgentClient;
 use App\Agent\AgentCommand;
 use App\Agent\Exceptions\AgentBusy;
 use App\Agent\Exceptions\AgentException;
 use App\Agent\Exceptions\AgentUnavailable;
 use App\Agent\Exceptions\NoAnswer;
+use App\Github\GithubError;
+use App\Github\RepositoryAccess;
 use App\Jobs\SubmitAgentJob;
 use App\Jobs\TrackAgentJob;
 use App\Mcp\CurrentConnection;
@@ -21,25 +22,39 @@ use Illuminate\Database\Eloquent\Model;
  */
 final class SubmitAgentCommand
 {
-    public function __construct(private readonly AgentClient $agent) {}
+    public function __construct(private readonly SendAgentCommand $send) {}
 
     /**
      * With $waitWhenBusy false a busy answer is rethrown instead of queued
      * for a retry: the queue would hold the command, and a one-time password
-     * must not wait in a queue table, even encrypted.
+     * must not wait in a queue table, even encrypted. With $queue true nothing
+     * is sent here, for a caller that can't wait for GitHub: the queue sends it.
      *
      * @throws NoAnswer when the agent can't be reached, after telling the user if there is one
      */
-    public function run(AgentCommand $command, ?Model $related = null, bool $waitWhenBusy = true): AgentJob
+    public function run(AgentCommand $command, ?Model $related = null, bool $waitWhenBusy = true, bool $queue = false): AgentJob
     {
+        if ($queue) {
+            $job = $this->record($command, $related, AgentJob::WAITING);
+            SubmitAgentJob::dispatch($job, $command);
+
+            return $job;
+        }
         try {
-            $accepted = $this->agent->submit($command);
+            $accepted = $this->send->run($command);
         } catch (AgentBusy $busy) {
             if (! $waitWhenBusy) {
                 throw $busy;
             }
             $job = $this->record($command, $related, AgentJob::WAITING);
             SubmitAgentJob::dispatch($job, $command)->delay(SubmitAgentJob::BACKOFF[0]);
+
+            return $job;
+        } catch (GithubError $e) {
+            $job = $this->record($command, $related, AgentJob::WAITING);
+            $job->waitFor(RepositoryAccess::waiting($e));
+            $retry = new SubmitAgentJob($job, $command);
+            dispatch($retry->delay($retry->wait(0, $e->retryAt)));
 
             return $job;
         } catch (AgentUnavailable $e) {

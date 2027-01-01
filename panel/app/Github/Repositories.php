@@ -34,18 +34,32 @@ final class Repositories
      */
     public function list(GithubConnection $connection, bool $refresh = false): array
     {
-        // The installation in the key: a reinstall may allow other repositories.
-        $key = "github.repositories.{$connection->id}.{$connection->installation_id}";
-        $list = $refresh ? null : Cache::get($key);
+        $list = $refresh ? null : $this->cached($connection);
         if ($list === null) {
             $deadline = self::deadline();
             $list = $this->tokens->withListingToken($connection, fn (#[SensitiveParameter] string $token): array => $this->pages(
                 $token, '/installation/repositories', 'repositories', self::MAX_REPOSITORIES, $deadline, self::repository(...),
             ));
-            Cache::put($key, $list, self::CACHE_SECONDS);
+            Cache::put(self::key($connection), $list, self::CACHE_SECONDS);
         }
 
         return $list;
+    }
+
+    /**
+     * The list as it is kept, or null when it isn't. Never asks GitHub.
+     *
+     * @return ?list<array{id: int, name: string, private: bool, default_branch: string, usable: bool}>
+     */
+    public function cached(GithubConnection $connection): ?array
+    {
+        return Cache::get(self::key($connection));
+    }
+
+    /** With the installation: a reinstall may allow other repositories. */
+    private static function key(GithubConnection $connection): string
+    {
+        return "github.repositories.{$connection->id}.{$connection->installation_id}";
     }
 
     /** How many repositories the owner allowed. Not cached, and without loading the list. */

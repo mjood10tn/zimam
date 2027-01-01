@@ -60,16 +60,12 @@ final class InstallationToken
      * Never throws, so it can't hide what happened before it. A token that
      * couldn't be revoked expires within the hour.
      */
-    public function revoke(#[SensitiveParameter] string $token): bool
+    public function revoke(#[SensitiveParameter] string $token): void
     {
         try {
             $this->api->send('DELETE', '/installation/token', bearer: $token);
-
-            return true;
         } catch (GithubError $e) {
             report($e);
-
-            return false;
         }
     }
 

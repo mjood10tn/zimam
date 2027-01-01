@@ -45,6 +45,9 @@ final class ConnectRepository extends ApprovalTool
             throw ValidationException::withMessages(['branch' => __('zimam.deployments.validation.branch')]);
         }
         $site = $this->site($input['site']);
+        if ($site->repository?->isConnected() && $site->repository->usesGithub()) {
+            throw ValidationException::withMessages(['site' => __('zimam.deployments.repository.uses_github')]);
+        }
         $this->needsIdle($site);
         $this->needsAgent();
         $this->now[$site->name] = $this->onServer($site->name);

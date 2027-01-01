@@ -4,6 +4,9 @@ namespace Tests\Support;
 
 use App\Github\GithubError;
 use App\Models\GithubConnection;
+use Illuminate\Http\Client\Factory;
+use Illuminate\Http\Client\Request as ClientRequest;
+use Illuminate\Support\Facades\Http;
 
 /** A GitHub connection with a real RSA key, so signatures can be checked. */
 trait GithubFixtures
@@ -21,6 +24,24 @@ trait GithubFixtures
         }
 
         return self::$githubKey;
+    }
+
+    /**
+     * GitHub's answers, by "METHOD /path". Laravel's own fake doesn't look at the method.
+     *
+     * @param  array<string, mixed>  $answers
+     */
+    protected function github(array $answers): void
+    {
+        Http::swap(new Factory);
+        Http::preventStrayRequests();
+        Http::fake(function (ClientRequest $request) use ($answers) {
+            $this->assertStringStartsWith('https://api.github.com/', $request->url());
+            $answer = $answers[$request->method().' '.parse_url($request->url(), PHP_URL_PATH)] ?? null;
+            $this->assertNotNull($answer, 'Unexpected call: '.$request->method().' '.$request->url());
+
+            return is_callable($answer) ? $answer() : $answer;
+        });
     }
 
     /** The GithubError $call ends in. */

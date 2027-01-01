@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# v1.2.0's GitHub page in Chromium (e2e/browser/github.spec.ts, --project
-# v12-github): an account is connected and disconnected, with the Git host as
+# v1.2.0's GitHub connection in Chromium (e2e/browser/github.spec.ts, --project
+# v12-github): an account is connected, a site deploys its private repository
+# without a deploy key, and the account is disconnected, with the Git host as
 # GitHub (githost.sh github-up). LXD only, as v12-github.sh. The panel shows
-# the page only with ZIMAM_GITHUB_AVAILABLE=true in its .env, so that line is
+# any of it only with ZIMAM_GITHUB_AVAILABLE=true in its .env, so that line is
 # there during the spec alone, and this checks that it works both ways.
 # shellcheck source=../probes/lib.sh
 source "$(dirname "$0")/../probes/lib.sh"
@@ -51,11 +52,15 @@ for want in '201 POST api.github.com/app-manifests/<code>/conversions' '200 PATC
 		fail "GitHub never answered '$want', only: $requests"
 	fi
 done
-if grep -q '^204 DELETE api.github.com/installation/token$' <<<"$requests" && ! grep -q '^4.* api.github.com' <<<"$requests"; then
-	pass "GitHub refused none of the panel's requests, and got its token back"
+made=$(grep -c '^201 POST api.github.com/app/installations/.*/access_tokens$' <<<"$requests" || true)
+revoked=$(grep -c '^204 DELETE api.github.com/installation/token$' <<<"$requests" || true)
+if ((made > 0 && revoked == made)) && ! grep -q '^4.* api.github.com' <<<"$requests"; then
+	pass "GitHub refused none of the panel's requests, and got each of its $made tokens back"
 else
-	fail "GitHub refused a request, or got no token back: $requests"
+	fail "GitHub refused a request, or got $revoked of its $made tokens back: $requests"
 fi
+failures=$(grep -c '^503 POST api.github.com/app/installations/.*/access_tokens$' <<<"$requests" || true)
+if [[ $failures == 1 ]]; then pass "the deploy that waited met one 503"; else fail "GitHub answered 503 $failures times, want once"; fi
 
 trap - EXIT
 undo

@@ -1,0 +1,86 @@
+<?php
+
+namespace Tests\Support;
+
+use App\Models\Site;
+use App\Models\SiteRepository;
+use Closure;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+
+/** Sites that deploy through a connected account, and a GitHub that hands out a new token at every ask. */
+trait GithubSites
+{
+    use GithubFixtures;
+
+    protected const REPOSITORY_ID = 4004;
+
+    /** @var list<string> every token GitHub gave, in order */
+    protected array $tokens = [];
+
+    /** A site connected through GitHub, in the panel and on the fake's server. */
+    protected function onGithub(Site $site, array $with = []): SiteRepository
+    {
+        $ids = ['account_id' => 2002, 'repository_id' => self::REPOSITORY_ID];
+        $this->agent->connectRepository($site->name, 'acme/shop', 'main', $ids);
+        $repository = SiteRepository::createFor($site, 'acme/shop', 'main', SiteRepository::SOURCE_GITHUB_APP);
+        $repository->fill($with + ['github_account_id' => 2002, 'github_repository_id' => self::REPOSITORY_ID])->save();
+        $site->unsetRelation('repository');
+
+        return $repository;
+    }
+
+    /**
+     * GitHub's answers: a new token for the repository at every ask, unless $access says otherwise, one answer per ask.
+     *
+     * @param  list<Closure|null>  $access  null for a token
+     * @param  array<string, mixed>  $more
+     */
+    protected function tokens(array $access = [], string $name = 'acme/shop', array $more = []): void
+    {
+        $this->github($more + [
+            'DELETE /installation/token' => Http::response('', 204),
+            'POST /app/installations/3003/access_tokens' => function () use (&$access, $name) {
+                $answer = array_shift($access);
+                if ($answer !== null) {
+                    return $answer();
+                }
+                $this->tokens[] = $token = 'ghs_secret-token-number-'.(count($this->tokens) + 1);
+
+                return Http::response(['token' => $token, 'repositories' => [['id' => self::REPOSITORY_ID, 'full_name' => $name]]], 201);
+            },
+        ]);
+    }
+
+    /** @return list<string> the tokens that were revoked, in order */
+    protected function revoked(): array
+    {
+        return Http::recorded(fn (Request $request): bool => $request->method() === 'DELETE' && str_ends_with($request->url(), '/installation/token'))
+            ->map(fn (array $pair): string => str_replace('Bearer ', '', $pair[0]->header('Authorization')[0]))
+            ->values()->all();
+    }
+
+    /** The token must be nowhere in the database, not even inside a queued job or an encoding of it. */
+    protected function assertNoTokenStored(): void
+    {
+        $this->assertNotSame([], $this->tokens);
+        $all = '';
+        foreach (DB::connection()->getSchemaBuilder()->getTableListing(schemaQualified: false) as $table) {
+            foreach (DB::table($table)->get() as $row) {
+                $all .= json_encode($row, JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_SLASHES)."\n";
+                $payload = $table === 'jobs' ? json_decode($row->payload, true)['data']['command'] : null;
+                if ($payload !== null) {
+                    $all .= str_starts_with($payload, 'O:') ? $payload : Crypt::decrypt($payload, unserialize: false);
+                }
+            }
+        }
+        $this->assertStringContainsString('shop', $all);
+        foreach ($this->tokens as $token) {
+            foreach ([$token, base64_encode($token)] as $form) {
+                $this->assertStringNotContainsString($form, $all);
+            }
+        }
+    }
+}

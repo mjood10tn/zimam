@@ -28,6 +28,10 @@ import (
 // revokeURL is where GitHub revokes the token that the request carries.
 const revokeURL = "https://api.github.com/installation/token"
 
+// apiVersion is the version of GitHub's REST API the revocation asks for,
+// the same as the panel's (GithubApi.php).
+const apiVersion = "2026-03-10"
+
 // revokeTimeout bounds the revocation, which runs even when the job was
 // cancelled or ran out of time.
 const revokeTimeout = 10 * time.Second
@@ -183,7 +187,7 @@ func revokeToken(ctx context.Context, d sysexec.Deps, token contract.AccessToken
 	}
 	req.Header.Set("Authorization", "Bearer "+string(token))
 	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	req.Header.Set("X-GitHub-Api-Version", apiVersion)
 	req.Header.Set("User-Agent", "zimam-agent") // GitHub refuses a request without one
 	c := d.HTTPClient()                         // a copy
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -193,7 +197,9 @@ func revokeToken(ctx context.Context, d sysexec.Deps, token contract.AccessToken
 	}
 	defer resp.Body.Close()
 	io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
-	if resp.StatusCode != http.StatusNoContent {
+	// 401: GitHub doesn't accept the token any more, as when the owner
+	// disconnected the account during the deploy.
+	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusUnauthorized {
 		return fmt.Errorf("it answered %s", resp.Status)
 	}
 	return nil

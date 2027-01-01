@@ -3,8 +3,6 @@
 namespace Tests\Feature\Github;
 
 use App\Github\ManifestFlow;
-use Illuminate\Http\Client\Factory;
-use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\URL;
@@ -32,24 +30,6 @@ abstract class GithubTestCase extends DeploymentsTestCase
         URL::forceRootUrl("{$scheme}://panel.test");
         URL::forceScheme($scheme);
         $this->app->instance('request', Request::create("{$scheme}://panel.test"));
-    }
-
-    /**
-     * GitHub's answers, by "METHOD /path". Laravel's own fake doesn't look at the method.
-     *
-     * @param  array<string, mixed>  $answers
-     */
-    protected function github(array $answers): void
-    {
-        Http::swap(new Factory);
-        Http::preventStrayRequests();
-        Http::fake(function (ClientRequest $request) use ($answers) {
-            $this->assertStringStartsWith('https://api.github.com/', $request->url());
-            $answer = $answers[$request->method().' '.parse_url($request->url(), PHP_URL_PATH)] ?? null;
-            $this->assertNotNull($answer, 'Unexpected call: '.$request->method().' '.$request->url());
-
-            return is_callable($answer) ? $answer() : $answer;
-        });
     }
 
     /**

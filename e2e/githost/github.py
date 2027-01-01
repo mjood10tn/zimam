@@ -10,6 +10,9 @@ password of x-access-token. It answers 401 without a valid one, and 404 for a
 repository it lacks. On api.github.com, DELETE /installation/token takes the
 token it carries out of the file. The rest, on both names, is a GitHub App's:
 github_app.py, beside this file, which puts the tokens it makes in <tokens>.
+Those stay in the file "made" beside <tokens>, for a search of what kept one.
+While a file "fail-once" is there, the next request for a token gets 503 and
+takes the file away.
 Every request leaves "<status> <method> <host><path>" in <log>, never a
 credential.
 """
@@ -32,9 +35,24 @@ BACKEND = subprocess.check_output(["git", "--exec-path"], text=True).strip() + "
 lock = threading.Lock()
 
 
+def beside(name):
+    return os.path.join(os.path.dirname(TOKENS), name)
+
+
 def grant(token):
-    with lock, open(TOKENS, "a") as f:
-        print(token, file=f)
+    with lock:
+        for path in (TOKENS, beside("made")):
+            with open(path, "a") as f:
+                print(token, file=f)
+
+
+def fails():
+    """Whether server.sh fail-once asked for a 503, which it gets once."""
+    try:
+        os.remove(beside("fail-once"))
+        return True
+    except FileNotFoundError:
+        return False
 
 
 def valid(token):
@@ -82,6 +100,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             bearer = credentials if scheme == "Bearer" else ""
             if (self.command, self.path) == ("DELETE", "/installation/token"):
                 return self.answer(204 if bearer and revoke(bearer) else 401)
+            if self.path.endswith("/access_tokens") and fails():
+                return self.answer(503)
             return self.answer(*app.api(self.command, url, body, bearer))
         page = app.website(self.command, url, body)
         if page is not None:

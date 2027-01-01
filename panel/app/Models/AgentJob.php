@@ -28,6 +28,9 @@ class AgentJob extends Model
     /** The error code of a waiting deploy that a newer one took the place of. */
     public const SUPERSEDED = 'superseded';
 
+    /** The error code of a waiting deploy that GitHub holds up, and of one that ended so. */
+    public const GITHUB = 'github';
+
     /** The error code of a job that was sent and never answered. */
     public const LOST = 'unavailable';
 
@@ -177,7 +180,23 @@ class AgentJob extends Model
     /** The agent accepted the job. */
     public function markQueued(string $agentJobId): void
     {
-        $this->update(['agent_job_id' => $agentJobId, 'status' => self::QUEUED, 'queued_at' => now()]);
+        $this->update(['agent_job_id' => $agentJobId, 'status' => self::QUEUED, 'queued_at' => now(), 'error_code' => null, 'error_message' => null]);
+    }
+
+    /** What a waiting job waits for: GitHub, with the reason, or with null the server. Not for one that ended meanwhile. */
+    public function waitFor(?string $githubReason): void
+    {
+        self::whereKey($this->id)->where('status', self::WAITING)->update([
+            'error_code' => $githubReason === null ? null : self::GITHUB,
+            'error_message' => $githubReason,
+        ]);
+        $this->refresh();
+    }
+
+    /** Why GitHub holds the job up, or null when it doesn't wait for GitHub. */
+    public function waitingForGithub(): ?string
+    {
+        return $this->status === self::WAITING && $this->error_code === self::GITHUB ? $this->error_message : null;
     }
 
     /**

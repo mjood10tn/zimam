@@ -94,11 +94,12 @@ class SiteRepository extends Model
      * Laravel ones. The token is returned in $revealedDeployToken, the only
      * time it exists in plain.
      */
-    public static function createFor(Site $site, string $repository, string $branch): self
+    public static function createFor(Site $site, string $repository, string $branch, string $source = self::SOURCE_DEPLOY_KEY): self
     {
         $model = new self([
             'repository' => $repository,
             'branch' => $branch,
+            'source' => $source,
             'run_composer' => $site->runsPhp(),
             'deploy_script' => $site->type === Site::LARAVEL ? self::LARAVEL_PRESET : '',
         ]);
@@ -160,10 +161,16 @@ class SiteRepository extends Model
         return url('hooks/deploy/'.$this->site->name.'/'.$token);
     }
 
-    /** Whether site.repo has made the deploy key, so the site can deploy. */
+    /** Whether the server reads the repository through the GitHub connection: then no deploy key of the site counts. */
+    public function usesGithub(): bool
+    {
+        return $this->source === self::SOURCE_GITHUB_APP;
+    }
+
+    /** Whether site.repo has made the deploy key or stored GitHub's ids, so the site can deploy. */
     public function isConnected(): bool
     {
-        return filled($this->deploy_key_fingerprint);
+        return $this->usesGithub() ? $this->github_repository_id !== null : filled($this->deploy_key_fingerprint);
     }
 
     public static function isValidRepository(string $value): bool

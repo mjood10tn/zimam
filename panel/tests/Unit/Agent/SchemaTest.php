@@ -434,6 +434,11 @@ final class SchemaTest extends TestCase
         $repo = new SiteRepo('shop', 'octo/shop', 'main');
         $this->assertSame(['name' => 'shop', 'repository' => 'octo/shop', 'branch' => 'main'], $repo->params());
         $this->assertValid(self::wire($repo->jsonParams()), file_get_contents($this->schemaPath('site.repo.params')), 'site.repo params without rotate_key');
+        $github = new SiteRepo('shop', 'octo/shop', 'main', github: ['account_id' => 11, 'repository_id' => 22]);
+        $this->assertSame(['account_id' => 11, 'repository_id' => 22], $github->params()['github']);
+        $this->assertValid(self::wire($github->jsonParams()), file_get_contents($this->schemaPath('site.repo.params')), 'site.repo params through the GitHub connection');
+        $access = $deploy->withAccess(['repository_id' => 22, 'repository' => 'octo/shop', 'token' => 'ghs_x']);
+        $this->assertValid(self::wire($access->jsonParams()), file_get_contents($this->schemaPath('site.deploy.params')), 'site.deploy params with an access token');
     }
 
     /** What a failed site.destroy's result may carry, and what the panel reads from it, match the schema. */

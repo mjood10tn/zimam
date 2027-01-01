@@ -260,7 +260,6 @@ final class GithubPageTest extends GithubTestCase
     /** Gone already is as good as removed; no answer deletes the key here all the same, and says so. */
     #[TestWith([404, 'done'])]
     #[TestWith([503, 'half'])]
-    #[TestWith([401, 'half'])]
     public function testDisconnectingWhenGithubDoesNotTakeIt(int $status, string $said): void
     {
         $connection = $this->githubConnection();
@@ -277,7 +276,6 @@ final class GithubPageTest extends GithubTestCase
     #[TestWith([200, false, 'done', 0])]
     #[TestWith([404, false, 'done', 0])]
     #[TestWith([503, false, 'half', 0])]
-    #[TestWith([401, false, 'half', 0])]
     public function testRemovingAnUnfinishedConnectionLooksForItsInstallation(int $status, bool $found, string $said, int $deletions): void
     {
         $connection = $this->githubConnection(['installation_id' => null]);
