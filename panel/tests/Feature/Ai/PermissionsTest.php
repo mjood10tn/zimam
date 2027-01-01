@@ -56,6 +56,19 @@ final class PermissionsTest extends AiTestCase
         $this->assertEquals($p, Permissions::fromArray($p->toArray()));
     }
 
+    /** What Full access saved before a row existed doesn't give that row. */
+    public function testARowThatWasNotStoredStaysOff(): void
+    {
+        $stored = array_fill_keys(array_column(Row::cases(), 'value'), 'write');
+        unset($stored[Row::Env->value]);
+
+        $p = Permissions::fromArray($stored);
+
+        $this->assertFalse($p->allows(Row::Env, Access::Read));
+        $this->assertFalse($p->allows(Row::Env, Access::Write));
+        $this->assertTrue($p->allows(Row::Sites, Access::Write));
+    }
+
     public function testAddsIsTrueOnlyForMoreAccess(): void
     {
         $before = Permissions::fromArray(['jobs' => 'read', 'sites' => 'write']);

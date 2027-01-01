@@ -107,6 +107,7 @@
                                 <form wire:submit="save({{ $tool->id }})">
                                     @include('ai.partials.boxes', [
                                         'ids' => "tool-{$tool->id}-",
+                                        'toolName' => $tool->name,
                                         'field' => fn (Row $row, Access $access): array => ['wire:model' => "boxes.{$tool->id}.{$row->value}.{$access->value}"],
                                     ])
                                     <div class="zimam-buttons">

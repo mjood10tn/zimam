@@ -71,7 +71,7 @@ The AI app opens your panel. Sign in as usual, with your two-factor code. The pa
 - **Connect only if you started this yourself.** A stranger can start connecting their own AI account and send you the link. The page then looks right, and the tool you connect is theirs.
 - The app's name is its own claim. The host it returns to is not. For any host other than `claude.ai`, `chatgpt.com` or your own computer (`localhost`, `127.0.0.1`, `[::1]`), the page warns **Zimam doesn't know this tool.**
 
-Tick the boxes, enter your password and press **Connect**, or press **Cancel**. **Read only**, **Read and write all** and **Clear** set all the boxes at once.
+Tick the boxes, enter your password and press **Connect**, or press **Cancel**. **Read only**, **Full access** and **Clear** set all the boxes at once (see [Full access](#full-access)).
 
 ### Choose the boxes
 
@@ -109,6 +109,14 @@ Things to know before you tick:
 - A backup plan that a tool makes gets `-` and four random characters after its name. A deleted plan's backups stay on the destination under its name, and a new plan with the same name that keeps fewer would delete them.
 - `test_channel` and `set_channel_events` never show a channel's address or token. Adding channels, backup destinations and password-protection users stays in the panel, because they need secrets.
 - No tool can change your sign-in, two-factor authentication, the IP allowlist, panel settings, AI access or setup links, or restore the panel's database.
+
+### Full access
+
+**Full access** ticks every box: **Read** in every row, and **Write** where the row has one. The button is on the page where a tool asks to connect and, for a connected tool, under **What it may do** on the **AI access** page. **Read only** and **Clear** stand beside it.
+
+- A button only ticks boxes. Nothing is saved until you press **Connect** or **Save access**. Saving more access for a connected tool asks for your password, and the window lists every box that is added.
+- It does not skip approvals. What the table marks as asking you each time still asks, except on a [site that the tool is setting up](#while-the-site-is-being-set-up).
+- It ticks the boxes there are now. A row that a later release adds stays off until you tick it.
 
 ### Approve a request
 
@@ -183,7 +191,7 @@ For a check on a schedule, connect the tool with **Read** only. Claude runs [sch
 
 Each tool is under **Connected tools**, with where it returns to, when it was last used and from which address, and when you approved it.
 
-- **What it may do** opens its boxes. Press **Save access**. Adding access asks for your password; removing access works at once.
+- **What it may do** opens its boxes, with the same three [buttons](#full-access). Press **Save access**. Adding access asks for your password; removing access works at once.
 - **Rename** changes the name shown for it. **Jobs** shows that name beside the jobs it started.
 - **Disconnect** works at once, with no password. It also ends the tool's open requests and the setup of its sites.
 - **Turn off AI access** disconnects every tool. Turning it on again brings none of them back.

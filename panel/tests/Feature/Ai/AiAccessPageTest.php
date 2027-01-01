@@ -4,8 +4,11 @@ namespace Tests\Feature\Ai;
 
 use App\Filament\Pages\AiAccess;
 use App\Filament\Resources\AgentJobResource\Pages\ListAgentJobs;
+use App\Mcp\Access;
 use App\Mcp\AiAccess as AiSwitch;
 use App\Mcp\Approvals;
+use App\Mcp\Permissions;
+use App\Mcp\Row;
 use App\Models\AgentJob;
 use App\Models\AiConnection;
 use App\Models\AiRequest;
@@ -90,6 +93,50 @@ final class AiAccessPageTest extends AiTestCase
 
         $page->setActionData(['current_password' => self::PASSWORD])->callMountedAction()->assertHasNoActionErrors();
         $this->assertSame(['jobs' => 'read', 'sites' => 'write'], $c->refresh()->permissions);
+    }
+
+    /** The buttons are Alpine's: this is what each tool's table hands them, and the browser suite presses them. */
+    public function testEachToolHasItsOwnBoxButtons(): void
+    {
+        $this->connection(['sites' => 'read']);
+        $this->connection();
+
+        $html = $this->page()->html();
+
+        foreach (['read_only', 'full_access', 'clear'] as $button) {
+            $this->assertSame(2, preg_match_all('/>\s*'.preg_quote(__("zimam.ai.connect.{$button}"), '/').'\s*</', $html), $button);
+        }
+        // Read only needs to know the defaults here too.
+        $defaults = count(array_filter(Row::cases(), fn (Row $row): bool => Permissions::defaults()->allows($row, Access::Read)));
+        $this->assertSame(2 * $defaults, preg_match_all('/<input\s[^>]*data-default[^>]*>/', $html));
+    }
+
+    public function testSavingFullAccessAsksForThePasswordAndNamesEveryBox(): void
+    {
+        $this->site();
+        $c = $this->connection(['sites' => 'read']);
+        $page = $this->page();
+        $added = [];
+        $full = [];
+        foreach (Row::cases() as $row) {
+            foreach ($row->hasWrite() ? Access::cases() : [Access::Read] as $access) {
+                $page->set("boxes.{$c->id}.{$row->value}.{$access->value}", true);
+                $full[$row->value] = $access->value;
+                if ($row !== Row::Sites || $access !== Access::Read) {
+                    $added[] = self::adds($access->value, $row->value);
+                }
+            }
+        }
+
+        $page->call('save', $c->id)->assertActionMounted('addAccess')
+            ->assertMountedActionModalSee(__('zimam.ai.page.adds', ['boxes' => implode('; ', $added)]));
+        $this->assertSame(['sites' => 'read'], $c->refresh()->permissions);
+
+        $this->confirm($page)->assertHasNoActionErrors();
+        $this->assertEquals($full, $c->refresh()->permissions);
+
+        // Every box, and what asks the owner still asks.
+        $this->assertSame(AiRequest::OPEN, $this->ask('delete_site', ['site' => 'shop'], $c)->status);
     }
 
     public function testRemovingAccessDoesNot(): void
@@ -264,6 +311,9 @@ final class AiAccessPageTest extends AiTestCase
             ->assertSeeHtml('aria-label="'.__('zimam.ai.page.rename_heading', ['name' => $name]).'"')
             ->assertSeeHtml('aria-label="'.__('zimam.ai.page.disconnect_label', ['name' => $name]).'"')
             ->assertSeeHtml('aria-label="'.__('zimam.ai.page.save_label', ['name' => $name]).'"')
+            ->assertSeeHtml('aria-label="'.__('zimam.ai.page.read_only_label', ['name' => $name]).'"')
+            ->assertSeeHtml('aria-label="'.__('zimam.ai.page.full_access_label', ['name' => $name]).'"')
+            ->assertSeeHtml('aria-label="'.__('zimam.ai.page.clear_label', ['name' => $name]).'"')
             ->assertDontSeeHtml('onclick="x');
         $this->asking($c)->assertMountedActionModalSeeHtml(__('zimam.ai.page.add_access_heading', ['name' => "<bdi>{$name}</bdi>"]));
         $this->page()->mountAction('rename', ['connection' => $c->id])

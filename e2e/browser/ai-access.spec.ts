@@ -26,6 +26,7 @@ import {
   code,
   confirm,
   domain,
+  livewireCall,
   loadAdmin,
   panel,
   panelRequest,
@@ -98,6 +99,11 @@ function mcp(method: string, params: object, bearer = token) {
     },
     body: JSON.stringify({ jsonrpc: '2.0', id: ++calls, method, params }),
   });
+}
+
+// offered is the names of the tools the app sees.
+async function offered(): Promise<string[]> {
+  return JSON.parse((await mcp('tools/list', {})).body).result.tools.map((t: { name: string }) => t.name);
 }
 
 // tool calls one tool and returns its answer; a refusal fails the test with
@@ -242,7 +248,7 @@ test('an AI app registers, the owner signs in with 2FA and connects it, and the 
     const box = (row: string, access: 'read' | 'write') => page.locator(`input[name="permissions[${row}][${access}]"]`);
     const button = (name: string) => page.getByRole('button', { name, exact: true });
 
-    await button('Read and write all').click();
+    await button('Full access').click();
     await expect(box('server_security', 'write')).toBeChecked();
     await button('Read only').click();
     await expect(box('sites', 'read')).toBeChecked();
@@ -292,9 +298,9 @@ test('an AI app registers, the owner signs in with 2FA and connects it, and the 
     listener.close();
   }
 
-  const offered = JSON.parse((await mcp('tools/list', {})).body).result.tools.map((t: { name: string }) => t.name);
-  expect(offered).toContain('create_site');
-  expect(offered).not.toContain('set_firewall_rules');
+  const tools = await offered();
+  expect(tools).toContain('create_site');
+  expect(tools).not.toContain('set_firewall_rules');
 });
 
 test('the app sets up a new site, with a database and a certificate, and deploys it without asking', async () => {
@@ -380,6 +386,37 @@ test('deleting the site asks, and happens when the owner approves in the browser
   expect(gone).not.toContain(app);
   scenario('v03-databases.sh', 'gone', site);
   await names(false);
+});
+
+test('the owner gives the connected tool full access, with the password, and takes it back', async () => {
+  await page.goto(`${panel}/admin/ai-access`);
+  const entry = page.locator('.zimam-entries > li').filter({ hasText: app });
+  // Each button's name ends with the tool's.
+  const button = (name: string) => entry.getByRole('button', { name: `${name} for ${app}`, exact: true });
+  const save = button('Save access');
+  const ticked = entry.locator('input[data-access]:checked');
+  await entry.locator('summary').click();
+  // The five rows ticked when it connected, Read and Write each.
+  await expect(ticked).toHaveCount(10);
+
+  await button('Full access').click();
+  await expect(entry.locator('input[data-access]:not(:checked)')).toHaveCount(0);
+  await confirm(page, save, `Add access for ${app}`, 'Add access', 'save');
+  await expect(page.getByText('Access saved')).toBeVisible();
+  expect(await offered()).toContain('set_firewall_rules');
+
+  // Back to what it had, at once: taking access away asks for no password.
+  await button('Clear').click();
+  await expect(ticked).toHaveCount(0);
+  for (const row of ['Sites and PHP version', 'Domains and HTTPS', 'Repository and deploys', 'Databases and cache', 'Jobs']) {
+    await entry.getByRole('checkbox', { name: `Write: ${row}`, exact: true }).check();
+  }
+  await expect(ticked).toHaveCount(10);
+  // The first notice may still be up, so it is the call that is waited for.
+  const saved = livewireCall(page, 'save');
+  await save.click();
+  await saved;
+  expect(await offered()).not.toContain('set_firewall_rules');
 });
 
 test('Disconnect ends the tokens at once, and no log holds one', async () => {

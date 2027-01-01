@@ -129,6 +129,15 @@ final class ConnectTest extends AiTestCase
         ];
     }
 
+    public function testThePageOffersTheBoxButtons(): void
+    {
+        $page = $this->open($this->register([self::CLAUDE]));
+
+        $page->assertSeeInOrder([__('zimam.ai.connect.read_only'), __('zimam.ai.connect.full_access'), __('zimam.ai.connect.clear'), __('zimam.ai.connect.table')]);
+        // One tool on this page: the buttons go by their words.
+        $page->assertDontSee('aria-label="'.__('zimam.ai.connect.full_access'), false);
+    }
+
     public function testWrongPasswordKeepsTheBoxes(): void
     {
         $id = $this->register([self::CLAUDE]);
