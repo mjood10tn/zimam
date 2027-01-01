@@ -9,6 +9,7 @@
     $connected = $repository?->isConnected() ?? false;
     $pickSource = $githubAvailable && ! $connected;
     $connectingGithub = $usesGithub && ! $connected && $site->hasUnfinishedJob();
+    $canSwitch = $githubAvailable && $repository?->usesDeployKey();
 @endphp
 
 {{--
@@ -112,17 +113,34 @@
             @if ($githubProblem !== null)
                 <p class="zimam-note"><strong class="zimam-word-warning">{{ __('zimam.dashboard.severity.warning') }}</strong> {{ $githubProblem }}</p>
             @endif
-            @if ($githubAvailable)
-                @if ($choosing)
-                    <div class="zimam-spaced"><livewire:github-repository-picker :site="$site" key="github-picker-change" /></div>
+            @if ($oldKeyDeleted)
+                <div class="zimam-text zimam-spaced">
+                    <p>{{ __('zimam.deployments.github.'.($oldKeyRepository === null ? 'left_unnamed' : 'left'), ['repository' => $oldKeyRepository, 'url' => $repository->webhookUrl()]) }}</p>
+                </div>
+                @if ($oldKeyRepository !== null)
+                    <div class="zimam-buttons">
+                        <x-filament::button tag="a" color="gray" :href="SiteRepository::settingsUrl($oldKeyRepository, 'keys')" target="_blank" rel="noopener noreferrer">{{ __('zimam.deployments.key.link') }}</x-filament::button>
+                        <x-filament::button tag="a" color="gray" :href="SiteRepository::settingsUrl($oldKeyRepository, 'hooks')" target="_blank" rel="noopener noreferrer">{{ __('zimam.deployments.github.left_hooks') }}</x-filament::button>
+                    </div>
                 @endif
-                <div class="zimam-buttons">
+            @endif
+            @if ($githubAvailable && $choosing)
+                <div class="zimam-spaced"><livewire:github-repository-picker :site="$site" key="github-picker-change" /></div>
+            @endif
+            <div class="zimam-buttons">
+                @if ($githubAvailable)
                     <x-filament::button color="gray" wire:click="$toggle('choosing')">{{ __($choosing ? 'zimam.deployments.github.keep' : 'zimam.deployments.github.change') }}</x-filament::button>
                     @if ($githubProblem !== null)
                         <x-filament::button tag="a" color="gray" :href="\App\Filament\Pages\Github::getUrl()">{{ __('zimam.deployments.github.page') }}</x-filament::button>
                     @endif
-                </div>
-            @endif
+                @endif
+                {{ $this->useDeployKeyAction }}
+            </div>
+        @elseif ($canSwitch && $choosing)
+            <livewire:github-repository-picker :site="$site" key="github-picker-switch" />
+            <div class="zimam-buttons">
+                <x-filament::button color="gray" wire:click="$toggle('choosing')">{{ __('zimam.deployments.github.keep_key') }}</x-filament::button>
+            </div>
         @else
             @if ($pickSource)
                 {{ $this->sourceForm }}
@@ -150,6 +168,18 @@
             @endif
             @if ($repository === null && ($blocker = $site->jobBlocker()))
                 <p class="zimam-note">{{ $blocker }}</p>
+            @endif
+            @if ($canSwitch)
+                <div class="zimam-text zimam-spaced">
+                    <p>{{ __('zimam.deployments.github.'.($hasGithubConnection ? 'switch_help' : 'switch_none')) }}</p>
+                </div>
+                <div class="zimam-buttons">
+                    @if ($hasGithubConnection)
+                        <x-filament::button color="gray" wire:click="$toggle('choosing')">{{ __('zimam.deployments.github.switch') }}</x-filament::button>
+                    @else
+                        <x-filament::button tag="a" color="gray" :href="\App\Filament\Pages\Github::getUrl()">{{ __('zimam.deployments.github.switch') }}</x-filament::button>
+                    @endif
+                </div>
             @endif
         @endif
     </x-filament::section>

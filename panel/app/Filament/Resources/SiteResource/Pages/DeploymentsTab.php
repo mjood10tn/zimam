@@ -50,7 +50,9 @@ use Livewire\Component;
  * once, when made; regenerating them, rolling back and changing the deploy
  * script ask for the password. With a connected GitHub account the repository
  * is chosen from a list instead (GithubRepositoryPicker), and there is no key
- * and no webhook to set up: the app of the account reports the pushes.
+ * and no webhook to set up: the app of the account reports the pushes. A
+ * connected site moves from its key to a GitHub account and back only by a
+ * choice of its own, here.
  */
 class DeploymentsTab extends Component implements HasActions, HasSchemas
 {
@@ -71,7 +73,7 @@ class DeploymentsTab extends Component implements HasActions, HasSchemas
     /** @var array<string, mixed>|null how a site without a repository gets one: a source of SiteRepository's */
     public ?array $sourceData = [];
 
-    /** Whether a site that uses the GitHub connection is choosing another repository or branch. */
+    /** Whether a connected site is choosing a repository and branch from the list: another one, or to leave its deploy key. */
     public bool $choosing = false;
 
     /**
@@ -329,7 +331,8 @@ class DeploymentsTab extends Component implements HasActions, HasSchemas
     public function chooseGithubRepository(int $accountId, int $repositoryId, string $name, string $branch): void
     {
         if ($this->canSubmit()) {
-            $this->mountAction('confirmGithubRepository', ['accountId' => $accountId, 'repositoryId' => $repositoryId, 'name' => $name, 'branch' => $branch]);
+            // What the dialog says is what is asked for: a site that has moved meanwhile isn't moved again by it.
+            $this->mountAction('confirmGithubRepository', ['accountId' => $accountId, 'repositoryId' => $repositoryId, 'name' => $name, 'branch' => $branch, 'switch' => (bool) $this->repository()?->usesDeployKey()]);
         }
     }
 
@@ -338,9 +341,9 @@ class DeploymentsTab extends Component implements HasActions, HasSchemas
         return ConfirmsPassword::apply(
             Action::make('confirmGithubRepository')
                 ->label(__('zimam.deployments.github.connect'))
-                ->modalHeading(fn (array $arguments): string => __('zimam.deployments.github.confirm_heading', ['repository' => $arguments['name'] ?? '', 'branch' => $arguments['branch'] ?? '']))
-                ->modalDescription(__('zimam.deployments.repository.confirm_description'))
-                ->modalSubmitActionLabel(__('zimam.deployments.github.connect'))
+                ->modalHeading(fn (array $arguments): string => __('zimam.deployments.github.'.(($arguments['switch'] ?? false) ? 'switch_heading' : 'confirm_heading'), ['repository' => $arguments['name'] ?? '', 'branch' => $arguments['branch'] ?? '']))
+                ->modalDescription(fn (array $arguments): string => __(($arguments['switch'] ?? false) ? 'zimam.deployments.github.switch_description' : 'zimam.deployments.repository.confirm_description'))
+                ->modalSubmitActionLabel(fn (array $arguments): string => __('zimam.deployments.github.'.(($arguments['switch'] ?? false) ? 'switch' : 'connect')))
                 ->visible(fn (): bool => Feature::available())
                 // The arguments are the browser's: GitHub's answer for the id decides which repository it is.
                 ->action(function (array $arguments): void {
@@ -350,12 +353,61 @@ class DeploymentsTab extends Component implements HasActions, HasSchemas
                         (int) ($arguments['repositoryId'] ?? 0),
                         (string) ($arguments['name'] ?? ''),
                         (string) ($arguments['branch'] ?? ''),
+                        switch: (bool) ($arguments['switch'] ?? false),
                     ));
                     if ($done) {
                         $this->choosing = false;
                     }
                 }),
         );
+    }
+
+    /** Back from the GitHub connection to a deploy key, for the repository and branch the site has now. */
+    public function useDeployKeyAction(): Action
+    {
+        return AgentHealth::guard(
+            ConfirmsPassword::apply(
+                Action::make('useDeployKey')
+                    ->label(__('zimam.deployments.github.back'))
+                    ->color('gray')
+                    ->modalHeading(__('zimam.deployments.github.back_heading'))
+                    ->modalDescription(fn (): string => __('zimam.deployments.github.'.(filled($this->repository()?->deploy_key_fingerprint) ? 'back_same_key' : 'back_new_key'), ['repository' => $this->repository()?->repository]))
+                    ->modalSubmitActionLabel(__('zimam.deployments.github.back'))
+                    ->visible(fn (): bool => $this->repository()?->usesGithub() && $this->repository()->isConnected())
+                    ->action(function (): void {
+                        $repository = $this->repository();
+                        if ($this->submitConnect(fn (ConnectRepository $connect): array => $connect->run($this->site, $repository->repository, $repository->branch, switch: true))) {
+                            $this->choosing = false;
+                            // The form of a site with a key, as it is once the server is done.
+                            $this->repositoryForm->fill(['repository' => $repository->repository, 'branch' => $repository->branch, 'rotate_key' => false]);
+                        }
+                    }),
+            ),
+            fn (): ?string => $this->site->hasUnfinishedJob() ? __('zimam.sites.busy') : null,
+        );
+    }
+
+    /**
+     * Whether the owner may still have an old deploy key and webhook to delete
+     * on GitHub: while the deployment that deleted the server's half is in the
+     * list.
+     *
+     * @param  Collection<int, Deployment>  $deployments
+     */
+    private function oldKeyWasDeleted(?SiteRepository $repository, Collection $deployments): bool
+    {
+        return $repository !== null && $repository->usesGithub() && blank($repository->deploy_key_fingerprint)
+            && $deployments->contains(fn (Deployment $d): bool => (bool) ($d->agentJob?->result['deploy_key_removed'] ?? false));
+    }
+
+    /**
+     * The last repository the site had a deploy key for, which may not be the
+     * one it has now. Null once that job is out of the history.
+     */
+    private function repositoryWithOldKey(): ?string
+    {
+        return $this->site->jobs()->where('command', 'site.repo')->where('status', AgentJob::SUCCEEDED)
+            ->whereNull('params->github')->latest('id')->first()?->params['repository'];
     }
 
     /**
@@ -632,6 +684,7 @@ class DeploymentsTab extends Component implements HasActions, HasSchemas
 
         $repository = $this->repository();
         $connection = $repository?->usesGithub() ? GithubConnection::firstWhere('account_id', $repository->github_account_id) : null;
+        $oldKeyDeleted = $this->oldKeyWasDeleted($repository, $deployments);
 
         return view('filament.sites.deployments-tab', [
             'repository' => $repository,
@@ -645,6 +698,8 @@ class DeploymentsTab extends Component implements HasActions, HasSchemas
             'hasGithubConnection' => GithubConnection::exists(),
             'githubConnection' => $connection,
             'githubProblem' => $repository === null ? null : RepositoryAccess::problem($repository, $connection),
+            'oldKeyDeleted' => $oldKeyDeleted,
+            'oldKeyRepository' => $oldKeyDeleted ? $this->repositoryWithOldKey() : null,
             'polling' => $deployments->contains(fn (Deployment $d): bool => ! $d->isFinished()) || $this->site->hasUnfinishedJob(),
         ]);
     }

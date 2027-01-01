@@ -102,7 +102,9 @@ func deployable(d sysexec.Deps, p contract.SiteDeployParams) (sites.State, error
 //  10. mark the site's PHP version for maintenance's graceful reload (A3),
 //     and restart the site's workers gracefully, by name (R04-D4);
 //  11. prune releases beyond keep_releases, never the live one or the one
-//     before it.
+//     before it;
+//  12. after all of that succeeded, delete the deploy key that a
+//     GitHub-connected site still has from before (dropKey).
 //
 // Every program runs as the site user through the helper. A failure in
 // steps 4-8 removes the new release and leaves current alone; one after
@@ -228,6 +230,7 @@ func run(ctx context.Context, d sysexec.Deps, h DeployHelper, lookup sites.Looku
 		return res, liveBut(id, after)
 	}
 	d.Logf("Site %s now serves %s at %s", p.Name, sha, id)
+	res.DeployKeyRemoved = dropKey(ctx, d, h, a, st)
 	return res, nil
 }
 

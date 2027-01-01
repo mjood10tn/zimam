@@ -85,7 +85,7 @@ Know these before you connect one:
 
 The check doesn't cover what isn't encrypted, such as settings and the password hash: those are as the file holds them. Before the swap, the queue, cache, sessions and unused setup links in the copy are emptied, so no old command is sent. The remember-me token is replaced, so a login that ended after the backup doesn't come back with it.
 
-Each site's webhook secret, deploy token and password users are taken from the panel's database of just before the restore, not from the copy, so a restore doesn't bring back one that was replaced or removed. If that database can't be read, the copy's are used, and the banner after the restore says so. An undo does put back the ones in its database. See [Restore the panel](../guide/backups.md#restore-the-panel).
+Each site's webhook secret, deploy token and password users are taken from the panel's database of just before the restore, not from the copy, so a restore doesn't bring back one that was replaced or removed. The connected GitHub accounts, with the keys of their apps, are taken from there too, so a restore doesn't bring back an account you disconnected. If that database can't be read, the copy's are used, and the banner after the restore says so. An undo does put back the ones in its database. See [Restore the panel](../guide/backups.md#restore-the-panel).
 
 ### Sites from each other
 
@@ -143,7 +143,7 @@ A deploy script, a Composer package or anything else a deploy runs, runs as the 
 
 That includes reading the site's secrets: its `.env` with the database and Valkey passwords, and the deploy key's private half in `~/.ssh/zimam_deploy`. Outgoing traffic isn't filtered, so it can send them anywhere. Give the deploy key read-only access to the repository, so a stolen key can't push code.
 
-A site can use the GitHub connection instead: a private GitHub App in your own account, whose private key the panel keeps. Such a site has no use for a deploy key. Each deploy gets an access token for that one repository, read-only and valid for an hour, and git fetches over HTTPS with it. The agent keeps the token out of its files on disk, out of arguments and out of logs, and asks GitHub to revoke it as soon as the fetch is over, before Composer or the deploy script runs. The site's user can write to its copy of the repository, so the agent takes precautions. It makes the copy again when Git would read settings there that Zimam didn't write, and the fetch ignores submodules and hooks. That doesn't keep the token from the site's own code: whatever runs as the site's user during the fetch can get it (see [Accepted risks](#accepted-risks)).
+A site can use the GitHub connection instead: a private GitHub App in your own account, whose private key the panel keeps. Such a site has no use for a deploy key. If it had one before, the key stays on the server until a deploy through the connection has succeeded as a whole, so that you can go back to it. That deploy then deletes both halves. If deleting fails, the next successful deploy tries again. GitHub still accepts the key until you delete it from the repository, which the site's **Deployments** tab asks you to do. Each deploy gets an access token for that one repository, read-only and valid for an hour, and git fetches over HTTPS with it. The agent keeps the token out of its files on disk, out of arguments and out of logs, and asks GitHub to revoke it as soon as the fetch is over, before Composer or the deploy script runs. The site's user can write to its copy of the repository, so the agent takes precautions. It makes the copy again when Git would read settings there that Zimam didn't write, and the fetch ignores submodules and hooks. That doesn't keep the token from the site's own code: whatever runs as the site's user during the fetch can get it (see [Accepted risks](#accepted-risks)).
 
 ### A compromised backup destination
 
@@ -156,7 +156,7 @@ They can't read the data. A part changed on the destination fails its SHA-256 ch
 
 ### A webhook sender
 
-Someone who has a site's deploy URL can start deploys of the head of the site's configured branch, at most 6 a minute. Someone who has its webhook secret can do the same with a signed push, while auto-deploy is on.
+Someone who has a site's deploy URL can start deploys of the head of the site's configured branch, at most 6 a minute. Someone who has its webhook secret can do the same with a signed push, while auto-deploy is on. A site that uses the GitHub connection ignores pushes to its own webhook, so an old secret starts nothing there. Its deploy URL still works.
 
 A connected GitHub account has one webhook for all its repositories, with a secret of its own. Someone who has that secret can send a push for any site that deploys through that account and has auto-deploy on, with the same limit for each site. The push must name the installation and the repository by the numbers GitHub gave them, and the site's branch. An event about the installation itself only makes the panel ask GitHub how things stand. The panel doesn't use what the event says.
 

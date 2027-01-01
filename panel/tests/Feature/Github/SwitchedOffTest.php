@@ -8,10 +8,13 @@ use App\Github\ManifestFlow;
 use App\Livewire\GithubRepositoryPicker;
 use Illuminate\Support\Facades\Route;
 use Livewire\Livewire;
+use Tests\Support\GithubSites;
 
 /** While the connection isn't finished, nothing shows that it is coming. */
 final class SwitchedOffTest extends GithubTestCase
 {
+    use GithubSites;
+
     protected function setUp(): void
     {
         // Read when the app starts, as on a server.
@@ -61,5 +64,17 @@ final class SwitchedOffTest extends GithubTestCase
             ->assertSee(__('zimam.deployments.help.repository'))
             ->assertDontSee(__('zimam.deployments.github.source'))
             ->assertDontSeeLivewire(GithubRepositoryPicker::class);
+    }
+
+    /** A site with a key isn't offered it either. One that is connected through it can still go back to a key. */
+    public function testOnlyTheWayBackIsOffered(): void
+    {
+        $this->githubConnection();
+        $this->connected($shop = $this->site());
+        $this->onGithub($blog = $this->site(name: 'blog'));
+
+        Livewire::test(DeploymentsTab::class, ['site' => $shop->refresh()])->assertDontSee(__('zimam.deployments.github.switch'));
+        Livewire::test(DeploymentsTab::class, ['site' => $blog->refresh()])->assertActionVisible('useDeployKey')
+            ->assertDontSee(__('zimam.deployments.github.change'));
     }
 }

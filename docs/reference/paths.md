@@ -132,7 +132,7 @@ A site's home is `/home/s_<name>/`. Only the site's own user and the agent's hel
 | `/home/s_<name>/site/current` | The release being served. |
 | `/home/s_<name>/site/shared/` | Files that stay across deploys: `.env` and `storage`, which each release links to. |
 | `/home/s_<name>/site/repo.git` | The site's bare Git repository, fetched as the site user. |
-| `/home/s_<name>/.ssh/` | The site's deploy key `zimam_deploy` (a new key waits as `zimam_deploy.new` until it replaces it) and its own `known_hosts`. |
+| `/home/s_<name>/.ssh/` | The site's deploy key `zimam_deploy` (a new key waits as `zimam_deploy.new` until it replaces it) and its own `known_hosts`. A site that uses the GitHub connection needs no key: one from before is deleted after the first deploy through the connection that succeeds. |
 | `/home/s_<name>/.zimam/workers/` and `/home/s_<name>/.zimam/cron/` | The scripts for the site's workers and cron jobs. The Laravel scheduler's script is `cron/scheduler.sh`. |
 | `/home/s_<name>/.zimam/site.env.sh` | Holds the site's PHP version for its workers and cron jobs. Switching PHP rewrites this file, and the site's workers restart onto it. |
 | `/home/s_<name>/tmp/` | The site's temporary files. |

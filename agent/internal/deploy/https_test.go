@@ -592,6 +592,187 @@ func TestSwitchedSourceKeepsFetching(t *testing.T) {
 	}
 }
 
+// keyFiles is all that Zimam puts into .ssh for a deploy key, and what else is
+// there.
+var (
+	keyFiles   = []string{".ssh/zimam_deploy", ".ssh/zimam_deploy.new", ".ssh/zimam_deploy.new.pub", ".ssh/zimam_deploy.pub"}
+	otherFiles = []string{".ssh/authorized_keys", ".ssh/id_ed25519", ".ssh/known_hosts"}
+)
+
+// newSwitchedEnv is newGithubEnv for a site that still has the deploy key it
+// used before.
+func newSwitchedEnv(t *testing.T) *deployEnv {
+	t.Helper()
+	e, _ := newGithubEnv(t)
+	st := e.state()
+	st.DeployKeyFingerprint = testRepoFP
+	wantNoErr(t, sites.Save(e.p, st))
+	wantNoErr(t, os.Mkdir(e.home(".ssh"), 0o700))
+	for _, name := range slices.Concat(keyFiles, otherFiles) {
+		wantNoErr(t, os.WriteFile(e.home(name), []byte(name), 0o600))
+	}
+	return e
+}
+
+// wantKey checks the last deploy's result, the files in .ssh and the state
+// for a deploy that kept the key or deleted it.
+func (e *deployEnv) wantKey(res contract.SiteDeployResult, kept bool) {
+	e.t.Helper()
+	want, fp := otherFiles, ""
+	if kept {
+		want, fp = slices.Sorted(slices.Values(slices.Concat(keyFiles, otherFiles))), testRepoFP
+	}
+	var got []string
+	entries, err := os.ReadDir(e.home(".ssh"))
+	wantNoErr(e.t, err)
+	for _, entry := range entries {
+		got = append(got, ".ssh/"+entry.Name())
+	}
+	if !slices.Equal(got, want) {
+		e.t.Errorf("in .ssh: %q, want %q", got, want)
+	}
+	if st := e.state(); st.DeployKeyFingerprint != fp || st.Github == nil {
+		e.t.Errorf("the state names the key %q and has the ids %v", st.DeployKeyFingerprint, st.Github)
+	}
+	if res.DeployKeyRemoved == kept {
+		e.t.Errorf("deploy_key_removed is %v", res.DeployKeyRemoved)
+	}
+}
+
+// TestOldKeyGoesAfterAFullSuccess: the key a site had before it was switched
+// survives a deploy that fails and one that fails once it is live. The first
+// that succeeds as a whole deletes it, and nothing else in .ssh; the next has
+// nothing to do there.
+func TestOldKeyGoesAfterAFullSuccess(t *testing.T) {
+	e := newSwitchedEnv(t)
+	fail := true
+	e.wrapHook(func(_ helper.Account, r helper.ExecRequest) (int, bool) {
+		return 1, fail && r.Program == "deploy-script"
+	})
+	res, err := e.githubDeploy(context.Background())
+	if err == nil || res.Release != "" {
+		t.Fatalf("deploy = %+v, %v; want a failure before the swap", res, err)
+	}
+	e.wantKey(res, true)
+
+	fail = false
+	wantNoErr(t, os.MkdirAll(filepath.Dir(e.p.FPMReloadDir()), 0o755))
+	wantNoErr(t, os.WriteFile(e.p.FPMReloadDir(), nil, 0o600)) // a file where the directory goes
+	res, err = e.githubDeploy(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "is live, but") {
+		t.Fatalf("deploy = %v; want a failure after the swap", err)
+	}
+	e.wantKey(res, true)
+
+	wantNoErr(t, os.Remove(e.p.FPMReloadDir()))
+	e.wantKey(e.mustGithubDeploy(), false)
+
+	from := len(e.h.ops)
+	if res := e.mustGithubDeploy(); res.DeployKeyRemoved {
+		t.Error("a second deploy says it deleted a key")
+	}
+	if ops := e.h.opsOn(from, ".ssh"); len(ops) > 0 {
+		t.Errorf("without a key a deploy ran %q", ops)
+	}
+}
+
+// opsOn is the operations since from that name text.
+func (h *localHelper) opsOn(from int, text string) []string {
+	return slices.DeleteFunc(slices.Clone(h.ops[from:]), func(op string) bool { return !strings.Contains(op, text) })
+}
+
+// TestOldKeyRemovalFails: a key that can't be deleted, or whose deletion
+// can't be recorded, doesn't fail the deploy. One line in the job log says so,
+// the state keeps naming it, and the next deploy finishes the job.
+func TestOldKeyRemovalFails(t *testing.T) {
+	for name, c := range map[string]struct {
+		breaks func(e *deployEnv, cancel func())
+		repair func(e *deployEnv)
+		gone   bool // the files went, only the record failed
+	}{
+		"a file stays": {
+			breaks: func(e *deployEnv, _ func()) {
+				e.h.failRemove = map[string]error{keyFile: errors.New("input/output error")}
+			},
+			repair: func(e *deployEnv) { e.h.failRemove = nil },
+		},
+		"the state can't be written": {
+			breaks: func(e *deployEnv, _ func()) {
+				e.h.onRemove = func(name string) {
+					if name == newKeyFile+".pub" {
+						wantNoErr(e.t, os.Rename(e.p.SiteState("shop"), e.p.SiteState("shop")+".kept"))
+						wantNoErr(e.t, os.Mkdir(e.p.SiteState("shop"), 0o700)) // the rename over it fails, even as root
+					}
+				}
+			},
+			repair: func(e *deployEnv) {
+				e.h.onRemove = nil
+				wantNoErr(e.t, os.Remove(e.p.SiteState("shop")))
+				wantNoErr(e.t, os.Rename(e.p.SiteState("shop")+".kept", e.p.SiteState("shop")))
+			},
+			gone: true,
+		},
+		"the job was stopped before": {
+			breaks: func(e *deployEnv, cancel func()) {
+				logf := e.d.Logf
+				e.d.Logf = func(format string, args ...any) {
+					logf(format, args...)
+					if strings.Contains(fmt.Sprintf(format, args...), "now serves") {
+						cancel()
+					}
+				}
+			},
+			repair: func(*deployEnv) {},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newSwitchedEnv(t)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			c.breaks(e, cancel)
+			res, err := e.githubDeploy(ctx)
+			wantNoErr(t, err)
+			lines := 0
+			for _, line := range e.logs {
+				if strings.Contains(line, "Deleting the site's old deploy key failed") {
+					lines++
+				}
+			}
+			if lines != 1 || res.Release == "" {
+				t.Errorf("%d log lines about the key, result %+v", lines, res)
+			}
+			c.repair(e)
+			if c.gone {
+				if st := e.state(); res.DeployKeyRemoved || st.DeployKeyFingerprint != testRepoFP {
+					t.Errorf("result %+v, and the state names %q", res, st.DeployKeyFingerprint)
+				}
+			} else {
+				e.wantKey(res, true)
+			}
+			e.wantKey(e.mustGithubDeploy(), false)
+		})
+	}
+}
+
+// TestOldKeyRemovalOutlivesACancel: a job stopped while it deletes the key
+// still records it, so no half is left that nothing names.
+func TestOldKeyRemovalOutlivesACancel(t *testing.T) {
+	e := newSwitchedEnv(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	e.h.onRemove = func(name string) {
+		if name == keyFile {
+			cancel()
+		}
+	}
+	res, err := e.githubDeploy(ctx)
+	wantNoErr(t, err)
+	if ctx.Err() == nil {
+		t.Fatal("the job wasn't stopped")
+	}
+	e.wantKey(res, false)
+}
+
 // TestCheckDeployAccess: site.deploy's precheck refuses access that doesn't
 // fit the site, and never repeats the token.
 func TestCheckDeployAccess(t *testing.T) {

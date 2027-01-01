@@ -16,6 +16,10 @@ use Illuminate\Http\Request;
  * answer comes once the job is submitted, well inside GitHub's 10 seconds.
  * Only that push counts toward the site's deploys a minute; pings and
  * ignored events count toward the higher limit for authenticated requests.
+ *
+ * While the site uses the GitHub connection its pushes come through the
+ * GitHub App's webhook (GithubAppWebhookController). GitHub may still have
+ * this one from before, so a push here only says so, and deploys once.
  */
 final class GithubWebhookController
 {
@@ -40,6 +44,9 @@ final class GithubWebhookController
 
     private function push(Request $request, HookGate $gate, SiteRepository $repository): JsonResponse
     {
+        if ($repository->usesGithub()) {
+            return HookGate::answer(202, 'ignored_github');
+        }
         $push = GithubPush::from($request);
 
         return $push === null ? HookGate::answer(400, 'malformed') : $gate->push($repository, $push);

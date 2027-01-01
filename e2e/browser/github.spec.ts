@@ -1,8 +1,9 @@
 // v1.2.0's GitHub connection, end to end (--project v12-github): the owner
 // connects an organization's account and installs the app; a site takes its
 // private repository from the list, deploys it without a deploy key,
-// deploys again after GitHub failed once, and deploys on a signed push to
-// the app's webhook; the account is disconnected.
+// deploys again after GitHub failed once, deploys on a signed push to the
+// app's webhook, and moves to a deploy key and back; the account is
+// disconnected.
 // e2e/scenarios/v12-github-page.sh runs it: there the Git host plays
 // github.com for this browser and api.github.com for the panel, and the
 // page's switch is on. It leaves no connection.
@@ -229,10 +230,47 @@ test('a site deploys a private repository from the list, without a deploy key', 
     expect(deployJobs(), 'deploys after the same delivery came twice').toBe(before + 1);
   });
 
+  await test.step('it moves to a deploy key, and back to GitHub', async () => {
+    const deployKey = page.getByRole('heading', { name: 'Deploy key', exact: true });
+    const keyFiles = () => search('root', ['bash', '-c', `find /home/s_${site} -name 'zimam_deploy*' | wc -l`], [])[0];
+    await openTab(page, url, 'Deployments');
+    scenario('v02-deploy.sh', 'mark');
+    await confirm(page, page.getByRole('button', { name: 'Go back to the deploy key', exact: true }), 'Go back to the deploy key?', 'Go back to the deploy key');
+    scenario('v02-deploy.sh', 'wait', 'site.repo', 'succeeded');
+    await openTab(page, url, 'Deployments');
+    await expect(deployKey).toBeVisible();
+
+    await page.getByRole('button', { name: 'Use the GitHub connection', exact: true }).click();
+    await expect(page.getByRole('button', { name: /^Branch/ })).toHaveText('main');
+    await screenshots(page, 'github-switch');
+    scenario('v02-deploy.sh', 'mark');
+    await confirm(
+      page,
+      page.getByRole('button', { name: 'Connect repository', exact: true }),
+      `Use the GitHub connection for ${repository}, branch main?`,
+      'Use the GitHub connection',
+      '__dispatch',
+    );
+    scenario('v02-deploy.sh', 'wait', 'site.repo', 'succeeded');
+    expect(keyFiles(), 'files of the deploy key before a deploy').toBe(2);
+
+    scenario('v02-deploy.sh', 'commit', 'cloud-4');
+    await openTab(page, url, 'Deployments');
+    await expect(deployKey).toHaveCount(0);
+    scenario('v02-deploy.sh', 'mark');
+    await page.getByRole('button', { name: 'Deploy now', exact: true }).click();
+    scenario('v02-deploy.sh', 'wait', 'site.deploy', 'succeeded', 'manual');
+    scenario('v02-deploy.sh', 'serves', 'cloud-4');
+    expect(keyFiles(), 'files of the deploy key after the deploy').toBe(0);
+    await openTab(page, url, 'Deployments');
+    await expect(page.getByText('old deploy key is gone from the server')).toBeVisible();
+    await screenshots(page, 'github-switched');
+  });
+
   await test.step('no token stayed anywhere', async () => {
     // As v12-github.sh: the start of each token, and of its form in the HTTP header.
     const tokens = githost('made').trim().split('\n');
-    // The list, the connection and three deploys each had one at least.
+    // The list, the connection and four deploys each had one at least.
     expect(tokens.length, 'tokens that GitHub made').toBeGreaterThanOrEqual(5);
     const starts = tokens.map((token) => token.slice(0, 30));
     const values = [...starts, ...starts.map((start) => Buffer.from(start).toString('base64'))];

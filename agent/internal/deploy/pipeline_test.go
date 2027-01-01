@@ -43,6 +43,8 @@ type localHelper struct {
 	hook func(a helper.Account, r helper.ExecRequest) (code int, handled bool)
 	// failRemove makes RemoveTree of a name fail.
 	failRemove map[string]error
+	// onRemove, when set, runs before each RemoveTree that doesn't fail.
+	onRemove func(name string)
 	// failSwap makes SymlinkSwap of a link fail; swapThenFail makes it swap,
 	// then report an error, as a cancel or a failed directory sync can.
 	failSwap, swapThenFail map[string]error
@@ -131,6 +133,9 @@ func (h *localHelper) RemoveTree(ctx context.Context, a helper.Account, name str
 	if err != nil {
 		h.record("remove-tree", name, "(fails)")
 		return err
+	}
+	if h.onRemove != nil {
+		h.onRemove(name)
 	}
 	return h.serve(ctx, a, "remove-tree", nil, nil, name)
 }

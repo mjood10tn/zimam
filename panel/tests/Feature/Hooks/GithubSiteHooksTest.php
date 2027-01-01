@@ -2,11 +2,13 @@
 
 namespace Tests\Feature\Hooks;
 
+use App\Http\Controllers\Hooks\HookGate;
 use App\Jobs\SubmitAgentJob;
 use App\Models\AgentJob;
 use App\Models\Deployment;
 use App\Models\Site;
 use App\Models\SiteRepository;
+use App\Models\WebhookDelivery;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Tests\Support\GithubSites;
@@ -56,18 +58,25 @@ final class GithubSiteHooksTest extends HooksTestCase
         $this->assertSame(Deployment::SUCCEEDED, $deployment->refresh()->status);
     }
 
-    public function testAPushIsQueuedAndASecondOneJoinsIt(): void
+    /**
+     * The site's own webhook is left over from its deploy key. The GitHub App
+     * reports the same push, so this one starts nothing, whatever the push
+     * says, and takes nothing from the site's deploys a minute.
+     */
+    public function testTheSitesOwnWebhookOnlySaysThatItIsNotUsed(): void
     {
         $secret = $this->repository->webhook_secret;
 
-        $this->deliver('shop', $secret, 'push', $this->push())->assertStatus(202)->assertExactJson(['message' => __('zimam.hooks.queued')]);
-        $this->deliver('shop', $secret, 'push', $this->push(commit: str_repeat('b', 40)))->assertStatus(202);
+        for ($i = 0; $i <= HookGate::PER_SITE_PER_MINUTE; $i++) {
+            $this->deliver('shop', $secret, 'push', $this->push(commit: str_repeat((string) $i, 40)))
+                ->assertStatus(202)->assertExactJson(['message' => __('zimam.hooks.ignored_github')]);
+        }
+        $this->deliver('shop', $secret, 'ping', ['zen' => 'x'])->assertOk()->assertExactJson(['message' => __('zimam.hooks.pong')]);
+        $refused = $this->deliver('shop', 'not the secret', 'push', $this->push())->assertNotFound();
+        $this->assertSame($this->deliver('nosuch', 'not the secret', 'push', $this->push())->assertNotFound()->getContent(), $refused->getContent());
 
-        Http::assertNothingSent();
-        // The second one finds the first waiting: it deploys the branch's head, which has both, in its place.
-        $this->assertSame([AgentJob::SUPERSEDED, null], Deployment::orderBy('id')->get()->map(fn (Deployment $d) => $d->agentJob->error_code)->all());
-        $this->send();
-        $this->assertCount(1, $this->submitted('site.deploy'));
-        $this->assertArrayNotHasKey('commit', $this->submitted('site.deploy')[0]);
+        $this->assertNoJob();
+        $this->assertSame([0, 0], [Deployment::count(), WebhookDelivery::count()]);
+        $this->assertNull(app(HookGate::class)->countDeploy($this->repository));
     }
 }

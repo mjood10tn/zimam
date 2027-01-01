@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/mjood10tn/zimam/agent/contract"
 	"github.com/mjood10tn/zimam/agent/internal/helper"
@@ -110,7 +111,8 @@ func loadSite(d sysexec.Deps, name contract.SiteName) (sites.State, error) {
 //     to the old fingerprint.
 //
 // With p.Github the site is fetched with a token for each deploy (https.go):
-// steps 2 to 4 and 8 are left out, and a key the site has stays as it is.
+// steps 2 to 4 and 8 are left out, and a key the site has stays as it is,
+// until a deploy that way has succeeded (dropKey).
 //
 // The result holds only the public key, without a comment, and its
 // fingerprint.
@@ -263,6 +265,40 @@ func installKey(ctx context.Context, d sysexec.Deps, h Helper, a helper.Account)
 		d.Logf("Moving the public half to ~/%s.pub failed (%v); the key itself is in place", keyFile, err)
 	}
 	return nil
+}
+
+// keyRemovalTimeout bounds dropKey, which goes on when the job is stopped
+// half way.
+const keyRemovalTimeout = 10 * time.Second
+
+// dropKey deletes the deploy key of a site that now deploys through the
+// GitHub App, and reports whether it did. Until a deploy has fully succeeded
+// that way, the key is the way back. The files go first and the state's
+// fingerprint last: a key that no state names would never be looked at again.
+// A failure is one line in the job log, and the next deploy tries again. A job
+// that was already stopped leaves the key to that one too.
+func dropKey(ctx context.Context, d sysexec.Deps, h Helper, a helper.Account, st sites.State) bool {
+	if st.Github == nil || st.DeployKeyFingerprint == "" {
+		return false
+	}
+	err := ctx.Err()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), keyRemovalTimeout)
+	defer cancel()
+	for _, name := range []string{keyFile, keyFile + ".pub", newKeyFile, newKeyFile + ".pub"} {
+		if err == nil {
+			err = h.RemoveTree(ctx, a, name)
+		}
+	}
+	if err == nil {
+		st.DeployKeyFingerprint = ""
+		err = sites.Save(d.Paths, st)
+	}
+	if err != nil {
+		d.Logf("Deleting the site's old deploy key failed (%v); the next deploy tries again", err)
+		return false
+	}
+	d.Logf("Deleted the site's old deploy key: it deploys through the GitHub connection now")
+	return true
 }
 
 // publicKey reads the public half of the deploy key at file as ssh-keygen

@@ -146,7 +146,13 @@ class SiteRepository extends Model
     /** GitHub's page where the deploy key is added. */
     public function keyPageUrl(): string
     {
-        return "https://github.com/{$this->repository}/settings/keys";
+        return self::settingsUrl($this->repository, 'keys');
+    }
+
+    /** One of GitHub's pages about a repository: `keys` or `hooks`. */
+    public static function settingsUrl(string $repository, string $page): string
+    {
+        return "https://github.com/{$repository}/settings/{$page}";
     }
 
     /** Where GitHub sends push events (R02-D11). */
@@ -167,10 +173,28 @@ class SiteRepository extends Model
         return $this->source === self::SOURCE_GITHUB_APP;
     }
 
+    /**
+     * Whether this is the repository with that name and GitHub id. The ids
+     * decide when both are known: a repository can be renamed, and another
+     * can take its old name.
+     */
+    public function isFor(string $repository, ?int $githubId): bool
+    {
+        return $this->github_repository_id !== null && $githubId !== null
+            ? $this->github_repository_id === $githubId
+            : $this->repository === $repository;
+    }
+
     /** Whether site.repo has made the deploy key or stored GitHub's ids, so the site can deploy. */
     public function isConnected(): bool
     {
         return $this->usesGithub() ? $this->github_repository_id !== null : filled($this->deploy_key_fingerprint);
+    }
+
+    /** Whether the site is connected, and deploys with its deploy key. */
+    public function usesDeployKey(): bool
+    {
+        return $this->isConnected() && ! $this->usesGithub();
     }
 
     public static function isValidRepository(string $value): bool

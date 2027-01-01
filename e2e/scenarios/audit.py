@@ -210,9 +210,9 @@ def check_totals(target, paths):
     least(found["maintenance_deletions"], 1, "maintenance's deletion of the backdated archive audited")
     if target == "lxd":
         # v12-github's: refused without a token, with one for another
-        # repository and with one on a site with a deploy key, and the job whose
-        # fetch GitHub refused.
-        least(count("site.deploy", "error:conflict"), 4, "site.deploy refused for its access (three), or failed on GitHub's refusal of the fetch (one)")
+        # repository and with one on a site with a deploy key, and the two jobs
+        # whose fetch GitHub refused.
+        least(count("site.deploy", "error:conflict"), 5, "site.deploy refused for its access (three), or failed on GitHub's refusal of the fetch (two)")
     if backups:
         least(found["timer_backup_run"], 1, "a plan's timer run audited as cli:root")
         least(found["backup_secret"], 6, "backup credentials and keys redacted")

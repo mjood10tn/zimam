@@ -36,9 +36,10 @@ final class ConnectRepository
      * the repository's name; the deploys make theirs.
      *
      * @param  string  $shown  the name the owner chose, for the messages
+     * @param  bool  $switch  as run()'s
      * @return array{repository: SiteRepository, job: AgentJob, new: bool}
      */
-    public function fromGithub(Site $site, int $accountId, int $repositoryId, string $shown, string $branch): array
+    public function fromGithub(Site $site, int $accountId, int $repositoryId, string $shown, string $branch, bool $switch = false): array
     {
         if (($blocker = $site->jobBlocker()) !== null) {
             throw new AgentConflict($blocker);
@@ -46,7 +47,7 @@ final class ConnectRepository
         if (! SiteRepository::isValidBranch($branch)) {
             throw new AgentConflict(__('zimam.deployments.validation.branch'));
         }
-        $this->refuseOtherSource($site->repository, github: true);
+        $this->refuseOtherSource($site->repository, github: true, switch: $switch);
         $this->send->checkAgent();
         try {
             $access = $this->access->token($accountId, $repositoryId, $shown);
@@ -58,7 +59,7 @@ final class ConnectRepository
         $this->access->revoke($access['token']);
 
         try {
-            return $this->run($site, $access['repository'], $branch, github: ['account_id' => $accountId, 'repository_id' => $access['repository_id']]);
+            return $this->run($site, $access['repository'], $branch, github: ['account_id' => $accountId, 'repository_id' => $access['repository_id']], switch: $switch);
         } catch (AgentValidationFailed $e) {
             // The owner typed neither the name nor the ids, so there is no field to show this at.
             throw new AgentConflict(implode("\n", $e->fields()) ?: $e->getMessage());
@@ -72,15 +73,18 @@ final class ConnectRepository
      *                         It stays when no answer comes back. A busy agent refuses it: later, the
      *                         site's setup may be over.
      * @param  ?array{account_id: int, repository_id: int}  $github  set by fromGithub()
+     * @param  bool  $switch  the owner chose to move the site between its deploy key and the GitHub
+     *                        connection. The row, and with it the key and the webhook, only changes
+     *                        once the server has.
      * @return array{repository: SiteRepository, job: AgentJob, new: bool}
      */
-    public function run(Site $site, string $repository, string $branch, bool $rotateKey = false, bool $unasked = false, ?array $github = null): array
+    public function run(Site $site, string $repository, string $branch, bool $rotateKey = false, bool $unasked = false, ?array $github = null, bool $switch = false): array
     {
         if (($blocker = $site->jobBlocker()) !== null) {
             throw new AgentConflict($blocker);
         }
         $model = $site->repository;
-        $this->refuseOtherSource($model, github: $github !== null);
+        $this->refuseOtherSource($model, github: $github !== null, switch: $switch);
         $new = $model === null;
         $command = new SiteRepo($site->name, $repository, $branch, ! $new && $rotateKey, $github);
         $source = $github === null ? SiteRepository::SOURCE_DEPLOY_KEY : SiteRepository::SOURCE_GITHUB_APP;
@@ -121,9 +125,9 @@ final class ConnectRepository
     }
 
     /** site.repo without GitHub's ids takes a site off the connection, and with them off its key: never as a side effect. */
-    private function refuseOtherSource(?SiteRepository $repository, bool $github): void
+    private function refuseOtherSource(?SiteRepository $repository, bool $github, bool $switch): void
     {
-        if ($repository !== null && $repository->isConnected() && $repository->usesGithub() !== $github) {
+        if (! $switch && $repository !== null && $repository->isConnected() && $repository->usesGithub() !== $github) {
             throw new AgentConflict(__('zimam.deployments.repository.'.($github ? 'uses_key' : 'uses_github')));
         }
     }

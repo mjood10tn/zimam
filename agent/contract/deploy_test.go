@@ -284,8 +284,9 @@ func TestSiteDeployKeepReleases(t *testing.T) {
 
 // site.deploy's result names the release live before the deploy, when that
 // was a deployed release: a provisioned site's first deploy replaces
-// "initial", which is no release id, so the field is left out.
-func TestSiteDeployResultPreviousRelease(t *testing.T) {
+// "initial", which is no release id, so the field is left out. So is
+// deploy_key_removed, unless the deploy deleted the site's old key.
+func TestSiteDeployResultOptionalFields(t *testing.T) {
 	prev := ReleaseID("20261115120000-1111111")
 	for _, c := range []struct {
 		res  SiteDeployResult
@@ -295,6 +296,8 @@ func TestSiteDeployResultPreviousRelease(t *testing.T) {
 			`{"name":"shop","release":"20261115120100-2222222","commit":"2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}`},
 		{SiteDeployResult{Name: "shop", Release: "20261115120100-2222222", Commit: "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", PreviousRelease: &prev},
 			`{"name":"shop","release":"20261115120100-2222222","commit":"2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","previous_release":"20261115120000-1111111"}`},
+		{SiteDeployResult{Name: "shop", Release: "20261115120100-2222222", Commit: "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", DeployKeyRemoved: true},
+			`{"name":"shop","release":"20261115120100-2222222","commit":"2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","deploy_key_removed":true}`},
 	} {
 		b, err := json.Marshal(c.res)
 		if err != nil || string(b) != c.want {

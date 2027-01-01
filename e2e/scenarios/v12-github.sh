@@ -15,7 +15,11 @@
 #      repository;
 #   5. site.repo without the ids puts the site back on a deploy key, and it
 #      deploys over SSH; a token is then refused;
-#   6. no token, nor its form in the HTTP header, is in the agent's folders,
+#   6. site.repo with the ids moves the live site to GitHub again and keeps the
+#      key, which also stays after a deploy that fails; the first deploy that
+#      succeeds deletes it and says so; site.repo without the ids then makes a
+#      new key;
+#   7. no token, nor its form in the HTTP header, is in the agent's folders,
 #      the site's home or the journal.
 # The site goes at the end, and the server reaches the real GitHub again.
 # shellcheck source=../probes/lib.sh
@@ -85,6 +89,11 @@ live() {
 	in_c cat "$home/site/current/release.txt"
 }
 
+# key_files prints how many files of deploy keys the site has: 2 for one key.
+key_files() {
+	in_c find "$home/.ssh" -name 'zimam_deploy*' | wc -l
+}
+
 # 1. Connected by its ids, without a key.
 e2e_job site.provision "{\"name\":\"$site\",\"domain\":\"$site.$E2E_DOMAIN\",\"type\":\"laravel\",\"php_version\":\"8.4\"}" >/dev/null
 connect="{\"name\":\"$site\",\"repository\":\"zimam-e2e/laravel-app\",\"branch\":\"main\""
@@ -147,7 +156,34 @@ bash "$githost" revoke "$key"
 probe "site.deploy of a site with a deploy key, with a token" conflict \
 	"{$env_ok,\"command\":\"site.deploy\",\"params\":$(params "$(access 22 zimam-e2e/laravel-app)")}"
 
-# 6. The start of each token and of its header form ("x-access-token:" is 15
+# 6. A live site moves from its key to GitHub.
+e2e_job site.repo "$connect,\"github\":{\"account_id\":11,\"repository_id\":22}}" >/dev/null
+if [[ $(key_files) == 2 ]]; then pass "the deploy key is still there after the move to GitHub"; else fail "after the move to GitHub the site has $(key_files) key files, want 2"; fi
+new_token
+job=$(submit site.deploy "$(params "$(access 22 zimam-e2e/gone)")") || die "FAIL site.deploy wasn't accepted"
+status=$(job_end "$job")
+if [[ $status == failed* && $(key_files) == 2 ]]; then
+	pass "a deploy that fails keeps the deploy key"
+else
+	fail "the deploy that should fail ended $status, and the site has $(key_files) key files, want 2"
+fi
+new_token
+marker=hub-three
+bash "$githost" commit "$marker" >/dev/null
+result=$(e2e_job site.deploy "$(params "$(access 22 zimam-e2e/laravel-app)")")
+if [[ $(e2e_jq 'd.get("deploy_key_removed")' <<<"$result") == True && $(live) == "$marker" && $(key_files) == 0 ]] && in_c test -s "$home/.ssh/known_hosts"; then
+	pass "the first deploy that succeeds deletes the deploy key, says so, and leaves the rest of .ssh"
+else
+	fail "the deploy after the move answered $result; the site has $(live) and $(key_files) key files"
+fi
+new_key=$(e2e_job site.repo "$connect}" | e2e_jq 'd["public_key"]')
+if [[ $new_key == ssh-ed25519* && $new_key != "$key" && $(key_files) == 2 ]]; then
+	pass "going back to a deploy key makes a new one"
+else
+	fail "going back gave the key '$new_key', before it was '$key'; the site has $(key_files) key files"
+fi
+
+# 7. The start of each token and of its header form ("x-access-token:" is 15
 # bytes, so the token's own Base64 follows it). grep reads them from stdin. A
 # file that holds one shows that the search finds what is there.
 patterns=$(for t in "${tokens[@]}"; do

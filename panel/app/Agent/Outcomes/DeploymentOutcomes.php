@@ -13,7 +13,8 @@ use App\Models\SiteRepository;
  * (R02-D4, R02-D5, R02-D10).
  * site.deploy's are on its deployments row, which follows its job through
  * every change (Deployment::follow), so a failed build leaves the site as
- * it is: its live release still serves.
+ * it is: its live release still serves. Only the deploy key that a deploy
+ * through the GitHub connection deleted goes from the site here (v1.2.0).
  */
 final class DeploymentOutcomes
 {
@@ -47,6 +48,13 @@ final class DeploymentOutcomes
                 ] : []),
             ]);
             $site->update(['last_error' => null]);
+        });
+        $outcomes->register('site.deploy', function (AgentJob $job, AgentJobStatus $status): void {
+            if ($job->related instanceof Site && is_array($status->result) && ($status->result['deploy_key_removed'] ?? false)) {
+                // Not from a site that is back on a key by now: that one is new.
+                $job->related->repository()->where('source', SiteRepository::SOURCE_GITHUB_APP)
+                    ->update(['deploy_key_public' => null, 'deploy_key_fingerprint' => null]);
+            }
         });
         // A failed .env save is the site's last error; its message names the
         // file and the reason, never the content (R02-D10).

@@ -89,6 +89,28 @@ class GithubRepositoryPicker extends Component implements HasSchemas
             $this->forgetBranches();
         }
         $this->form->fill(['repository' => $this->chosen['key'] ?? null, 'branch' => $connection === null ? null : $repository->branch]);
+        $this->preselect();
+    }
+
+    /** A site that deploys with a key starts from the repository and branch it has, once a list with it is there. */
+    private function preselect(): void
+    {
+        $repository = $this->site->repository;
+        // The field can hold a choice before $chosen does: one whose list ran out waits for it.
+        if (filled($this->data['repository'] ?? null) || ! $repository?->usesDeployKey()) {
+            return;
+        }
+        foreach ($this->lists() as [$connection, $list]) {
+            foreach ($list ?? [] as $listed) {
+                // The owner typed the site's name, and GitHub takes one in any case.
+                if ($listed['usable'] && strcasecmp($listed['name'], $repository->repository) === 0) {
+                    $this->choose(self::key($connection, $listed['id']));
+                    $this->data['branch'] = $repository->branch;
+
+                    return;
+                }
+            }
+        }
     }
 
     public function form(Schema $schema): Schema
@@ -145,6 +167,7 @@ class GithubRepositoryPicker extends Component implements HasSchemas
         if ($this->chosen === null && filled($this->data['repository'] ?? null)) {
             $this->choose($this->data['repository']);
         }
+        $this->preselect();
     }
 
     /** Marks every list to be asked for again, and the branches: the view does the asking. */

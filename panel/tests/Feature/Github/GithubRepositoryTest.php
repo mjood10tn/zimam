@@ -187,6 +187,25 @@ final class GithubRepositoryTest extends GithubTestCase
         $this->assertSame(['loadBranches'], self::asks($picker));
     }
 
+    /** The other account's list has the repository that the site deploys with its key. The owner chose another one. */
+    public function testAChoiceThatWaitsForItsListIsNotReplaced(): void
+    {
+        $first = $this->githubConnection();
+        $second = $this->githubConnection(['app_id' => 1002, 'account_id' => 2003, 'account_login' => 'octo', 'installation_id' => 3004]);
+        $this->tokens(more: ['POST /app/installations/3004/access_tokens' => Http::response(['token' => 'two'], 201)]
+            + self::lists([self::repository(5, 'acme/blog'), self::repository(self::REPOSITORY_ID, 'acme/shop')]));
+        $site = $this->site();
+        $this->connected($site);
+        SiteRepository::sole()->update(['repository' => 'acme/shop']);
+        $key = "{$first->id}:5";
+        $picker = $this->picker($site->refresh())->call('load', $first->id);
+
+        Cache::flush();
+        $picker->fillForm(['repository' => $key])
+            ->call('load', $second->id)->assertSet('data.repository', $key)->assertSet('chosen', null)
+            ->call('load', $first->id)->assertSet('chosen.key', $key)->assertSchemaStateSet(['branch' => 'main']);
+    }
+
     public function testAnEmptyRepositoryCannotBeConnected(): void
     {
         $connection = $this->githubConnection();
@@ -291,7 +310,7 @@ final class GithubRepositoryTest extends GithubTestCase
             ->assertSee(Github::getUrl());
     }
 
-    /** With an account connected, a deploy key can still be chosen; a site that has one isn't offered GitHub. */
+    /** With an account connected, a deploy key can still be chosen. Nothing but the owner's own choice takes a site off it (SwitchSourceTest). */
     public function testADeployKeyStaysPossible(): void
     {
         $this->githubConnection();

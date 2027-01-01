@@ -2,9 +2,11 @@
 
 namespace Tests\Feature\Hooks;
 
+use App\Actions\ConnectRepository;
 use App\Github\ManifestFlow;
 use App\Http\Controllers\Hooks\HookGate;
 use App\Jobs\CheckGithubConnection;
+use App\Jobs\SubmitAgentJob;
 use App\Models\AgentJob;
 use App\Models\Deployment;
 use App\Models\GithubConnection;
@@ -204,6 +206,37 @@ final class GithubAppWebhookTest extends HooksTestCase
         }
 
         $this->assertSame(['shop', 'blog'], $this->deployed());
+    }
+
+    /**
+     * GitHub reports one push twice while a moved site still has its own
+     * webhook: to it and to the app. Before, during and after the move one of
+     * them deploys it, and the other doesn't.
+     */
+    public function testOnePushDeploysOnceWhileASiteMovesFromItsKey(): void
+    {
+        $site = $this->site();
+        $secret = $this->connected($site, ['auto_deploy' => true])->webhook_secret;
+        $report = fn (string $commit): array => [
+            $this->deliver('shop', $secret, 'push', $this->push(commit: $commit))->assertStatus(202)->json('message'),
+            $this->event('push', $this->appPush(commit: $commit))->assertStatus(202)->json('message'),
+        ];
+        $says = fn (string $own, string $app): array => [__("zimam.hooks.{$own}"), __("zimam.hooks.{$app}")];
+
+        $this->assertSame($says('deploying', 'ignored_no_site'), $report(str_repeat('a', 40)));
+        $this->trackToTheEnd(AgentJob::sole());
+
+        $this->tokens();
+        $switch = app(ConnectRepository::class)->fromGithub($site->refresh(), 2002, self::REPOSITORY_ID, 'acme/shop', 'main', switch: true)['job'];
+        $this->assertSame($says('waiting', 'ignored_no_site'), $report(str_repeat('b', 40)));
+        $this->trackToTheEnd($switch);
+        $this->assertCount(2, Deployment::all());
+        Queue::pushed(SubmitAgentJob::class)->each(fn (SubmitAgentJob $job) => app()->call([$job->withFakeQueueInteractions(), 'handle']));
+        $this->assertSame(str_repeat('b', 40), $this->deploys()[1]['commit']);
+        $this->trackToTheEnd(AgentJob::latest('id')->first());
+
+        $this->assertSame($says('ignored_github', 'every_site'), $report(str_repeat('c', 40)));
+        $this->assertCount(3, Deployment::all());
     }
 
     public function testASiteOverItsLimitDoesNotStopTheOthersAndIsRedelivered(): void

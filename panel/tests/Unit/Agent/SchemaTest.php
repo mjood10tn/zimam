@@ -492,6 +492,33 @@ final class SchemaTest extends TestCase
     }
 
     /**
+     * A site that moves from its deploy key to the GitHub connection: the
+     * fake's key stays until a deploy succeeded, as on a server, and going
+     * back then makes a new one.
+     */
+    public function testFakeKeepsAnUnusedDeployKeyUntilADeploySucceeds(): void
+    {
+        $fake = new FakeAgentClient;
+        $run = function (AgentCommand $command) use ($fake): array {
+            $final = $fake->follow($fake->submit($command)->id, 0, function (): void {});
+            $this->assertResult($command->name(), $final->result, "fake {$command->name()} result");
+
+            return $final->result;
+        };
+        $deploy = fn (): array => $run((new SiteDeploy('shop', 'manual', true, 5))->withAccess(['repository_id' => 22, 'repository' => 'octo/shop', 'token' => 'x']));
+        $github = new SiteRepo('shop', 'octo/shop', 'main', github: ['account_id' => 11, 'repository_id' => 22]);
+        $key = $run(new SiteRepo('shop', 'octo/shop', 'main', rotateKey: true));
+        $this->assertSame(['', $key['fingerprint']], [$run($github)['public_key'], $run($github)['fingerprint']]);
+        $this->assertSame($key, $run(new SiteRepo('shop', 'octo/shop', 'main')));
+
+        $run($github);
+        $this->assertTrue($deploy()['deploy_key_removed']);
+        $this->assertArrayNotHasKey('deploy_key_removed', $deploy());
+        $this->assertSame('', $run($github)['fingerprint']);
+        $this->assertNotSame($key['fingerprint'], $run(new SiteRepo('shop', 'octo/shop', 'main'))['fingerprint']);
+    }
+
+    /**
      * The fake's deploy commands answer as the agent's do: the first deploy
      * leaves previous_release out, the next names it (Task 5), and
      * site.releases always has its three lists (Task 6).

@@ -89,6 +89,9 @@ final class FakeAgentClient implements AgentClient
     /** @var array<string, array{repository: string, branch: string, github?: array{account_id: int, repository_id: int}}> each site's repository, as succeeded site.repo jobs left it */
     private array $repositories = [];
 
+    /** @var array<string, ?array{public_key: string, fingerprint: string}> each site's deploy key, or null once a deploy through the GitHub connection deleted it */
+    private array $deployKeys = [];
+
     /** @var array<string, list<array{id: string, commit: string, created: string, active: bool}>> each site's kept releases, newest first */
     private array $releases = [];
 
@@ -323,6 +326,9 @@ final class FakeAgentClient implements AgentClient
     public function connectRepository(string $site, string $repository = 'octo/shop', string $branch = 'main', ?array $github = null): static
     {
         $this->repositories[$site] = ['repository' => $repository, 'branch' => $branch] + ($github === null ? [] : ['github' => $github]);
+        if ($github === null) {
+            $this->deployKeys[$site] ??= self::deployKey($site);
+        }
 
         return $this;
     }
@@ -817,8 +823,8 @@ final class FakeAgentClient implements AgentClient
                 'repository' => $params['repository'],
                 'branch' => $params['branch'],
                 ...(isset($params['github'])
-                    ? ['public_key' => '', 'fingerprint' => '', 'github' => $params['github']]
-                    : self::deployKey($params['name'].(($params['rotate_key'] ?? false) ? '/'.Str::random(8) : ''))),
+                    ? ['public_key' => '', 'fingerprint' => $this->deployKeys[$params['name']]['fingerprint'] ?? '', 'github' => $params['github']]
+                    : $this->keyFor($params['name'], $params['rotate_key'] ?? false)),
             ],
             'site.deploy' => $this->deployResult($params),
             'site.rollback' => ['name' => $params['name'], 'release' => $params['release']],
@@ -872,6 +878,14 @@ final class FakeAgentClient implements AgentClient
         };
     }
 
+    /** @return array{public_key: string, fingerprint: string} the key the site has, or a new one */
+    private function keyFor(string $site, bool $rotate): array
+    {
+        $deleted = array_key_exists($site, $this->deployKeys) && $this->deployKeys[$site] === null;
+
+        return $rotate || $deleted ? self::deployKey($site.'/'.Str::random(8)) : $this->deployKeys[$site] ?? self::deployKey($site);
+    }
+
     /**
      * An Ed25519 public key as site.repo reports it, without a comment, and
      * its fingerprint as ssh-keygen -l prints it; made from $seed, so the
@@ -892,7 +906,8 @@ final class FakeAgentClient implements AgentClient
     /**
      * site.deploy's result: the release named from now and the commit (the
      * given one, or a new head), and the live release before it, left out
-     * when there was none, as after provisioning.
+     * when there was none, as after provisioning. A site that moved to the
+     * GitHub connection loses the key it no longer uses.
      *
      * @param  array<string, mixed>  $params
      * @return array<string, mixed>
@@ -905,6 +920,9 @@ final class FakeAgentClient implements AgentClient
             if ($release['active']) {
                 $result['previous_release'] = $release['id'];
             }
+        }
+        if (isset($this->repositories[$params['name']]['github'], $this->deployKeys[$params['name']])) {
+            $result['deploy_key_removed'] = true;
         }
 
         return $result;
@@ -1083,6 +1101,12 @@ final class FakeAgentClient implements AgentClient
     private function applyDeployEffect(string $command, array $params, array $result): void
     {
         $name = $params['name'] ?? '';
+        if ($command === 'site.repo' && ! isset($params['github'])) {
+            $this->deployKeys[$name] = isset($result['public_key'], $result['fingerprint']) ? ['public_key' => $result['public_key'], 'fingerprint' => $result['fingerprint']] : null;
+        }
+        if ($command === 'site.deploy' && ($result['deploy_key_removed'] ?? false)) {
+            $this->deployKeys[$name] = null;
+        }
         match ($command) {
             'site.repo' => $this->connectRepository($name, $params['repository'], $params['branch'], $params['github'] ?? null),
             'site.deploy' => $this->keepReleases($name, $result, $params['keep_releases'] ?? 5),
@@ -1268,7 +1292,7 @@ final class FakeAgentClient implements AgentClient
 
     private function forget(string $name): void
     {
-        unset($this->sites[$name], $this->repositories[$name], $this->releases[$name], $this->envs[$name], $this->dbUsers[$name], $this->cacheUsers[$name], $this->workers[$name], $this->crons[$name]);
+        unset($this->sites[$name], $this->repositories[$name], $this->deployKeys[$name], $this->releases[$name], $this->envs[$name], $this->dbUsers[$name], $this->cacheUsers[$name], $this->workers[$name], $this->crons[$name]);
         $this->databases = array_filter($this->databases, fn (array $database): bool => $database['site'] !== $name);
         $this->plans = array_map(fn (array $p): array => array_merge($p, ['sites' => array_values(array_diff($p['sites'] ?? [], [$name]))]), $this->plans);
     }
