@@ -16,6 +16,17 @@
 #   githost.sh authorize <key>  let a site's deploy key fetch
 #   githost.sh revoke <key>     take that back
 #   githost.sh commit <marker>  commit release.txt = <marker> on main; prints the commit
+#   githost.sh github-up        serve the repository over HTTPS too, and make the
+#                               server take this host for github.com and
+#                               api.github.com: two names in its /etc/hosts and
+#                               a CA in its trust store, so what a deploy with
+#                               an access token runs is the release build's.
+#                               LXD only: over the VPS's tunnel there is no
+#                               port 443
+#   githost.sh token            let the access token on stdin fetch over HTTPS
+#   githost.sh github-log       print the HTTPS requests, "<status> <method>
+#                               <host><path>" each
+#   githost.sh github-down      the server reaches the real GitHub again
 #   githost.sh down             remove it, and the tunnel
 # shellcheck source=../scripts/common.sh
 source "$(dirname "$0")/../scripts/common.sh"
@@ -109,6 +120,33 @@ os.replace(tmp, path)' "$address" "$port" "$key"
 	log "the Git host is up at $address:$port, its key $key; agent.json points deploys at it"
 }
 
+github_ca=/usr/local/share/ca-certificates/zimam-e2e-github.crt
+github_tag='# zimam-e2e-github'
+
+github_up() {
+	[[ $E2E_TARGET == lxd ]] || die "the Git host serves HTTPS in LXD only"
+	# shellcheck source=/dev/null
+	source "$dir/githost.env"
+	gexec bash -c 'cat >/root/github.py' <"$E2E_ROOT/e2e/githost/github.py"
+	server github
+	lxc file pull -q "$name/root/github/ca.pem" "$dir/github-ca.pem"
+	lxc file push -q --mode 0644 "$dir/github-ca.pem" "$E2E_CONTAINER$github_ca"
+	in_c update-ca-certificates >/dev/null
+	in_c bash -c "sed -i '/$github_tag\$/d' /etc/hosts && echo '$GIT_ADDRESS github.com api.github.com $github_tag' >>/etc/hosts"
+	# No token gets 401, over a connection that verifies.
+	local code
+	code=$(in_c curl -sS -o /dev/null -w '%{http_code}' --max-time 10 'https://github.com/zimam-e2e/laravel-app.git/info/refs?service=git-upload-pack') ||
+		die "the server can't reach the Git host over HTTPS"
+	[[ $code == 401 ]] || die "the Git host answers $code over HTTPS without a token, want 401"
+	log "the server takes $GIT_ADDRESS for github.com and api.github.com"
+}
+
+github_down() {
+	in_c bash -c "sed -i '/$github_tag\$/d' /etc/hosts && rm -f $github_ca && update-ca-certificates --fresh >/dev/null"
+	gexec systemctl stop e2e-github
+	log "the server reaches the real github.com again"
+}
+
 down_quietly() {
 	if [[ -f $dir/tunnel.pid ]]; then
 		touch "$dir/tunnel.stop"
@@ -138,6 +176,10 @@ commit)
 	[[ -n ${2:-} ]] || die "usage: githost.sh commit <marker>"
 	server commit "$2" | tail -n 1
 	;;
+github-up) github_up ;;
+token) server token ;;
+github-log) server github-log ;;
+github-down) github_down ;;
 down) down_quietly ;;
-*) die "usage: githost.sh up | authorize <key> | revoke <key> | commit <marker> | down" ;;
+*) die "usage: githost.sh up | authorize <key> | revoke <key> | commit <marker> | github-up | token | github-log | github-down | down" ;;
 esac

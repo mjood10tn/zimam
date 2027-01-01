@@ -118,6 +118,9 @@ jobs:
       - name: v0.2.0 done-when 1 to 8, a Laravel site deployed, rolled back and webhook-deployed, in the browser
         if: matrix.part == 'deploys'
         run: bash e2e/scripts/browser.sh --project v02-deploy
+      - name: v1.2.0, a site deployed over HTTPS with a one-use access token, revoked after the fetch and found nowhere, a refused fetch, and back to a deploy key
+        if: matrix.part == 'deploys'
+        run: bash e2e/scenarios/v12-github.sh
       - name: v0.3.0, MySQL and Valkey from the panel, two sites with their own users, a rotation, and a site deleted with its databases, in the browser
         if: matrix.part == 'deploys'
         run: bash e2e/scripts/browser.sh --project v03-databases

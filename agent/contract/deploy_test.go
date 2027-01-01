@@ -118,6 +118,7 @@ func TestSiteRepoParams(t *testing.T) {
 	for _, p := range []*SiteRepoParams{
 		{Name: "shop", Repository: "octo/app", Branch: "main"},
 		{Name: "shop", Repository: "octo/app", Branch: "release/2", RotateKey: true},
+		{Name: "shop", Repository: "octo/app", Branch: "main", Github: &GithubRepository{AccountID: 1, RepositoryID: 1 << 40}},
 	} {
 		if f := fields(t, p); f != nil {
 			t.Errorf("%+v: %v", p, f)
@@ -125,6 +126,31 @@ func TestSiteRepoParams(t *testing.T) {
 	}
 	wantRefused(t, &SiteRepoParams{Name: "Shop", Repository: "octo/app.git", Branch: "-rf"}, "name", "repository", "branch")
 	wantRefused(t, &SiteRepoParams{Name: "shop"}, "repository", "branch")
+	wantRefused(t, &SiteRepoParams{Name: "shop", Repository: "octo/app", Branch: "main", RotateKey: true, Github: &GithubRepository{AccountID: -1}},
+		"rotate_key", "github.account_id", "github.repository_id")
+}
+
+func TestGithubID(t *testing.T) {
+	checkValues(t, []GithubID{1, 583231, 1 << 53}, []GithubID{0, -1})
+}
+
+func TestAccessToken(t *testing.T) {
+	checkValues(t,
+		[]AccessToken{"x", "ghs_16C7e42F292c6912E7710c838347Ae178B4a", AccessToken(strings.Repeat("~", 4096)), "!a.b-c_d/e+f="},
+		[]AccessToken{"", "a b", " a", "a\n", "a\nb", "a\x00", "a\x7f", "é", AccessToken(strings.Repeat("a", 4097))})
+}
+
+func TestSiteDeployAccess(t *testing.T) {
+	good := DeployAccess{RepositoryID: 7, Repository: "octo/app", Token: "ghs_abc"}
+	if f := fields(t, &SiteDeployParams{Name: "shop", Trigger: DeployManual, Access: &good}); f != nil {
+		t.Errorf("valid access: %v", f)
+	}
+	const token = "ghs_marker with a space"
+	bad := &SiteDeployParams{Name: "shop", Trigger: DeployManual, Access: &DeployAccess{Repository: "octo/app.git", Token: token}}
+	wantRefused(t, bad, "access.repository_id", "access.repository", "access.token")
+	if f := fields(t, bad); strings.Contains(f["access.token"], "marker") {
+		t.Errorf("the refusal repeats the token: %v", f)
+	}
 }
 
 func TestSiteDeployParams(t *testing.T) {

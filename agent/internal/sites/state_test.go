@@ -60,7 +60,7 @@ func TestStateRepositoryFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"repository", "branch", "deploy_key_fingerprint"} {
+	for _, key := range []string{"repository", "branch", "deploy_key_fingerprint", "github"} {
 		if strings.Contains(string(data), key) {
 			t.Errorf("a site without a repository writes %q:\n%s", key, data)
 		}
@@ -85,12 +85,33 @@ func TestStateRepositoryFields(t *testing.T) {
 		"fingerprint alone": func(s *State) {
 			s.Repository, s.Branch = "", ""
 		},
+		"GitHub ids alone": func(s *State) {
+			s.Repository, s.Branch, s.DeployKeyFingerprint, s.Github = "", "", "", &contract.GithubRepository{AccountID: 1, RepositoryID: 2}
+		},
+		"no account id":    func(s *State) { s.Github = &contract.GithubRepository{RepositoryID: 2} },
+		"no repository id": func(s *State) { s.Github = &contract.GithubRepository{AccountID: 1} },
+		"GitHub ids and a bad fingerprint": func(s *State) {
+			s.Github, s.DeployKeyFingerprint = &contract.GithubRepository{AccountID: 1, RepositoryID: 2}, "MD5:aa:bb"
+		},
 	} {
 		st := ok
 		bad(&st)
 		if err := Save(p, st); err == nil {
 			t.Errorf("%s: saved %+v", name, st)
 		}
+	}
+}
+
+// A GitHub-connected site needs no deploy key.
+func TestStateGithub(t *testing.T) {
+	p := paths.Paths{Root: t.TempDir()}
+	st := State{Name: "shop", Domain: "shop.example.com", Type: contract.SiteStatic, TemplateVersion: 1, Security: DefaultSecurity(),
+		Repository: "octo/app", Branch: "main", Github: &contract.GithubRepository{AccountID: 1, RepositoryID: 2}}
+	if err := Save(p, st); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Load(p, "shop"); err != nil || !reflect.DeepEqual(got, st) {
+		t.Errorf("Load = %+v, %v; want %+v", got, err, st)
 	}
 }
 

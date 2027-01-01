@@ -70,7 +70,7 @@ func siteSummary(ctx, reads context.Context, room *int, d sysexec.Deps, h sitepr
 		},
 		Databases:  append([]contract.DatabaseName{}, st.Databases...),
 		DBUser:     st.DBUser,
-		Repository: st.Repository, Branch: st.Branch,
+		Repository: st.Repository, Branch: st.Branch, Github: st.Github,
 		Workers: []contract.SiteSummaryWorker{},
 	}
 	if len(st.Workers) == 0 && st.Cron == nil {

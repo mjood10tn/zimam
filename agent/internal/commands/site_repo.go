@@ -20,7 +20,8 @@ func init() {
 }
 
 // siteRepo connects a site to its GitHub repository and branch, with the
-// site's own deploy key (R02-D3, R02-D4, R02-D7). It checks again first:
+// site's own deploy key (R02-D3, R02-D4, R02-D7) or through the owner's
+// GitHub App. It checks again first:
 // the site may have been destroyed since the job was accepted.
 func siteRepo(ctx context.Context, j *jobs.Context, p contract.Params) (any, error) {
 	params := *p.(*contract.SiteRepoParams)

@@ -12,6 +12,31 @@
     "fingerprint": {
       "type": "string"
     },
+    "github": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "repository_id": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "account_id",
+            "repository_id"
+          ],
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "name": {
       "not": {
         "enum": [

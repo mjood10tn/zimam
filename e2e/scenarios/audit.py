@@ -117,6 +117,11 @@ def check_log(path, counts_path, marker, saved_dir):
         check(len(saved) >= 6 and all(len(x) == 43 and x not in raw for x in saved),
               f"none of the {len(saved)} passwords the browser saved is in the audit log")
 
+    # v1.2.0's access tokens: every one in site.deploy's params, refused or not.
+    redacted("access_token", "every deploy's access token",
+             lambda e: fields({"command": e["command"], "access": (e.get("params") or {}).get("access")},
+                              ("site.deploy",), ("access",), ("token",)))
+
     # v0.5.0's secrets: the destination's credentials and keys, in params and
     # in backup.destination.keys' result.
     redacted("backup_secret", "every backup credential and key",
@@ -199,9 +204,15 @@ def check_totals(target, paths):
     least(found["password_hash"], 1, "password hashes redacted")
     least(found["env_content"], 4, ".env contents redacted")
     least(found["service_password"], 6, "db.user and cache.user passwords redacted")
+    least(found["access_token"], 12, "deploys' access tokens redacted")
     least(found["hook_cert_deployed"], 1, "hook cert-deployed audited as cli:root")
     least(found["maintenance_runs"], 1, "maintenance runs audited")
     least(found["maintenance_deletions"], 1, "maintenance's deletion of the backdated archive audited")
+    if target == "lxd":
+        # v12-github's: refused without a token, with one for another
+        # repository and with one on a site with a deploy key, and the job whose
+        # fetch GitHub refused.
+        least(count("site.deploy", "error:conflict"), 4, "site.deploy refused for its access (three), or failed on GitHub's refusal of the fetch (one)")
     if backups:
         least(found["timer_backup_run"], 1, "a plan's timer run audited as cli:root")
         least(found["backup_secret"], 6, "backup credentials and keys redacted")
@@ -246,7 +257,7 @@ def check_totals(target, paths):
     # The validation probes, and the contract suite's bad site name.
     for command, want in [("site.provision", 23), ("php.install", 3), ("site.php", 3), ("site.destroy", 6), ("cert.issue", 3),
                           ("site.security", 31), ("logs.read", 7),
-                          ("site.repo", 34), ("site.deploy", 23), ("site.rollback", 9), ("site.releases", 4),
+                          ("site.repo", 40), ("site.deploy", 35), ("site.rollback", 9), ("site.releases", 4),
                           ("site.env.read", 4), ("site.env.write", 4),
                           ("db.create", 39), ("db.drop", 39), ("db.list", 3), ("db.user", 25), ("cache.user", 25),
                           ("site.workers", 21), ("site.cron", 26), ("site.workers.restart", 2), ("site.workers.status", 1),

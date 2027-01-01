@@ -83,7 +83,7 @@ repo() {
 	echo "{\"name\":\"$1\",\"repository\":$(json_str "$2"),\"branch\":$(json_str "$3")$4}"
 }
 # site.repo: names, repositories (owner/name, no .git, no path, no space),
-# branches (Git's ref rules) and rotate_key.
+# branches (Git's ref rules), rotate_key and github's ids.
 for name in ../laravel Laravel 'laravel/..'; do
 	send_field "site.repo of $name" site.repo "$(repo "$name" zimam-e2e/laravel-app main '')" name
 done
@@ -97,8 +97,15 @@ done
 for v in '"yes"' 1 '""'; do
 	send_field "site.repo with rotate_key $v" site.repo "$(repo laravel zimam-e2e/laravel-app main ",\"rotate_key\":$v")" params
 done
+github='"github":{"account_id":11,"repository_id":22}'
+send_field "site.repo with github and rotate_key" site.repo "$(repo laravel zimam-e2e/laravel-app main ",$github,\"rotate_key\":true")" rotate_key
+for id in 0 -1; do
+	send_field "site.repo of the GitHub repository $id" site.repo "$(repo laravel zimam-e2e/laravel-app main ",${github/22/$id}")" github.repository_id
+	send_field "site.repo of the GitHub account $id" site.repo "$(repo laravel zimam-e2e/laravel-app main ",${github/11/$id}")" github.account_id
+done
+send_field "site.repo of the GitHub repository \"22\"" site.repo "$(repo laravel zimam-e2e/laravel-app main ",${github/22/\"22\"}")" params
 # site.deploy: name, commit (40 lowercase hex), script (UTF-8, no NUL, at
-# most 64 KiB), composer, trigger and keep_releases (1 to 20).
+# most 64 KiB), composer, trigger, keep_releases (1 to 20) and access.
 deploy() {
 	echo "{\"name\":\"laravel\",\"composer\":true,\"trigger\":\"manual\"$1}"
 }
@@ -118,6 +125,28 @@ for k in 0 21 -1 100; do
 	send_field "site.deploy keeping $k releases" site.deploy "$(deploy ",\"keep_releases\":$k")" keep_releases
 done
 send_field "site.deploy keeping \"5\" releases" site.deploy "$(deploy ',"keep_releases":"5"')" params
+access() {
+	deploy ",\"access\":{\"repository_id\":$1,\"repository\":$(json_str "$2"),\"token\":$(json_str "$3")}"
+}
+send_field "site.deploy with access to the repository 0" site.deploy "$(access 0 octo/app ghs_x)" access.repository_id
+for r in octo/app.git ../etc/passwd octo ''; do
+	send_field "site.deploy with access to '$r'" site.deploy "$(access 22 "$r" ghs_x)" access.repository
+done
+# The access token goes into an HTTP header: printable ASCII without a space,
+# at most 4,096 characters. A refused one shows nowhere.
+marker=ZqMarker7e2eToken
+for t in '' "$marker x" "$marker"$'\nHost: x' "$marker"$'\t' "${marker}é" "$marker$(printf 'x%.0s' {1..4096})"; do
+	name=${t:0:24}
+	send_field "site.deploy with the token '${name//[$'\n\t']/?}'" site.deploy "$(access 22 octo/app "$t")" access.token
+done
+before=$(audit_lines)
+reply=$(request site.deploy "$(access 22 octo/app "$marker x")")
+entries=$(audit_since "$before")
+if [[ $reply != *"$marker"* && $entries != *"$marker"* && $(field code <<<"$reply") == validation_failed ]]; then
+	pass "site.deploy's refused token is in neither the reply nor the audit log"
+else
+	fail "site.deploy's refused token shows: reply ${reply:0:200}; audit ${entries:0:300}"
+fi
 # site.rollback: name and release (<14 digits>-<7 lowercase hex>).
 send_field "site.rollback of ../laravel" site.rollback '{"name":"../laravel","release":"20261116000000-abcdef0"}' name
 for r in ../initial initial / 20261116000000-ABCDEF0 20261116-abcdef0 '20261116000000-abcdef0/..' 20261116000000-abcdef01 ''; do

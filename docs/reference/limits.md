@@ -87,6 +87,8 @@ Each job runs in its own systemd unit with a memory limit and a run-time limit. 
 | Deploy script and `.env` file | 64 KiB each, UTF-8, no NUL | `MaxTextFileBytes`, `agent/contract/deploy.go` |
 | Releases kept per site | 1 to 20, 5 until a deploy says otherwise | `minKeepReleases`, `maxKeepReleases`, `DefaultKeepReleases`, `agent/contract/deploy.go` |
 | One release's export | 1 GiB unpacked, 200,000 files, and a 1 GiB archive from Git | `extractLimits`, `maxArchiveBytes`, `agent/internal/deploy/pipeline.go` |
+| Access token of one deploy | 4,096 printable ASCII characters | `maxAccessTokenBytes`, `agent/contract/deploy.go` |
+| Time to revoke that token at GitHub | 10 seconds, also after the job's own time is over | `revokeTimeout`, `agent/internal/deploy/https.go` |
 | Time to remove a failed release | 5 minutes | `cleanupTimeout`, `agent/internal/deploy/pipeline.go` |
 | Deploys a hook may start for one site | 6 a minute, both hooks together; deploys by an AI tool count towards it | `HookGate::PER_SITE_PER_MINUTE`, `panel/app/Http/Controllers/Hooks/HookGate.php` |
 | Authenticated hook requests for one site | 60 a minute | `HookGate::AUTHENTICATED_PER_MINUTE` |

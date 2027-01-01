@@ -434,6 +434,7 @@ func fullState(t *testing.T) State {
 		Type: contract.SitePHP, PHPVersion: "8.4", TemplateVersion: templates.Version,
 		Security:   Security{HSTSMaxAge: 86400, HeadersPreset: true, BlockRiskyFunctions: true, IPAllow: contract.IPList{"192.0.2.0/24"}, IPDeny: contract.IPList{}},
 		Repository: "octo/app", Branch: "main", DeployKeyFingerprint: "SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU",
+		Github:        &contract.GithubRepository{AccountID: 11, RepositoryID: 22},
 		KeepReleases:  3,
 		Releases:      []contract.Release{{ID: "20261115120000-1111111", Commit: "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Created: time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC), Active: true}},
 		Databases:     []contract.DatabaseName{"s_shop_main"},

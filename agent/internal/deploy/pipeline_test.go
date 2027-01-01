@@ -49,6 +49,8 @@ type localHelper struct {
 	// failExec makes an Exec fail without a result, by "<program> <first
 	// argument>", as a helper that died would.
 	failExec map[string]error
+	// github, when set, answers for https://github.com.
+	github *fakeGithub
 }
 
 func (h *localHelper) record(op string, args ...string) {
@@ -191,12 +193,26 @@ func (h *localHelper) Exec(ctx context.Context, a helper.Account, r helper.ExecR
 	if r.Dir != "" && !filepath.IsLocal(r.Dir) {
 		return 0, fmt.Errorf("exec %s: dir %q leaves the home", r.Program, r.Dir)
 	}
-	cmd := exec.CommandContext(ctx, path, append(lead, r.Args...)...)
+	args := r.Args
+	if h.github != nil {
+		args = h.github.here(args)
+	}
+	cmd := exec.CommandContext(ctx, path, append(lead, args...)...)
 	cmd.Dir = filepath.Join(a.Home, r.Dir)
-	cmd.Env = append(hermeticGit(a.Home),
-		"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=url."+h.upstream+".insteadOf", "GIT_CONFIG_VALUE_0="+RemoteURL("octo/app"))
+	cmd.Env = hermeticGit(a.Home)
+	if r.Env["GIT_ALLOW_PROTOCOL"] == "" { // git lists this one among the mirror's settings
+		cmd.Env = append(cmd.Env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=url."+h.upstream+".insteadOf", "GIT_CONFIG_VALUE_0="+RemoteURL("octo/app"))
+	}
 	for k, v := range r.Env {
 		cmd.Env = append(cmd.Env, k+"="+v)
+	}
+	if h.github != nil {
+		// As the real helper, which leaves the site user's own file to r.Env.
+		cmd.Env = slices.DeleteFunc(cmd.Env, func(kv string) bool { return kv == "GIT_CONFIG_GLOBAL=/dev/null" && r.Env["GIT_CONFIG_GLOBAL"] == "" })
+		cmd.Env = append(cmd.Env, "GIT_SSL_CAINFO="+h.github.ca, "GIT_TRACE="+h.github.trace)
+	}
+	if r.Secret != "" {
+		cmd.Env = append(cmd.Env, helper.GitSecretEnv+"="+r.Secret)
 	}
 	// As the real helper: the script reaches bash on descriptor 3, and the
 	// program's stdin is /dev/null.
@@ -223,7 +239,11 @@ func (h *localHelper) Exec(ctx context.Context, a helper.Account, r helper.ExecR
 	}
 	err = cmd.Run()
 	if r.Log != nil {
-		for line := range strings.Lines(logged.String()) {
+		text := logged.String()
+		if h.github != nil {
+			text = strings.ReplaceAll(text, h.github.srv.URL, "https://github.com")
+		}
+		for line := range strings.Lines(text) {
 			r.Log(strings.TrimSuffix(line, "\n"))
 		}
 	}

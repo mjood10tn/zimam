@@ -584,6 +584,76 @@ func TestRepoChangeDropsMirror(t *testing.T) {
 	}
 }
 
+// TestRepoGithub: with github no key is made and one the site has is left
+// alone; without it again, the site is back on its key.
+func TestRepoGithub(t *testing.T) {
+	github := &contract.GithubRepository{AccountID: 11, RepositoryID: 22}
+	connect := contract.SiteRepoParams{Repository: "octo/app", Branch: "main", Github: github}
+
+	t.Run("a new site", func(t *testing.T) {
+		e := newEnv(t)
+		res := e.mustRepo(connect)
+		if res.PublicKey != "" || res.Fingerprint != "" || res.Github == nil || *res.Github != *github {
+			t.Errorf("result %+v", res)
+		}
+		for _, op := range e.h.changes() {
+			if strings.Contains(op, ".ssh") {
+				t.Errorf("the connect ran %q", op)
+			}
+		}
+		if st := e.state(); st.Github == nil || *st.Github != *github || st.DeployKeyFingerprint != "" || st.Repository != "octo/app" {
+			t.Errorf("state %+v", st)
+		}
+		res = e.mustRepo(contract.SiteRepoParams{Repository: "octo/app", Branch: "main"})
+		if res.PublicKey != testPublicKey(1) || res.Github != nil || e.state().Github != nil || e.state().DeployKeyFingerprint != res.Fingerprint {
+			t.Errorf("back on a key: result %+v, state %+v", res, e.state())
+		}
+	})
+	t.Run("a site with a key", func(t *testing.T) {
+		e := newEnv(t)
+		key := e.mustRepo(contract.SiteRepoParams{Repository: "octo/app", Branch: "main"})
+		private := string(e.h.nodes[keyFile].content)
+		e.h.ops = nil
+		res := e.mustRepo(connect)
+		if res.PublicKey != "" || res.Fingerprint != key.Fingerprint || e.state().DeployKeyFingerprint != key.Fingerprint {
+			t.Errorf("result %+v, state %+v", res, e.state())
+		}
+		if got := e.h.changes(); len(got) > 0 || string(e.h.nodes[keyFile].content) != private {
+			t.Errorf("the connect ran %q", got)
+		}
+		if back := e.mustRepo(contract.SiteRepoParams{Repository: "octo/app", Branch: "main"}); back.PublicKey != key.PublicKey {
+			t.Errorf("back on %q, want the same key", back.PublicKey)
+		}
+	})
+}
+
+// The repository's id says whether the mirror is still its: a rename keeps
+// it, and another repository under the old name doesn't.
+func TestRepoGithubMirror(t *testing.T) {
+	e := newEnv(t)
+	for _, c := range []struct {
+		repo contract.Repository
+		id   contract.GithubID // 0: with a deploy key
+		drop bool
+	}{
+		{"octo/app", 0, true}, // from no repository
+		{"octo/app", 22, false},
+		{"octo/renamed", 22, false},
+		{"octo/renamed", 23, true},
+		{"octo/renamed", 0, false},
+	} {
+		p := contract.SiteRepoParams{Repository: c.repo, Branch: "main"}
+		if c.id != 0 {
+			p.Github = &contract.GithubRepository{AccountID: 11, RepositoryID: c.id}
+		}
+		e.h.ops = nil
+		e.mustRepo(p)
+		if got := e.h.has("s_shop remove-tree site/repo.git"); got != c.drop {
+			t.Errorf("%s with the id %d: dropped = %v, want %v", c.repo, c.id, got, c.drop)
+		}
+	}
+}
+
 func TestRepoInstallsGitWhenMissing(t *testing.T) {
 	update := sysexec.Script{Path: "/usr/bin/apt-get", Args: []string{"-o", "DPkg::Lock::Timeout=300", "update"}}
 	install := func(pkgs ...string) sysexec.Script {

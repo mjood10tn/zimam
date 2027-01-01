@@ -2,6 +2,41 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "access": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "repository": {
+              "not": {
+                "pattern": "\\.[gG][iI][tT]$|/\\.\\.?$"
+              },
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$",
+              "type": "string"
+            },
+            "repository_id": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "token": {
+              "maxLength": 4096,
+              "pattern": "^[!-~]+$",
+              "type": "string",
+              "x-zimam-secret": true
+            }
+          },
+          "required": [
+            "repository",
+            "repository_id",
+            "token"
+          ],
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "commit": {
       "anyOf": [
         {

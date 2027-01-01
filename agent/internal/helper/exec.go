@@ -96,7 +96,8 @@ const scriptPrologue = "exec 3<&-;"
 const GitSecretEnv = "ZIMAM_GIT_AUTH"
 
 var execPrograms = map[string]execProgram{
-	"git":        {path: "/usr/bin/git", env: []string{"GIT_SSH_COMMAND"}, secretEnv: GitSecretEnv},
+	"git": {path: "/usr/bin/git", secretEnv: GitSecretEnv,
+		env: []string{"GIT_SSH_COMMAND", "GIT_TERMINAL_PROMPT", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL", "GIT_ALLOW_PROTOCOL"}},
 	"ssh-keygen": {path: "/usr/bin/ssh-keygen"},
 	"php":        {},
 	"artisan":    {lead: []string{"artisan"}},

@@ -131,6 +131,7 @@ func TestExecRefusesEnvOutsideAllowlist(t *testing.T) {
 func TestExecEnvAllowlistAccepts(t *testing.T) {
 	for _, s := range []execSpec{
 		{Program: "git", Env: []string{"GIT_SSH_COMMAND=ssh -i ~/.ssh/zimam_deploy -o IdentitiesOnly=yes"}},
+		{Program: "git", Env: []string{"GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_ALLOW_PROTOCOL=https"}},
 		{Program: "composer", PHP: "8.3", Env: envList(map[string]string{
 			"COMPOSER_HOME": "/home/s_x/.composer", "COMPOSER_CACHE_DIR": "/home/s_x/.cache/composer", "COMPOSER_NO_INTERACTION": "1",
 		})},
@@ -404,6 +405,16 @@ func TestExecExitCode(t *testing.T) {
 	_, code, err = script(t, context.Background(), c, a, "kill -KILL $$\n")
 	if err != nil || code != 128+int(syscall.SIGKILL) {
 		t.Errorf("killed script = %d, %v; want %d", code, err, 128+int(syscall.SIGKILL))
+	}
+}
+
+// A line written in pieces reaches the log whole: whoever looks for a value
+// in it, as a deploy's scrubber does, can't miss one split between writes.
+func TestExecJoinsSplitWrites(t *testing.T) {
+	c, a := testClient(t)
+	lines, code, err := script(t, context.Background(), c, a, "printf 'x tok'; sleep 0.2; printf 'en y' >&2; echo\n")
+	if err != nil || code != 0 || !slices.Equal(lines, []string{"x token y"}) {
+		t.Errorf("script = %q, %d, %v; want one line", lines, code, err)
 	}
 }
 
