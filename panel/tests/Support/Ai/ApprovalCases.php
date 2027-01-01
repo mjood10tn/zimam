@@ -253,7 +253,7 @@ trait ApprovalCases
                 'input' => ['name' => 'php', 'version' => '8.4'],
                 // MySQL off the server, so that the name alone can differ.
                 'other' => ['name' => ['_from' => ['name' => 'mysql', 'version' => null], 'name' => 'valkey'], 'version' => ['version' => '8.2']],
-                'setup' => fn (self $test) => $test->withoutMysql(),
+                'setup' => fn (self $test) => $test->withoutMysql()->withPhpSupported(),
                 'invalid' => [['version' => '8.5'], 'version'],
                 'changes' => [
                     [$t('install_software', 'php'), null, "8.3\n8.5", "8.3\n8.4\n8.5"],
@@ -762,7 +762,7 @@ trait ApprovalCases
         return $case;
     }
 
-    private function withoutMysql(): void
+    private function withoutMysql(): self
     {
         ServerService::query()->delete();
         $this->agent->changeServer(function (array $status): array {
@@ -770,5 +770,19 @@ trait ApprovalCases
 
             return $status;
         });
+
+        return $this;
+    }
+
+    /** Every PHP version still has security support, whatever today's date is. */
+    private function withPhpSupported(): self
+    {
+        $this->agent->changeServer(function (array $status): array {
+            $status['php']['available'] = array_map(fn (array $release): array => ['supported' => true] + $release, $status['php']['available']);
+
+            return $status;
+        });
+
+        return $this;
     }
 }
