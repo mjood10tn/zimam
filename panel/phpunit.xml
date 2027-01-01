@@ -35,7 +35,6 @@
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="ZIMAM_AGENT" value="fake"/>
-        <env name="ZIMAM_GITHUB_AVAILABLE" value="true"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
     </php>
 </phpunit>

@@ -75,6 +75,10 @@ Several, from the sury packages. You install them from the panel, and each site 
 
 Yes. In Cloudflare, turn on the proxy for each of your sites' names and for the panel's own name. Then turn on Cloudflare mode, so that logs, fail2ban and the panel's sign-in limits see your visitors' real addresses. See [Cloudflare](guide/cloudflare.md).
 
+### Do I have to add a deploy key for every site?
+
+No. From v1.2.0 you can connect your GitHub account once and choose repositories from a list. See [GitHub](guide/github.md). A deploy key for each site still works.
+
 ### Can an AI assistant manage my server?
 
 Yes, from v1.1.0, if you turn it on. [AI access](guide/ai-access.md) lets an AI app connect to the panel over MCP and work with the access you give it. It is off by default, and most risky changes wait for your approval; deploys, backup runs and job cancels run at once. The guide says which apps it was tested with. ChatGPT was not. Read [what it can see and do](security/model.md#ai-tools) first.

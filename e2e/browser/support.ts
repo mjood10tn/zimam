@@ -1,12 +1,14 @@
 // What the browser specs share: the run's work directory, the admin the
 // setup spec creates, TOTP codes, and the panel's sign-in, sign-out and 2FA
-// enrolment, and the helpers for a Livewire round trip, a tab and a password
-// dialog. The selectors are Filament's English strings and Zimam's own, from
+// enrolment, the helpers for a Livewire round trip, a tab and a password
+// dialog, and an AI app that connects over OAuth. The selectors are Filament's English strings and Zimam's own, from
 // lang/en/zimam.php.
 import { execFileSync } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
+import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { test as base, expect, type Locator, type Page, type Response } from '@playwright/test';
 import { generate } from 'otplib';
@@ -360,4 +362,140 @@ export async function confirm(
     }
   }
   await expect(dialog).toBeHidden();
+}
+
+// AiTool is an AI app made of this process: it registers, the owner connects it
+// in the browser, and it calls the panel's tools through panelRequest(). Its
+// tokens are never printed. `issued` holds every one it was given, for the
+// search of the logs.
+export class AiTool {
+  clientId = '';
+  token = '';
+  refreshToken = '';
+  readonly issued: string[] = [];
+  private calls = 0;
+
+  constructor(readonly name: string) {}
+
+  mcp = (method: string, params: object, bearer = this.token) =>
+    panelRequest(`${panel}/mcp`, {
+      method: 'POST',
+      headers: {
+        accept: 'application/json, text/event-stream',
+        'content-type': 'application/json',
+        ...(bearer === '' ? {} : { authorization: `Bearer ${bearer}` }),
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: ++this.calls, method, params }),
+    });
+
+  // offered is the names of the tools the app sees.
+  offered = async (): Promise<string[]> => JSON.parse((await this.mcp('tools/list', {})).body).result.tools.map((t: { name: string }) => t.name);
+
+  // tool calls one tool and returns its answer; a refusal fails the test with
+  // the tool's own words.
+  tool = async <T = Record<string, any>>(name: string, args: object = {}): Promise<T> => {
+    const answer = await this.mcp('tools/call', { name, arguments: args });
+    expect(answer.status, `${name}: ${answer.body}`).toBe(200);
+    const { result, error } = JSON.parse(answer.body);
+    if (error || result.isError) {
+      throw new Error(`${name}: ${error?.message ?? result.content[0].text}`);
+    }
+    return result.structuredContent as T;
+  };
+
+  // job follows a job with get_job until it has ended, a call every 5 s, well
+  // within the 60 a minute of a connection (D9).
+  job = async (id: number, timeout = 600_000): Promise<void> => {
+    const end = Date.now() + timeout;
+    for (;;) {
+      const state = await this.tool('get_job', { job: id });
+      if (state.finished_at !== null) {
+        expect(state.status, `job ${id} (${state.title}): ${state.error}\n${state.log.lines.join('\n')}`).toBe('succeeded');
+        return;
+      }
+      expect(Date.now(), `job ${id} (${state.title}) is still ${state.status}`).toBeLessThan(end);
+      await new Promise((resolve) => setTimeout(resolve, 5_000));
+    }
+  };
+
+  // exchange asks the token address, as the app does for its code and for a new
+  // pair. From a 200 the calls use the new tokens.
+  exchange = async (form: Record<string, string>): Promise<{ status: number; error?: string; expiresIn?: number }> => {
+    const answer = await panelRequest(`${panel}/oauth/token`, {
+      method: 'POST',
+      headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id: this.clientId, ...form }).toString(),
+    });
+    const body = JSON.parse(answer.body);
+    if (answer.status === 200) {
+      this.token = body.access_token ?? '';
+      this.refreshToken = body.refresh_token ?? '';
+      expect(this.token !== '' && this.refreshToken !== '', 'the answer holds both tokens').toBe(true);
+      this.issued.push(this.token, this.refreshToken);
+    }
+    return { status: answer.status, error: body.error, expiresIn: body.expires_in };
+  };
+
+  // connect registers the app with a return address on this computer and
+  // exchanges the code that comes back. consent opens the authorize link in
+  // the owner's browser and presses Connect.
+  connect = async (page: Page, consent: (authorize: string) => Promise<void>): Promise<{ status: number; expiresIn?: number }> => {
+    const returned: URL[] = [];
+    const listener = http.createServer((request, response) => {
+      const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+      if (url.pathname === '/callback') {
+        returned.push(url);
+      }
+      response.end('Connected. You can close this page.');
+    });
+    await new Promise<void>((resolve) => listener.listen(0, '127.0.0.1', resolve));
+    try {
+      const redirect = `http://127.0.0.1:${(listener.address() as AddressInfo).port}/callback`;
+      const registered = await panelRequest(`${panel}/oauth/register`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ client_name: this.name, redirect_uris: [redirect] }),
+      });
+      expect(registered.status, registered.body).toBe(201);
+      this.clientId = JSON.parse(registered.body).client_id;
+
+      const verifier = randomBytes(48).toString('base64url');
+      const state = randomBytes(16).toString('base64url');
+      await consent(
+        `${panel}/oauth/authorize?${new URLSearchParams({
+          response_type: 'code',
+          client_id: this.clientId,
+          redirect_uri: redirect,
+          scope: 'mcp:use',
+          state,
+          code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+          code_challenge_method: 'S256',
+          resource: `${panel}/mcp`,
+        })}`,
+      );
+      await page.waitForURL((url) => url.hostname === '127.0.0.1');
+
+      // Not the addresses themselves: a failure would print the code.
+      expect(returned.length).toBe(1);
+      expect(returned[0].searchParams.get('state') === state, 'the state comes back').toBe(true);
+      const grant = returned[0].searchParams.get('code') ?? '';
+      expect(grant !== '', 'the return address got a code').toBe(true);
+
+      return await this.exchange({ grant_type: 'authorization_code', redirect_uri: redirect, code: grant, code_verifier: verifier });
+    } finally {
+      listener.closeAllConnections();
+      listener.close();
+    }
+  };
+}
+
+// approve answers the AI tool's request that the page shows, with the
+// password. Approve is pressed twice: it must act once, which a caller checks
+// by counting the calls.
+export async function approve(page: Page): Promise<void> {
+  await page.getByLabel('Password').fill(loadAdmin().password);
+  await settle(page);
+  const button = page.getByRole('button', { name: 'Approve', exact: true });
+  await button.dblclick();
+  await expect(button).toHaveCount(0);
 }

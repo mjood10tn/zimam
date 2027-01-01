@@ -203,6 +203,14 @@ v1.1.3 only fixes faults, most of them in the firewall. It changes nothing in th
 - With **Open 80 and 443 only to Cloudflare** on, your own plain UFW rule for `80/tcp` or `443/tcp` is no longer removed when Cloudflare's ranges change. The security check **Cloudflare ranges up to date** warns of it, because it keeps the port open to everyone. See [Cloudflare](cloudflare.md#limits-and-defaults).
 - A new firewall rule that an earlier UFW rule leaves without effect is refused. Rules already saved stay. See [Server security](server-security.md#what-to-do-when-it-fails).
 
+### v1.2.0
+
+v1.2.0 adds the [GitHub connection](github.md). It adds tables and columns to the panel's database. Your existing sites keep their deploy key and webhook, and nothing changes for them until you [move one](github.md#move-a-live-site-from-a-deploy-key).
+
+- There is no rollback from 1.2 to 1.1, because a rollback stays [within a minor release](#roll-back-one-step).
+- Automatic patches don't take a 1.1 server to 1.2: upgrade it by hand.
+- If a deploy or connect says **Finish the Zimam upgrade first.**, the agent is still older than the panel. Check the **Updates** page.
+
 ## Limits and defaults
 
 | Setting | Value |

@@ -89,15 +89,9 @@ final class AiAccessSwitchTest extends AiTestCase
         $this->assertFalse($access->connectsPrivateUnasked());
     }
 
-    public function testTheOptionCountsOnlyWhereItIsShown(): void
+    public function testTheOptionCannotBeTurnedOnWhileAiAccessIsOff(): void
     {
         $access = app(AiAccess::class);
-        $access->setConnectsPrivateUnasked(true);
-
-        config(['zimam.github.available' => false]);
-        $this->assertFalse($access->connectsPrivateUnasked());
-
-        config(['zimam.github.available' => true]);
         $access->turnOff();
         $access->setConnectsPrivateUnasked(true);
         $this->assertFalse(app(PanelSettings::class)->aiPrivateRepositories());

@@ -128,7 +128,7 @@
         </x-filament::section>
     @endif
 
-    @if ($on && $privateUnasked !== null)
+    @if ($on)
         <x-filament::section wire:key="sheet-private" :heading="__('zimam.ai.page.private.heading')">
             <div class="zimam-text">
                 <p>{{ __($privateUnasked ? 'zimam.ai.page.private.is_on' : 'zimam.ai.page.private.is_off') }}</p>

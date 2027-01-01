@@ -76,13 +76,4 @@ final class GithubSitesTest extends AiTestCase
 
         $this->assertStringContainsString(__('zimam.github.access.gone', ['repository' => 'acme/shop']), $this->toolError($this->callTool('deploy', ['site' => 'shop'])));
     }
-
-    /** It would take the site off the connection and give it a key that nobody has added on GitHub. */
-    public function testWithTheConnectionSwitchedOffTheSiteGetsNoKey(): void
-    {
-        config(['zimam.github.available' => false]);
-
-        $this->assertSame('site: '.__('zimam.deployments.repository.uses_github'), $this->toolError($this->callTool('connect_repository', ['site' => 'shop', 'repository' => 'octo/shop'])));
-        $this->assertSame([], $this->submitted('site.repo'));
-    }
 }

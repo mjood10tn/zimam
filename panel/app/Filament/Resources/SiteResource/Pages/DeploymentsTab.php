@@ -14,7 +14,6 @@ use App\Agent\Exceptions\AgentValidationFailed;
 use App\Agent\ServerStatus;
 use App\Filament\Actions\ConfirmsPassword;
 use App\Filament\Pages\Node;
-use App\Github\Feature;
 use App\Github\RepositoryAccess;
 use App\Mcp\SiteSetup;
 use App\Models\AgentJob;
@@ -141,10 +140,8 @@ class DeploymentsTab extends Component implements HasActions, HasSchemas
             'branch' => $repository?->branch ?? 'main',
             'rotate_key' => false,
         ]);
-        if (Feature::available()) {
-            $this->sourceForm->fill(['source' => $repository?->source
-                ?? (GithubConnection::exists() ? SiteRepository::SOURCE_GITHUB_APP : SiteRepository::SOURCE_DEPLOY_KEY)]);
-        }
+        $this->sourceForm->fill(['source' => $repository?->source
+            ?? (GithubConnection::exists() ? SiteRepository::SOURCE_GITHUB_APP : SiteRepository::SOURCE_DEPLOY_KEY)]);
         if ($repository !== null) {
             $this->fillSettings($repository);
         }
@@ -344,7 +341,6 @@ class DeploymentsTab extends Component implements HasActions, HasSchemas
                 ->modalHeading(fn (array $arguments): string => __('zimam.deployments.github.'.(($arguments['switch'] ?? false) ? 'switch_heading' : 'confirm_heading'), ['repository' => $arguments['name'] ?? '', 'branch' => $arguments['branch'] ?? '']))
                 ->modalDescription(fn (array $arguments): string => __(($arguments['switch'] ?? false) ? 'zimam.deployments.github.switch_description' : 'zimam.deployments.repository.confirm_description'))
                 ->modalSubmitActionLabel(fn (array $arguments): string => __('zimam.deployments.github.'.(($arguments['switch'] ?? false) ? 'switch' : 'connect')))
-                ->visible(fn (): bool => Feature::available())
                 // The arguments are the browser's: GitHub's answer for the id decides which repository it is.
                 ->action(function (array $arguments): void {
                     $done = $this->submitConnect(fn (ConnectRepository $connect): array => $connect->fromGithub(
@@ -694,7 +690,6 @@ class DeploymentsTab extends Component implements HasActions, HasSchemas
             'releasesError' => $this->releasesError,
             'revealedWebhookSecret' => $this->revealedWebhookSecret,
             'revealedDeployToken' => $this->revealedDeployToken,
-            'githubAvailable' => Feature::available(),
             'hasGithubConnection' => GithubConnection::exists(),
             'githubConnection' => $connection,
             'githubProblem' => $repository === null ? null : RepositoryAccess::problem($repository, $connection),

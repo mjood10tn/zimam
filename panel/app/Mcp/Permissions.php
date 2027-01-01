@@ -67,7 +67,7 @@ final readonly class Permissions
     private static function each(callable $access): self
     {
         $boxes = [];
-        foreach (Row::shown() as $row) {
+        foreach (Row::cases() as $row) {
             $boxes[$row->value] = $access($row);
         }
 

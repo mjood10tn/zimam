@@ -189,10 +189,6 @@ final class GithubConnectTest extends AiTestCase
             GithubConnection::sole()->update(['installation_id' => null]);
             $t->tokens();
         }];
-        yield 'the GitHub connection switched off' => ['acme/shop', function (self $t): void {
-            config(['zimam.github.available' => false]);
-            $t->tokens();
-        }];
     }
 
     /** @param Closure(self): void $setup */
@@ -206,6 +202,16 @@ final class GithubConnectTest extends AiTestCase
         $this->assertSame([['name' => 'shop', 'repository' => $repository, 'branch' => 'main']], $this->submitted('site.repo'));
         $this->assertSame([SiteRepository::SOURCE_DEPLOY_KEY, "https://github.com/{$repository}/settings/keys/new", __('zimam.ai.tools.connect_repository.next')], [$answer['source'], $answer['key_page'], $answer['next']]);
         $this->assertArrayNotHasKey('github_account', $answer);
+    }
+
+    public function testWithNoAccountAtAllTheListIsEmptyAKeyIsUsedAndGithubIsNotAsked(): void
+    {
+        GithubConnection::query()->delete();
+        Http::fake();
+
+        $this->assertSame(['accounts' => [], 'repositories' => [], 'total' => 0, 'more' => false], $this->listed());
+        $this->assertSame(SiteRepository::SOURCE_DEPLOY_KEY, $this->connects('acme/shop')['source']);
+        Http::assertNothingSent();
     }
 
     /** @return iterable<string, array{list<Closure|null>, array<string, mixed>, string, array<string, string>}> the answers to asking for a token, GitHub's others, and the text */

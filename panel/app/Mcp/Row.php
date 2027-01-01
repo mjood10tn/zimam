@@ -2,8 +2,6 @@
 
 namespace App\Mcp;
 
-use App\Github\Feature;
-
 /** The rows of boxes on the approval page, in the order it shows them (D1). */
 enum Row: string
 {
@@ -25,12 +23,6 @@ enum Row: string
     case ServerSecurity = 'server_security';
     case OsUpdates = 'os_updates';
     case ZimamUpdates = 'zimam_updates';
-
-    /** @return list<self> the rows there are now: the one about GitHub only with the GitHub connection */
-    public static function shown(): array
-    {
-        return array_values(array_filter(self::cases(), fn (self $row): bool => $row !== self::GithubRepositories || Feature::available()));
-    }
 
     /** Whether there is anything to change here, so whether the row has a Write box. */
     public function hasWrite(): bool

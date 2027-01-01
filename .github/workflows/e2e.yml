@@ -121,7 +121,7 @@ jobs:
       - name: v1.2.0, a site deployed over HTTPS with a one-use access token, revoked after the fetch and found nowhere, a refused fetch, and back to a deploy key
         if: matrix.part == 'deploys'
         run: bash e2e/scenarios/v12-github.sh
-      - name: v1.2.0, a GitHub account connected through an app of its own, the return address with a forged installation ignored, the code in no log, a private repository chosen from the list and deployed without a key, also after GitHub failed once, no token left anywhere, and disconnected, in the browser
+      - name: v1.2.0, a GitHub account connected through an app of its own, the return address with a forged installation ignored, the code in no log, a private repository chosen from the list and deployed without a key, also after GitHub failed once, no token left anywhere, an AI tool connecting it for a new site once the owner approves, and disconnected, in the browser
         if: matrix.part == 'deploys'
         run: bash e2e/scenarios/v12-github-page.sh
       - name: v0.3.0, MySQL and Valkey from the panel, two sites with their own users, a rotation, and a site deleted with its databases, in the browser

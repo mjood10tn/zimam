@@ -5,7 +5,6 @@ namespace App\Mcp\Tools;
 use App\Actions\ConnectRepository as Connect;
 use App\Agent\AgentClient;
 use App\Agent\Commands\SiteList;
-use App\Github\Feature;
 use App\Github\GithubError;
 use App\Github\GithubErrorKind;
 use App\Github\Repositories;
@@ -175,9 +174,6 @@ final class ConnectRepository extends ApprovalTool
     private function connectionFor(Site $site, ?string $source, string $repository): ?GithubConnection
     {
         if ($source === SiteRepository::SOURCE_GITHUB_APP) {
-            if (! Feature::available()) {
-                throw ValidationException::withMessages(['site' => __('zimam.deployments.repository.uses_github')]);
-            }
             $connected = $site->repository?->isConnected() ? $site->repository : null;
 
             return GithubConnection::firstWhere('account_id', $this->now[$site->name]['github']['account_id'] ?? $connected?->github_account_id)
@@ -185,7 +181,7 @@ final class ConnectRepository extends ApprovalTool
                     ? __('zimam.ai.tools.connect_repository.other_source')
                     : RepositoryAccess::problem($connected, null)]);
         }
-        if ($source !== null || ! Feature::available()) {
+        if ($source !== null) {
             return null;
         }
         $connection = GithubConnection::whereRaw('lower(account_login) = ?', [strtolower(SiteRepository::owner($repository))])->first()

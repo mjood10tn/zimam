@@ -87,7 +87,7 @@ At first, **Read** is ticked everywhere except **Environment (.env)** and **GitH
 | Domains and HTTPS | `get_domains` | `add_domain`, `issue_certificate` | `remove_domain` |
 | Site security | `get_site_security` | nothing | `set_site_security` |
 | Repository and deploys | `get_repository`, `list_deployments`, `list_releases` | `deploy`, `set_deploy_settings` | `connect_repository`, `set_deploy_script`, `rollback_site` |
-| GitHub repositories (only with the [GitHub connection](#private-repositories-over-the-github-connection)) | `list_github_repositories` | nothing | nothing |
+| GitHub repositories (see [GitHub](github.md)) | `list_github_repositories` | nothing | nothing |
 | Environment (.env) | `list_env_keys` (names only) | nothing | `set_env_values` |
 | Databases and cache | `list_databases` | `create_database` | `connect_database`, `connect_cache`, `drop_database` |
 | Workers and cron jobs | `list_workers`, `list_cron_jobs` | `restart_workers`, `set_scheduler` | `save_worker`, `delete_worker`, `save_cron_job`, `delete_cron_job` |
@@ -150,7 +150,7 @@ The domain must already point at the server, and MySQL must be installed if the 
 5. `deploy` deploys it, and the tool reads the log.
 6. `issue_certificate` gets the certificate.
 
-If your panel has the **GitHub** page and `acme` is an account you connected there, with `acme/blog` among the repositories you allowed, step 4 falls away: Zimam reads the repository through that connection, without a deploy key. If the connection can't read the repository, the site gets a deploy key as above. If GitHub doesn't answer or refuses the connection, the tool gets an error and connects nothing.
+If `acme` is an account you connected on the [GitHub](github.md) page, with `acme/blog` among the repositories you allowed, step 4 falls away: Zimam reads the repository through that connection, without a deploy key. If the connection can't read the repository, the site gets a deploy key as above. If GitHub doesn't answer or refuses the connection, the tool gets an error and connects nothing.
 
 If `acme/blog` is private, step 3 then waits for your approval, unless you turned on [**Connect private repositories without asking**](#private-repositories-over-the-github-connection). Approving it ends the site's setup, so from then on `set_deploy_script`, `connect_database` and `connect_cache` ask you too.
 
@@ -184,7 +184,7 @@ Setup ends for good at the first of:
 
 #### Private repositories over the GitHub connection
 
-This is for panels that have the **GitHub** page. With a deploy key, a tool can't put a private repository on a site alone, because you have to add the key on GitHub. Through the GitHub connection that step is gone. So a private repository always waits for your approval, also on a site that is being set up. Zimam asks GitHub at that moment whether the repository is private. A public one is connected without asking during setup.
+This is about repositories read through the [GitHub connection](github.md). With a deploy key, a tool can't put a private repository on a site alone, because you have to add the key on GitHub. Through the GitHub connection that step is gone. So a private repository always waits for your approval, also on a site that is being set up. Zimam asks GitHub at that moment whether the repository is private. A public one is connected without asking during setup.
 
 **Connect private repositories without asking**, on the **AI access** page, turns that question off for sites that are being set up. It is off until you turn it on, which needs your password. **While it is on, an AI tool can put the code of any private repository you allowed on a public site, without asking you.** Turning it off works at once. It also goes off when you turn AI access off, at an account recovery, and at a panel restore.
 

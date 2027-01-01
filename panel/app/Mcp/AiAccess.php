@@ -2,7 +2,6 @@
 
 namespace App\Mcp;
 
-use App\Github\Feature;
 use App\Mcp\OAuth\SigningKeys;
 use App\Models\AiConnection;
 use App\Models\AiRequest;
@@ -62,7 +61,7 @@ class AiAccess
     /** Whether a tool may connect a private repository to a site it is setting up without asking: the owner's option. */
     public function connectsPrivateUnasked(): bool
     {
-        return Feature::available() && $this->settings->aiPrivateRepositories();
+        return $this->settings->aiPrivateRepositories();
     }
 
     /** Never on while AI access is off: it would count from the next time that is turned on. */

@@ -93,16 +93,11 @@ final class AiAccessPageTest extends AiTestCase
         $this->assertFalse($access->connectsPrivateUnasked());
     }
 
-    public function testTheOptionAndItsBoxAreThereOnlyWithTheGithubConnection(): void
+    public function testTheGithubRowAndOptionShowWithNoAccountAndTheOptionGoesWithAiAccess(): void
     {
         $this->connection();
         $this->page()->assertSee(__('zimam.ai.rows.github_repositories'))->assertSee(__('zimam.ai.connect.github_warning'));
 
-        config(['zimam.github.available' => false]);
-        $this->page()->assertDontSee(__('zimam.ai.page.private.heading'))->assertActionHidden('allowPrivate')
-            ->assertDontSee(__('zimam.ai.rows.github_repositories'))->assertDontSee(__('zimam.ai.connect.github_warning'));
-
-        config(['zimam.github.available' => true]);
         app(AiSwitch::class)->turnOff();
         $this->page()->assertDontSee(__('zimam.ai.page.private.heading'))->assertActionHidden('allowPrivate');
     }

@@ -71,22 +71,6 @@ final class PermissionsTest extends AiTestCase
         $this->assertNotContains('list_github_repositories', $this->toolNames($this->connection($stored)));
     }
 
-    /** Ticked or stored, it gives nothing on a server that has no GitHub connection to offer. */
-    public function testGithubRepositoriesAreOnlyThereWithTheGithubConnection(): void
-    {
-        $stored = ['github_repositories' => 'read'];
-        $this->assertContains('list_github_repositories', $this->toolNames($this->connection($stored)));
-
-        config(['zimam.github.available' => false]);
-
-        $this->assertNotContains(Row::GithubRepositories, Row::shown());
-        $this->assertSame([], Permissions::fromForm(['github_repositories' => ['read' => '1']])->toArray());
-        $this->assertSame([], Permissions::fromArray($stored)->toArray());
-        $tool = $this->connection($stored);
-        $this->assertNotContains('list_github_repositories', $this->toolNames($tool));
-        $this->callTool('list_github_repositories', [], $tool)->assertJsonPath('error.code', -32602);
-    }
-
     public function testAddsIsTrueOnlyForMoreAccess(): void
     {
         $before = Permissions::fromArray(['jobs' => 'read', 'sites' => 'write']);

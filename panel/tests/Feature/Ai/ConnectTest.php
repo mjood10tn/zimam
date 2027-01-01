@@ -514,21 +514,6 @@ final class ConnectTest extends AiTestCase
         $this->assertStringContainsString(e(__('zimam.ai.connect.github_warning')), $page);
     }
 
-    public function testWithoutTheGithubConnectionThereIsNoBoxForIt(): void
-    {
-        config(['zimam.github.available' => false]);
-        $id = $this->register([self::CLAUDE]);
-
-        $page = $this->open($id)->getContent();
-
-        $this->assertSame(17, preg_match_all('/<th scope="row"/', $page));
-        $this->assertStringNotContainsString('github_repositories', $page);
-        $this->assertStringNotContainsString(e(__('zimam.ai.connect.github_warning')), $page);
-        // Sent by hand, it isn't stored.
-        $this->connect(['github_repositories' => ['read' => '1'], 'jobs' => ['read' => '1']])->assertRedirect();
-        $this->assertSame(['jobs' => 'read'], AiConnection::sole()->permissions);
-    }
-
     private function register(array $addresses, string $name = 'Claude'): string
     {
         // Another address each time: ten registrations an hour is not what these tests are about.

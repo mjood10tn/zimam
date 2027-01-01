@@ -2,11 +2,12 @@
 // connects an organization's account and installs the app; a site takes its
 // private repository from the list, deploys it without a deploy key,
 // deploys again after GitHub failed once, deploys on a signed push to the
-// app's webhook, and moves to a deploy key and back; the account is
+// app's webhook, and moves to a deploy key and back; an AI tool connects the
+// same repository to a new site, asks first, and deploys it; the account is
 // disconnected.
 // e2e/scenarios/v12-github-page.sh runs it: there the Git host plays
-// github.com for this browser and api.github.com for the panel, and the
-// page's switch is on. It leaves no connection.
+// github.com for this browser and api.github.com for the panel. It leaves no
+// connection, no site and AI access off.
 //
 // The code that GitHub sends back stands for the app's private key, and an
 // access token reads the repository. The code, the state and the tokens are
@@ -19,7 +20,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, type Page } from '@playwright/test';
-import { confirm, domain, openTab, panel, panelRequest, scenario, signInAsAdmin, test, untilText, work } from './support.ts';
+import { AiTool, approve, confirm, domain, loadAdmin, openTab, panel, panelRequest, scenario, settle, signInAsAdmin, test, untilText, work } from './support.ts';
 
 const minutes = 60_000;
 const organization = 'zimam-e2e';
@@ -88,6 +89,38 @@ function deployJobs(): number {
   const count = `import sqlite3
 print(sqlite3.connect("/home/zimam/panel/shared/database.sqlite").execute("select count(*) from agent_jobs where command = 'site.deploy'").fetchone()[0])`;
   return search('zimam', ['python3', '-I', '-c', count], [])[0];
+}
+
+// keyFiles counts the files of the deploy key in the home of the site.
+function keyFiles(name: string): number {
+  return search('root', ['bash', '-c', `find /home/s_${name} -name 'zimam_deploy*' | wc -l`], [])[0];
+}
+
+// noTokenStayed looks for every access token GitHub made, and for `more`, in
+// the logs, the panel's database, the agent's folders and the site's home.
+function noTokenStayed(name: string, more: string[] = []): void {
+  // As v12-github.sh: the start of each token, and of its form in the HTTP header.
+  const tokens = githost('made').trim().split('\n');
+  // The list, the connection and four deploys each had one at least.
+  expect(tokens.length, 'tokens that GitHub made').toBeGreaterThanOrEqual(5);
+  const starts = tokens.map((token) => token.slice(0, 30));
+  const values = [...starts, ...starts.map((start) => Buffer.from(start).toString('base64')), ...more];
+  expect(inLogs(values)[0], 'lines with a token in the logs').toBe(0);
+  expect(inDatabase(values)[0], "rows with a token in the panel's database").toBe(0);
+  // A file that holds the first one shows that the search finds what is there.
+  const [files] = search(
+    'root',
+    [
+      'bash',
+      '-c',
+      `values=$(cat) canary=/home/s_${name}/e2e-canary
+      head -n 1 <<<"$values" >"$canary"
+      grep -rlaF -f - /var/lib/zimam /var/log/zimam /run/zimam /home/zimam/panel/shared /home/s_${name} <<<"$values" | wc -l
+      rm -f "$canary"`,
+    ],
+    values,
+  );
+  expect(files, 'files with a token, with the one made here').toBe(1);
 }
 
 async function screenshots(page: Page, name: string): Promise<void> {
@@ -178,8 +211,7 @@ test('a site deploys a private repository from the list, without a deploy key', 
     await openTab(page, url, 'Deployments');
     await expect(page.getByText(`The GitHub connection for ${organization}`)).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Deploy key' })).toHaveCount(0);
-    const [keys] = search('root', ['bash', '-c', `find /home/s_${site} -name zimam_deploy | wc -l`], []);
-    expect(keys, 'deploy keys in the home of the site').toBe(0);
+    expect(keyFiles(site), 'files of a deploy key in the home of the site').toBe(0);
   });
 
   await test.step('it deploys', async () => {
@@ -232,7 +264,6 @@ test('a site deploys a private repository from the list, without a deploy key', 
 
   await test.step('it moves to a deploy key, and back to GitHub', async () => {
     const deployKey = page.getByRole('heading', { name: 'Deploy key', exact: true });
-    const keyFiles = () => search('root', ['bash', '-c', `find /home/s_${site} -name 'zimam_deploy*' | wc -l`], [])[0];
     await openTab(page, url, 'Deployments');
     scenario('v02-deploy.sh', 'mark');
     await confirm(page, page.getByRole('button', { name: 'Go back to the deploy key', exact: true }), 'Go back to the deploy key?', 'Go back to the deploy key');
@@ -252,7 +283,7 @@ test('a site deploys a private repository from the list, without a deploy key', 
       '__dispatch',
     );
     scenario('v02-deploy.sh', 'wait', 'site.repo', 'succeeded');
-    expect(keyFiles(), 'files of the deploy key before a deploy').toBe(2);
+    expect(keyFiles(site), 'files of the deploy key before a deploy').toBe(2);
 
     scenario('v02-deploy.sh', 'commit', 'cloud-4');
     await openTab(page, url, 'Deployments');
@@ -261,41 +292,84 @@ test('a site deploys a private repository from the list, without a deploy key', 
     await page.getByRole('button', { name: 'Deploy now', exact: true }).click();
     scenario('v02-deploy.sh', 'wait', 'site.deploy', 'succeeded', 'manual');
     scenario('v02-deploy.sh', 'serves', 'cloud-4');
-    expect(keyFiles(), 'files of the deploy key after the deploy').toBe(0);
+    expect(keyFiles(site), 'files of the deploy key after the deploy').toBe(0);
     await openTab(page, url, 'Deployments');
     await expect(page.getByText('old deploy key is gone from the server')).toBeVisible();
     await screenshots(page, 'github-switched');
   });
 
-  await test.step('no token stayed anywhere', async () => {
-    // As v12-github.sh: the start of each token, and of its form in the HTTP header.
-    const tokens = githost('made').trim().split('\n');
-    // The list, the connection and four deploys each had one at least.
-    expect(tokens.length, 'tokens that GitHub made').toBeGreaterThanOrEqual(5);
-    const starts = tokens.map((token) => token.slice(0, 30));
-    const values = [...starts, ...starts.map((start) => Buffer.from(start).toString('base64'))];
-    expect(inLogs(values)[0], 'lines with a token in the logs').toBe(0);
-    expect(inDatabase(values)[0], "rows with a token in the panel's database").toBe(0);
-    // A file that holds the first one shows that the search finds what is there.
-    const [files] = search(
-      'root',
-      [
-        'bash',
-        '-c',
-        `values=$(cat) canary=/home/s_${site}/e2e-canary
-        head -n 1 <<<"$values" >"$canary"
-        grep -rlaF -f - /var/lib/zimam /var/log/zimam /run/zimam /home/zimam/panel/shared /home/s_${site} <<<"$values" | wc -l
-        rm -f "$canary"`,
-      ],
-      values,
-    );
-    expect(files, 'files with a token, with the one made here').toBe(1);
-  });
+  await test.step('no token stayed anywhere', async () => noTokenStayed(site));
 
   await page.goto(url);
   scenario('v02-deploy.sh', 'mark');
   await confirm(page, page.getByRole('button', { name: 'Delete', exact: true }), `Delete ${site}`, 'Delete');
   scenario('v02-deploy.sh', 'wait', 'site.destroy', 'succeeded');
+});
+
+test('an AI tool connects the private repository to a new site, once the owner approves, and deploys it', async ({ page }) => {
+  test.setTimeout(30 * minutes);
+  const aiSite = 'cloudai';
+  const ai = new AiTool('Zimam e2e GitHub app');
+  await signInAsAdmin(page);
+  await page.goto(`${panel}/admin/ai-access`);
+  await confirm(page, page.getByRole('button', { name: 'Turn on AI access', exact: true }), 'Turn on AI access', 'Turn on AI access');
+
+  const exchanged = await ai.connect(page, async (authorize) => {
+    await page.goto(authorize);
+    const box = (row: string, access: 'read' | 'write') => page.locator(`input[name="permissions[${row}][${access}]"]`);
+    await box('github_repositories', 'read').check();
+    // Jobs for get_job, and the site has to be made before it gets a repository.
+    for (const row of ['sites', 'deploys', 'jobs']) {
+      await box(row, 'write').check();
+    }
+    await page.getByLabel('Password').fill(loadAdmin().password);
+    await settle(page);
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  });
+  expect(exchanged.status).toBe(200);
+
+  const { repositories } = await ai.tool<{ repositories: { name: string; private: boolean }[] }>('list_github_repositories');
+  expect(repositories).toContainEqual(expect.objectContaining({ name: repository, private: true }));
+
+  await ai.job((await ai.tool('create_site', { name: aiSite, domain: `${aiSite}.${domain}`, type: 'laravel', php_version: '8.4' })).job);
+  const asked = await ai.tool('connect_repository', { site: aiSite, repository });
+  expect(asked.status, 'a private repository asks, also while the site is being set up').toBe('waiting_for_approval');
+  await page.goto(asked.url);
+  await expect(page.getByText('This repository is private.', { exact: false })).toBeVisible();
+  await approve(page);
+  const approved = await ai.tool('get_request', { request: asked.request });
+  expect(approved).toMatchObject({ status: 'approved', error: null });
+  await ai.job(approved.job);
+  expect(await ai.tool('get_repository', { site: aiSite })).toMatchObject({
+    connected: true,
+    source: 'github_app',
+    github_account: organization,
+    public_key: null,
+  });
+  expect(keyFiles(aiSite), 'files of a deploy key in the home of the site').toBe(0);
+
+  process.env.V02_SITE = aiSite;
+  try {
+    scenario('v02-deploy.sh', 'commit', 'cloud-ai');
+    await ai.job((await ai.tool('deploy', { site: aiSite })).job, 20 * minutes);
+    scenario('v02-deploy.sh', 'serves', 'cloud-ai');
+    // The tool's tokens are searched for whole, not by their start as GitHub's are: all of them start alike.
+    noTokenStayed(aiSite, ai.issued);
+
+    const removal = await ai.tool('delete_site', { site: aiSite });
+    expect(removal.status).toBe('waiting_for_approval');
+    await page.goto(removal.url);
+    await approve(page);
+    await ai.job((await ai.tool('get_request', { request: removal.request })).job);
+  } finally {
+    process.env.V02_SITE = site;
+  }
+
+  // The next project, AI access, starts from off, which also disconnects this tool.
+  await page.goto(`${panel}/admin/ai-access`);
+  await page.getByRole('button', { name: 'Turn off AI access', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Turn off AI access', exact: true }).click();
+  await expect(page.getByText('AI access is off. No AI tool can reach this server.')).toBeVisible();
 });
 
 test('the GitHub account is disconnected', async ({ page }) => {

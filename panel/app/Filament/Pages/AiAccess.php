@@ -4,7 +4,6 @@ namespace App\Filament\Pages;
 
 use App\Filament\Actions\ConfirmsPassword;
 use App\Filament\NavigationGroup;
-use App\Github\Feature;
 use App\Http\Controllers\Ai\RegisterController;
 use App\Mcp\Access;
 use App\Mcp\AiAccess as AiSwitch;
@@ -109,8 +108,7 @@ class AiAccess extends Page
 
         return [
             'on' => $access->enabled(),
-            // null while there is no GitHub connection to have the option for.
-            'privateUnasked' => Feature::available() ? $access->connectsPrivateUnasked() : null,
+            'privateUnasked' => $access->connectsPrivateUnasked(),
             'blocker' => $access->blocker(),
             'url' => $access->url(),
             'tools' => $tools,
@@ -161,7 +159,7 @@ class AiAccess extends Page
             ->modalHeading(__('zimam.ai.page.private.heading'))
             ->modalDescription(__('zimam.ai.page.private.warning'))
             ->modalSubmitActionLabel(__('zimam.ai.page.private.turn_on'))
-            ->visible(fn (): bool => Feature::available() && $access->enabled() && ! $access->connectsPrivateUnasked())
+            ->visible(fn (): bool => $access->enabled() && ! $access->connectsPrivateUnasked())
             ->action(fn () => $access->setConnectsPrivateUnasked(true));
     }
 
@@ -414,7 +412,7 @@ class AiAccess extends Page
     private static function ticks(Permissions $has): array
     {
         $boxes = [];
-        foreach (Row::shown() as $row) {
+        foreach (Row::cases() as $row) {
             foreach (Access::cases() as $access) {
                 $boxes[$row->value][$access->value] = $has->allows($row, $access);
             }

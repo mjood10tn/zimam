@@ -7,9 +7,9 @@
     // A site that is read through the GitHub connection has no key and no webhook to set up.
     $usesGithub = $repository?->usesGithub() ?? false;
     $connected = $repository?->isConnected() ?? false;
-    $pickSource = $githubAvailable && ! $connected;
+    $pickSource = ! $connected;
     $connectingGithub = $usesGithub && ! $connected && $site->hasUnfinishedJob();
-    $canSwitch = $githubAvailable && $repository?->usesDeployKey();
+    $canSwitch = $repository?->usesDeployKey();
 @endphp
 
 {{--
@@ -124,15 +124,13 @@
                     </div>
                 @endif
             @endif
-            @if ($githubAvailable && $choosing)
+            @if ($choosing)
                 <div class="zimam-spaced"><livewire:github-repository-picker :site="$site" key="github-picker-change" /></div>
             @endif
             <div class="zimam-buttons">
-                @if ($githubAvailable)
-                    <x-filament::button color="gray" wire:click="$toggle('choosing')">{{ __($choosing ? 'zimam.deployments.github.keep' : 'zimam.deployments.github.change') }}</x-filament::button>
-                    @if ($githubProblem !== null)
-                        <x-filament::button tag="a" color="gray" :href="\App\Filament\Pages\Github::getUrl()">{{ __('zimam.deployments.github.page') }}</x-filament::button>
-                    @endif
+                <x-filament::button color="gray" wire:click="$toggle('choosing')">{{ __($choosing ? 'zimam.deployments.github.keep' : 'zimam.deployments.github.change') }}</x-filament::button>
+                @if ($githubProblem !== null)
+                    <x-filament::button tag="a" color="gray" :href="\App\Filament\Pages\Github::getUrl()">{{ __('zimam.deployments.github.page') }}</x-filament::button>
                 @endif
                 {{ $this->useDeployKeyAction }}
             </div>

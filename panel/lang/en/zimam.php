@@ -3111,7 +3111,7 @@ return [
         'panel_restore' => [
             'label' => 'Restore the panel',
             'heading' => 'Restore the panel’s database from :backup?',
-            'description' => 'The panel goes back to how it was then: settings, notification channels, deploy history, your password and 2FA. Sites, databases and services stay as they are on the server now, and the panel takes them from the server. Webhook secrets, deploy URLs and password users stay the current ones. The panel is offline for about a minute. The current database is kept on the server, so this can be undone.',
+            'description' => 'The panel goes back to how it was then: settings, notification channels, deploy history, your password and 2FA. Sites, databases and services stay as they are on the server now, and the panel takes them from the server. Webhook secrets, deploy URLs, password users and connected GitHub accounts stay the current ones. The panel is offline for about a minute. The current database is kept on the server, so this can be undone.',
             'submit' => 'Restore the panel',
             'submitted' => 'Restoring the panel',
             'refused' => 'The panel was not restored: :reason',

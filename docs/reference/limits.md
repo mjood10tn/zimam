@@ -89,6 +89,14 @@ Each job runs in its own systemd unit with a memory limit and a run-time limit. 
 | One release's export | 1 GiB unpacked, 200,000 files, and a 1 GiB archive from Git | `extractLimits`, `maxArchiveBytes`, `agent/internal/deploy/pipeline.go` |
 | Access token of one deploy | 4,096 printable ASCII characters | `maxAccessTokenBytes`, `agent/contract/deploy.go` |
 | Time to revoke that token at GitHub | 10 seconds, also after the job's own time is over | `revokeTimeout`, `agent/internal/deploy/https.go` |
+| Repositories listed for one GitHub account | 2,000; the list on the tab shows 50 at a time | `Repositories::MAX_REPOSITORIES`, `panel/app/Github/Repositories.php`; `GithubRepositoryPicker::SHOWN`, `panel/app/Livewire/GithubRepositoryPicker.php` |
+| Branches listed for one repository | 1,000 | `Repositories::MAX_BRANCHES` |
+| Time the panel keeps a list of repositories | 5 minutes | `Repositories::CACHE_SECONDS` |
+| Time to load one whole list | 25 seconds | `Repositories::LOAD_SECONDS` |
+| One call of the panel to GitHub | 5 seconds to connect, 10 seconds in all | `panel/app/Github/GithubApi.php` |
+| Connecting a GitHub account | 1 hour from **Continue to GitHub** until GitHub sends you back with the app. Installing the app can wait | `ManifestFlow::VALID_SECONDS`, `panel/app/Github/ManifestFlow.php` |
+| Time a deploy waits for GitHub or a busy server | 35 minutes | `SubmitAgentJob::DEPLOY_GIVE_UP_MINUTES`, `panel/app/Jobs/SubmitAgentJob.php` |
+| Body of one hook request, the GitHub App's included | 1 MiB | `LimitHookBody::MAX_BYTES`, `panel/app/Http/Middleware/LimitHookBody.php` |
 | Time to remove a failed release | 5 minutes | `cleanupTimeout`, `agent/internal/deploy/pipeline.go` |
 | Deploys a hook may start for one site | 6 a minute, all hooks together; deploys by an AI tool count towards it | `HookGate::PER_SITE_PER_MINUTE`, `panel/app/Http/Controllers/Hooks/HookGate.php` |
 | Authenticated hook requests for one site | 60 a minute | `HookGate::AUTHENTICATED_PER_MINUTE` |

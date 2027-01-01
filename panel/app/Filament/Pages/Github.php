@@ -6,7 +6,6 @@ use App\Actions\DisconnectGithub;
 use App\Actions\RefreshGithubConnection;
 use App\Filament\Actions\ConfirmsPassword;
 use App\Filament\NavigationGroup;
-use App\Github\Feature;
 use App\Github\GithubError;
 use App\Github\GithubErrorKind;
 use App\Github\ManifestFlow;
@@ -21,8 +20,6 @@ use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
-use Filament\Pages\PageConfiguration;
-use Filament\Panel;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Icons\Heroicon;
 use Livewire\Attributes\Locked;
@@ -61,18 +58,6 @@ class Github extends Page
      */
     #[Locked]
     public array $live = [];
-
-    public static function canAccess(): bool
-    {
-        return Feature::available();
-    }
-
-    public static function routes(Panel $panel, ?PageConfiguration $configuration = null): void
-    {
-        if (Feature::available()) {
-            parent::routes($panel, $configuration);
-        }
-    }
 
     public static function getNavigationLabel(): string
     {

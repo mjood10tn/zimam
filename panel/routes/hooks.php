@@ -1,6 +1,5 @@
 <?php
 
-use App\Github\Feature;
 use App\Http\Controllers\Hooks\DeployUrlController;
 use App\Http\Controllers\Hooks\GithubAppWebhookController;
 use App\Http\Controllers\Hooks\GithubWebhookController;
@@ -19,8 +18,6 @@ use Illuminate\Support\Facades\Route;
 Route::middleware(LimitHookBody::class)->prefix('hooks')->where(['site' => Site::NAME_SHAPE])->group(function (): void {
     Route::post('github/{site}', GithubWebhookController::class);
     Route::post('deploy/{site}/{token}', DeployUrlController::class);
-    if (Feature::available()) {
-        // ManifestFlow::HOOK_PATH, which every app was made with.
-        Route::post('github-app', GithubAppWebhookController::class);
-    }
+    // ManifestFlow::HOOK_PATH, which every app was made with.
+    Route::post('github-app', GithubAppWebhookController::class);
 });

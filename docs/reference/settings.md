@@ -25,8 +25,8 @@ On the **AI access** page, not under **Settings**. See [AI access](../guide/ai-a
 | Setting | Range | Default | Notes |
 | --- | --- | --- | --- |
 | Access for AI tools | On or off | Off | Turning it on needs HTTPS and your password. Turning it off disconnects every tool. |
-| A tool's boxes | **Read** and, where something can change, **Write**, for each of 17 rows, or 18 on a panel that has the **GitHub** page | **Read** everywhere except **Environment (.env)** and **GitHub repositories**, no **Write** | Set when you connect the tool. Adding access asks for your password. |
-| Connect private repositories without asking | On or off | Off | Only on a panel that has the **GitHub** page, and while AI access is on. Turning it on asks for your password. Off, a tool always asks you before it connects a private repository through GitHub. Turning AI access off, an account recovery and a panel restore turn it off. |
+| A tool's boxes | **Read** and, where something can change, **Write**, for each of 18 rows | **Read** everywhere except **Environment (.env)** and **GitHub repositories**, no **Write** | Set when you connect the tool. Adding access asks for your password. |
+| Connect private repositories without asking | On or off | Off | Only while AI access is on. Turning it on asks for your password. Off, a tool always asks you before it connects a private repository through GitHub. Turning AI access off, an account recovery and a panel restore turn it off. |
 | A tool's name | Up to 64 characters | The name the app gives | Change it with **Rename**. |
 
 Finished requests and disconnected tools are deleted after the audit log's retention.

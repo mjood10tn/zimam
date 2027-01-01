@@ -2,7 +2,7 @@
 
 ## What it does
 
-A deploy takes the head of a branch in a GitHub repository and makes it live as a new release, with no downtime. Each site has its own repository settings and its own deploy key.
+A deploy takes the head of a branch in a GitHub repository and makes it live as a new release, with no downtime. Each site has its own repository settings.
 
 - Each deploy fetches the branch, unpacks the commit into a new release folder, runs Composer and your deploy script as the site user, then switches the site's `current` link to the new release in one step.
 - If anything fails before the switch, the new release is removed and the live release keeps serving.
@@ -10,13 +10,22 @@ A deploy takes the head of a branch in a GitHub repository and makes it live as 
 
 Zimam serves the site from the repository's `public/` folder. A release without a `public/` folder is refused. This is true for static, PHP and Laravel sites.
 
-Only GitHub repositories are supported, and only over SSH with a deploy key.
+Only GitHub repositories are supported. The server can read a repository in two ways:
+
+- through a [GitHub connection](github.md) (from v1.2.0): connect your account once, then choose repositories from a list. No key and no webhook to add;
+- with a deploy key: a key for each site, fetched over SSH. You add it, and the webhook, on GitHub.
 
 ## Panel steps
 
 Open the site and select the **Deployments** tab.
 
-### Connect a repository
+### Connect from GitHub
+
+With a [connected account](github.md), choose **From GitHub** under **How the server reads the repository**, then the repository and branch. See [Connect a repository to a site](github.md#connect-a-repository-to-a-site). To move a site that has a key, see [Move a live site from a deploy key](github.md#move-a-live-site-from-a-deploy-key).
+
+### Connect with a deploy key
+
+Choose **With a deploy key** under **How the server reads the repository**. The choice is shown only while the site has no connected repository.
 
 1. Under **Repository**, enter **GitHub repository** as `owner/name` and **Branch**.
 2. Press **Connect repository** and confirm with your password. The repository's code runs as the site user and can read its `.env`.
@@ -42,7 +51,9 @@ Under **Deploy settings**, change the settings and press **Save settings**:
 
 ### Deploy on push
 
-Under **Deploy on push**:
+A site that uses the GitHub connection needs no webhook: turn on **Auto-deploy**. See [Turn on Auto-deploy](github.md#turn-on-auto-deploy).
+
+For a site with a deploy key, under **Deploy on push**:
 
 1. In the repository on GitHub, open **Settings**, then **Webhooks**, and add a webhook.
 2. Use the **Payload URL** shown, content type `application/json`, the **Secret** and only the push event.
@@ -71,7 +82,7 @@ Under **Releases**, the releases kept on the server are listed newest first, and
 | `/home/s_<site>/site/repo.git` | A bare copy of the repository, fetched as the site user. Mode `0700`. |
 | `/home/s_<site>/site/releases/<id>/` | One folder per release. The id is the UTC time and the first 7 characters of the commit, for example `20261208101500-1a2b3c4`. |
 | `/home/s_<site>/site/current` | A link to the live release. A deploy or rollback switches it in one step. |
-| `/home/s_<site>/.ssh/zimam_deploy` | The deploy key's private half, in a folder with mode `0700`. |
+| `/home/s_<site>/.ssh/zimam_deploy` | The deploy key's private half, in a folder with mode `0700`. Not for a site on the GitHub connection. |
 | `/home/s_<site>/.ssh/known_hosts` | GitHub's SSH host keys, pinned by Zimam. SSH refuses any other host key. |
 | `/home/s_<site>/.composer`, `.cache/composer` | Composer's home and cache, mode `0700`. |
 
@@ -83,7 +94,7 @@ The first deploy that runs Composer downloads Composer 2.11.2 from `getcomposer.
 
 Every program from the repository, and every change in the site's home, runs as the site user.
 
-1. Fetch the branch into `repo.git`.
+1. Fetch the branch into `repo.git`: over SSH with the site's key, or over HTTPS with a token for that one repository, which is revoked right after the fetch.
 2. Pick the commit: the branch's head, or the commit a push named. A push that arrives while another deploy of the site waits deploys the head. A named commit must be on the branch, and it must not be older than the live release's commit. A push that waited while a newer one deployed is refused. To go back, roll back.
 3. Export the commit's tree into a new `releases/<id>`.
 4. Link the shared `.env` and `storage` into the release, where the site has them. Whatever the repository ships under those names gives way.
@@ -111,13 +122,14 @@ The script runs with `bash -eo pipefail`, in the new release's folder, as the si
 | Deploy script | UTF-8 text, at most 64 KiB (65,536 bytes), no NUL characters. |
 | One release | At most 1 GiB and 200,000 files. |
 | Run time | A deploy stops after 30 minutes and may use up to 2 GiB of memory. Connecting a repository stops after 10 minutes. |
+| GitHub not answering | A deploy of a site on the GitHub connection waits and tries again for up to 35 minutes. |
 | Deploys from hooks | At most 6 a minute for each site, for the webhook and the deploy URL together. Deploys by an [AI tool](ai-access.md) count towards it. |
 | Authenticated hook requests | At most 60 a minute for each site. |
 | Failed hook requests | At most 30 a minute for each address and site name, and 120 a minute for each address in all. Over either limit, a request with a wrong signature or token gets 429. A request with the right one is never held back by failures. |
 | Webhook payload | At most 1 MiB. For a larger push, use **Deploy now** or the deploy URL. |
 | Waiting deploys | A site runs one job at a time, and at most one deploy waits. A deploy that finds one waiting deploys the head of the branch: it takes the place of the waiting one, which ends as superseded, or joins it if that deploys the head already. |
 
-Deploy-on-push uses `POST /hooks/github/<site>`, signed with HMAC-SHA256, and the deploy URL is `POST /hooks/deploy/<site>/<token>`. A request with a wrong signature or token, or for an unknown site, answers 404. Callers that fail too often are slowed down (see the table above). Hooks are open to every address even if you limit the panel to an IP allowlist. The access log shows the token as `[redacted]` for the URL as the panel shows it. Nginx's error log can still hold the token after an upstream error, and access log lines from before 0.8.1 keep it until they rotate. To be sure, make a new deploy URL. See the [known limits](../security/model.md#accepted-risks).
+Deploy-on-push uses `POST /hooks/github/<site>` for a site with a deploy key, and `POST /hooks/github-app` for the GitHub connection, each signed with HMAC-SHA256, and the deploy URL is `POST /hooks/deploy/<site>/<token>`. A request with a wrong signature or token, or for an unknown site, answers 404. Callers that fail too often are slowed down (see the table above). Hooks are open to every address even if you limit the panel to an IP allowlist. The access log shows the token as `[redacted]` for the URL as the panel shows it. Nginx's error log can still hold the token after an upstream error, and access log lines from before 0.8.1 keep it until they rotate. To be sure, make a new deploy URL. See the [known limits](../security/model.md#accepted-risks).
 
 See [Limits](../reference/limits.md).
 
@@ -127,7 +139,8 @@ Open **Show log** for the deploy, or the site's **Jobs** tab.
 
 - **The release has no `public/` folder.** Put the files to serve in `public/`, with `index.html` or `index.php`, or have the deploy script build it. The live release keeps serving. What Composer and the deploy script already did, such as database migrations, stays.
 - **`Branch … isn't in …`.** The branch name is wrong or the branch was deleted.
-- **Git can't read the repository.** Add the deploy key to the repository with **Settings**, then **Deploy keys**. If you made a new key, check that the old one isn't the one on GitHub. The key's fingerprint is on the tab.
+- **A GitHub message**, such as **Zimam can’t read … any more**. See [the GitHub messages](troubleshooting.md#github-connection).
+- **Git can't read the repository** (deploy key). Add the deploy key to the repository with **Settings**, then **Deploy keys**. If you made a new key, check that the old one isn't the one on GitHub. The key's fingerprint is on the tab.
 - **A command in the script failed.** The log shows its output and exit status. The new release is removed.
 - **`release … is live, but …`.** The new release went live, and something after the switch failed, such as restarting workers or removing old releases. The log says what.
 - **The deploy is older than the live release.** A push that arrived late was refused on purpose. Deploy the head of the branch with **Deploy now**.
